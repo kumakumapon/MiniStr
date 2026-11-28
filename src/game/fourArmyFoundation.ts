@@ -169,10 +169,15 @@ export function resolveFourArmyEliminations(
   input: unknown,
   participants: readonly FourArmyId[] = FOUR_ARMY_IDS,
   teams?: Partial<Record<FourArmyId, FourArmyId>>,
+  surrendered: readonly FourArmyId[] = [],
 ): GameResult<{ battlefield: FourArmyBattlefield; outcome: FourArmyOutcome }> {
   if (!isFourArmyBattlefield(input, participants)) return fail('4軍の脱落判定用データが不正です。');
   const alive = participants.filter(
-    (army) => input.alive.includes(army) && input.units.some((u) => u.army === army) && input.facilities.some((f) => f.capitalOf === army && f.owner === army),
+    (army) =>
+      !surrendered.includes(army) &&
+      input.alive.includes(army) &&
+      input.units.some((u) => u.army === army) &&
+      input.facilities.some((f) => f.capitalOf === army && f.owner === army),
   );
   const battlefield: FourArmyBattlefield = {
     alive,

@@ -432,7 +432,7 @@ export const authoredFourSites = {
       ['北・北の街道', 'North · northern highways'],
       ['西・西の迂回路', 'West · western approach'],
       ['東・東の都市群', 'East · eastern towns'],
-      ['南・第8ラウンドから参入', 'South · arrives from round eight'],
+      ['南・南の予備区域', 'South · reserve area'],
     ],
     terrain: [
       '...+.........+....',
@@ -555,10 +555,75 @@ const balancedDelayed: Battlefield = {
   ],
 };
 
+const replaceTerrain = (rows: readonly string[], changes: readonly [x: number, y: number, tile: string][]) =>
+  rows.map((row, y) => [...row].map((tile, x) => changes.find(([cx, cy]) => x === cx && y === cy)?.[2] ?? tile).join(''));
+const supportedHomelands: Battlefield = {
+  ...authoredFourSites['four-homelands'],
+  terrain: replaceTerrain(authoredFourSites['four-homelands'].terrain, [
+    [3, 8, 'w'],
+    [11, 11, 'a'],
+    [11, 12, 'p'],
+  ]),
+  sites: [
+    authoredFourSites['four-homelands'].sites[0],
+    authoredFourSites['four-homelands'].sites[1],
+    {
+      ...authoredFourSites['four-homelands'].sites[2],
+      units: authoredFourSites['four-homelands'].sites[2].units.map(([kind, x, y]) => (x === 3 && y === 8 ? [kind, 2, y] : [kind, x, y])),
+    },
+    authoredFourSites['four-homelands'].sites[3],
+  ],
+};
+const canal = authoredFourSites['canal-crossroads'];
+const easternCanal: Battlefield = {
+  ...canal,
+  sites: [
+    canal.sites[0],
+    canal.sites[1],
+    {
+      ...canal.sites[2],
+      units: [
+        ['infantry', 12, 3],
+        ['infantry', 11, 6],
+        ['tank', 12, 4],
+        ['recon', 12, 5],
+        ['artillery', 13, 4],
+      ],
+    },
+    canal.sites[3],
+  ],
+};
+const defendedDelayed: Battlefield = {
+  ...balancedDelayed,
+  sites: [
+    balancedDelayed.sites[0],
+    {
+      ...balancedDelayed.sites[1],
+      units: balancedDelayed.sites[1].units.map(([kind, x, y, embarked]) => (kind === 'tank' ? ['heavyTank', x, y] : [kind, x, y, embarked])),
+    },
+    balancedDelayed.sites[2],
+    balancedDelayed.sites[3],
+  ],
+};
 /** Site resources are versioned because they are part of the replay origin. */
-export const authoredBattlefield = (source: AuthoredFourSource, layoutVersion?: number): Battlefield =>
-  source === 'delayed-power' && layoutVersion !== 10 ? balancedDelayed : authoredFourSites[source];
-export const latestAuthoredFourLayout = (source: AuthoredFourSource): 8 | 9 | 11 => (source === 'delayed-power' ? 11 : authoredBattlefield(source).objective ? 9 : 8);
+export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
+  if (source === 'four-homelands' && layoutVersion === 12) return supportedHomelands;
+  if (source === 'canal-crossroads' && layoutVersion === 13) return easternCanal;
+  if (source === 'delayed-power') {
+    if (layoutVersion === 14) return defendedDelayed;
+    if (layoutVersion === 11) return balancedDelayed;
+  }
+  return authoredFourSites[source];
+}
+const authoredLayouts = {
+  'ocean-alliance': [8],
+  'sandwiched-alliance': [8],
+  'four-homelands': [8, 12],
+  'canal-crossroads': [9, 13],
+  'delayed-power': [10, 11, 14],
+} as const satisfies Record<AuthoredFourSource, readonly number[]>;
+export const validAuthoredFourLayout = (source: AuthoredFourSource, layout: unknown): boolean => (authoredLayouts[source] as readonly unknown[]).includes(layout);
+export const latestAuthoredFourLayout = (source: AuthoredFourSource) => authoredLayouts[source].at(-1)!;
 
 export function authoredSiteTeam(source: AuthoredFourSource, sites: readonly FourArmyId[], army: FourArmyId): FourArmyId {
   const index = sites.indexOf(army);

@@ -30,7 +30,8 @@ const bearing = (from: Position, to: Position) => {
 };
 const sources = ['canyon', 'marsh', 'skirmish', 'strait', 'river', 'tundra', 'crown', 'encirclement', ...authoredFourSources] as const;
 if (armyCount !== undefined && !['3', '4'].includes(armyCount)) throw Error('army count must be 3 or 4');
-if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', '4', '10'].includes(layout)) throw Error('invalid source or layout');
+if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', 'released', '4', '10'].includes(layout)) throw Error('invalid source or layout');
+const releasedLayout = { 'four-homelands': 8, 'canal-crossroads': 9, 'delayed-power': 11 } as const;
 let index = 0;
 for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
   for (const count of [3, 4]) {
@@ -46,12 +47,13 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
     for (const [i, order] of orders.entries())
       for (const tactics of [false, true])
         for (const swap of source === 'skirmish' || source === 'strait' ? [0] : [0, 1]) {
-          if (stage === 'endurance' && (i !== 0 || swap !== 0 || !['strait', 'river'].includes(source))) continue;
+          if (stage === 'endurance' && (i !== 0 || swap !== 0)) continue;
           if (stage === 'routes' && (i !== 0 || tactics || swap !== 0)) continue;
           if (stage === 'training' && (isFixedFourArmySource(source) ? i % (orders.length / count) !== 0 : i >= count)) continue;
           if (index++ % +parts !== +part) continue;
           const offset = swap ? 1 + (i % (count - 1)) : 0;
           const sites = [...ids.slice(offset), ...ids.slice(0, offset)];
+          const historicalLayout = layout === '4' ? 4 : layout === '10' ? 10 : layout === 'released' ? releasedLayout[source as keyof typeof releasedLayout] : undefined;
           const map = value(
             createExpandedBattleMap({
               sourceMapId: source,
@@ -64,7 +66,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
                 ? { layoutVersion: count === 3 ? 3 : 2 }
                 : source === 'strait'
                   ? { layoutVersion: 2 }
-                  : { siteArmies: sites, ...(layout === '4' ? { layoutVersion: 4 } : layout === '10' ? { layoutVersion: 10 } : {}) }),
+                  : { siteArmies: sites, ...(historicalLayout === undefined ? {} : { layoutVersion: historicalLayout }) }),
             }),
           );
           const settings = defaultFourArmyCpuSettings();
@@ -88,6 +90,9 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
             firstFactory = fourArmyRoster<number | null>(ids, () => null);
           const delivered = new Set<string>();
           const landingCaptures = fourArmyRoster(ids, () => 0);
+          const capitalCaptures = fourArmyRoster(ids, () => 0);
+          const production = fourArmyRoster(ids, () => 0);
+          const replenished = fourArmyRoster(ids, () => 0);
           const firstObjectiveCapture = { army: null as FourArmyId | null, round: 0 };
           const fallbackReasons: Record<string, number> = {};
           let firstElimination: { army: FourArmyId; round: number; actor: FourArmyId; command: FourArmyCommand['type']; capitalOwner?: FourArmyId } | undefined;
@@ -109,6 +114,15 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               fallbacks++;
             }
             const after = value(next);
+            if (command.type === 'produce') production[actor]++;
+            if (command.type === 'endTurn' && after.outcome.type === 'ongoing') {
+              const nextActor = after.round.order[after.round.index]!;
+              const units = new Map(state.units.filter((unit) => unit.owner === nextActor).map((unit) => [unit.id, unit]));
+              for (const unit of after.units.filter((item) => item.owner === nextActor)) {
+                const old = units.get(unit.id);
+                if (old && (unit.hp > old.hp || (unit.fuel ?? 0) > (old.fuel ?? 0) || (unit.ammo ?? 0) > (old.ammo ?? 0))) replenished[nextActor]++;
+              }
+            }
             if (!firstElimination && after.eliminations.length) {
               const { army, round } = after.eliminations[0]!;
               const { x, y } = after.capitals[army];
@@ -126,6 +140,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               const p = unit?.position;
               if (p && state.board.terrain[p.y]![p.x]!.owner !== actor && after.board.terrain[p.y]![p.x]!.owner === actor) {
                 if (delivered.has(command.unitId)) landingCaptures[actor]++;
+                if (state.board.terrain[p.y]![p.x]!.kind === 'capital') capitalCaptures[actor]++;
                 if (!firstObjectiveCapture.army && map.match && 'objective' in map.match && map.match.objective?.position.x === p.x && map.match.objective.position.y === p.y) {
                   firstObjectiveCapture.army = actor;
                   firstObjectiveCapture.round = state.round.round;
@@ -171,6 +186,9 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               cpuVersion,
               landed: [...landed],
               landingCaptures,
+              capitalCaptures,
+              production,
+              replenished,
               fallbackReasons,
               crossed: [...crossed],
               farBankCapture: [...farBankCapture],

@@ -100,6 +100,8 @@ export function isFourArmyExperience(v: unknown, count: number): v is FourArmyEx
     'contact',
     'bridge',
     'destroyBridge',
+    'cancelReservation',
+    'surrender',
   ];
   if (
     !FOUR_ARMY_IDS.every(
@@ -201,7 +203,7 @@ export function observedFourArmyEvent(
 ): FourArmyObservedEvent | undefined {
   if (view !== 'all' && !fourArmyParticipants(before).includes(view)) return;
   const base = { at, round: before.round.round, actor: command.actor, type: command.type };
-  if (command.type === 'endTurn' || command.type === 'resume') return base;
+  if (command.type === 'endTurn' || command.type === 'resume' || command.type === 'cancelReservation' || command.type === 'surrender') return base;
   if (['recon', 'ambush', 'logistics', 'repairReserve'].includes(command.type) && view !== command.actor) return;
   const a = seen(before, view),
     b = seen(after, view);

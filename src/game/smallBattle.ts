@@ -1,6 +1,7 @@
 import { authoredArrival, isCanonicalArrival, fourArmyArrival, type FourArmyArrival } from './fourArmyArrival';
+import { fourArmyUnentered, validFourArmyReservations, type FourArmyMobilization, type FourArmyReservation } from './fourArmyMobilization';
 import type { FourArmyHoldObjective } from './fourArmyObjective';
-import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout } from './asymmetricFourSites';
+import { authoredBattlefield, isAuthoredFourSource, validAuthoredFourLayout } from './asymmetricFourSites';
 import { encirclementAllianceLimit, isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
@@ -17,10 +18,11 @@ export interface LegacySmallBattle {
   roundLimit?: 20;
 }
 export interface ExpandedBattle {
-  version: 2 | 3;
+  version: 2 | 3 | 4;
   arrival?: FourArmyArrival;
+  reservations?: FourArmyReservation[];
   sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
-  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];
@@ -33,7 +35,7 @@ export interface ExpandedBattle {
   sharedVision: boolean;
 }
 export type SmallBattle = LegacySmallBattle | ExpandedBattle;
-export const isExpandedBattle = (match?: SmallBattle): match is ExpandedBattle => match?.version === 2 || match?.version === 3;
+export const isExpandedBattle = (match?: SmallBattle): match is ExpandedBattle => match?.version === 2 || match?.version === 3 || match?.version === 4;
 export const alliedArmies = (match: SmallBattle | undefined, a: FourArmyId, b: FourArmyId): boolean =>
   a === b || (isExpandedBattle(match) && match.participants.includes(a) && match.participants.includes(b) && match.teams[a] === match.teams[b]);
 /** The Encirclement roster shares a base limit, with lower ceilings at the three allied sites. */
@@ -41,15 +43,23 @@ export function fourArmyUnitLimit(match: SmallBattle | undefined, limit: number,
   return isExpandedBattle(match) && match.sourceMapId === 'encirclement' && match.siteArmies?.[0] !== army ? Math.min(limit, encirclementAllianceLimit) : limit;
 }
 export const matchTeams = (match?: SmallBattle) => (isExpandedBattle(match) ? match.teams : undefined);
-export function battleWinners(s: Pick<FourArmyState, 'match' | 'outcome'>): FourArmyId[] {
-  return s.outcome.type === 'victory' ? fourArmyParticipants(s).filter((a) => alliedArmies(s.match, a, s.outcome.type === 'victory' ? s.outcome.winner : a)) : [];
+export function battleWinners(s: Pick<FourArmyState, 'match' | 'outcome' | 'arrivedAt' | 'mobilization'>): FourArmyId[] {
+  const unentered = s.match?.version === 4 ? fourArmyUnentered(s) : [];
+  return s.outcome.type === 'victory'
+    ? fourArmyParticipants(s).filter((a) => !unentered.includes(a) && alliedArmies(s.match, a, s.outcome.type === 'victory' ? s.outcome.winner : a))
+    : [];
 }
-export function battleOrder(match: ExpandedBattle, round: number, arrivedAt?: number): FourArmyId[] {
+export function battleOrder(match: ExpandedBattle, round: number, arrivedAt?: number, mobilization?: FourArmyMobilization): FourArmyId[] {
   const reserve = fourArmyArrival(match);
-  const pending = reserve && (arrivedAt === undefined || round < arrivedAt) ? reserve.army : undefined;
-  const order = pending ? match.initialOrder.filter((army) => army !== pending) : match.initialOrder;
+  const pending =
+    match.version === 4
+      ? match.reservations!.filter(({ army }) => (mobilization?.arrived[army] ?? Infinity) > round).map(({ army }) => army)
+      : reserve && (arrivedAt === undefined || round < arrivedAt)
+        ? [reserve.army]
+        : [];
+  const order = match.initialOrder.filter((army) => !pending.includes(army));
   const offset = match.initiative === 'rotating' ? (round - 1) % order.length : 0;
-  return [...order.slice(offset), ...order.slice(0, offset), ...(pending ? [pending] : [])];
+  return [...order.slice(offset), ...order.slice(0, offset), ...pending];
 }
 export const fourArmyParticipants = (v: { match?: SmallBattle }): readonly FourArmyId[] => v.match?.participants ?? FOUR_ARMY_IDS;
 function exactHoldObjective(value: unknown, expected: FourArmyHoldObjective): boolean {
@@ -70,16 +80,17 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>,
     expected = ['version', 'sourceMapId', 'layoutVersion', 'participants', 'ending', ...(m.ending === 'short' ? ['roundLimit'] : [])];
-  if (m.version === 2 || m.version === 3) {
+  if (m.version === 2 || m.version === 3 || m.version === 4) {
+    const editable = m.version === 4;
     const authored = isAsymmetricSource(m.sourceMapId);
     const objective = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).objective : undefined;
     const reserve = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).arrival : undefined;
-    if ((m.version === 3) !== !!reserve) return false;
+    if (editable ? !isAuthoredFourSource(m.sourceMapId) : (m.version === 3) !== !!reserve) return false;
     const names = [
       ...expected,
       ...(authored ? ['siteArmies'] : []),
       ...(objective ? ['objective'] : []),
-      ...(reserve ? ['arrival'] : []),
+      ...(editable ? ['reservations'] : reserve ? ['arrival'] : []),
       'initialOrder',
       'initiative',
       'teams',
@@ -91,11 +102,10 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       !names.every((k) => Object.hasOwn(m, k)) ||
       (objective !== undefined && !exactHoldObjective(m.objective, objective)) ||
       (isFixedFourArmySource(m.sourceMapId)
-        ? (m.layoutVersion !== (isAuthoredFourSource(m.sourceMapId) ? latestAuthoredFourLayout(m.sourceMapId) : m.sourceMapId === 'encirclement' ? 7 : 6) &&
-            !(m.sourceMapId === 'delayed-power' && m.layoutVersion === 10)) ||
+        ? (isAuthoredFourSource(m.sourceMapId) ? !validAuthoredFourLayout(m.sourceMapId, m.layoutVersion) : m.layoutVersion !== (m.sourceMapId === 'encirclement' ? 7 : 6)) ||
           !Array.isArray(ids) ||
-          ids.length !== 4 ||
-          m.initiative !== 'rotating' ||
+          (!editable && ids.length !== 4) ||
+          m.initiative !== (ids.length === 2 ? 'fixed' : 'rotating') ||
           m.sharedVision !== (isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).teams !== undefined : m.sourceMapId === 'encirclement')
         : authored
           ? m.layoutVersion !== 5 && !(m.layoutVersion === 4 && (m.sourceMapId === 'canyon' || m.sourceMapId === 'marsh'))
@@ -121,20 +131,24 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
     const teams = m.teams as Record<string, unknown>;
     if (
       authored &&
-      (ids.length < 3 ||
+      ((!editable && ids.length < 3) ||
         !Array.isArray(m.siteArmies) ||
-        m.siteArmies.length !== ids.length ||
-        new Set(m.siteArmies).size !== ids.length ||
-        !m.siteArmies.every((a) => ids.includes(a)) ||
-        (reserve !== undefined &&
+        m.siteArmies.length !== (editable ? 4 : ids.length) ||
+        new Set(m.siteArmies).size !== m.siteArmies.length ||
+        !m.siteArmies.every((a) => (editable ? FOUR_ARMY_IDS.includes(a) : ids.includes(a))) ||
+        (!editable &&
+          reserve !== undefined &&
           !isCanonicalArrival(m.arrival, authoredArrival(m.sourceMapId, m.siteArmies, typeof m.layoutVersion === 'number' ? m.layoutVersion : undefined))) ||
         (m.sourceMapId === 'tundra' && (ids.length !== 3 || m.ending !== 'short')) ||
-        !m.siteArmies.every((army, _, sites) => teams[army] === siteTeam(m.sourceMapId as AsymmetricSource, sites, army)))
+        !m.siteArmies.every((army, _, sites) => !ids.includes(army) || teams[army] === siteTeam(m.sourceMapId as AsymmetricSource, sites, army)))
     )
       return false;
     if (!ids.every((a) => Object.hasOwn(teams, a) && FOUR_ARMY_IDS.includes(teams[a] as FourArmyId)) || new Set(Object.values(teams)).size < 2) return false;
     if (new Set(Object.values(teams)).size < ids.length && !m.sharedVision) return false;
-    return m.ending === 'unlimited' || (m.ending === 'short' && m.roundLimit === (m.sourceMapId === 'tundra' ? 15 : ids.length === 3 ? 21 : 20));
+    return (
+      (m.ending === 'unlimited' || (m.ending === 'short' && m.roundLimit === (m.sourceMapId === 'tundra' ? 15 : ids.length === 3 ? 21 : 20))) &&
+      (!editable || validFourArmyReservations(m as unknown as ExpandedBattle))
+    );
   }
   return (
     Object.keys(m).length === expected.length &&

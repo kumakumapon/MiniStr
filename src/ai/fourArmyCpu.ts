@@ -42,7 +42,7 @@ export const isFourArmyCpuSettings = (v: unknown): v is FourArmyCpuSettings => r
 /** Validate on the known board only. The authoritative four-army engine validates again on commit. */
 export function isObservedFourArmyCommand(o: FourArmyObservation, command: unknown): command is FourArmyCommand {
   if (o.outcome.type !== 'ongoing' || o.round.phase !== 'active' || o.round.order[o.round.index] !== o.viewer || !o.alive.includes(o.viewer)) return false;
-  if (!isFourArmyCommand(command) || command.actor !== o.viewer || command.type === 'resume') return false;
+  if (!isFourArmyCommand(command) || command.actor !== o.viewer || command.type === 'resume' || command.type === 'cancelReservation' || command.type === 'surrender') return false;
   if (!o.rules && ['fortify', 'recon', 'ambush', 'logistics', 'repairReserve'].includes(command.type)) return false;
   if (command.type === 'endTurn') return true;
   if ('unitId' in command && !o.units.some((u) => u.id === command.unitId && u.owner === o.viewer)) return false;
@@ -67,7 +67,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const catalogStrategy = cpuVersion === 'four-army-cpu-v8',
+  const coastalCampaign = cpuVersion === 'four-army-cpu-v9';
+  const catalogStrategy = cpuVersion === 'four-army-cpu-v8' || coastalCampaign,
     improved = cpuVersion === 'four-army-cpu-v7' || catalogStrategy,
     modernSix = cpuVersion === 'four-army-cpu-v6' || improved;
   const late = (cpuVersion === 'four-army-cpu-v5' || modernSix) && o.match?.ending === 'short' && o.round.round >= 16;
@@ -103,8 +104,12 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const shortMatch = improved && isExpandedBattle(o.match) && o.match.ending === 'short' ? o.match : undefined;
   const source = catalogStrategy && isExpandedBattle(o.match) ? o.match.sourceMapId : undefined;
   const coastal = source === 'ocean-alliance' || source === 'four-homelands';
+  const continental = source === 'ocean-alliance' && isExpandedBattle(o.match) && o.match.siteArmies!.indexOf(actor) >= 2;
+  const coastalOffensive = coastal && coastalCampaign && o.round.round >= (source === 'ocean-alliance' ? (continental ? 3 : 10) : 6);
+  const capitalPush = source !== 'four-homelands' || o.round.round >= 11;
   const canal = source === 'canal-crossroads';
   const lateArrival = source === 'delayed-power';
+  const homePressure = coastalCampaign && continental && enemies.some((e) => manhattanDistance(e.position!, o.capitals[actor]) <= 5);
   const encirclement = shortMatch?.sourceMapId === 'encirclement';
   const centralPower = shortMatch?.sourceMapId === 'crown' && shortMatch.layoutVersion === 6;
   const passMatch =
@@ -133,7 +138,17 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     ),
   );
   const reserve = lateArrival ? fourArmyArrival(o.match)?.army : undefined;
-  const activeReserve = reserve && opponents.includes(reserve) && o.arrivedAt !== undefined && o.round.round < o.arrivedAt + 6 ? reserve : undefined;
+  const mobilization = o.mobilization;
+  const recentArrival =
+    lateArrival && mobilization
+      ? [...opponents]
+          .filter((army) => {
+            const round = mobilization.arrived[army];
+            return round !== undefined && o.round.round < round + 6;
+          })
+          .sort((a, b) => mobilization.arrived[b]! - mobilization.arrived[a]!)[0]
+      : undefined;
+  const activeReserve = recentArrival ?? (reserve && opponents.includes(reserve) && o.arrivedAt !== undefined && o.round.round < o.arrivedAt + 6 ? reserve : undefined);
   const assaultTarget =
     lateArrival && o.round.round >= 7 ? (activeReserve ?? [...opponents].sort((a, b) => ownership(b) - ownership(a) || order.compare(o.capitals[a], o.capitals[b]))[0]) : undefined;
   const hostileHomes = o.alive
@@ -142,6 +157,27 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         !alliedArmies(o.match, a, actor) && (!focus || a === focus) && (!assaultTarget || a === assaultTarget) && o.board.terrain[o.capitals[a].y]![o.capitals[a].x]!.owner === a,
     )
     .map((a) => o.capitals[a]);
+  const coastalHomes = coastalOffensive ? opponents.map((a) => o.capitals[a]) : [];
+  const seaLift = (u: Unit) => u.kind === 'landingShip' || u.kind === 'transportHelicopter';
+  const neighbours = (p: Position): Position[] => [
+    { x: p.x - 1, y: p.y },
+    { x: p.x + 1, y: p.y },
+    { x: p.x, y: p.y - 1 },
+    { x: p.x, y: p.y + 1 },
+  ];
+  const hasSeaAccess = (p: Position) => neighbours(p).some((next) => terrainAt(view.board, next)?.kind === 'sea');
+  const capitalRoutes = new Map<Unit['kind'], ReadonlyMap<string, number>>();
+  const reachesCapital = (u: Unit) => {
+    if (!coastalHomes.length || !u.position) return false;
+    let route = capitalRoutes.get(u.kind);
+    if (!route) {
+      route = crossingDistances(view, u.kind, coastalHomes);
+      capitalRoutes.set(u.kind, route);
+    }
+    return route.has(positionKey(u.position));
+  };
+  const stranded = coastalOffensive ? own.filter((u) => u.position && unitStats[u.kind].capturePower > 0 && !reachesCapital(u)) : [];
+  const landingPorts = coastalOffensive ? properties.filter((p) => terrainAt(view.board, p)?.kind === 'port' && hasSeaAccess(p)) : [];
   // The normal round-40 switch lies beyond these short matches' deadlines.
   const passAssault = encirclement ? o.round.round >= 5 : passMatch && o.round.round >= (centralPower ? 2 : threeWay ? 9 : 6);
   const hold = improved ? fourArmyObjective(o.match)?.position : undefined;
@@ -152,7 +188,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const mainland = coastal ? crossingDistances(view, 'infantry', [{ x: 8, y: 6 }]) : undefined;
   const mainlandProperties = coastal ? properties.filter((p) => mainland?.has(positionKey(p))) : [];
   const coastalOrders = coastal && mainland && !mainland.has(positionKey(o.capitals[actor]));
-  const landingGoals = coastalOrders && mainlandProperties.length ? mainlandProperties : goals;
+  const landingGoals = coastalHomes.length ? coastalHomes : coastalOrders && mainlandProperties.length ? mainlandProperties : goals;
   const danger = (u: Unit, p: Position): number => {
     const moved = { ...u, position: p };
     return enemies.reduce((sum, e) => {
@@ -174,6 +210,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (shot.value.damageToDefender * unitStats[target.kind].cost) / 100 -
         ((shot.value.damageToAttacker * unitStats[u.kind].cost) / 100) * cautious +
         (shot.value.outgoing.min >= target.hp ? 500 : 0) +
+        (homePressure ? Math.max(0, 6 - manhattanDistance(target.position!, o.capitals[actor])) * 125 : 0) +
         (hold && canal && target.position && manhattanDistance(target.position, hold) <= 1 && unitStats[target.kind].capturePower > 0 ? 300 : 0);
       add({ actor, type: 'attack', unitId: u.id, targetId: target.id, weaponSlot: shot.value.attackWeapon }, score);
     }
@@ -199,12 +236,14 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     if (u.hasMoved && (!improved || !own.some((c) => c.embarkedIn === u.id))) continue;
     const cargo = own.find((c) => c.embarkedIn === u.id);
     const footDistance = cargo ? crossingDistances(view, cargo.kind, landingGoals) : undefined;
+    const ferryRoutes = coastalOffensive && cargo && seaLift(u) ? crossingDistances(view, u.kind, [u.position]) : undefined;
     const shore =
       cargo && !isGroundUnit(u.kind)
         ? o.board.terrain.flatMap((row, y) =>
             row.flatMap((_tile, x) => {
               const p = { x, y };
               if (!Number.isFinite(unitMovementCost(view, p, u.kind))) return [];
+              if (ferryRoutes && !ferryRoutes.has(positionKey(p))) return [];
               const d = Math.min(
                 ...[
                   { x: x - 1, y },
@@ -218,13 +257,36 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           )
         : [];
     const bestDrop = Math.min(...shore.map((s) => s.d));
+    const captureUnit = unitStats[u.kind].capturePower > 0;
+    const routeToCapital = !cargo && reachesCapital(u);
+    const canAdvanceOnCapital = routeToCapital && capitalPush;
+    const pickup =
+      coastalOffensive && !cargo && seaLift(u)
+        ? stranded.flatMap((soldier) => neighbours(soldier.position!).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind))))
+        : [];
+    const embarkTargets =
+      coastalOffensive && captureUnit && !routeToCapital
+        ? own.flatMap((carrier) =>
+            seaLift(carrier) && carrier.position && !own.some((unit) => unit.embarkedIn === carrier.id)
+              ? neighbours(carrier.position).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind)))
+              : [],
+          )
+        : [];
     const rawTargets = shore.length
       ? shore.filter((s) => s.d <= bestDrop + 1).map((s) => s.p)
-      : unitStats[u.kind].capturePower > 0
-        ? improved
-          ? combatGoals
-          : goals
-        : [...enemies.flatMap((e) => (e.position ? [e.position] : [])), ...combatGoals];
+      : pickup.length
+        ? pickup
+        : embarkTargets.length
+          ? embarkTargets
+          : captureUnit
+            ? canAdvanceOnCapital
+              ? coastalHomes
+              : !routeToCapital && landingPorts.length
+                ? landingPorts
+                : improved
+                  ? combatGoals
+                  : goals
+            : [...enemies.flatMap((e) => (e.position ? [e.position] : [])), ...(canAdvanceOnCapital ? coastalHomes : combatGoals)];
     const targets = improved && !cargo && unitStats[u.kind].capturePower === 0 ? fourArmySupportTargets(view, u, rawTargets, own) : rawTargets;
     const service =
       cpuVersion === 'four-army-cpu-v3' || cpuVersion === 'four-army-cpu-v4' || cpuVersion === 'four-army-cpu-v5' || modernSix
@@ -239,14 +301,16 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         ? crossingDistances(
             view,
             u.kind,
-            (improved ? targets : properties).filter((p) => canServiceUnitAt(terrainAt(view.board, p)!.kind, u.kind)),
+            (improved && !canAdvanceOnCapital ? targets : properties).filter((p) => canServiceUnitAt(terrainAt(view.board, p)!.kind, u.kind)),
           )
         : undefined;
     const canRefuelAhead = (captureRoute?.get(positionKey(u.position)) ?? Infinity) <= fuel;
     const returning =
       Number.isFinite(homeDistance) &&
       homeDistance > 0 &&
-      ((!canRefuelAhead && fuel <= homeDistance + unitStats[u.kind].movement * 2) || (improved && needsFourArmyRecovery(view, u)));
+      ((!canRefuelAhead && fuel <= homeDistance + unitStats[u.kind].movement * 2) ||
+        (improved && needsFourArmyRecovery(view, u)) ||
+        (homePressure && homeDistance <= 6 && u.hp < 60));
     const distance = returning ? homeDistances! : crossingDistances(view, u.kind, targets);
     const currentDistance = distance.get(positionKey(u.position)) ?? Infinity;
     const destinations = reachablePositionsForPlayer(view, u.id, 'red')
@@ -261,9 +325,15 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         unitStats[u.kind].capturePower > 0 &&
         isPropertyTerrainKind(terrainAt(view.board, p)!.kind) &&
         terrainAt(view.board, p)!.owner !== 'red' &&
-        (!improved || ((threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
+        (!improved || (!canAdvanceOnCapital && (threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
       )
         score += late ? 500 : 240;
+      if (canAdvanceOnCapital && !returning && captureUnit && Number.isFinite(d)) {
+        score += 42 * (currentDistance - d);
+        if (d === 0) score += 1450;
+      }
+      if (pickup.length && !returning && Number.isFinite(d)) score += currentDistance > d ? 260 : -100;
+      if (ferryRoutes && !returning && Number.isFinite(d) && d < currentDistance) score += 240;
       if ((centralPower || encirclement) && passAssault && unitStats[u.kind].capturePower > 0 && !returning && Number.isFinite(currentDistance) && d < currentDistance)
         score += (encirclement ? 110 : 220) * (currentDistance - d);
       if (assaultTarget && !returning && Number.isFinite(currentDistance) && d < currentDistance) score += 60 * (currentDistance - d);
@@ -275,6 +345,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (retreating && isServiceTile(serviceView, p, u.kind, 'red')) score += 500;
       if (returning && Number.isFinite(d)) score += 550;
       score -= threats * cautious * (retreating ? 2 : 1);
+      if (homePressure) score -= threats;
       if (repairing && !retreating) score -= 300;
       if (options.difficulty !== 'easy') {
         const moved = { ...u, position: p, hasMoved: true };
@@ -305,7 +376,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           add({ actor, type: 'disembark', transportId: u.id, destination: p }, 400 - d * 10 - danger(cargo, p) * (coastalOrders ? 3 : 1));
       }
     }
-    if (!u.hasMoved && isEmbarkableUnit(u.kind) && currentDistance > 6) {
+    if (!u.hasMoved && isEmbarkableUnit(u.kind) && (currentDistance > 6 || embarkTargets.length > 0)) {
       for (const carrier of ready)
         if (
           carrier.position &&
@@ -314,7 +385,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           !own.some((c) => c.embarkedIn === carrier.id) &&
           manhattanDistance(carrier.position, u.position) === 1
         )
-          add({ actor, type: 'embark', unitId: u.id, transportId: carrier.id }, 220);
+          add({ actor, type: 'embark', unitId: u.id, transportId: carrier.id }, embarkTargets.length ? 460 : 220);
     }
   }
   const scale = options.difficulty === 'easy' ? 0.45 : options.difficulty === 'normal' ? 0.7 : 1;
@@ -322,7 +393,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const limit = Math.max(4, Math.floor(rosterLimit * scale));
   const healthyCapturers = improved ? healthyFourArmyCapturers(own) : own.filter((u) => unitStats[u.kind].capturePower > 0).length;
   const captureReinforcement = improved && healthyCapturers < 2 && own.length < rosterLimit;
-  if ((own.length < limit || captureReinforcement) && o.units.length < 128)
+  const ferryNeeded = coastalOffensive && own.length < rosterLimit && !own.some(seaLift) && stranded.length > 0;
+  if ((own.length < limit || captureReinforcement || ferryNeeded) && o.units.length < 128)
     for (let y = 0; y < o.board.height; y++)
       for (let x = 0; x < o.board.width; x++) {
         const tile = o.board.terrain[y]![x]!;
@@ -332,10 +404,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         for (const kind of kinds) {
           const stats = unitStats[kind];
           if (stats.cost > o.player.gold) continue;
-          if (own.length >= limit && unitStats[kind].capturePower === 0) continue;
+          if (coastalOffensive && kind === 'landingShip' && !hasSeaAccess({ x, y })) continue;
+          const ferry = ferryNeeded && (kind === 'landingShip' || kind === 'transportHelicopter');
+          if (own.length >= limit && !(captureReinforcement && unitStats[kind].capturePower > 0) && !ferry) continue;
           const capturers = healthyCapturers;
           let score = 80 + (kind === 'infantry' ? (capturers < 2 ? 180 : 10) : kind === 'tank' || kind === 'fighter' || kind === 'destroyer' ? 100 : 0) - stats.cost / 1000;
           if (improved) score += fourArmyCounterProduction(kind, own, enemies);
+          if (ferry) score += 240;
           if (kind === 'apc' && !own.some((u) => u.kind === 'apc') && own.some((u) => isGroundUnit(u.kind) && (u.fuel ?? unitStats[u.kind].fuel) < 10)) score += 200;
           if (kind === 'antiAir' && enemies.some((e) => e.kind === 'fighter' || e.kind === 'bomber' || e.kind === 'helicopter')) score += late ? 500 : 240;
           // Unobserved production can be rejected by a hidden occupant. Finish known unit actions first;

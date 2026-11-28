@@ -53,7 +53,7 @@ for (const { width, locale } of [
     await page.locator('[data-save-slot="0"]').click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).not.toBeNull();
     const before = await saved(page);
-    expect(before.cpuVersion).toBe('four-army-cpu-v8');
+    expect(before.cpuVersion).toBe('four-army-cpu-v9');
     expect(before.archive.payload.map.match?.layoutVersion).toBe(3);
     expect(before.archive.payload.map.board.terrain[4]![8]!.kind).toBe('factory');
     expect(before.archive.payload.commands.map((c) => c.type)).toEqual(['move', 'capture']);
@@ -115,7 +115,7 @@ test('old v6 three-army save keeps its layout and only changes CPU when explicit
   await expect(page.locator('#four-upgrade-cpu')).toHaveCount(0);
   await tools(page);
   await page.locator('[data-save-slot="0"]').click();
-  await expect.poll(async () => (await saved(page)).cpuVersion).toBe('four-army-cpu-v8');
+  await expect.poll(async () => (await saved(page)).cpuVersion).toBe('four-army-cpu-v9');
   const next = await saved(page);
   expect(next.archive.payload).toEqual(old.archive.payload);
   expect(next.archive.payload.map.match?.layoutVersion).toBe(2);

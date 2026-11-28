@@ -85,9 +85,12 @@ export class FourArmyCpuSession {
   }
   /** Human commands share the authoritative history; private failures never try another command. */
   submit(command: FourArmyCommand): boolean {
-    if (this.stopped || this.controllers[command.actor] !== 'human' || this.current.paused || this.current.outcome.type !== 'ongoing') return false;
-    const observed = observeFourArmy(this.current, command.actor);
-    if (!observed.ok || !isObservedFourArmyCommand(observed.value, command)) return false;
+    if (this.stopped || this.controllers[command.actor] !== 'human' || this.current.outcome.type !== 'ongoing') return false;
+    if (command.type !== 'cancelReservation' && command.type !== 'surrender') {
+      if (this.current.paused) return false;
+      const observed = observeFourArmy(this.current, command.actor);
+      if (!observed.ok || !isObservedFourArmyCommand(observed.value, command)) return false;
+    }
     this.pause();
     const before = this.current;
     const next = applyFourArmyCommandWithCombat(this.current, command);

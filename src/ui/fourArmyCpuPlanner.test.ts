@@ -6,6 +6,8 @@ import { defaultFourArmyCpuSettings } from '../ai/fourArmyCpu';
 import { fourCpuMap } from '../ai/fourArmyCpu.fixture';
 import { createFourArmyState, applyFourArmyCommand, type FourArmyState, type FourArmyCommand } from '../game/fourArmyEngine';
 import { serializeFourArmyArchive, parseFourArmyArchive } from '../game/fourArmyArchive';
+import { createExpandedBattleMap } from '../game/expandedBattleMap';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
 
 const initial = () => {
   const r = createFourArmyState(fourCpuMap());
@@ -183,6 +185,27 @@ it('cancels old work on same-turn match replacement and on settings changes', as
   respond(w);
   await p;
   session.stop();
+});
+
+it('cancels CPU work before committing a waiting human army’s reservation cancellation', async () => {
+  const map = createExpandedBattleMap({ sourceMapId: 'delayed-power', reservations: [{ army: 'army4', round: 8 }] });
+  if (!map.ok) throw Error(map.error);
+  const state = createFourArmyState(map.value);
+  if (!state.ok) throw Error(state.error);
+  const w = fakeWorker();
+  const session = new FourArmyCpuSession(state.value, () => w as unknown as Worker, defaultFourArmyCpuSettings(), FOUR_ARMY_LATEST_CPU_VERSION, 'army4');
+  session.resume();
+  const pending = session.step();
+  const stale = w.onmessage!;
+  const request = w.postMessage.mock.calls[0]![0] as FourArmyCpuRequest;
+  expect(session.submit({ type: 'surrender', actor: 'army1' })).toBe(false);
+  const cancel = { type: 'cancelReservation', actor: 'army4' } as const;
+  expect(session.submit(cancel)).toBe(true);
+  stale.call(w as unknown as Worker, { data: handleFourArmyCpuRequest(request) } as MessageEvent);
+  expect(await pending).toBeUndefined();
+  expect(w.terminate).toHaveBeenCalledOnce();
+  expect(session.commands).toEqual([cancel]);
+  expect(session.state.mobilization?.cancelled).toEqual(['army4']);
 });
 it('keeps only the latest concurrent step and pauses on transport errors', async () => {
   const w = fakeWorker(),

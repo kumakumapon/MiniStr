@@ -29,7 +29,12 @@ export function savedFourArmyControllers(save: FourArmySpectatorSave): FourArmyC
 }
 export function canReplayFourArmySave(saved: FourArmySpectatorSave): boolean {
   if (saved.archive.payload.state.outcome.type !== 'ongoing') return true;
-  if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7) && saved.controlHistory.events.length > 0) return false;
+  if (
+    saved.format === 'ministr-four-army-configurable' &&
+    (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8) &&
+    saved.controlHistory.events.length > 0
+  )
+    return false;
   const humans = fourArmyHumanArmies(savedFourArmyControllers(saved));
   return humans.length <= 1 || !humans.some((army) => saved.archive.payload.state.alive.includes(army));
 }

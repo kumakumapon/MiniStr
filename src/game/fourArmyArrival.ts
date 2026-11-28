@@ -1,6 +1,7 @@
 import { authoredBattlefield, isAuthoredFourSource } from './asymmetricFourSites';
 import type { FourArmyMap, FourArmyObservation, FourArmyState, FourArmyUnit } from './fourArmyEngine';
 import type { FourArmyId } from './fourArmyFoundation';
+import { fourArmyUnentered } from './fourArmyMobilization';
 import { inFourArmyStartZone, type FourArmyStartZone } from './fourArmySetup';
 import type { SmallBattle } from './smallBattle';
 import type { Position, UnitKind } from './types';
@@ -49,15 +50,17 @@ export function isCanonicalArrival(actual: unknown, expected: unknown): boolean 
 }
 
 export function withoutReserve(map: FourArmyMap): FourArmyMap {
-  const reserve = fourArmyArrival(map.match);
-  if (!reserve) return map;
+  const waiting = fourArmyUnentered(map);
+  if (!waiting.length) return map;
+  const players = { ...map.players };
+  for (const army of waiting) players[army] = { gold: 0, income: 0 };
   return {
     ...map,
-    units: map.units.filter((unit) => unit.owner !== reserve.army),
-    players: { ...map.players, [reserve.army]: { gold: 0, income: 0 } },
+    units: map.units.filter((unit) => !waiting.includes(unit.owner)),
+    players,
     board: {
       ...map.board,
-      terrain: map.board.terrain.map((row) => row.map((tile) => (tile.owner === reserve.army ? { kind: tile.kind, capturePoints: 20 } : tile))),
+      terrain: map.board.terrain.map((row) => row.map((tile) => (tile.owner && waiting.includes(tile.owner) ? { kind: tile.kind, capturePoints: 20 } : tile))),
     },
   };
 }
