@@ -76,7 +76,7 @@ import {
   type FourArmySpectatorSave,
   type FourArmyView,
 } from '../game/fourArmySpectatorSave';
-import { exportBackup } from '../game/backup';
+import { exportBackup } from '../game/backupExport';
 import type { StorageLike } from '../game/session';
 import type { Position, GameState } from '../game/types';
 import { FourArmyCpuSession } from './fourArmyCpuSession';
@@ -100,20 +100,14 @@ import {
   type FourArmyExperience,
   type FourArmyObservedEvent,
 } from '../game/fourArmyExperience';
-import { FOUR_ARMY_AUTO_SAVE_KEY } from '../game/fourArmySpectatorSave';
+import { FOUR_ARMY_AUTO_SAVE_KEY, canReplayFourArmySave } from '../game/fourArmySaveMetadata';
+export { canReplayFourArmySave } from '../game/fourArmySaveMetadata';
 import { FourArmyUndoHistory, canUndoFourArmyCommand } from './fourArmyUndo';
 import { FourArmyAutosave } from './fourArmyAutosave';
 import { fourArmyEventText, fourArmyEventSound, renderFourArmyHistory, renderFourArmyResult } from './fourArmyExperienceView';
 import type { SoundEvent } from './presentationEffects';
 
 const text = (ja: string, en: string) => (getLocale() === 'en' ? en : ja);
-export function canReplayFourArmySave(saved: FourArmySpectatorSave): boolean {
-  if (saved.archive.payload.state.outcome.type !== 'ongoing') return true;
-  if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7) && saved.controlHistory.events.length > 0) return false;
-  const humans = fourArmyHumanArmies(savedFourArmyControllers(saved));
-  return humans.length <= 1 || !humans.some((army) => saved.archive.payload.state.alive.includes(army));
-}
-
 const armyName = (a: FourArmyId) => text(`第${a.slice(-1)}軍`, `Army ${a.slice(-1)}`);
 const options = (values: readonly string[], current: string, names: readonly string[]) =>
   values.map((v, i) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escapeHtml(names[i]!)}</option>`).join('');
@@ -129,7 +123,7 @@ interface Dependencies {
   onClose: (classicMap?: string) => void;
   onTitle?: () => void;
   exportDiagnostics?: () => void;
-  onLocale: (locale: 'ja' | 'en') => void;
+  onLocale: (locale: 'ja' | 'en') => void | string | Promise<void | string>;
   onGesture: () => void;
   onMusic?: (settings: MusicSettings) => void;
   titlePresentation?: () => { speed: CommandSpeed; zoomIndex: number; automatic: boolean };
@@ -833,20 +827,15 @@ export class FourArmyScreen {
   }
   private snapshot(): FourArmySpectatorSave {
     if (!this.session || !this.map) throw Error('No four-army match');
+    const recordsControlHistory =
+      this.session.state.engineVersion === 6 ||
+      ['four-army-cpu-v6', 'four-army-cpu-v7', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
+      this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
       controllers: structuredClone(this.controllers),
-      schemaVersion:
-        this.session.state.engineVersion === 6
-          ? 7
-          : ['four-army-cpu-v6', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0
-            ? 6
-            : this.map.match
-              ? 5
-              : 4,
-      ...(this.session.state.engineVersion === 6 || ['four-army-cpu-v6', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0
-        ? { controlHistory: structuredClone(this.controlHistory) }
-        : {}),
+      schemaVersion: this.session.state.engineVersion === 6 ? 7 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
+      ...(recordsControlHistory ? { controlHistory: structuredClone(this.controlHistory) } : {}),
       experience: fourArmyExperienceManifest(this.experience),
       cpuVersion: this.cpuVersion,
       name: this.name.trim() || text('四方の前線', 'Four Fronts'),
@@ -1695,7 +1684,9 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-locale' && (input.value === 'ja' || input.value === 'en')) {
       this.pause(undefined, false);
-      this.deps.onLocale(input.value);
+      const error = await this.deps.onLocale(input.value);
+      if (!this.active) return;
+      if (error) this.notice = error;
       this.shell();
       return;
     }

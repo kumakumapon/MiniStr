@@ -64,6 +64,7 @@ export function renderBriefingOverlay(options: {
   visible: boolean;
   mapName: string;
   briefing: string;
+  notice?: string;
   victoryConditions: readonly string[];
   defeatConditions: readonly string[];
   startingGold: number;
@@ -130,7 +131,7 @@ export function renderBriefingOverlay(options: {
     variants: options.variants,
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
-    overview: `<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p><div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span></div>${preparation}${modeChoice}${humanChoice}${difficultyChoice}${options.dailyNote ?? ''}`,
+    overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p><div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span></div>${preparation}${modeChoice}${humanChoice}${difficultyChoice}${options.dailyNote ?? ''}`,
     settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${airliftHint}${namedHint}${tacticalHint}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
   });

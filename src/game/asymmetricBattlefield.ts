@@ -290,8 +290,8 @@ export function siteTeam(source: ExpandedBattle['sourceMapId'], sites: readonly 
   return (source === 'tundra' || source === 'encirclement') && army !== sites[0] ? sites[1]! : army;
 }
 
-export function startingSiteResources(source: AsymmetricSource, site: number): SiteResources {
-  if (isAuthoredFourSource(source)) return authoredBattlefield(source).sites[site]!;
+export function startingSiteResources(source: AsymmetricSource, site: number, layoutVersion?: number): SiteResources {
+  if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).sites[site]!;
   if (site !== 0) return standardSite;
   return source === 'encirclement' ? hegemonSite : source === 'crown' ? centralSite : standardSite;
 }
@@ -365,7 +365,7 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
     }),
   );
   siteArmies.forEach((army, site) => {
-    for (const [kind, side, front] of startingSiteResources(source, site).facilities) {
+    for (const [kind, side, front] of startingSiteResources(source, site, layoutVersion).facilities) {
       const p = isAuthoredFourSource(source) ? { x: side, y: front } : sitePosition(homes[army], site, side, front);
       terrain[p.y]![p.x] = { kind, owner: army, capturePoints: 20 };
     }
@@ -380,7 +380,7 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
   const players = {} as FourArmyMap['players'];
   const startZones = {} as NonNullable<FourArmyMap['setup']>['startZones'];
   siteArmies.forEach((army, site) => {
-    const resources = startingSiteResources(source, site);
+    const resources = startingSiteResources(source, site, match.layoutVersion);
     const local = (side: number, front: number) => (isAuthoredFourSource(source) ? { x: side, y: front } : sitePosition(homes[army], site, side, front));
     const first = local(-1, -1),
       last = local(1, 2);

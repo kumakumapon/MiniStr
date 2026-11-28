@@ -1,4 +1,4 @@
-import { groundUnit, tacticalFeatures, tacticalEnabled, weatherAt, isDeployedUnit, type GameState, type PlayerId } from '../game';
+import { groundUnit, tacticalFeatures, tacticalEnabled, weatherAt, isDeployedUnit, type GameState, type PlayerId } from '../game/classic';
 import { prepareAmbush, toggleDive } from '../game/tacticalActions';
 import { weaponsForUnit } from '../game/weapons';
 import { getLocale } from './locale';

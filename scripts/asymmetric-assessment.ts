@@ -5,6 +5,7 @@ import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
 import { createFourArmyState, applyFourArmyCommand, observeFourArmy, type FourArmyCommand } from '../src/game/fourArmyEngine';
 import type { GameResult, Position } from '../src/game/types';
 import { defaultFourArmyCpuSettings, chooseFourArmyCpuCommand } from '../src/ai/fourArmyCpu';
+import { isFourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
 import { crossingDistances } from '../src/ai/crossing';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { positionKey } from '../src/game/terrain';
@@ -15,10 +16,12 @@ const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
   return result.value;
 };
-const [stage = 'validation', part = '0', parts = '1', seedText, sourceList = 'canyon,marsh,skirmish', layout = 'current', armyCount] = process.argv.slice(2);
+const [stage = 'validation', part = '0', parts = '1', seedText, sourceList = 'canyon,marsh,skirmish', layout = 'current', armyCount, cpuVersion = 'four-army-cpu-v7'] =
+  process.argv.slice(2);
 if (!['training', 'validation', 'routes', 'endurance'].includes(stage) || !Number.isInteger(+part) || !Number.isInteger(+parts) || +part < 0 || +parts < 1 || +part >= +parts)
   throw Error('training|validation|routes|endurance shard shardCount');
 const seed = seedText === undefined ? (stage === 'training' ? 33501 : 33509) : Number(seedText);
+if (!isFourArmyCpuVersion(cpuVersion)) throw Error('invalid CPU version');
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw Error('invalid seed');
 const bearing = (from: Position, to: Position) => {
   const dx = from.x - to.x,
@@ -27,11 +30,17 @@ const bearing = (from: Position, to: Position) => {
 };
 const sources = ['canyon', 'marsh', 'skirmish', 'strait', 'river', 'tundra', 'crown', 'encirclement', ...authoredFourSources] as const;
 if (armyCount !== undefined && !['3', '4'].includes(armyCount)) throw Error('army count must be 3 or 4');
-if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', '4'].includes(layout)) throw Error('invalid source or layout');
+if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', '4', '10'].includes(layout)) throw Error('invalid source or layout');
 let index = 0;
 for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
   for (const count of [3, 4]) {
-    if ((armyCount && count !== Number(armyCount)) || (source === 'tundra' && count !== 3) || (isFixedFourArmySource(source) && (count !== 4 || layout !== 'current'))) continue;
+    if (
+      (armyCount && count !== Number(armyCount)) ||
+      (source === 'tundra' && count !== 3) ||
+      (isFixedFourArmySource(source) && (count !== 4 || layout === '4')) ||
+      (layout === '10' && source !== 'delayed-power')
+    )
+      continue;
     const ids = FOUR_ARMY_IDS.slice(0, count),
       orders = fourArmyOrders(ids);
     for (const [i, order] of orders.entries())
@@ -55,7 +64,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
                 ? { layoutVersion: count === 3 ? 3 : 2 }
                 : source === 'strait'
                   ? { layoutVersion: 2 }
-                  : { siteArmies: sites, ...(layout === '4' ? { layoutVersion: 4 } : {}) }),
+                  : { siteArmies: sites, ...(layout === '4' ? { layoutVersion: 4 } : layout === '10' ? { layoutVersion: 10 } : {}) }),
             }),
           );
           const settings = defaultFourArmyCpuSettings();
@@ -77,6 +86,10 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           }
           const pressure = fourArmyRoster(ids, () => 0),
             firstFactory = fourArmyRoster<number | null>(ids, () => null);
+          const delivered = new Set<string>();
+          const landingCaptures = fourArmyRoster(ids, () => 0);
+          const firstObjectiveCapture = { army: null as FourArmyId | null, round: 0 };
+          const fallbackReasons: Record<string, number> = {};
           const landed = new Set<FourArmyId>(),
             crossed = new Set<FourArmyId>(),
             farBankCapture = new Set<FourArmyId>();
@@ -84,18 +97,35 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           let attacks = new Map<FourArmyId, { army: FourArmyId; direction: string }[]>();
           while (state.outcome.type === 'ongoing' && commands < 8192 && state.round.round <= 160) {
             const actor = state.round.order[state.round.index]!;
-            let command: FourArmyCommand = state.paused
-              ? { type: 'resume', actor }
-              : chooseFourArmyCpuCommand(value(observeFourArmy(state, actor)), settings[actor], 'four-army-cpu-v7')!;
+            let command: FourArmyCommand = state.paused ? { type: 'resume', actor } : chooseFourArmyCpuCommand(value(observeFourArmy(state, actor)), settings[actor], cpuVersion)!;
             let next = applyFourArmyCommand(state, command);
             if (!next.ok) {
+              const reason = command.type + ': ' + next.error;
+              fallbackReasons[reason] = (fallbackReasons[reason] ?? 0) + 1;
               const unit = 'unitId' in command ? command.unitId : 'transportId' in command ? command.transportId : undefined;
               command = unit ? { type: 'wait', actor, unitId: unit } : { type: 'endTurn', actor };
               next = applyFourArmyCommand(state, command);
               fallbacks++;
             }
             const after = value(next);
-            if (command.type === 'disembark') landed.add(actor);
+            if (command.type === 'disembark') {
+              landed.add(actor);
+              const transport = state.units.find((u) => u.id === command.transportId);
+              const cargo = state.units.find((u) => u.embarkedIn === command.transportId);
+              const fleets = source !== 'ocean-alliance' || sites.indexOf(actor) < 2;
+              if (cargo && transport && (transport.kind === 'landingShip' || transport.kind === 'transportHelicopter') && fleets) delivered.add(cargo.id);
+            }
+            if (command.type === 'capture') {
+              const unit = state.units.find((u) => u.id === command.unitId);
+              const p = unit?.position;
+              if (p && state.board.terrain[p.y]![p.x]!.owner !== actor && after.board.terrain[p.y]![p.x]!.owner === actor) {
+                if (delivered.has(command.unitId)) landingCaptures[actor]++;
+                if (!firstObjectiveCapture.army && map.match && 'objective' in map.match && map.match.objective?.position.x === p.x && map.match.objective.position.y === p.y) {
+                  firstObjectiveCapture.army = actor;
+                  firstObjectiveCapture.round = state.round.round;
+                }
+              }
+            }
             if (source === 'river' && command.type === 'move' && away(actor, command.destination)) crossed.add(actor);
             if (source === 'river' && command.type === 'capture') {
               const p = state.units.find((u) => 'unitId' in command && u.id === command.unitId)?.position;
@@ -132,11 +162,14 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               tactics,
               seed,
               layoutVersion: map.match!.layoutVersion,
+              cpuVersion,
               landed: [...landed],
+              landingCaptures,
+              fallbackReasons,
               crossed: [...crossed],
               farBankCapture: [...farBankCapture],
               ...(source === 'delayed-power' ? { arrivedAt: state.arrivedAt ?? null } : {}),
-              ...(source === 'canal-crossroads' ? { heldRounds: state.objectiveHold?.rounds ?? 0 } : {}),
+              ...(source === 'canal-crossroads' ? { heldRounds: state.objectiveHold?.rounds ?? 0, firstObjectiveCapture } : {}),
               eliminated: state.eliminations.length,
               round: state.decision?.round ?? state.round.round,
               commands,
@@ -147,6 +180,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               ending: state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'cutoff' : 'natural',
               pressure,
               firstFactory,
+              properties: fourArmyRoster(ids, (army) => state.board.terrain.flat().filter((t) => t.owner === army).length),
             }),
           );
         }

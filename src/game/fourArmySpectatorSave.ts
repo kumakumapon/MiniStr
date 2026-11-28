@@ -3,7 +3,9 @@ import { createExpandedBattleMap } from './expandedBattleMap';
 import { isFourArmyControlHistory, fourArmyControlVerifier, type FourArmyControlHistory } from './fourArmyControlHistory';
 import { createSmallBattleMap } from './smallBattleMap';
 import { fourArmyParticipants, isExpandedBattle, isSmallBattle } from './smallBattle';
-import { isFourArmyControllers, fourArmyControllers, fourArmyHumanArmies, type FourArmyControllers } from './fourArmyControl';
+import { isFourArmyControllers, fourArmyHumanArmies, type FourArmyControllers } from './fourArmyControl';
+import { FOUR_ARMY_FILE_BYTES } from './fourArmySaveMetadata';
+export { FOUR_ARMY_SAVE_KEYS, FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, isFourArmySaveKey, fourArmySlotName, savedFourArmyControllers } from './fourArmySaveMetadata';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyMap32 } from './fourArmyMap32';
 import { isFourArmyState } from './fourArmyEngine';
@@ -21,9 +23,6 @@ import {
   type FourArmyExperience,
 } from './fourArmyExperience';
 
-export const FOUR_ARMY_SAVE_KEYS = ['ministr.fourArmy.save.1', 'ministr.fourArmy.save.2'] as const;
-export const FOUR_ARMY_AUTO_SAVE_KEY = 'ministr.fourArmy.autosave';
-export const FOUR_ARMY_FILE_BYTES = 8_000_000;
 export const FOUR_ARMY_CHECKPOINT_INTERVAL = 2048;
 export const FOUR_ARMY_COMMAND_LIMIT = FOUR_ARMY_LONG_COMMANDS;
 export type FourArmyView = 'all' | FourArmyId;
@@ -52,7 +51,6 @@ export type FourArmySpectatorSave = FourArmySaveBase &
         controlHistory: FourArmyControlHistory;
       }
   );
-export const isFourArmySaveKey = (key: string): boolean => key === FOUR_ARMY_AUTO_SAVE_KEY || FOUR_ARMY_SAVE_KEYS.some((k) => k === key);
 export const isFourArmyView = (v: unknown): v is FourArmyView => v === 'all' || FOUR_ARMY_IDS.some((a) => a === v);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, expected: string[]) => Object.keys(v).length === expected.length && expected.every((k) => Object.hasOwn(v, k));
@@ -189,6 +187,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
             save.cpuVersion === 'four-army-cpu-v5' ||
             save.cpuVersion === 'four-army-cpu-v6' ||
             save.cpuVersion === 'four-army-cpu-v7' ||
+            save.cpuVersion === 'four-army-cpu-v8' ||
             (save.archive.schemaVersion !== 2 && !((save.schemaVersion === 3 || save.schemaVersion === 4) && save.archive.schemaVersion === 3))) ||
     canonical(map) !== canonical(expected.value)
   )
@@ -269,25 +268,6 @@ export function serializeFourArmySpectatorSave(value: FourArmySpectatorSave): Ga
   return verified.ok ? encoded : verified;
 }
 
-/** A label is not proof that a slot can be resumed. Corrupt originals stay untouched. */
-export function fourArmySlotName(text: string | null): string | undefined {
-  if (text === null) return;
-  const v = parseBoundedJson(text, FOUR_ARMY_FILE_BYTES, 1_000_000);
-  return v.ok &&
-    record(v.value) &&
-    (v.value.format === 'ministr-four-army-spectator' || v.value.format === 'ministr-four-army-match' || v.value.format === 'ministr-four-army-configurable') &&
-    typeof v.value.name === 'string' &&
-    v.value.name.length <= 40
-    ? v.value.name
-    : undefined;
-}
-
-/** Old records keep their original controller allocation; new files must carry all four. */
-export function savedFourArmyControllers(save: FourArmySpectatorSave): FourArmyControllers {
-  return save.format === 'ministr-four-army-configurable'
-    ? structuredClone(save.controllers)
-    : fourArmyControllers(save.format === 'ministr-four-army-match' ? [save.humanArmy] : []);
-}
 function allowedConfigurableView(controllers: FourArmyControllers, state: import('./fourArmyEngine').FourArmyState, view: FourArmyView): boolean {
   const participants = fourArmyParticipants(state);
   if (view !== 'all' && !participants.includes(view)) return false;

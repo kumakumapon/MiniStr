@@ -39,6 +39,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'ui',
+          setupFiles: ['tests/prepareEnglish.ts'],
           environment: 'jsdom',
           include: ['src/ui/**/*.test.ts'],
         },

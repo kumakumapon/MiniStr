@@ -1,4 +1,4 @@
-import { summarizeReplay, type GameState, type GameCommand, type ReplayDifficulty } from '../game';
+import { summarizeReplay, type GameState, type GameCommand, type ReplayDifficulty } from '../game/classic';
 
 /** A completed immutable state gets one summary per difficulty selection. */
 export class ResultCache {

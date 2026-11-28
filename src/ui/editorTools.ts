@@ -1,4 +1,4 @@
-import { availableScenarios, maps, operationScenarios, scenarioThemes, type ScenarioEditorState } from '../game';
+import { availableScenarios, maps, operationScenarios, scenarioThemes, type ScenarioEditorState } from '../game/classic';
 import type { EditorHistory, PaintMode } from '../game/editorTools';
 import { escapeHtml } from './strings';
 

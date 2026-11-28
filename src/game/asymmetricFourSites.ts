@@ -513,7 +513,41 @@ export const authoredFourSites = {
 export type AuthoredFourSource = keyof typeof authoredFourSites;
 export const authoredFourSources = Object.keys(authoredFourSites) as AuthoredFourSource[];
 export const isAuthoredFourSource = (source: unknown): source is AuthoredFourSource => typeof source === 'string' && Object.hasOwn(authoredFourSites, source);
-export const authoredBattlefield = (source: AuthoredFourSource): Battlefield => authoredFourSites[source];
+const originalDelayed = authoredFourSites['delayed-power'];
+const balancedDelayed: Battlefield = {
+  ...originalDelayed,
+  sites: [
+    {
+      ...originalDelayed.sites[0],
+      facilities: [...originalDelayed.sites[0].facilities, ['city', 6, 2]],
+      units: [...originalDelayed.sites[0].units, ['mech', 7, 2]],
+    },
+    {
+      ...originalDelayed.sites[1],
+      gold: 7500,
+      facilities: [...originalDelayed.sites[1].facilities, ['city', 3, 7]],
+      units: [...originalDelayed.sites[1].units.slice(0, 3), ['artillery', 4, 6], ['mech', 5, 6]],
+    },
+    originalDelayed.sites[2],
+    {
+      ...originalDelayed.sites[3],
+      gold: 8000,
+      units: [
+        ['infantry', 7, 12],
+        ['infantry', 11, 12],
+        ['tank', 8, 12],
+        ['engineer', 9, 12],
+        ['artillery', 10, 12],
+        ['recon', 12, 13],
+      ],
+    },
+  ],
+};
+
+/** Site resources are versioned because they are part of the replay origin. */
+export const authoredBattlefield = (source: AuthoredFourSource, layoutVersion?: number): Battlefield =>
+  source === 'delayed-power' && layoutVersion !== 10 ? balancedDelayed : authoredFourSites[source];
+export const latestAuthoredFourLayout = (source: AuthoredFourSource): 8 | 9 | 11 => (source === 'delayed-power' ? 11 : authoredBattlefield(source).objective ? 9 : 8);
 
 export function authoredSiteTeam(source: AuthoredFourSource, sites: readonly FourArmyId[], army: FourArmyId): FourArmyId {
   const index = sites.indexOf(army);

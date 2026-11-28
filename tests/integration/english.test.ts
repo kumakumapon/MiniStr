@@ -1,6 +1,6 @@
 import { openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error jsdom does not require an optional declaration package in production.
 import { JSDOM } from 'jsdom';
 import { maps, operationScenarios } from '../../src/game/maps';
@@ -11,7 +11,7 @@ const japanese = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 let dom: JSDOM;
 let dialogs: string[];
 
-function launch() {
+async function launch() {
   dialogs = [];
   dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url: 'http://localhost/', runScripts: 'outside-only', pretendToBeVisual: true });
   Object.assign(dom.window, { structuredClone, TextEncoder, TextDecoder });
@@ -26,6 +26,7 @@ function launch() {
   };
   dom.window.localStorage.setItem('ministr.locale', 'en');
   dom.window.eval(source);
+  await vi.waitFor(() => expect(dom.window.document.documentElement.lang).toBe('en'));
   return dom.window.document;
 }
 function click(selector: string) {
@@ -72,8 +73,8 @@ const briefingBatches = Array.from({ length: Math.ceil(builtInScenarios.length /
 describe('English distributed UI', () => {
   it.each(briefingBatches)(
     'keeps built-in briefings and deployment panels in English from $first',
-    ({ scenarios }) => {
-      const document = launch();
+    async ({ scenarios }) => {
+      const document = await launch();
       expectEnglish('title');
       for (const scenario of scenarios) {
         click(`.title-map-card[data-map-id="${scenario.id}"]`);
@@ -86,8 +87,8 @@ describe('English distributed UI', () => {
     45_000,
   );
 
-  it('covers practice, unit information, production, saves, campaign and the editor', () => {
-    const document = launch();
+  it('covers practice, unit information, production, saves, campaign and the editor', async () => {
+    const document = await launch();
     click('#title-training');
     click('#begin-operation');
     click('.tile[data-x="0"][data-y="1"]');
@@ -118,8 +119,8 @@ describe('English distributed UI', () => {
     for (const text of dialogs) expect(text).not.toMatch(japanese);
   });
 
-  it('keeps custom names, authored briefings and saved JSON unchanged across language changes', () => {
-    const document = launch();
+  it('keeps custom names, authored briefings and saved JSON unchanged across language changes', async () => {
+    const document = await launch();
     openTitlePanel(dom.window.document, 'settings');
     click('#title-tactical-preset'); // Preserve this original-layout regression fixture.
     openTitlePanel(dom.window.document, 'records');
@@ -144,11 +145,12 @@ describe('English distributed UI', () => {
     }
     openTitlePanel(dom.window.document, 'settings');
     change('.title-menu [data-locale]', 'ja');
-    expect(document.documentElement.lang).toBe('ja');
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('ja'));
     openTitlePanel(dom.window.document, 'home');
     expect(document.querySelector('#title-training')?.textContent).toBe('基本操作を練習');
     openTitlePanel(dom.window.document, 'settings');
     change('.title-menu [data-locale]', 'en');
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
     openTitlePanel(dom.window.document, 'home');
     expect(document.querySelector('#title-training')?.textContent).toBe('Practice the basics');
     expect(document.querySelector('.title-map-card[data-map-id="custom-language"] .title-map-name')?.textContent).toContain(data.name);
@@ -161,8 +163,8 @@ describe('English distributed UI', () => {
     expectEnglish('editor with authored map name');
   });
 
-  it('localizes generated standard and frontline map metadata after saving and reopening', () => {
-    const document = launch();
+  it('localizes generated standard and frontline map metadata after saving and reopening', async () => {
+    const document = await launch();
     for (const preset of ['standard', 'frontline']) {
       openTitlePanel(dom.window.document, 'records');
       change('#title-generator-size', '16');

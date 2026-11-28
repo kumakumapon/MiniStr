@@ -2,7 +2,7 @@ import { armyEmblem } from './fourArmyEmblems';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import { renderSpectatorSceneControls } from './spectatorSceneControls';
 import type { GameCommand, GameState, PlayerId, Position, TerrainKind, UnitKind } from '../game';
-import { adjacentToSupplyUnit, isDeployedUnit, isServiceTile, isSupplyUnit, weaponAmmo, weaponsForUnit, unitStats } from '../game';
+import { adjacentToSupplyUnit, isDeployedUnit, isServiceTile, isSupplyUnit, weaponAmmo, weaponsForUnit, unitStats } from '../game/classic';
 import { unitNames, terrainNames } from './labels';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';

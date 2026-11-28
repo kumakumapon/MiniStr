@@ -1,6 +1,6 @@
 import { escapeHtml } from './strings';
 import type { GameCommand, GameState, PlayerId, Position, UnitKind } from '../game';
-import { isDeployedUnit } from '../game';
+import { isDeployedUnit } from '../game/classic';
 import { unitTokens } from './labels';
 
 export type SoundEvent = 'move' | 'attack' | 'hit' | 'destroy' | 'capture' | 'produce' | 'turn';

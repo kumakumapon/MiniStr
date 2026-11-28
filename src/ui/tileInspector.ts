@@ -1,7 +1,7 @@
 import { detectedContact, tacticalEnabled } from '../game/tactics';
-import { SUPPLY_CAPACITY, supplyStock, usesFiniteSupplyRules } from '../game';
+import { SUPPLY_CAPACITY, supplyStock, usesFiniteSupplyRules } from '../game/classic';
 import { getLocale, translateGameText, translateText } from './locale';
-import { canServiceUnitAt, defaultProductionRule, defenseStars, experienceRank, isDeployedUnit, isGroundUnit, MAX_EXPERIENCE, remainingAmmo, weaponAmmo, weaponsForUnit, usesModernRules, isPropertyTerrainKind, hasBridge, unitMovementCost, productionKindsForRule, terrainAt, type ProductionRule, unitStats, type GameState, type PlayerId, type Position, type UnitKind } from '../game';
+import { canServiceUnitAt, defaultProductionRule, defenseStars, experienceRank, isDeployedUnit, isGroundUnit, MAX_EXPERIENCE, remainingAmmo, weaponAmmo, weaponsForUnit, usesModernRules, isPropertyTerrainKind, hasBridge, unitMovementCost, productionKindsForRule, terrainAt, type ProductionRule, unitStats, type GameState, type PlayerId, type Position, type UnitKind } from '../game/classic';
 import { capturePointsLabel, observedCapturePoints } from './fogDisplay';
 import { ownerLabel, rankNames, rankStars, sideLabel, terrainNames, unitNames, unitWeaponName, weaponNames } from './labels';
 import { uiText } from './strings';

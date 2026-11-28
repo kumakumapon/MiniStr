@@ -1,4 +1,4 @@
-import { isPropertyTerrainKind, visiblePositions, type GameState, type PlayerId, type Position, type Terrain } from '../game';
+import { isPropertyTerrainKind, visiblePositions, type GameState, type PlayerId, type Position, type Terrain } from '../game/classic';
 import { getLocale } from './locale';
 
 /**

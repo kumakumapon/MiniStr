@@ -21,8 +21,16 @@ const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).dige
 const [kind = 'ai', version = 'four-army-cpu-v7', shardText = '0', shardsText = '1', output = '/tmp/ministr1525-long/report.json'] = process.argv.slice(2),
   shard = Number(shardText),
   shards = Number(shardsText);
-if (!['ai', 'soak'].includes(kind) || !isFourArmyCpuVersion(version) || !Number.isSafeInteger(shard) || !Number.isSafeInteger(shards) || shards < 1 || shard < 0 || shard >= shards)
-  throw Error('ai|soak CPU shard shards output');
+if (
+  !['ai', 'soak', 'catalog'].includes(kind) ||
+  !isFourArmyCpuVersion(version) ||
+  !Number.isSafeInteger(shard) ||
+  !Number.isSafeInteger(shards) ||
+  shards < 1 ||
+  shard < 0 ||
+  shard >= shards
+)
+  throw Error('ai|soak|catalog CPU shard shards output');
 const selectedVersion = version;
 const protocol = JSON.parse(readFileSync('docs/reviews/v1.5.25/protocol.json', 'utf8')) as {
   longWaterTeam: { maxRounds: number; maxCommands: number; continuationCommands: number; soakRounds: number };
@@ -30,18 +38,25 @@ const protocol = JSON.parse(readFileSync('docs/reviews/v1.5.25/protocol.json', '
 const settings = defaultFourArmyCpuSettings(),
   directory = dirname(output);
 mkdirSync(directory, { recursive: true });
-const cases = (kind === 'ai' ? [152509, 152510] : [152501]).flatMap((seed) => [
-  { sourceMapId: 'strait' as const, n: 3, team: false, seed },
-  { sourceMapId: 'strait' as const, n: 4, team: false, seed },
-  { sourceMapId: 'strait' as const, n: 3, team: true, seed },
-  { sourceMapId: 'strait' as const, n: 4, team: true, seed },
-  ...(kind === 'ai'
-    ? [
-        { sourceMapId: 'skirmish' as const, n: 4, team: true, seed },
-        { sourceMapId: 'frontier' as const, n: 4, team: true, seed },
-      ]
-    : []),
+const catalog = [341363, 341369].flatMap((seed) => [
+  { sourceMapId: 'ocean-alliance' as const, n: 4, team: true, seed },
+  { sourceMapId: 'four-homelands' as const, n: 4, team: false, seed },
 ]);
+const cases =
+  kind === 'catalog'
+    ? catalog
+    : (kind === 'ai' ? [152509, 152510] : [152501]).flatMap((seed) => [
+        { sourceMapId: 'strait' as const, n: 3, team: false, seed },
+        { sourceMapId: 'strait' as const, n: 4, team: false, seed },
+        { sourceMapId: 'strait' as const, n: 3, team: true, seed },
+        { sourceMapId: 'strait' as const, n: 4, team: true, seed },
+        ...(kind === 'ai'
+          ? [
+              { sourceMapId: 'skirmish' as const, n: 4, team: true, seed },
+              { sourceMapId: 'frontier' as const, n: 4, team: true, seed },
+            ]
+          : []),
+      ]);
 const sources = [
   'src/game/expandedBattleMap.ts',
   'src/game/fourArmyEngine.ts',
@@ -100,7 +115,7 @@ for (const [index, c] of cases.entries()) {
       seed: c.seed,
       ending: 'unlimited',
       rules: { version: 1, tactics: true },
-      ...(c.team && c.n > 2 ? { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' } as const } : {}),
+      ...(c.team && c.n > 2 && c.sourceMapId !== 'ocean-alliance' ? { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' } as const } : {}),
     }),
   );
   let state = value(createFourArmyState(map)),

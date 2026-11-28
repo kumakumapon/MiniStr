@@ -329,6 +329,7 @@ export const englishResources: readonly (readonly [string, string])[] = [
   ['編成プリセットを初期化しました。', 'Deployment presets reset.'],
   ['進行中の未保存の操作を破棄して再読み込みしますか？', 'Discard unsaved actions and reload?'],
   ['バックアップが大きすぎます。', 'The backup is too large.'],
+  ['複数軍の保存検証を読み込めませんでした。ページを再読み込みしてください。', 'Could not load multiplayer save verification. Reload the page and try again.'],
   ['バックアップファイルを読み込めませんでした。', 'Unable to read the backup file.'],
   ['{0}件の項目、{1}件のセーブ', '{0} entries, {1} saves'],
   ['、カスタムシナリオあり', '; includes custom scenarios'],

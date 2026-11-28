@@ -1,27 +1,23 @@
 import { fixedTeamFormat } from './ui/matchVariants';
 import { coastalFourSource } from './game/asymmetricFourSites';
 import { isFixedFourArmySource, startingSiteResources } from './game/asymmetricBattlefield';
-import { createExpandedBattleMap, latestExpandedBattleLayout } from './game/expandedBattleMap';
-import { FOUR_ARMY_IDS } from './game/fourArmyFoundation';
-import { battlefieldTheme } from './ui/startingSites';
-import { createFourArmyMap32 } from './game/fourArmyMap32';
 import { renderMatchActionBar, renderTurnProgress } from './ui/matchHud';
 import { bindContextPanel, openContextSheet, readContextPanel, renderContextPanel } from './ui/contextPanel';
 import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetting } from './ui/actionSceneSettings';
 import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './ui/battleSceneSettings';
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
 import { updateScreen } from './ui/screenView';
-import { canReplayFourArmySave, FourArmyScreen } from './ui/fourArmyScreen';
-import { FourArmyFileCodec } from './ui/fourArmyFileCodec';
+import type { FourArmyScreen } from './ui/fourArmyScreen';
+import type { FourArmyFileCodec } from './ui/fourArmyFileCodec';
 import type { FourArmyFileResult } from './game/fourArmySpectatorProtocol';
-import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, fourArmySlotName, isFourArmySaveKey } from './game/fourArmySpectatorSave';
+import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, fourArmySlotName, isFourArmySaveKey, canReplayFourArmySave } from './game/fourArmySaveMetadata';
 import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerName, multiplayerOnlyMaps, multiplayerSize, multiplayerVariant, renderMatchVariants } from './ui/matchVariants';
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
 import { BoardInput } from './ui/boardInput';
 import { LOGISTICS_RULE_VERSION } from './game/logisticsOrders';
 import { renderLogisticsRoster, bindLogisticsRoster } from './ui/logisticsRoster';
-import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles, unitMovementCost } from './game';
+import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles, unitMovementCost } from './game/classic';
 import { DEFAULT_TACTICAL_PRESET, renderTacticalControls } from './ui/tactics';
 import { BoardView } from './ui/boardView';
 import { installAudioRecovery } from './ui/audioRecovery';
@@ -41,7 +37,7 @@ import { renderTerrainLegend } from './ui/terrainLegend';
 import { renderMusicControls, syncMusicControls } from './ui/musicControls';
 import { BRIDGE_RULE_VERSION, CURRENT_RULE_VERSION } from './game/types';
 import { japaneseUnitNames } from './ui/unitNameText';
-import { createDeploymentScenario, deploymentSlots, evacuationObjectives, canEvacuateUnit, isEvacuationCondition, isEvacuationTarget, operationScenarios, type GameResult } from './game';
+import { createDeploymentScenario, deploymentSlots, evacuationObjectives, canEvacuateUnit, isEvacuationCondition, isEvacuationTarget, operationScenarios, type GameResult } from './game/classic';
 import { renderDeployment } from './ui/deployment';
 import { createPositionedDeploymentScenario, defaultDeploymentPlacements, deploymentPositionOptions, supportsDeploymentPositions } from './game/deploymentPositions';
 import { BattleHistory } from './game/battleHistory';
@@ -53,9 +49,9 @@ import { dailyConditions, dailyDateKey, dailyDateOfScenarioId, dailyScenario, da
 import { renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
-import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game';
+import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
 import './style.css';
-import { getLocale, setLocale, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
+import { getLocale, setLocale, prepareLocale, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
 import { renderLearning } from './ui/learning';
 import { emptyLearningProgress } from './game/learningLog';
@@ -69,19 +65,8 @@ const screens = new ScreenController();
 import { TitleState, buildTitleOverlay, multiplayerCatalogFormat } from './ui/titleScreen';
 import { TitlePreviews } from './ui/titlePreviews';
 const titlePreviews = new TitlePreviews();
-const multiplayerPreviews = new Map<string, string>();
-function multiplayerPreview(map: MultiplayerMap, count: 2 | 3 | 4): string {
-  const key = map + ':' + count;
-  const cached = multiplayerPreviews.get(key);
-  if (cached !== undefined) return cached;
-  const source = map === 'compact' ? 'skirmish' : map;
-  const made = source === 'wide' ? createFourArmyMap32() : createExpandedBattleMap({ sourceMapId: source, participants: FOUR_ARMY_IDS.slice(0, count), layoutVersion: latestExpandedBattleLayout(source, count) });
-  if (!made.ok) return '';
-  const { board, units } = made.value;
-  const preview = renderMapPreview(board, isFixedFourArmySource(map) ? [] : units.flatMap(unit => unit.position ? [{ ...unit.position, owner: unit.owner }] : []), map === 'strait' ? 'coastal' : battlefieldTheme(map), true);
-  multiplayerPreviews.set(key, preview);
-  return preview;
-}
+const drawMultiplayerPreview = (map: MultiplayerMap, count: 2 | 3 | 4) =>
+  import('./ui/multiplayerPreview').then(({ multiplayerPreview }) => multiplayerPreview(map, count));
 
 import { bindTitleEvents, installShareLink, installTitleDelegation, type TitleEventDeps } from './ui/titleEvents';
 import { renderShareLinkDialog, shareDialogVisible } from './ui/shareLinkDialog';
@@ -99,7 +84,7 @@ import { forkResearch, createResearchSave, parseResearch, loadResearch, saveRese
 import { parseBoundedJson } from './game/jsonBoundary';
 import { renderResearchFork, renderResearchStatus, renderResearchSaves } from './ui/research';
 import type { ArmyPolicy } from './game/armyPolicy';
-import { exportBackup, previewBackupAsync, restoreBackup, MAX_BACKUP_BYTES } from './game/backup';
+import { exportBackup, MAX_BACKUP_BYTES } from './game/backupExport';
 import { downloadJson } from './ui/download';
 import { createBrowserStorage } from './ui/storage';
 import { createStorageWriter, renderStorageWriterNotice } from './ui/storageWriter';
@@ -111,9 +96,24 @@ import { recordCampaignVeterans } from './game/campaign';
 import { parseSavedGame, withinInteractiveMatchBudget } from './game/session';
 const storageWriter = createStorageWriter(() => navigator.locks);
 const localStorage = createBrowserStorage(() => window.localStorage, () => storageWriter.writable);
-document.documentElement.lang = setLocale(localStorage.getItem('ministr.locale'));
-import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game';
-import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, recordCampaignVictory, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game';
+const initialLocale = localStorage.getItem('ministr.locale');
+let localeStarting = initialLocale === 'en';
+let localeRequest = 0;
+
+async function changeLocale(value: string | null, current = () => true): Promise<boolean> {
+  const request = ++localeRequest;
+  const failure = await prepareLocale(value).then(() => undefined, (error: unknown) => ({ error }));
+  if (request !== localeRequest || !current()) return false;
+  if (failure) throw failure.error;
+  document.documentElement.lang = setLocale(value);
+  return true;
+}
+
+const chunkError = () => getLocale() === 'en'
+  ? 'Could not load this feature. Try again, or reload the page if the game was updated.'
+  : '機能を読み込めませんでした。もう一度お試しください。更新直後はページを再読み込みしてください。';
+import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
+import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, recordCampaignVictory, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
 import { type CpuDifficulty } from './ai';
 import { nextBoardPosition } from './ui/boardNavigation';
 import { renderCpuSpeedControl } from './ui/cpuSpeed';
@@ -147,7 +147,7 @@ const mapPreviews = new WeakMap<object, string>();
 import { renderBriefingOverlay, renderCampaignOverlay, renderGameOverOverlay, renderHandoffOverlay, renderProductionCard, renderUnitActionCluster } from './ui/overlays';
 import './ui/contextPanel.css';
 import { commandAllowed, cpuDifficultyFor, cpuShouldRun, cpuSkipAllowed, handoffAfterEndTurn, menuAllowed, parseMatchMode, autosaveAllowed, manualSaveTarget, matchSaveDeletionAllowed, showsWholeBoard, sideName, spectateContinues, SPECTATE_TURN_LIMIT, undoAllowed, viewerFor, type MatchContext, type MatchMode } from './ui/matchControl';
-import { deleteSaveSlot, getStorageUsage, listSaveSlots, loadGameFromSlot, saveGameToSlot, type SavedGame, type ScenarioTheme } from './game';
+import { deleteSaveSlot, getStorageUsage, listSaveSlots, loadGameFromSlot, saveGameToSlot, type SavedGame, type ScenarioTheme } from './game/classic';
 
 let campaignRun: { scenarioId: string } | undefined;
 let tacticalPreset = DEFAULT_TACTICAL_PRESET;
@@ -316,12 +316,14 @@ const loadedCampaign = loadCampaignProgress(localStorage);
 let campaignProgress = loadedCampaign.ok ? loadedCampaign.value : createCampaignProgress();
 let campaignNotice = loadedCampaign.ok ? '' : loadedCampaign.error;
 const app = document.querySelector<HTMLDivElement>('#app')!;
-const titleRecordCodec = new FourArmyFileCodec();
+let titleRecordCodec: FourArmyFileCodec | undefined;
 let titleRecordRevision: number | undefined;
 let multiplayerTitleCard: string | undefined;
 let pendingMultiplayerRecord: FourArmyFileResult | undefined;
 const exportDiagnostics = () => downloadJson('ministr-diagnostics.json', diagnosticReport({ persistent: localStorage.persistent, bytes: getStorageUsage(localStorage).bytes, locale: document.documentElement.lang, viewport: { width: window.innerWidth, height: window.innerHeight } }));
-const fourArmyScreen = new FourArmyScreen({
+let fourArmyScreen: FourArmyScreen | undefined;
+let loadingMultiplayer: Promise<FourArmyScreen> | undefined;
+const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] = {
   exportDiagnostics,
   storage: localStorage,
   persistent: () => localStorage.persistent,
@@ -333,7 +335,7 @@ const fourArmyScreen = new FourArmyScreen({
   onMusic: settings => musicPlayer.setSettings(settings),
   onOpen: () => {
     commandScheduler.cancel(); cpuRunGeneration += 1; cpuInProgress = false; fileReadGate.invalidate();
-    titleRecordCodec.cancel(); titleRecordRevision = undefined; pendingMultiplayerRecord = undefined;
+    titleRecordCodec?.cancel(); titleRecordRevision = undefined; pendingMultiplayerRecord = undefined;
     pauseSpectate(false); dismissTacticalScene(false);
     app.querySelector('.briefing-overlay')?.remove();
     app.hidden = true; app.inert = true;
@@ -365,8 +367,10 @@ const fourArmyScreen = new FourArmyScreen({
     focusSelector = '#title-heading';
     render();
   },
-  onLocale: locale => {
-    document.documentElement.lang = setLocale(locale);
+  onLocale: async locale => {
+    try {
+      if (!await changeLocale(locale, () => !!fourArmyScreen?.active)) return;
+    } catch { return chunkError(); }
     try { localStorage.setItem('ministr.locale', locale); } catch { /* The current locale still applies in memory. */ }
   },
   onGesture: () => unlockAudio(),
@@ -376,7 +380,36 @@ const fourArmyScreen = new FourArmyScreen({
     const stop = playBattleSceneAudio(scene, (cue, kind) => soundPlayer.playBattle(cue, kind));
     return () => { stop(); musicPlayer.setBattle(false); };
   },
-});
+};
+
+function loadMultiplayer(): Promise<FourArmyScreen> {
+  if (fourArmyScreen) return Promise.resolve(fourArmyScreen);
+  return (loadingMultiplayer ??= import('./ui/fourArmyScreen')
+    .then(({ FourArmyScreen }) => (fourArmyScreen = new FourArmyScreen(multiplayerDependencies)))
+    .finally(() => { loadingMultiplayer = undefined; }));
+}
+
+let openingMultiplayer = false;
+async function showMultiplayer(action: (screen: FourArmyScreen) => void, selector?: string): Promise<void> {
+  if (openingMultiplayer) return;
+  openingMultiplayer = true;
+  const request = fileReadGate.begin();
+  const revision = screens.revision;
+  const panel = titleState.panel;
+  const current = () => fileReadGate.isCurrent(request) && screens.revision === revision && titleState.panel === panel && !fourArmyScreen?.active;
+  try {
+    const screen = await loadMultiplayer();
+    if (current()) action(screen);
+  } catch {
+    if (!current()) return;
+    message = chunkError();
+    titleState.setNotice(message);
+    focusSelector = selector;
+    render();
+  } finally {
+    openingMultiplayer = false;
+  }
+}
 function showNormalScreen(): void {
   app.hidden = false; app.inert = false;
   musicPlayer.setSettings(musicSettings);
@@ -1045,9 +1078,9 @@ async function resumeMultiplayerSlot(key: string): Promise<void> {
   const request = fileReadGate.begin();
   const revision = screens.revision;
   pendingMultiplayerRecord = undefined;
-  const current = () => fileReadGate.isCurrent(request) && revision === screens.revision && titleState.panel === initialPanel && !fourArmyScreen.active && !localStorage.conflicted;
+  const current = () => fileReadGate.isCurrent(request) && revision === screens.revision && titleState.panel === initialPanel && !fourArmyScreen?.active && !localStorage.conflicted;
   if (!await verifyMultiplayerRecord(raw, current, true)) return;
-  if (!fourArmyScreen.active) {
+  if (!fourArmyScreen?.active) {
     titleState.panel = 'records';
     titleState.setNotice(message);
     focusSelector = '#title-saves-heading';
@@ -1105,21 +1138,32 @@ function renderPendingRecord(): string {
   return `<section class="title-record-choice" aria-labelledby="title-record-name"><h3 id="title-record-name" data-user-content>${escapeHtml(saved.name)}</h3><div class="backup-actions"><button id="title-record-resume" class="save-action">${en ? 'Resume match' : '対局として再開'}</button>${canReplayFourArmySave(saved) ? `<button id="title-record-replay" class="save-action">${en ? 'Replay record' : '記録を再生'}</button>` : ''}<button id="title-record-cancel" class="save-action">${en ? 'Cancel' : '取消'}</button></div></section>`;
 }
 async function verifyMultiplayerRecord(raw: string, current: () => boolean, resume: boolean): Promise<boolean> {
+  titleRecordCodec?.cancel();
   titleRecordRevision = screens.revision;
   const verifying = getLocale() === 'en' ? 'Verifying the record…' : '記録を検証しています…';
   titleState.setNotice(verifying);
   message = verifying;
   render();
-  const checked = await titleRecordCodec.run(raw);
-  if (!current() || !checked) return false;
-  titleRecordRevision = undefined;
-  if (!checked.ok) { message = checked.error; return true; }
-  if (resume) {
-    message = fourArmyScreen.openVerifiedRecord(checked.value, 'resume') ?? '';
-  } else {
-    if (!screens.titleOpen) titleState.openFromMatch();
-    pendingMultiplayerRecord = checked.value;
-    message = '';
+  try {
+    const { FourArmyFileCodec } = await import('./ui/fourArmyFileCodec');
+    if (!current()) return false;
+    const checked = await (titleRecordCodec ??= new FourArmyFileCodec()).run(raw);
+    if (!current() || !checked) return false;
+    if (!checked.ok) { message = checked.error; return true; }
+    if (resume) {
+      const screen = await loadMultiplayer();
+      if (!current()) return false;
+      message = screen.openVerifiedRecord(checked.value, 'resume') ?? '';
+    } else {
+      if (!screens.titleOpen) titleState.openFromMatch();
+      pendingMultiplayerRecord = checked.value;
+      message = '';
+    }
+  } catch {
+    if (!current()) return false;
+    message = chunkError();
+  } finally {
+    if (titleRecordRevision === screens.revision && current()) titleRecordRevision = undefined;
   }
   return true;
 }
@@ -1152,7 +1196,7 @@ function chooseReplayFile(event: Event): void {
 }
 async function importReplay(file: File): Promise<boolean> {
   const request = fileReadGate.begin();
-  titleRecordCodec.cancel();
+  titleRecordCodec?.cancel();
   pendingMultiplayerRecord = undefined;
   const expectedGame = game; const expectedRevision = screens.revision;
   const isCurrent = () => fileReadGate.isCurrent(request) && screens.revision === expectedRevision && game === expectedGame;
@@ -1285,7 +1329,7 @@ const titleEventDeps: TitleEventDeps = {
   setFocus: selector => { focusSelector = selector; },
   cancelRecordRead: () => {
     fileReadGate.invalidate();
-    titleRecordCodec.cancel();
+    titleRecordCodec?.cancel();
     if (titleRecordRevision !== undefined) titleState.setNotice('');
     titleRecordRevision = undefined;
     pendingMultiplayerRecord = undefined;
@@ -1310,8 +1354,11 @@ const titleEventDeps: TitleEventDeps = {
   openMultiplayerMap: (id, count) => {
     const map = multiplayerOnlyMaps.find(candidate => multiplayerCardId(candidate) === id) ?? (count && multiplayerVariant(id));
     if (!map) return false;
-    multiplayerTitleCard = `.title-map-card[data-map-id="${CSS.escape(id)}"]`;
-    fourArmyScreen.open({ map, count: count ?? 4, mode: 'cpu' });
+    const card = `.title-map-card[data-map-id="${CSS.escape(id)}"]`;
+    void showMultiplayer(screen => {
+      multiplayerTitleCard = card;
+      screen.open({ map, count: count ?? 4, mode: 'cpu' });
+    }, card);
     return true;
   },
   message: () => message,
@@ -1331,12 +1378,13 @@ function clearShareHash(): void {
   try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch { /* the address bar is cosmetic */ }
 }
 function render(): void {
+  if (localeStarting) return;
   if (titleRecordRevision !== undefined && titleRecordRevision !== screens.revision) {
-    titleRecordCodec.cancel();
+    titleRecordCodec?.cancel();
     titleRecordRevision = undefined;
   }
-  if (!screens.titleOpen || fourArmyScreen.active) pendingMultiplayerRecord = undefined;
-  if (fourArmyScreen.active) { fourArmyScreen.refreshStorage(); return; }
+  if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
+  if (fourArmyScreen?.active) { fourArmyScreen.refreshStorage(); return; }
   if (screens.briefingOpen && !finiteSupplies && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
     finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : LOGISTICS_RULE_VERSION }; initialState = structuredClone(game);
   }
@@ -1670,11 +1718,11 @@ function render(): void {
     titleOpen: screens.titleOpen && !shareDialogOpen, replayMode, campaignMenuOpen: screens.campaignMenuOpen, editorOpen: screens.editorOpen,
     scenarios: () => availableScenarios().map(map => tacticalPreset && !isDailyScenarioId(map.id) && map.id !== 'training' ? tacticalScenario(map) : map),
     selectedMapId: selectedMap.id,
-    canResumeMultiplayer: fourArmyScreen.canReturnFromTitle,
-    multiplayerPreview: (map, count) => titlePreviews.placeholder(multiplayerCardId(map), () => multiplayerPreview(map, count)),
+    canResumeMultiplayer: fourArmyScreen?.canReturnFromTitle ?? false,
+    multiplayerPreview: (map, count) => titlePreviews.placeholder(multiplayerCardId(map), () => drawMultiplayerPreview(map, count)),
     multiplayerCards: () => multiplayerOnlyMaps.map(map => ({
       id: multiplayerCardId(map), name: multiplayerName(map), ...multiplayerSize(map),
-      category: 'battle', formats: [multiplayerCatalogFormat(map, count => titlePreviews.placeholder(multiplayerCardId(map), () => multiplayerPreview(map, count)))], clear: 'untracked',
+      category: 'battle', formats: [multiplayerCatalogFormat(map, count => titlePreviews.placeholder(multiplayerCardId(map), () => drawMultiplayerPreview(map, count)))], clear: 'untracked',
       theme: coastalFourSource(map) ? (getLocale() === 'en' ? 'Coastal' : '沿岸') : (getLocale() === 'en' ? 'Temperate' : '温帯'), startingGold: isFixedFourArmySource(map) ? startingSiteResources(map, 0).gold : map === 'strait' ? 6000 : 10000,
       ...(isFixedFourArmySource(map) ? { startingGoldLabel: getLocale() === 'en' ? 'Starting funds vary by site' : '初期資金は地点別' } : {}),
       timing: map === 'wide' ? (getLocale() === 'en' ? 'No round limit' : '期限なし') : (getLocale() === 'en' ? 'Short or unlimited' : '短期戦／期限なし'),
@@ -1708,6 +1756,7 @@ function render(): void {
     advancedOpen: !!briefingContent?.querySelector('#briefing-advanced[open]') || !!deployment && !deployment.ok,
     variants: briefingVariant ? renderMatchVariants(briefingVariant, 'standard', 'briefing-match-variants') : undefined,
     visible: showBriefing,
+    notice: showBriefing && message === chunkError() ? message : undefined,
     backToTitle: true,
     finiteSupplies,
     requiresStrategy: game.units.some(unit => unit.callsign !== undefined),
@@ -2042,7 +2091,10 @@ function render(): void {
     if (!isCurrent()) return;
     message = getLocale() === 'en' ? 'Verifying backup history…' : 'バックアップの履歴を検証しています…';
     titleState.setNotice(message); render();
-    const preview = await previewBackupAsync(localStorage, text, isCurrent);
+    const backup = await import('./game/backupValidation').catch(() => undefined);
+    if (!isCurrent()) return;
+    if (!backup) { message = chunkError(); titleState.setNotice(message); render(); return; }
+    const preview = await backup.previewBackupAsync(localStorage, text, isCurrent);
     if (!preview || !isCurrent()) return;
     if (!preview.ok) { message = preview.error; titleState.setNotice(message); render(); return; }
     const details = `${preview.value.entryCount}件の項目、${preview.value.saveCount}件のセーブ`
@@ -2050,7 +2102,8 @@ function render(): void {
       + `。復元により現在のアプリ項目${preview.value.removedEntryCount}件が削除されます。内容を完全検証してから書き込みます。`;
     if (!window.confirm(translateText(`バックアップ内容を確認してください。\n\n${translateGameText(details)}\n\n現在のデータを先にバックアップしてください。復元しますか？`))) return;
     if (!isCurrent()) return;
-    const restored = restoreBackup(localStorage, preview.value);
+    const restored = backup.restorePreparedBackup(localStorage, preview.value);
+    let localeLoaded = true;
     if (restored.ok) {
       loadCustomScenarios(localStorage);
       const restoredRecords = loadOperationRecords(localStorage);
@@ -2070,17 +2123,27 @@ function render(): void {
       battleSceneSettings = loadBattleSceneSettings(localStorage);
       actionSceneSettings = loadActionSceneSettings(localStorage);
       soundSettings = loadSoundSettings(localStorage); soundPlayer.setSettings(soundSettings); musicSettings = loadMusicSettings(localStorage); musicPlayer.setSettings(musicSettings);
-      fourArmyScreen.restoreMusicSettings();
+      fourArmyScreen?.restoreMusicSettings();
       confirmEndTurnWithUnacted = localStorage.getItem(END_TURN_CONFIRM_KEY) !== 'false';
-      document.documentElement.lang = setLocale(localStorage.getItem('ministr.locale') === 'en' ? 'en' : 'ja');
+      localeLoaded = await changeLocale(localStorage.getItem('ministr.locale'), isCurrent).catch(() => false);
+      if (!isCurrent()) return;
     }
     message = restored.ok ? 'バックアップを復元しました。保存一覧から再開できます。' : restored.error;
+    if (!localeLoaded) message = translateText(message) + ' ' + chunkError();
     titleState.setNotice(message); render();
   });
-  app.querySelectorAll<HTMLSelectElement>('[data-locale]').forEach(select => select.addEventListener('change', () => {
-    document.documentElement.lang = setLocale(select.value);
+  app.querySelectorAll<HTMLSelectElement>('[data-locale]').forEach(select => select.addEventListener('change', async () => {
+    const revision = screens.revision;
+    const panel = titleState.panel;
+    const current = () => revision === screens.revision && panel === titleState.panel && !fourArmyScreen?.active;
+    const selector = select.closest('.title-menu') ? '.title-menu [data-locale]' : '[data-locale]';
+    try { if (!await changeLocale(select.value, current)) return; }
+    catch {
+      if (!current()) return;
+      message = chunkError(); titleState.setNotice(message); focusSelector = selector; render(); return;
+    }
     message = uiText.defaultInstruction;
-    focusSelector = select.closest('.title-menu') ? '.title-menu [data-locale]' : '[data-locale]';
+    focusSelector = selector;
     try { localStorage.setItem('ministr.locale', getLocale()); } catch { message = getLocale() === 'en' ? 'Language applies to this tab only.' : '言語はこのタブだけに適用します。'; }
     render();
   }));
@@ -2318,11 +2381,14 @@ function render(): void {
     const map = multiplayerVariant(selectedMap.id);
     const count = map && armyCountOptions(map).find(value => String(value) === input.value);
     if (!map || !count) return;
-    fourArmyScreen.open({ map, count, mode: matchMode });
-    fourArmyScreen.root.querySelector<HTMLElement>('#four-variants input:checked')?.focus({ preventScroll: true });
+    const mode = matchMode;
+    void showMultiplayer(screen => {
+      screen.open({ map, count, mode });
+      screen.root.querySelector<HTMLElement>('#four-variants input:checked')?.focus({ preventScroll: true });
+    }, '#briefing-match-variants input:checked');
   }));
   app.querySelector<HTMLButtonElement>('#title-resume-multiplayer')?.addEventListener('click', () => {
-    if (screens.titleOpen) fourArmyScreen.resumeFromTitle();
+    if (screens.titleOpen) fourArmyScreen?.resumeFromTitle();
   });
   app.querySelectorAll<HTMLButtonElement>('[data-multiplayer-save]').forEach(button => button.addEventListener('click', () => {
     void resumeMultiplayerSlot(button.dataset.multiplayerSave ?? '');
@@ -2330,9 +2396,13 @@ function render(): void {
   for (const mode of ['resume', 'replay'] as const) {
     app.querySelector<HTMLButtonElement>(`#title-record-${mode}`)?.addEventListener('click', () => {
       if (!screens.titleOpen || !pendingMultiplayerRecord || localStorage.conflicted) return;
-      const error = fourArmyScreen.openVerifiedRecord(pendingMultiplayerRecord, mode);
-      if (!error) { pendingMultiplayerRecord = undefined; return; }
-      titleState.setNotice(error); focusSelector = `#title-record-${mode}`; render();
+      const record = pendingMultiplayerRecord;
+      void showMultiplayer(screen => {
+        if (record !== pendingMultiplayerRecord || localStorage.conflicted) return;
+        const error = screen.openVerifiedRecord(record, mode);
+        if (!error) { pendingMultiplayerRecord = undefined; return; }
+        titleState.setNotice(error); focusSelector = `#title-record-${mode}`; render();
+      }, `#title-record-${mode}`);
     });
   }
   app.querySelector<HTMLButtonElement>('#title-record-cancel')?.addEventListener('click', () => {
@@ -3073,7 +3143,7 @@ window.addEventListener('resize', () => {
   if (boardZoomIndex !== previous) render();
 });
 window.addEventListener('keydown', event => {
-  if (fourArmyScreen.active) return;
+  if (fourArmyScreen?.active) return;
   if (event.key === 'Escape' && screens.titleOpen && !titleState.pendingShare && titleState.panel !== 'home') {
     const back = app.querySelector<HTMLButtonElement>('#title-home-back');
     if (back) { event.preventDefault(); back.click(); return; }
@@ -3103,7 +3173,13 @@ installShareLink(titleState, {
   clearHash: clearShareHash,
   onHashChange: listener => window.addEventListener('hashchange', listener),
 }, () => render());
-render();
+if (localeStarting) {
+  void changeLocale(initialLocale)
+    .catch(() => { titleState.setNotice(chunkError()); })
+    .finally(() => { localeStarting = false; render(); });
+} else {
+  render();
+}
 
 
 function exportCurrentMatch(): void {

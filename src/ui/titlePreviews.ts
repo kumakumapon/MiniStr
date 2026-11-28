@@ -5,8 +5,8 @@ type Observe = (callback: IntersectionObserverCallback) => Observer | undefined;
 
 /** Only the current title's pending artwork is held; completed and stale work is released. */
 export class TitlePreviews {
-  private drawings = new Map<string, () => string>();
-  private pending = new Map<Element, () => string>();
+  private drawings = new Map<string, () => string | Promise<string>>();
+  private pending = new Map<Element, () => string | Promise<string>>();
   private observer?: Observer;
 
   constructor(
@@ -20,7 +20,7 @@ export class TitlePreviews {
     this.pending.clear();
   }
 
-  placeholder(id: string, draw: () => string): string {
+  placeholder(id: string, draw: () => string | Promise<string>): string {
     this.drawings.set(id, draw);
     return `<span class="title-preview-slot" data-title-preview="${escapeHtml(id)}" aria-hidden="true"></span>`;
   }
@@ -45,6 +45,14 @@ export class TitlePreviews {
     if (!draw) return;
     this.pending.delete(element);
     this.observer?.unobserve(element);
-    if (element.isConnected) element.innerHTML = draw();
+    if (!element.isConnected) return;
+    const preview = draw();
+    if (typeof preview === 'string') element.innerHTML = preview;
+    else
+      void preview
+        .then((html) => {
+          if (element.isConnected) element.innerHTML = html;
+        })
+        .catch(() => {});
   }
 }

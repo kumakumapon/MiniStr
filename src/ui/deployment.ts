@@ -1,5 +1,5 @@
 import { translateText } from './locale';
-import { createDeploymentScenario, deploymentBudget, deploymentSlots, unitStats, type PlayerId, type ScenarioDefinition, type UnitKind } from '../game';
+import { createDeploymentScenario, deploymentBudget, deploymentSlots, unitStats, type PlayerId, type ScenarioDefinition, type UnitKind } from '../game/classic';
 import { unitNames } from './labels';
 import { escapeHtml } from './strings';
 import { renderPresetControls, type PresetView } from './standaloneSystems';
