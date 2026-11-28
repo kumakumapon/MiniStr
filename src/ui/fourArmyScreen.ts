@@ -1,4 +1,5 @@
 import { authoredArrival, fourArmyArrival, type FourArmyArrival } from '../game/fourArmyArrival';
+import { fourArmyUnentered, waitingFourArmyReservations, type FourArmyReservation } from '../game/fourArmyMobilization';
 import { fourArmyArchiveRuleset } from '../game/fourArmyArchive';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyObjective, type FourArmyHoldObjective } from '../game/fourArmyObjective';
@@ -158,7 +159,7 @@ export class FourArmyScreen {
     return humans.length === 1 ? humans[0] : actor && humans.includes(actor) ? actor : (humans.find((a) => state?.alive.includes(a)) ?? humans[0]);
   }
   private awaitingArrival(state: FourArmyState, army: FourArmyId | undefined): boolean {
-    return army !== undefined && state.outcome.type === 'ongoing' && state.arrivedAt === undefined && fourArmyArrival(state.match)?.army === army;
+    return army !== undefined && state.outcome.type === 'ongoing' && waitingFourArmyReservations(state).includes(army);
   }
   private get rawHumanTurn(): boolean {
     const state = this.session?.state;
@@ -205,6 +206,7 @@ export class FourArmyScreen {
   private siteArmies: FourArmyId[] = [...FOUR_ARMY_IDS];
   private setupCount: 2 | 3 | 4 = 4;
   private setupParticipants: FourArmyId[] = [...FOUR_ARMY_IDS];
+  private setupReservations?: Partial<Record<FourArmyId, number>>;
   private setupTeamMode = false;
   private setupTeams: Record<FourArmyId, FourArmyId> = { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' };
   private setupEnding: 'short' | 'unlimited' = 'short';
@@ -375,6 +377,7 @@ export class FourArmyScreen {
   open(setup?: { map: MultiplayerMap; count: ArmyCount; mode?: 'cpu' | 'spectate' | 'hotseat' }): void {
     if (setup) {
       this.setupMap = setup.map;
+      this.setupReservations = undefined;
       if (isAsymmetricSource(setup.map)) this.setupEnding = setup.map === 'canal-crossroads' ? 'unlimited' : 'short';
       const counts = armyCountOptions(setup.map);
       this.setArmyCount(counts.includes(setup.count) ? setup.count : counts[0]!);
@@ -477,15 +480,36 @@ export class FourArmyScreen {
   private participantForm(): string {
     if (isFixedFourArmySource(this.setupMap)) {
       const format = fixedTeamFormat(this.setupMap);
-      return format
+      const team = format
         ? `<p>${format} · ${text('通常視界は同盟内で共有し、資金・部隊・偵察は軍別です。', 'Allies share ordinary vision. Funds, units and reconnaissance are army-specific.')}</p>`
         : '';
+      return team + this.reservationsForm();
     }
     if (this.setupMap === 'tundra') {
       const reserve = FOUR_ARMY_IDS.find((a) => !this.setupArmies.includes(a))!;
       return `<label>${text('不参加の軍', 'Inactive army')}<select id="four-reserve">${options(FOUR_ARMY_IDS, reserve, FOUR_ARMY_IDS.map(armyName))}</select></label>`;
     }
     return `<fieldset><legend>${isAsymmetricSource(this.setupMap) ? text('参加軍（3〜4軍）', 'Participants (3–4)') : text('参加軍（2〜4軍）', 'Participants (2–4)')}</legend>${FOUR_ARMY_IDS.map((a) => `<label><input type="checkbox" id="four-active-${a}" data-active-army="${a}" ${this.setupArmies.includes(a) ? 'checked' : ''}>${armyName(a)}</label>`).join('')}<label><input id="four-team-mode" type="checkbox" ${isAsymmetricSource(this.setupMap) ? 'disabled' : ''} ${this.setupTeamMode ? 'checked' : ''}>${text('固定チーム戦', 'Fixed teams')}</label>${this.setupTeamMode && !isAsymmetricSource(this.setupMap) ? this.setupArmies.map((a) => `<label>${armyName(a)}<select id="four-team-${a}" data-team="${a}">${options(FOUR_ARMY_IDS, this.setupTeams[a], ['A', 'B', 'C', 'D'])}</select></label>`).join('') : ''}<p class="four-hint">${text('不参加軍は配置・手番・収入なし。チームは2組以上。味方の通常視界を共有し、資金・施設補給・部隊操作・偵察は軍別です。', 'Inactive armies have no units, turns or income. Use at least two teams. Allies share ordinary vision; funds, facility service, controls and reconnaissance stay army-specific.')}</p></fieldset>`;
+  }
+
+  private reservationsForm(): string {
+    if (!isAuthoredFourSource(this.setupMap)) return '';
+    const setup = this.setupReservations;
+    const toggle = `<label><input type="checkbox" id="four-manage-arrival" ${setup ? 'checked' : ''}>${text('途中参入・降伏を設定', 'Configure arrivals and surrender')}</label>`;
+    if (!setup) return toggle;
+    const battlefield = authoredBattlefield(this.setupMap);
+    const rows = this.siteArmies.map((army, index) => {
+      const round = setup[army];
+      const status = !this.setupArmies.includes(army) ? 'out' : round === undefined ? 'start' : 'reserve';
+      const region = battlefield.regions[index]!;
+      const site = battlefield.sites[index]!;
+      return `<div><label>${escapeHtml(text(...region))} · ${armyName(army)}<select id="four-arrival-${army}" data-reservation="${army}">${options(
+        ['start', 'reserve', 'out'],
+        status,
+        [text('開始時から参加', 'Start in play'), text('途中参入', 'Reserved arrival'), text('不参加', 'Inactive')],
+      )}</select></label>${round === undefined ? '' : `<label>${text('参入可能ラウンド', 'Earliest arrival round')}<input type="number" min="2" max="${this.setupEnding === 'short' ? (this.setupArmies.length === 3 ? 21 : 20) : 100}" value="${round}" data-reservation-round="${army}"></label>`}<p class="four-hint">${text(`${site.units.length}部隊・${site.gold.toLocaleString()}G`, `${site.units.length} units · ${site.gold.toLocaleString()} gold`)}</p></div>`;
+    });
+    return `${toggle}<fieldset><legend>${text('地点ごとの参入条件', 'Arrival by site')}</legend><p class="four-hint">${text('開戦時に敵対する2チーム以上が必要です。予約軍は指定ラウンド以降、開始区域が空いた境界で参入します。', 'Start with at least two opposing teams. Reserved armies enter once their starting area is clear, from their scheduled round.')}</p>${rows.join('')}</fieldset>`;
   }
   private liveControllerForm(): string {
     if (!this.session || this.replay || this.session.state.outcome.type !== 'ongoing') return '';
@@ -564,6 +588,7 @@ export class FourArmyScreen {
   }
 
   private setArmyCount(count: ArmyCount): void {
+    this.setupReservations = undefined;
     this.setupCount = count;
     if (isAsymmetricSource(this.setupMap)) this.setupTeamMode = false;
     this.setupParticipants = FOUR_ARMY_IDS.slice(0, count);
@@ -600,6 +625,9 @@ export class FourArmyScreen {
       return;
     }
     const rules = this.expandedRules ? { version: 1 as const, tactics: this.tacticalRules } : undefined;
+    const reservations: FourArmyReservation[] | undefined = this.setupReservations
+      ? this.setupArmies.flatMap((army) => (this.setupReservations![army] === undefined ? [] : [{ army, round: this.setupReservations![army]! }]))
+      : undefined;
     const made =
       this.setupMap === 'wide'
         ? createFourArmyMap32(Number(this.seed), this.order, 1, rules)
@@ -608,6 +636,7 @@ export class FourArmyScreen {
             layoutVersion: latestExpandedBattleLayout(this.setupMap === 'compact' ? 'skirmish' : this.setupMap, this.setupArmies.length),
             participants: this.setupArmies,
             ...(isAsymmetricSource(this.setupMap) ? { siteArmies: this.siteArmies } : {}),
+            ...(reservations ? { reservations } : {}),
             seed: Number(this.seed),
             order: this.order,
             ending: this.setupEnding,
@@ -615,7 +644,14 @@ export class FourArmyScreen {
             teams,
           });
     if (!made.ok) {
-      this.rejectSetup(text(`手番には参加${this.setupArmies.length}軍を1回ずつ指定してください。`, 'Use each army exactly once in the turn order.'));
+      this.rejectSetup(
+        reservations
+          ? text(
+              '開戦時に敵対する2チーム以上を選び、参入可能ラウンドと手番順を確認してください。',
+              'Choose at least two opposing starting teams and check arrival rounds and turn order.',
+            )
+          : text(`手番には参加${this.setupArmies.length}軍を1回ずつ指定してください。`, 'Use each army exactly once in the turn order.'),
+      );
       return;
     }
     if (!this.replaceAllowed()) return;
@@ -638,7 +674,7 @@ export class FourArmyScreen {
       ? text('あなたの手番です。自軍の部隊または施設を選択してください。', 'Your turn. Select your unit or facility.')
       : text('CPUは停止中です。CPU進行または1手進めるを選んでください。', 'CPUs are paused. Choose Run CPUs or Step.');
     this.shell();
-    if (fourArmyArrival(state.value.match)) this.ensureAutosave();
+    if (fourArmyArrival(state.value.match) || state.value.mobilization) this.ensureAutosave();
     if (this.map?.match) this.locate();
     if (fourArmyHumanArmies(this.controllers).length > 0 && !this.rawHumanTurn) void this.play();
   }
@@ -704,6 +740,13 @@ export class FourArmyScreen {
       this.presentScenes(combat, before, command, after);
       const event = observedFourArmyEvent(before, command, after, this.view, this.count);
       if (event) this.presentFeedback(event);
+      if (
+        after.mobilization &&
+        (command.type === 'cancelReservation' || command.type === 'surrender' || JSON.stringify(before.mobilization) !== JSON.stringify(after.mobilization))
+      ) {
+        this.undoHistory.clear();
+        if (fourArmyHumanArmies(this.controllers).length) this.ensureAutosave(true);
+      }
     };
     this.phase = 'watch';
     this.selected = { ...map.capitals[this.humanArmy ?? fourArmyParticipants(map)[0]!] };
@@ -830,14 +873,13 @@ export class FourArmyScreen {
   }
   private snapshot(): FourArmySpectatorSave {
     if (!this.session || !this.map) throw Error('No four-army match');
+    const engine = this.session.state.engineVersion;
     const recordsControlHistory =
-      this.session.state.engineVersion === 6 ||
-      ['four-army-cpu-v6', 'four-army-cpu-v7', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
-      this.controlHistory.events.length > 0;
+      engine >= 6 || ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
       controllers: structuredClone(this.controllers),
-      schemaVersion: this.session.state.engineVersion === 6 ? 7 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
+      schemaVersion: engine >= 6 ? engine + 1 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
       ...(recordsControlHistory ? { controlHistory: structuredClone(this.controlHistory) } : {}),
       experience: fourArmyExperienceManifest(this.experience),
       cpuVersion: this.cpuVersion,
@@ -861,13 +903,12 @@ export class FourArmyScreen {
   private turnKey(state: FourArmyState): string {
     return `${state.round.round}:${state.round.index}:${state.round.order[state.round.index]}`;
   }
-  private ensureAutosave(): void {
+  private ensureAutosave(lifecycle = false): void {
     if (!this.active || this.phase !== 'watch' || this.replay || !this.session) return;
     const state = this.session.state;
-    const reserve = fourArmyArrival(state.match);
-    const waiting = reserve && this.controllers[reserve.army] === 'human' && state.arrivedAt === undefined;
-    if (!this.rawHumanTurn && !waiting) return;
-    const turn = waiting ? 'arrival:' + state.round.round : this.turnKey(state);
+    const waiting = waitingFourArmyReservations(state).some((army) => this.controllers[army] === 'human') && state.outcome.type === 'ongoing';
+    if (!this.rawHumanTurn && !waiting && !lifecycle) return;
+    const turn = lifecycle ? 'lifecycle:' + this.count : waiting ? 'arrival:' + state.round.round : this.turnKey(state);
     if (turn === this.autoTurn) return;
     this.autoTurn = turn;
     this.autoSnapshot = this.snapshot();
@@ -1175,6 +1216,7 @@ export class FourArmyScreen {
     this.setupParticipants = [...fourArmyParticipants(saved.archive.payload.map)];
     this.setupCount = this.setupParticipants.length as 2 | 3 | 4;
     this.setupMap = isExpandedBattle(match) ? (match.sourceMapId === 'skirmish' ? 'compact' : match.sourceMapId) : match ? 'compact' : 'wide';
+    this.setupReservations = match?.version === 4 ? Object.fromEntries(match.reservations!.map(({ army, round }) => [army, round])) : undefined;
     this.siteArmies = isExpandedBattle(match) && match.siteArmies ? [...match.siteArmies] : [...this.setupArmies];
     this.setupEnding = match?.ending ?? 'unlimited';
     this.setupTeamMode = isExpandedBattle(match) && !isAsymmetricSource(this.setupMap) && new Set(Object.values(match.teams)).size < match.participants.length;
@@ -1184,7 +1226,10 @@ export class FourArmyScreen {
     this.tacticalRules = saved.archive.payload.map.rules?.tactics ?? false;
     this.install(saved.archive.payload.map, saved.archive.payload.state, saved.archive.payload.commands, record.checkpoints, saved.cpuVersion, incomingControllers, {
       experience: record.experience,
-      controlHistory: saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7) ? saved.controlHistory : undefined,
+      controlHistory:
+        saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8)
+          ? saved.controlHistory
+          : undefined,
     });
     this.view = saved.view;
     this.prepareHandoff();
@@ -1293,6 +1338,14 @@ export class FourArmyScreen {
       const action = this.handoffAction;
       this.handoffAction = undefined;
       if (action) this.showAction(action);
+      return;
+    }
+    if (id === 'four-surrender' && this.humanArmy) {
+      this.submitMobilization({ type: 'surrender', actor: this.humanArmy });
+      return;
+    }
+    if (button.dataset.cancelReservation) {
+      this.submitMobilization({ type: 'cancelReservation', actor: button.dataset.cancelReservation as FourArmyId });
       return;
     }
     if (button.dataset.forecastTarget && this.session && this.humanArmy) {
@@ -1577,6 +1630,7 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-map' && multiplayerMaps.some((map) => map === input.value)) {
       this.setupMap = input.value as typeof this.setupMap;
+      this.setupReservations = undefined;
       if (isAsymmetricSource(this.setupMap)) {
         this.setupTeamMode = false;
         this.setupEnding = this.setupMap === 'canal-crossroads' ? 'unlimited' : 'short';
@@ -1605,6 +1659,41 @@ export class FourArmyScreen {
         this.setArmyCount(count);
         this.shell();
       }
+      return;
+    }
+    if (input.id === 'four-manage-arrival' && isAuthoredFourSource(this.setupMap)) {
+      if (input.checked) {
+        const reserve = authoredArrival(this.setupMap, this.siteArmies);
+        this.setupReservations = reserve ? { [reserve.army]: reserve.round } : {};
+      } else {
+        this.setupReservations = undefined;
+        this.setupParticipants = [...FOUR_ARMY_IDS];
+        this.setupCount = 4;
+        this.order = [...FOUR_ARMY_IDS];
+      }
+      this.shell();
+      this.query<HTMLInputElement>('#four-manage-arrival')?.focus({ preventScroll: true });
+      return;
+    }
+    if (this.setupReservations && input.dataset.reservation) {
+      const army = input.dataset.reservation as FourArmyId;
+      const include = input.value !== 'out';
+      const ids = FOUR_ARMY_IDS.filter((a) => (a === army ? include : this.setupParticipants.includes(a)));
+      if (ids.length >= 2) {
+        this.setupParticipants = ids;
+        this.setupCount = ids.length as ArmyCount;
+        this.order = this.order.filter((a) => ids.includes(a));
+        if (include && !this.order.includes(army)) this.order.push(army);
+        if (!ids.includes(this.setupHuman)) this.setupHuman = ids[0]!;
+        if (input.value === 'reserve') this.setupReservations[army] = 4;
+        else delete this.setupReservations[army];
+      }
+      this.shell();
+      this.query<HTMLElement>(`#four-arrival-${army}`)?.focus({ preventScroll: true });
+      return;
+    }
+    if (this.setupReservations && input.dataset.reservationRound) {
+      this.setupReservations[input.dataset.reservationRound as FourArmyId] = Number(input.value);
       return;
     }
     if (input.id === 'four-reserve' && this.setupMap === 'tundra') {
@@ -1877,10 +1966,15 @@ export class FourArmyScreen {
       this.setupHuman,
       this.setupMode,
       this.setupMap !== 'wide' && this.setupTeamMode ? this.setupTeams : undefined,
+      this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
     );
     const mapName = this.mapName(this.setupMap);
     const overview = `<p id="four-start-summary" class="briefing-copy"><strong>${this.heading}</strong><br>${width} × ${height} · ${controls} · ${format} · ${ending}</p>
-      <p class="four-map-description">${multiplayerBriefing(this.setupMap)}</p>
+      <p class="four-map-description">${
+        this.setupMap === 'delayed-power' && this.setupReservations
+          ? text('地点ごとの割当と参入条件で開戦します。', 'The match follows the selected sites and arrival schedule.')
+          : multiplayerBriefing(this.setupMap)
+      }</p>
       ${this.setupObjectives(humans.length > 0)}
       <label class="four-mode-choice">${text('対局方式', 'Mode')}<select id="four-mode">${options(['spectator', 'human', 'custom'], this.setupMode, [text('CPU観戦', 'Watch CPUs'), text('対CPU', 'Play against CPUs'), text('交代プレイ・軍別設定', 'Local play / army setup')])}</select></label>
       ${sites.roster}`;
@@ -1933,7 +2027,7 @@ export class FourArmyScreen {
 
   private setupObjectives(hasHuman: boolean): string {
     const objective = isAuthoredFourSource(this.setupMap) ? authoredBattlefield(this.setupMap).objective : undefined;
-    const reserve = authoredArrival(this.setupMap, this.siteArmies);
+    const reserve = this.setupReservations ? undefined : authoredArrival(this.setupMap, this.siteArmies);
     const win = objective
       ? this.holdObjectiveCopy(objective)
       : this.setupMap === 'tundra'
@@ -1973,7 +2067,7 @@ export class FourArmyScreen {
             `After round ${match.roundLimit}, compare properties, then remaining HP. A tie is a draw.`,
           )
         : '';
-    return `<details class="four-objectives"><summary>${text('作戦目標', 'Objectives')}</summary><p>${win}</p>${objective ? '<p id="four-hold-progress"></p>' : ''}${reserve ? '<p id="four-arrival-status"></p>' : ''}<p>${text('司令部または全部隊を失うと脱落します。', 'An army is eliminated if it loses its headquarters or all of its units.')}</p>${decision ? `<p>${decision}</p>` : ''}</details>`;
+    return `<details class="four-objectives"><summary>${text('作戦目標', 'Objectives')}</summary><p>${win}</p>${objective ? '<p id="four-hold-progress"></p>' : ''}${reserve ? '<p id="four-arrival-status"></p>' : ''}<p>${text('司令部または全部隊を失うと脱落します。', 'An army is eliminated if it loses its headquarters or all of its units.')}</p>${decision ? `<p>${decision}</p>` : ''}</details>${match?.version === 4 ? `<details class="four-objectives" open><summary>${text('対局情報・参入予約', 'Match information and arrivals')}</summary><div class="four-reservation-status"></div></details>` : ''}`;
   }
 
   private shell(): void {
@@ -2112,6 +2206,7 @@ export class FourArmyScreen {
     this.paintControls();
     if (this.phase !== 'watch' || !this.session) return;
     const state = this.replay?.state ?? this.session.state;
+    this.paintMobilization(state);
     const reserve = fourArmyArrival(state.match);
     const arrivalStatus = this.query('#four-arrival-status');
     if (reserve && arrivalStatus) {
@@ -2186,13 +2281,16 @@ export class FourArmyScreen {
           ? text('視認部隊', 'Seen units') + ' ' + units
           : text('部隊', 'Units') + ' ' + units + '/' + fourArmyUnitLimit(state.match, state.setup?.unitLimitPerArmy ?? 16, army);
         const facilitiesLabel = restricted ? text('視認施設', 'Visible facilities') : text('施設', 'Facilities');
+        const unentered = fourArmyUnentered(state).includes(army);
         const life = state.alive.includes(army)
           ? text('生存', 'Active')
-          : reserve?.army === army && state.arrivedAt === undefined
-            ? state.outcome.type === 'ongoing'
-              ? text('参入待ち', 'Awaiting arrival')
-              : text('未参入', 'Did not enter')
-            : text('脱落', 'Eliminated');
+          : state.mobilization?.cancelled.includes(army)
+            ? text('予約取消', 'Arrival cancelled')
+            : unentered
+              ? state.outcome.type === 'ongoing'
+                ? text('参入待ち', 'Awaiting arrival')
+                : text('未参入', 'Did not enter')
+              : text('脱落', 'Eliminated');
         return `<div class="four-army-label ${army}"><span><strong>${armyEmblem(army)} ${armyName(army)}${team}${army === actor ? ' ◀' : ''}</strong> · ${life}</span>
         <span>${facilitiesLabel} ${facilities[army]} · ${unitCount}</span><span>${player ? `${player.gold.toLocaleString()} G · +${player.income.toLocaleString()}` : text('資金非公開', 'Funds hidden')}</span></div>`;
       })
@@ -2421,8 +2519,10 @@ export class FourArmyScreen {
     let roster = '';
     let html = `<p class="card-kicker">COMMAND</p><h2 tabindex="-1">${escapeHtml(armyName(this.humanArmy))} · ${text('あなた', 'You')}</h2>`;
     if (this.replay) html += `<p>${text('リプレイ中は命令できません。', 'Commands are disabled during replay.')}</p>`;
-    else if (this.awaitingArrival(state, this.humanArmy)) html += `<p>${this.arrivalCopy(fourArmyArrival(state.match)!)}</p>`;
-    else if (!state.alive.includes(this.humanArmy))
+    else if (this.awaitingArrival(state, this.humanArmy)) {
+      const reserve = fourArmyArrival(state.match);
+      html += `<p>${reserve ? this.arrivalCopy(reserve) : text('参入予約の状況は対局情報に表示されます。', 'See match information for your scheduled arrival.')}</p>`;
+    } else if (!state.alive.includes(this.humanArmy))
       html += `<p>${text('自軍は脱落しました。記録を保存するか、残りの対局を観戦できます。', 'Your army was eliminated. Save the record or watch the remaining match.')}</p>${state.outcome.type === 'ongoing' ? `<button id="four-human-watch">${text('残りを観戦', 'Watch the remaining match')}</button>` : ''}`;
     else if (state.outcome.type !== 'ongoing') html += `<p>${text('対局は終了しました。', 'The match has ended.')}</p>`;
     else if (state.paused) html += `<p>${text('100ラウンドの区切りです。CPU進行で次の手番を開始します。', 'Paused at a 100-round boundary. Run CPUs starts the next turn.')}</p>`;
@@ -2656,6 +2756,76 @@ export class FourArmyScreen {
     }
     if (!state.paused && state.outcome.type === 'ongoing' && !this.rawHumanTurn) await this.play();
   }
+  private mayCancelReservation(state: FourArmyState, actor: FourArmyId): boolean {
+    return (
+      !this.replay &&
+      state.outcome.type === 'ongoing' &&
+      this.controllers[actor] === 'human' &&
+      waitingFourArmyReservations(state).includes(actor) &&
+      (this.concealed || this.humanArmy === actor)
+    );
+  }
+
+  private paintMobilization(state: FourArmyState): void {
+    const host = this.query('.four-reservation-status');
+    if (!host || !state.mobilization || state.match?.version !== 4) return;
+    const progress = state.mobilization;
+    const match = state.match;
+    const battlefield = isAuthoredFourSource(match.sourceMapId) ? authoredBattlefield(match.sourceMapId, match.layoutVersion) : undefined;
+    const rows = match.reservations!.map(({ army, round }) => {
+      const arrived = progress.arrived[army];
+      const zone = state.setup!.startZones[army];
+      const site = battlefield?.regions[match.siteArmies!.indexOf(army)];
+      const status = progress.cancelled.includes(army)
+        ? text('予約取消', 'Arrival cancelled')
+        : arrived !== undefined
+          ? text(`第${arrived}ラウンドに参入`, `Arrived in round ${arrived}`)
+          : state.outcome.type !== 'ongoing'
+            ? text('終局までに参入せず', 'Match ended before arrival')
+            : state.round.round >= round
+              ? text('予約区域が空くまで保留', 'Waiting for the starting area to clear')
+              : text(`第${round}ラウンド以降`, `From round ${round}`);
+      return `<li>${armyName(army)}${site ? ' · ' + escapeHtml(text(...site)) : ''} · (${zone.x + 1}, ${zone.y + 1}) ${zone.width} × ${zone.height} · ${status}
+        ${this.mayCancelReservation(state, army) ? `<button data-cancel-reservation="${army}">${text(`${armyName(army)}の予約を取り消す`, `Cancel ${armyName(army)} arrival`)}</button>` : ''}</li>`;
+    });
+    const surrender = [
+      ...progress.surrender.map((army) => `<li>${armyName(army)} · ${text('降伏を予約済み', 'Surrender scheduled')}</li>`),
+      ...state.eliminations.flatMap(({ army, round, reason }) =>
+        reason === 'surrender' ? [`<li>${armyName(army)} · ${text(`第${round}ラウンドの境界で降伏`, `Surrendered before round ${round}`)}</li>`] : [],
+      ),
+    ];
+    const canSurrender = this.humanTurn && this.humanArmy && !progress.surrender.includes(this.humanArmy);
+    const entries = rows.concat(surrender);
+    const markup = `${entries.length ? `<ul>${entries.join('')}</ul>` : ''}${canSurrender ? `<button id="four-surrender">${text('降伏を予約', 'Schedule surrender')}</button>` : ''}`;
+    if (host.innerHTML !== markup) host.innerHTML = markup;
+  }
+
+  private submitMobilization(command: Extract<FourArmyCommand, { type: 'cancelReservation' | 'surrender' }>): void {
+    const state = this.session?.state;
+    if (!state?.mobilization || !this.session || this.replay || this.deps.conflicted() || this.count >= FOUR_ARMY_COMMAND_LIMIT) return;
+    const cancel = command.type === 'cancelReservation';
+    if (cancel ? !this.mayCancelReservation(state, command.actor) : !this.humanTurn || this.humanArmy !== command.actor || state.mobilization.surrender.includes(command.actor))
+      return;
+    this.pause(undefined, false, true);
+    const message = cancel
+      ? text(
+          `${armyName(command.actor)}の担当者は参入予約を取り消しますか？ この対局中に再予約できません。`,
+          `If you control ${armyName(command.actor)}, cancel its arrival? It cannot be reserved again in this match.`,
+        )
+      : text(
+          '次のラウンド境界で自軍は降伏します。味方が残っていればチーム戦は続きます。予約しますか？',
+          'Surrender at the next round boundary? The match continues if any allies remain.',
+        );
+    if (window.confirm(message) && this.session.submit(command)) {
+      this.notice = cancel
+        ? text('参入予約を取り消しました。', 'Arrival cancelled.')
+        : text('降伏を予約しました。ターン終了で進めてください。', 'Surrender scheduled. End your turn to continue.');
+      this.captureCheckpoint();
+      this.ensureAutosave(true);
+    }
+    this.paint();
+  }
+
   private renderConcealed(): void {
     this.root.setAttribute('aria-labelledby', 'four-heading');
     this.clearFeedback();
@@ -2664,7 +2834,7 @@ export class FourArmyScreen {
     this.boardView.update(null, [], 'four-army');
     const actor = this.session?.state.round.order[this.session.state.round.index];
     if (!this.concealedRendered) {
-      this.root.innerHTML = `<header class="four-header"><h1 id="four-heading" tabindex="-1">${this.heading}</h1>${this.deps.onTitle ? `<button id="four-title">${text('タイトルへ', 'Title')}</button>` : ''}<button id="four-close">${text('対局を閉じる', 'Close match')}</button></header><section class="four-handoff"><h2 id="four-handoff-title" tabindex="-1"></h2><p>${text('端末を交代してください。盤面は次の操作開始まで表示しません。', 'Pass the device. The board stays hidden until the next player starts.')}</p><button id="four-handoff-start" class="four-primary">${text('操作を開始', 'Start turn')}</button><button id="four-toggle" class="four-primary"></button><button id="four-menu">${text('開始条件・保存', 'Setup and saves')}</button></section>`;
+      this.root.innerHTML = `<header class="four-header"><h1 id="four-heading" tabindex="-1">${this.heading}</h1>${this.deps.onTitle ? `<button id="four-title">${text('タイトルへ', 'Title')}</button>` : ''}<button id="four-close">${text('対局を閉じる', 'Close match')}</button></header><section class="four-handoff"><h2 id="four-handoff-title" tabindex="-1"></h2><p>${text('端末を交代してください。盤面は次の操作開始まで表示しません。', 'Pass the device. The board stays hidden until the next player starts.')}</p><button id="four-handoff-start" class="four-primary">${text('操作を開始', 'Start turn')}</button><button id="four-toggle" class="four-primary"></button><button id="four-menu">${text('開始条件・保存', 'Setup and saves')}</button><div class="four-reservation-status"></div></section>`;
       this.concealedRendered = true;
       this.query<HTMLElement>('#four-handoff-title')?.focus();
     }
@@ -2681,6 +2851,7 @@ export class FourArmyScreen {
     play.disabled = this.deps.conflicted();
     this.query<HTMLButtonElement>('#four-handoff-start')!.disabled = this.deps.conflicted();
     this.applyMusic();
+    if (this.session) this.paintMobilization(this.session.state);
     this.ensureAutosave();
   }
   private selection(display: FourArmyDisplay, names: ReadonlyMap<string, string>): void {

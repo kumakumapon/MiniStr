@@ -213,7 +213,19 @@ const layouts = {
   },
 } as const;
 
-const ground: Record<string, FourArmyTerrain['kind']> = { w: 'sea', b: 'sea', '.': 'plain', '#': 'mountain', '~': 'swamp', '=': 'road', '+': 'forest', f: 'factory', c: 'city' };
+const ground: Record<string, FourArmyTerrain['kind']> = {
+  w: 'sea',
+  b: 'sea',
+  '.': 'plain',
+  '#': 'mountain',
+  '~': 'swamp',
+  '=': 'road',
+  '+': 'forest',
+  f: 'factory',
+  c: 'city',
+  p: 'port',
+  a: 'airport',
+};
 const forward = [
   { x: 0, y: 1 },
   { x: 1, y: 0 },
@@ -361,7 +373,7 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
       }
       if (tile === 'b') bridges.push({ owner: siteArmies[bridges.length % siteArmies.length]!, position: { x, y } });
       const kind = ground[tile]!;
-      return kind === 'city' || kind === 'factory' ? { kind, capturePoints: 20 } : { kind };
+      return kind === 'city' || kind === 'factory' || kind === 'port' || kind === 'airport' ? { kind, capturePoints: 20 } : { kind };
     }),
   );
   siteArmies.forEach((army, site) => {
@@ -380,6 +392,17 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
   const players = {} as FourArmyMap['players'];
   const startZones = {} as NonNullable<FourArmyMap['setup']>['startZones'];
   siteArmies.forEach((army, site) => {
+    if (match.version === 4 && !match.participants.includes(army)) {
+      for (const row of board.terrain) {
+        for (const tile of row) {
+          if (tile.owner !== army) continue;
+          delete tile.owner;
+          if (tile.kind === 'capital') tile.kind = 'city';
+        }
+      }
+      delete (homes as Partial<typeof homes>)[army];
+      return;
+    }
     const resources = startingSiteResources(source, site, match.layoutVersion);
     const local = (side: number, front: number) => (isAuthoredFourSource(source) ? { x: side, y: front } : sitePosition(homes[army], site, side, front));
     const first = local(-1, -1),
@@ -394,6 +417,8 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
       startZones[army] = { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 };
     }
     if (match.arrival?.army === army) startZones[army] = { ...match.arrival.zone };
+    if (match.version === 4 && source === 'delayed-power' && site === authoredBattlefield(source, match.layoutVersion).arrival?.site)
+      startZones[army] = { ...authoredBattlefield(source, match.layoutVersion).arrival!.zone };
     players[army] = { gold: resources.gold, income: 0 };
     for (const [kind, side, front, embarked] of resources.units) {
       const position = local(side, front);
@@ -425,7 +450,7 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
     order: [...match.initialOrder],
     seed,
     pathVersion: 3,
-    bridges,
+    bridges: match.version === 4 ? bridges.filter((bridge) => match.participants.includes(bridge.owner)) : bridges,
     setup: { version: 1, unitLimitPerArmy: source === 'encirclement' ? encirclementHegemonLimit : 8, startZones },
     ...(rules ? { rules: structuredClone(rules) } : {}),
   };

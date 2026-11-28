@@ -12,7 +12,7 @@ export function canUndoFourArmyCommand(before: FourArmyState, command: FourArmyC
   const humans = fourArmyHumanArmies(controllers);
   if (humans.length !== 1 || humans[0] !== command.actor || before.outcome.type !== 'ongoing' || after.outcome.type !== 'ongoing' || before.paused || after.paused) return false;
   if (
-    ['attack', 'recon', 'endTurn', 'resume'].includes(command.type) ||
+    ['attack', 'recon', 'endTurn', 'resume', 'cancelReservation', 'surrender'].includes(command.type) ||
     before.rngSeed !== after.rngSeed ||
     JSON.stringify(before.round) !== JSON.stringify(after.round) ||
     before.alive.join() !== after.alive.join()

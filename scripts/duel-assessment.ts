@@ -24,6 +24,8 @@ for (const seed of seeds) {
     let state: GameState = { ...createScenarioInitialState(scenario), ruleVersion: LOGISTICS_RULE_VERSION, rngSeed: seed };
     let commands = 0;
     const landings: Record<string, number> = {};
+    const captureRounds: Record<string, number> = {};
+    const supply = { red: 0, blue: 0 };
     while (!isGameOver(state) && state.turn <= 100 && commands < 12000) {
       const action = chooseCpuAction(state, state.activePlayer === 'red' ? redDifficulty : blueDifficulty);
       const next = applyGameCommand(state, action);
@@ -33,6 +35,22 @@ for (const seed of seeds) {
         if (transport) {
           const key = `${transport.owner}:${transport.kind}`;
           landings[key] = (landings[key] ?? 0) + 1;
+        }
+      }
+      if (action.type === 'capture') {
+        const unit = state.units.find((unit) => unit.id === action.unitId);
+        const p = unit?.position;
+        if (p && state.board.terrain[p.y]![p.x]!.owner !== unit.owner && next.value.board.terrain[p.y]![p.x]!.owner === unit.owner) {
+          const key = `${unit.owner}:${p.x},${p.y}`;
+          captureRounds[key] ??= state.turn;
+        }
+      }
+      if (action.type === 'endTurn') {
+        const actor = next.value.activePlayer;
+        const before = new Map(state.units.filter((unit) => unit.owner === actor).map((unit) => [unit.id, unit]));
+        for (const unit of next.value.units.filter((unit) => unit.owner === actor)) {
+          const old = before.get(unit.id);
+          if (old && (unit.hp > old.hp || (unit.fuel ?? 0) > (old.fuel ?? 0) || (unit.ammo ?? 0) > (old.ammo ?? 0))) supply[actor]++;
         }
       }
       state = next.value;
@@ -49,6 +67,8 @@ for (const seed of seeds) {
         round: state.turn,
         commands,
         landings,
+        captureRounds,
+        supply,
         standing: { red: decisionStanding(state, 'red'), blue: decisionStanding(state, 'blue') },
       }),
     );

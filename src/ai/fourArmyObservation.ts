@@ -1,4 +1,5 @@
 import { validArrivalProgress, fourArmyArrival } from '../game/fourArmyArrival';
+import { validFourArmyMobilization } from '../game/fourArmyMobilization';
 import { isExpandedBattle } from '../game/smallBattle';
 import { heldObjectiveOutcome, isFourArmyHoldProgress } from '../game/fourArmyObjective';
 import { alliedArmies, battleOrder, fourArmyUnitLimit, isSmallBattle } from '../game/smallBattle';
@@ -47,7 +48,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     !exactKeys(
       v,
       ['viewer', 'board', 'capitals', 'units', 'player', 'visible', 'round', 'alive', 'outcome'],
-      ['unitLimitPerArmy', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt'],
+      ['unitLimitPerArmy', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
     ) ||
     !isArmy(v.viewer)
   )
@@ -119,7 +120,8 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
       o.board.height !== (isExpandedBattle(o.match) && o.match.sourceMapId === 'frontier' ? 32 : isExpandedBattle(o.match) && o.match.sourceMapId === 'strait' ? 15 : 14))
   )
     return false;
-  if (isExpandedBattle(o.match) && JSON.stringify(o.round.order) !== JSON.stringify(battleOrder(o.match, o.round.round, o.arrivedAt))) return false;
+  if (!validFourArmyMobilization(o)) return false;
+  if (isExpandedBattle(o.match) && JSON.stringify(o.round.order) !== JSON.stringify(battleOrder(o.match, o.round.round, o.arrivedAt, o.mobilization))) return false;
   if (
     !o.board.terrain.every(
       (row) =>

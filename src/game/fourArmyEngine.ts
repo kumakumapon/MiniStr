@@ -1,5 +1,13 @@
 import { createAsymmetricLayout, isAsymmetricSource } from './asymmetricBattlefield';
 import { enterReservedArmy, fourArmyArrival, isCanonicalArrival, validArrivalProgress, withoutReserve } from './fourArmyArrival';
+import {
+  dueFourArmyReservations,
+  enterFourArmyReservation,
+  fourArmyUnentered,
+  validFourArmyMobilization,
+  waitingFourArmyReservations,
+  type FourArmyMobilization,
+} from './fourArmyMobilization';
 import { isExpandedBattle } from './smallBattle';
 import { heldObjectiveOutcome, isFourArmyHoldProgress, updateFourArmyHold, type FourArmyHoldProgress } from './fourArmyObjective';
 import { combatSummaryForCommand, type CombatSummary } from './combatSummary';
@@ -60,6 +68,7 @@ export interface FourArmyMap {
 }
 export interface FourArmyState {
   arrivedAt?: number;
+  mobilization?: FourArmyMobilization;
   objectiveHold?: FourArmyHoldProgress;
   match?: SmallBattle;
   decision?: { round: 15 | 20 | 21 };
@@ -67,7 +76,7 @@ export interface FourArmyState {
   pathVersion?: 1 | 2 | 3;
   bridges?: { owner: FourArmyId; position: Position }[];
   /** v1 retains legacy checkpoints; v2 adds immutable setup and a per-army ceiling. Combat/logistics remain v12. */
-  engineVersion: 1 | 2 | 3 | 4 | 5 | 6;
+  engineVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   rules?: FourArmyRules;
   extensions?: FourArmyExtensions;
   setup?: FourArmySetup;
@@ -77,7 +86,7 @@ export interface FourArmyState {
   players: FourArmyMap['players'];
   round: FourArmyRound;
   alive: FourArmyId[];
-  eliminations: { army: FourArmyId; round: number }[];
+  eliminations: { army: FourArmyId; round: number; reason?: 'surrender' }[];
   outcome: FourArmyOutcome;
   rngSeed: number;
   nextUnitId: number;
@@ -85,6 +94,7 @@ export interface FourArmyState {
 }
 export interface FourArmyObservation {
   arrivedAt?: number;
+  mobilization?: FourArmyMobilization;
   objectiveHold?: FourArmyHoldProgress;
   match?: SmallBattle;
   decision?: { round: 15 | 20 | 21 };
@@ -124,7 +134,7 @@ type BasicCommand = Extract<
       | 'destroyBridge';
   }
 >;
-export type FourArmyCommand = (BasicCommand | { type: 'resume' }) & { actor: FourArmyId };
+export type FourArmyCommand = (BasicCommand | { type: 'resume' } | { type: 'cancelReservation' } | { type: 'surrender' }) & { actor: FourArmyId };
 const commandTypes = [
   'move',
   'wait',
@@ -143,6 +153,8 @@ const commandTypes = [
   'repairReserve',
   'bridge',
   'destroyBridge',
+  'cancelReservation',
+  'surrender',
 ];
 const fail = (error: string): GameResult<never> => ({ ok: false, error });
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -234,7 +246,7 @@ function restore(before: FourArmyState, next: GameState, actor: FourArmyId): Fou
   });
 }
 
-function settle(state: FourArmyState): FourArmyState {
+function settle(state: FourArmyState, surrendered: readonly FourArmyId[] = []): FourArmyState {
   const result = resolveFourArmyEliminations(
     {
       alive: state.alive,
@@ -259,6 +271,7 @@ function settle(state: FourArmyState): FourArmyState {
     },
     fourArmyParticipants(state),
     matchTeams(state.match),
+    surrendered,
   );
   if (!result.ok) throw new Error(result.error); // Internal invariant; public entrypoints validate first.
   const { battlefield, outcome } = result.value;
@@ -273,7 +286,21 @@ function settle(state: FourArmyState): FourArmyState {
         ? { extensions: { ...state.extensions, fortifications: state.extensions.fortifications.filter((site) => battlefield.alive.includes(site.owner)) } }
         : {}),
       outcome,
-      eliminations: [...state.eliminations, ...state.alive.filter((a) => !battlefield.alive.includes(a)).map((army) => ({ army, round: state.round.round }))],
+      eliminations: [
+        ...state.eliminations,
+        ...state.alive
+          .filter((a) => !battlefield.alive.includes(a))
+          .map((army) => ({
+            army,
+            round: state.round.round,
+            ...(surrendered.includes(army) ? { reason: 'surrender' as const } : {}),
+          })),
+      ],
+      ...(state.mobilization
+        ? {
+            mobilization: { ...state.mobilization, surrender: outcome.type === 'ongoing' ? state.mobilization.surrender.filter((a) => battlefield.alive.includes(a)) : [] },
+          }
+        : {}),
       units: state.units.filter((u) => kept.has(u.id)),
       board: {
         ...state.board,
@@ -328,6 +355,30 @@ function advance(state: FourArmyState): GameResult<FourArmyState> {
   }
   const finished = finishFourArmyTurn(state.round, state.alive, fourArmyParticipants(state));
   if (!finished.ok) return finished;
+  if (state.match?.version === 4 && finished.value.completedRound !== undefined) {
+    const match = state.match;
+    const nextRound = finished.value.round.round;
+    const ordered = (s: FourArmyState): FourArmyState => {
+      const order = battleOrder(match, nextRound, undefined, s.mobilization);
+      const first = order.findIndex((a) => s.alive.includes(a));
+      return { ...s, round: { ...finished.value.round, order, index: Math.max(0, first) } };
+    };
+    let boundary = ordered(state);
+    if (boundary.mobilization!.surrender.length) boundary = ordered(settle(boundary, boundary.mobilization!.surrender));
+    if (boundary.outcome.type !== 'ongoing') return { ok: true, value: boundary };
+    boundary = updateFourArmyHold(boundary, true);
+    const winner = heldObjectiveOutcome(boundary);
+    if (winner) return { ok: true, value: { ...boundary, outcome: winner } };
+    if (match.ending === 'short' && finished.value.completedRound === match.roundLimit) {
+      return { ok: true, value: { ...boundary, decision: { round: match.roundLimit! }, outcome: smallBattleDecision(boundary) } };
+    }
+    const due = dueFourArmyReservations(boundary, nextRound);
+    if (due.length && isAsymmetricSource(match.sourceMapId)) {
+      const opening = createAsymmetricLayout(match.sourceMapId, match, boundary.rngSeed, boundary.rules);
+      for (const { army } of due) boundary = enterFourArmyReservation(boundary, opening, army, nextRound);
+    }
+    return { ok: true, value: { ...ordered(boundary), paused: finished.value.completedRound % 100 === 0 } };
+  }
   if (isExpandedBattle(state.match) && finished.value.completedRound !== undefined) {
     const adjudication = state.match.ending === 'short' && finished.value.completedRound === state.match.roundLimit;
     const arrived = adjudication ? state : enterReservedArmy(state, finished.value.round.round);
@@ -354,12 +405,12 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     !keys(
       value,
       ['engineVersion', 'board', 'capitals', 'units', 'players', 'round', 'alive', 'eliminations', 'outcome', 'rngSeed', 'nextUnitId', 'paused'],
-      ['setup', 'pathVersion', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt'],
+      ['setup', 'pathVersion', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
     ) ||
-    ![1, 2, 3, 4, 5, 6].includes(value.engineVersion as number)
+    ![1, 2, 3, 4, 5, 6, 7].includes(value.engineVersion as number)
   )
     return false;
-  if (value.engineVersion === 4 || value.engineVersion === 5 || value.engineVersion === 6) {
+  if (value.engineVersion === 4 || value.engineVersion === 5 || value.engineVersion === 6 || value.engineVersion === 7) {
     if (!isSmallBattle(value.match) || value.match.version !== Number(value.engineVersion) - 3) return false;
   } else if (Object.hasOwn(value, 'match') || Object.hasOwn(value, 'decision') || Object.hasOwn(value, 'bridges')) return false;
   const participants = isSmallBattle(value.match) ? value.match.participants : FOUR_ARMY_IDS;
@@ -413,20 +464,21 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   if (!Array.isArray(aliveData) || aliveData.length > 4 || !aliveData.every((a) => army(a) && participants.includes(a)) || new Set(aliveData).size !== aliveData.length)
     return false;
   const s = value as unknown as FourArmyState;
-  const pending = fourArmyArrival(s.match)?.army;
-  const awaiting = pending !== undefined && s.arrivedAt === undefined;
-  if (!validArrivalProgress(s) || (awaiting && (s.players[pending].gold !== 0 || s.players[pending].income !== 0))) return false;
+  if (!validArrivalProgress(s) || !validFourArmyMobilization(s)) return false;
+  const awaiting = fourArmyUnentered(s);
+  if (awaiting.some((a) => s.players[a].gold !== 0 || s.players[a].income !== 0)) return false;
   if (
     !Array.isArray(value.eliminations) ||
-    value.eliminations.length !== participants.length - aliveData.length - Number(awaiting) ||
+    value.eliminations.length !== participants.length - aliveData.length - awaiting.length ||
     !value.eliminations.every(
       (e) =>
         record(e) &&
-        keys(e, ['army', 'round']) &&
+        keys(e, ['army', 'round'], s.engineVersion === 7 ? ['reason'] : []) &&
+        (!Object.hasOwn(e, 'reason') || e.reason === 'surrender') &&
         army(e.army) &&
         participants.includes(e.army) &&
         !aliveData.includes(e.army) &&
-        (!awaiting || e.army !== pending) &&
+        !awaiting.includes(e.army) &&
         integer(e.round, 1, roundData.round),
     ) ||
     new Set(value.eliminations.map((e) => e.army)).size !== value.eliminations.length
@@ -439,7 +491,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
       s.pathVersion !== 3 ||
       s.board.width !== (s.match.sourceMapId === 'frontier' ? 32 : s.match.sourceMapId === 'strait' ? 17 : 18) ||
       s.board.height !== (s.match.sourceMapId === 'frontier' ? 32 : s.match.sourceMapId === 'strait' ? 15 : 14) ||
-      JSON.stringify(s.round.order) !== JSON.stringify(battleOrder(s.match, s.round.round, s.arrivedAt))
+      JSON.stringify(s.round.order) !== JSON.stringify(battleOrder(s.match, s.round.round, s.arrivedAt, s.mobilization))
     )
       return false;
   } else if (Object.hasOwn(s, 'bridges')) return false;
@@ -551,7 +603,10 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   const held = heldObjectiveOutcome(s);
   if (s.decision && held) return false;
   if (deadline && s.match?.sourceMapId === 'tundra' && (!resolved.ok || resolved.value.outcome.type !== 'ongoing')) return false;
-  if (s.match?.ending === 'short' && (s.round.round > s.match.roundLimit! + 1 || (s.round.round === s.match.roundLimit! + 1 && !deadline && !held))) return false;
+  const surrenderEnding =
+    s.engineVersion === 7 && s.outcome?.type !== 'ongoing' && s.round.phase === 'pending' && s.eliminations.some((e) => e.reason === 'surrender' && e.round === s.round.round);
+  if (s.match?.ending === 'short' && (s.round.round > s.match.roundLimit! + 1 || (s.round.round === s.match.roundLimit! + 1 && !deadline && !held && !surrenderEnding)))
+    return false;
   const expectedOutcome = held ?? (deadline ? smallBattleDecision(s) : resolved.ok ? resolved.value.outcome : undefined);
   if (
     !resolved.ok ||
@@ -592,11 +647,13 @@ export function isFourArmyCommand(v: unknown): v is FourArmyCommand {
     repairReserve: ['amount'],
     bridge: ['unitId', 'destination'],
     destroyBridge: ['unitId', 'destination'],
+    cancelReservation: [],
+    surrender: [],
   };
   if (!keys(c, ['type', ...fields[String(c.type)]!], c.type === 'attack' || c.type === 'ambush' ? ['weaponSlot'] : [])) return false;
   if (['unitId', 'targetId', 'transportId'].some((k) => k in c && !id(c[k]))) return false;
   if (('destination' in c && !position(c.destination)) || ('factory' in c && !position(c.factory)) || ('center' in c && !position(c.center))) return false;
-  return c.type === 'resume' || isGameCommand(c);
+  return c.type === 'resume' || c.type === 'cancelReservation' || c.type === 'surrender' || isGameCommand(c);
 }
 
 export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
@@ -610,14 +667,15 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   const participants = fourArmyParticipants(map);
   const reserve = fourArmyArrival(map.match);
   if (
-    reserve &&
+    (reserve || map.match?.version === 4) &&
     isExpandedBattle(map.match) &&
     isAsymmetricSource(map.match.sourceMapId) &&
     !isCanonicalArrival(map, createAsymmetricLayout(map.match.sourceMapId, map.match, map.seed, map.rules))
   )
     return fail('参入予約の初期盤面が不正です。');
-  const order = reserve && isExpandedBattle(map.match) ? battleOrder(map.match, 1) : map.order;
-  const alive = reserve ? participants.filter((a) => a !== reserve.army) : [...participants];
+  const order = (reserve || map.match?.version === 4) && isExpandedBattle(map.match) ? battleOrder(map.match, 1) : map.order;
+  const waiting = fourArmyUnentered(map);
+  const alive = participants.filter((a) => !waiting.includes(a));
   const round = createFourArmyRound(order, participants);
   const materialized = withoutReserve(map);
   if (!round.ok) return round;
@@ -626,7 +684,8 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
     ...(Object.hasOwn(input, 'pathVersion') ? { pathVersion: input.pathVersion } : {}),
     ...(map.match ? { match: map.match } : {}),
     ...(isExpandedBattle(map.match) ? { bridges: map.bridges ?? [] } : {}),
-    engineVersion: isExpandedBattle(map.match) ? (reserve ? 6 : 5) : map.match ? 4 : map.rules ? 3 : Object.hasOwn(input, 'setup') ? 2 : 1,
+    engineVersion: isExpandedBattle(map.match) ? map.match.version + 3 : map.match ? 4 : map.rules ? 3 : Object.hasOwn(input, 'setup') ? 2 : 1,
+    ...(map.match?.version === 4 ? { mobilization: { arrived: {}, cancelled: [], surrender: [] } } : {}),
     ...(map.rules ? { rules: map.rules, extensions: initialFourArmyExtensions(map.seed, participants) } : {}),
     ...(Object.hasOwn(input, 'setup') ? { setup: map.setup } : {}),
     board: materialized.board,
@@ -667,9 +726,17 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
   if (!input.rules && ['fortify', 'recon', 'ambush', 'logistics', 'repairReserve'].includes(command.type)) return fail('この対局の規則では使えない命令です。');
   if (['bridge', 'destroyBridge'].includes(command.type) && input.engineVersion < 5) return fail('この対局では架橋操作を使えません。');
   if (input.outcome.type !== 'ongoing') return fail('対局は終了しています。');
+  if (command.type === 'cancelReservation') {
+    if (!input.mobilization || !waitingFourArmyReservations(input).includes(command.actor)) return fail('取消できる参入予約がありません。');
+    return { ok: true, value: { ...input, mobilization: { ...input.mobilization, cancelled: [...input.mobilization.cancelled, command.actor] } } };
+  }
   if (command.actor !== input.round.order[input.round.index]) return fail('行動中の軍ではありません。');
   if (command.type === 'resume') return input.paused ? startNext({ ...structuredClone(input), paused: false }) : fail('一時停止していません。');
   if (input.paused) return fail('観戦を再開してください。');
+  if (command.type === 'surrender') {
+    if (!input.mobilization || input.mobilization.surrender.includes(command.actor)) return fail('降伏を予約できません。');
+    return { ok: true, value: { ...input, mobilization: { ...input.mobilization, surrender: [...input.mobilization.surrender, command.actor] } } };
+  }
   let next: GameResult<FourArmyState>;
   let combat: CombatSummary<FourArmyId> | undefined;
   if (command.type === 'endTurn') {
@@ -733,8 +800,9 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
 export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<FourArmyObservation> {
   if (!isFourArmyState(input) || !fourArmyParticipants(input).includes(viewer)) return fail('4軍の視点が不正です。');
   const view = project(input, viewer, isExpandedBattle(input.match));
-  const contacts = new Set(visibleEnemies(view, 'red').map((u) => u.id));
-  const visible = visiblePositions(view, 'red');
+  const waiting = input.match?.version === 4 && fourArmyUnentered(input).includes(viewer);
+  const contacts = new Set(waiting ? [] : visibleEnemies(view, 'red').map((u) => u.id));
+  const visible = waiting ? [] : visiblePositions(view, 'red');
   const seen = new Set(visible.map(positionKey));
   return {
     ok: true,
@@ -745,6 +813,7 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
       ...(input.decision ? { decision: input.decision } : {}),
       ...(input.objectiveHold ? { objectiveHold: input.objectiveHold } : {}),
       ...(input.arrivedAt === undefined ? {} : { arrivedAt: input.arrivedAt }),
+      ...(input.mobilization ? { mobilization: input.mobilization } : {}),
       ...(input.rules && input.extensions
         ? {
             rules: input.rules,
@@ -753,7 +822,9 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
                 ...input.extensions.recon[viewer],
                 centers: input.round.phase === 'active' && input.round.order[input.round.index] === viewer ? input.extensions.recon[viewer].centers : [],
               },
-              fortifications: input.extensions.fortifications.filter((site) => alliedArmies(input.match, viewer, site.owner) || seen.has(positionKey(site.position))),
+              fortifications: waiting
+                ? []
+                : input.extensions.fortifications.filter((site) => alliedArmies(input.match, viewer, site.owner) || seen.has(positionKey(site.position))),
               repairReserve: input.extensions.repairReserve[viewer],
               weatherSeed: input.extensions.weatherSeed,
             },
@@ -766,7 +837,7 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
       },
       capitals: input.capitals,
       units: input.units
-        .filter((u) => alliedArmies(input.match, viewer, u.owner) || contacts.has(u.id))
+        .filter((u) => !waiting && (alliedArmies(input.match, viewer, u.owner) || contacts.has(u.id)))
         .map((u) => (alliedArmies(input.match, viewer, u.owner) ? u : { ...observedEnemy({ ...u, owner: 'blue' }), owner: u.owner })),
       player: input.players[viewer],
       visible,

@@ -1,4 +1,5 @@
 import { authoredArrival } from './fourArmyArrival';
+import type { FourArmyReservation } from './fourArmyMobilization';
 import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout } from './asymmetricFourSites';
 import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
@@ -14,6 +15,7 @@ export interface ExpandedBattleOptions {
   sourceMapId?: ExpandedBattle['sourceMapId'];
   layoutVersion?: ExpandedBattle['layoutVersion'];
   siteArmies?: readonly FourArmyId[];
+  reservations?: readonly FourArmyReservation[];
   participants?: readonly FourArmyId[];
   order?: readonly FourArmyId[];
   seed?: number;
@@ -45,7 +47,8 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     typeof options !== 'object' ||
     (options.participants !== undefined && !Array.isArray(options.participants)) ||
     (options.order !== undefined && !Array.isArray(options.order)) ||
-    (options.siteArmies !== undefined && (!isAsymmetricSource(options.sourceMapId) || !Array.isArray(options.siteArmies)))
+    (options.siteArmies !== undefined && (!isAsymmetricSource(options.sourceMapId) || !Array.isArray(options.siteArmies))) ||
+    (options.reservations !== undefined && (!isAuthoredFourSource(options.sourceMapId) || !Array.isArray(options.reservations)))
   )
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };
   const participants: FourArmyId[] = [...(options.participants ?? FOUR_ARMY_IDS)],
@@ -53,19 +56,27 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     seed = options.seed ?? 1522,
     objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || objective ? 'unlimited' : 'short');
-  const sites = options.siteArmies ?? participants;
+  const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
   const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
-  const arrival = authoredArrival(sourceMapId, sites, layoutVersion);
+  const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
   const team = (a: FourArmyId) => options.teams?.[a] ?? siteTeam(sourceMapId, sites, a);
+  const initialOrder = [...(options.order ?? participants)];
   const match: ExpandedBattle = {
-    version: arrival ? 3 : 2,
+    version: options.reservations !== undefined ? 4 : arrival ? 3 : 2,
     ...(arrival ? { arrival } : {}),
+    ...(options.reservations
+      ? {
+          reservations: structuredClone(options.reservations)
+            .slice()
+            .sort((a, b) => initialOrder.indexOf(a?.army) - initialOrder.indexOf(b?.army)),
+        }
+      : {}),
     sourceMapId,
     layoutVersion,
     ...(isAsymmetricSource(sourceMapId) ? { siteArmies: [...sites] } : {}),
     participants,
     ...(objective ? { objective: structuredClone(objective) } : {}),
-    initialOrder: [...(options.order ?? participants)],
+    initialOrder,
     initiative: participants.length === 2 ? 'fixed' : 'rotating',
     ending,
     ...(ending === 'short' ? { roundLimit: sourceMapId === 'tundra' ? (15 as const) : participants.length === 3 ? (21 as const) : (20 as const) } : {}),

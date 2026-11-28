@@ -29,7 +29,7 @@ const sourceMapId = 'delayed-power';
 
 it('materializes the assigned reserve once, after the first seven rounds and with no advance income or sight', () => {
   const siteArmies = ['army4', 'army2', 'army3', 'army1'] as const;
-  const map = value(createExpandedBattleMap({ sourceMapId, siteArmies, order: ['army1', 'army2', 'army3', 'army4'], rules: { version: 1, tactics: true } }));
+  const map = value(createExpandedBattleMap({ sourceMapId, layoutVersion: 11, siteArmies, order: ['army1', 'army2', 'army3', 'army4'], rules: { version: 1, tactics: true } }));
   const reserve = fourArmyArrival(map.match)!;
   expect(map.match).toMatchObject({ version: 3, layoutVersion: 11, arrival: { army: 'army1', team: 'army1', round: 8 } });
   expect(map.capitals.army2).toEqual({ x: 2, y: 7 });

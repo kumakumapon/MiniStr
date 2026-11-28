@@ -1,7 +1,7 @@
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { isFourArmyControllers, type FourArmyControllers } from './fourArmyControl';
 import { fourArmyParticipants } from './smallBattle';
-import type { FourArmyState } from './fourArmyEngine';
+import type { FourArmyCommand, FourArmyState } from './fourArmyEngine';
 export interface FourArmyControlHistory {
   initial: FourArmyControllers;
   events: { at: number; army: FourArmyId; from: 'human' | 'cpu'; to: 'human' | 'cpu' }[];
@@ -34,7 +34,7 @@ export function fourArmyControlVerifier(history: FourArmyControlHistory, final: 
   let index = 0,
     valid = true;
   return {
-    visit(state: FourArmyState, at: number) {
+    visit(state: FourArmyState, at: number, next?: FourArmyCommand) {
       const ids = fourArmyParticipants(state);
       if (FOUR_ARMY_IDS.some((a) => !ids.includes(a) && controls[a] !== 'cpu')) valid = false;
       while (index < history.events.length && history.events[index]!.at === at) {
@@ -42,6 +42,7 @@ export function fourArmyControlVerifier(history: FourArmyControlHistory, final: 
         if (!ids.includes(e.army) || !state.alive.includes(e.army) || state.outcome.type !== 'ongoing' || controls[e.army] !== e.from) valid = false;
         controls[e.army] = e.to;
       }
+      if ((next?.type === 'cancelReservation' || next?.type === 'surrender') && controls[next.actor] !== 'human') valid = false;
     },
     finish: () => valid && index === history.events.length && FOUR_ARMY_IDS.every((a) => controls[a] === final[a]),
   };

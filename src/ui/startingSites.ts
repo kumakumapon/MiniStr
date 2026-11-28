@@ -104,6 +104,7 @@ export function renderStartingSites(
   selectedArmy: FourArmyId,
   mode: 'human' | 'custom' | 'spectator',
   teams?: Readonly<Record<FourArmyId, FourArmyId>>,
+  participation?: { armies: readonly FourArmyId[]; reservations: Partial<Record<FourArmyId, number>> },
 ): { diagram: string; roster: string } {
   const layout = previewLayout(source, armies);
   if (!layout) return { diagram: '', roster: '' };
@@ -132,7 +133,18 @@ export function renderStartingSites(
     const team = String.fromCharCode(64 + Number(teams[army].slice(-1)));
     return en ? `Team ${team}` : `チーム${team}`;
   };
-  const role = (army: FourArmyId, i: number) => [armyName(army), controllers[army] === 'human' ? (en ? 'Human' : '人間') : 'CPU', teamLabel(army, i)].join(' · ');
+  const isActive = (army: FourArmyId) => !participation || participation.armies.includes(army);
+  const role = (army: FourArmyId, i: number) => {
+    const round = participation?.reservations[army];
+    return [
+      armyName(army),
+      isActive(army) ? (controllers[army] === 'human' ? (en ? 'Human' : '人間') : 'CPU') : en ? 'Inactive' : '不参加',
+      teamLabel(army, i),
+      round === undefined ? '' : en ? `Arrival from R${round}` : `第${round}ラウンド以降に参入`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
   const markers = armies
     .map((army, i) => {
       const { x, y } = homes[army];
@@ -141,7 +153,7 @@ export function renderStartingSites(
     .join('');
   const label = mode === 'human' ? (en ? 'Your army' : '操作する軍') : en ? 'Selected army' : '選択中の軍';
   const picker = `<label>${label}<select id="four-human-army">${armies
-    .slice()
+    .filter(isActive)
     .sort()
     .map((army) => `<option value="${army}" ${selectedArmy === army ? 'selected' : ''}>${armyName(army)}</option>`)
     .join('')}</select></label>`;
@@ -151,7 +163,7 @@ export function renderStartingSites(
         ? `<label>${en ? 'Starting site' : '出発地点'}<select id="four-site-${army}" data-site-army="${army}">${names.map((name, j) => `<option value="${j}" ${i === j ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`
         : `<span>${names[i]}</span>`;
       const controller =
-        mode === 'custom'
+        mode === 'custom' && isActive(army)
           ? `<label>${en ? 'Controller' : '操作担当'}<select id="four-controller-${army}" data-controller="${army}"><option value="human" ${controllers[army] === 'human' ? 'selected' : ''}>${en ? 'Human' : '人間'}</option><option value="cpu" ${controllers[army] === 'cpu' ? 'selected' : ''}>CPU</option></select></label>`
           : '';
       return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${isFixedFourArmySource(source) ? siteResources(source, i, en) : ''}${controller}</li>`;

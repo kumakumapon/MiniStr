@@ -4,7 +4,7 @@ import type { GameResult } from './types';
 
 export const FOUR_ARMY_LONG_COMMANDS = 65536;
 export interface FourArmyCommandLog {
-  encoding: 'four-army-log-v1' | 'four-army-log-v2' | 'four-army-log-v3';
+  encoding: 'four-army-log-v1' | 'four-army-log-v2' | 'four-army-log-v3' | 'four-army-log-v4';
   ids: string[];
   rows: (string | number)[][];
 }
@@ -57,16 +57,30 @@ export function packFourArmyCommands(commands: readonly FourArmyCommand[]): Four
       case 'bridge':
       case 'destroyBridge':
         return [c.type === 'bridge' ? 15 : 16, a, id(c.unitId), c.destination.x, c.destination.y];
+      case 'cancelReservation':
+        return [17, a];
+      case 'surrender':
+        return [18, a];
     }
   });
-  return { encoding: rows.some((r) => Number(r[0]) >= 15) ? 'four-army-log-v3' : rows.some((r) => Number(r[0]) >= 10) ? 'four-army-log-v2' : 'four-army-log-v1', ids, rows };
+  return {
+    encoding: rows.some((r) => Number(r[0]) >= 17)
+      ? 'four-army-log-v4'
+      : rows.some((r) => Number(r[0]) >= 15)
+        ? 'four-army-log-v3'
+        : rows.some((r) => Number(r[0]) >= 10)
+          ? 'four-army-log-v2'
+          : 'four-army-log-v1',
+    ids,
+    rows,
+  };
 }
 export function unpackFourArmyCommands(input: unknown): GameResult<FourArmyCommand[]> {
   const fail = (): GameResult<never> => ({ ok: false, error: '4軍の圧縮命令列が不正です。' });
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).sort().join() !== 'encoding,ids,rows') return fail();
   const v = input as Record<string, unknown>;
   if (
-    (v.encoding !== 'four-army-log-v1' && v.encoding !== 'four-army-log-v2' && v.encoding !== 'four-army-log-v3') ||
+    (v.encoding !== 'four-army-log-v1' && v.encoding !== 'four-army-log-v2' && v.encoding !== 'four-army-log-v3' && v.encoding !== 'four-army-log-v4') ||
     !Array.isArray(v.ids) ||
     v.ids.length > FOUR_ARMY_LONG_COMMANDS * 2 ||
     !v.ids.every((s) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(s)) ||
@@ -85,10 +99,16 @@ export function unpackFourArmyCommands(input: unknown): GameResult<FourArmyComma
   const commands: FourArmyCommand[] = [];
   for (const row of v.rows) {
     if (!Array.isArray(row) || !Number.isInteger(row[1]) || row[1] < 0 || row[1] > 3) return fail();
-    if (Number(row[0]) >= 15 ? v.encoding !== 'four-army-log-v3' : Number(row[0]) >= 10 && v.encoding === 'four-army-log-v1') return fail();
+    const requiredVersion = Number(row[0]) >= 17 ? 4 : Number(row[0]) >= 15 ? 3 : Number(row[0]) >= 10 ? 2 : 1;
+    if (requiredVersion > Number(v.encoding.at(-1))) return fail();
     const actor = FOUR_ARMY_IDS[row[1]];
     let command: unknown;
     switch (row[0]) {
+      case 17:
+      case 18:
+        if (row.length !== 2) return fail();
+        command = { type: row[0] === 17 ? 'cancelReservation' : 'surrender', actor };
+        break;
       case 0:
         if (row.length !== 2) return fail();
         command = { type: 'endTurn', actor };

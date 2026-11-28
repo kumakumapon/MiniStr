@@ -15,7 +15,7 @@ function value<T>(result: GameResult<T>): T {
 it('wins at the fourth completed round of ownership and replays the same victory', () => {
   const map = value(createExpandedBattleMap({ sourceMapId: 'canal-crossroads' }));
   const objective = fourArmyObjective(map.match)!;
-  expect(map.match).toMatchObject({ layoutVersion: 9, ending: 'unlimited' });
+  expect(map.match).toMatchObject({ layoutVersion: 13, ending: 'unlimited' });
   let state = value(createFourArmyState(map));
   const commands: FourArmyCommand[] = [];
   const step = (command: FourArmyCommand) => {

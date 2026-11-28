@@ -1,6 +1,7 @@
 import type { FourArmyExperience, FourArmyExperienceView, FourArmyObservedEvent } from '../game/fourArmyExperience';
 import type { FourArmyState } from '../game/fourArmyEngine';
 import { battleWinners, fourArmyParticipants } from '../game/smallBattle';
+import { fourArmyUnentered } from '../game/fourArmyMobilization';
 import { fourArmyHumanArmies, type FourArmyControllers } from '../game/fourArmyControl';
 import type { SoundEvent } from './presentationEffects';
 import { fourArmyName } from './fourArmyBattleView';
@@ -29,6 +30,8 @@ export function fourArmyEventText(event: FourArmyObservedEvent): string {
     bridge: text('架橋', 'Build bridge'),
     destroyBridge: text('橋を破壊', 'Demolish bridge'),
     repairReserve: text('修理予算', 'repair reserve'),
+    cancelReservation: text('参入予約を取消', 'cancelled arrival'),
+    surrender: text('降伏を予約', 'scheduled surrender'),
     contact: text('接触・移動中の交戦', 'contact / engagement'),
   };
   const where =
@@ -85,6 +88,7 @@ export function renderFourArmyHistory(experience: FourArmyExperience, view: Four
 export function renderFourArmyResult(state: FourArmyState, controllers: FourArmyControllers, count: number, readonly: boolean, conflicted: boolean): string {
   if (state.outcome.type === 'ongoing') return '';
   const humans = fourArmyHumanArmies(controllers);
+  const unentered = state.match?.version === 4 ? fourArmyUnentered(state) : [];
   const title = state.outcome.type === 'draw' ? text('引き分け', 'Draw') : battleWinners(state).map(fourArmyName).join(' / ') + text('の勝利', ' wins');
   const personal =
     humans.length === 1 && state.outcome.type === 'victory'
@@ -101,12 +105,16 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
         state.outcome.type === 'victory' && battleWinners(state).includes(army)
           ? text('勝利', 'Winner')
           : eliminated
-            ? `R${eliminated.round} ${text('脱落', 'eliminated')}`
-            : state.outcome.type === 'victory'
-              ? state.match?.sourceMapId === 'tundra'
-                ? text('期限内に攻略できず', 'Defense held')
-                : text('判定敗北', 'Lost on points')
-              : text('引分', 'Draw');
+            ? `R${eliminated.round} ${eliminated.reason === 'surrender' ? text('降伏', 'surrendered') : text('脱落', 'eliminated')}`
+            : unentered.includes(army)
+              ? state.mobilization?.cancelled.includes(army)
+                ? text('予約取消', 'Arrival cancelled')
+                : text('未参入', 'Did not enter')
+              : state.outcome.type === 'victory'
+                ? state.match?.sourceMapId === 'tundra'
+                  ? text('期限内に攻略できず', 'Defense held')
+                  : text('判定敗北', 'Lost on points')
+                : text('引分', 'Draw');
       const properties = state.board.terrain.flat().filter((tile) => tile.owner === army).length;
       return `<tr><th>${escapeHtml(fourArmyName(army))}<small>${controllers[army] === 'human' ? text('人間', 'Human') : 'CPU'}</small></th><td>${result}</td><td>${state.units.filter((u) => u.owner === army).length}</td><td>${properties}</td><td>${state.units.filter((u) => u.owner === army).reduce((sum, u) => sum + u.hp, 0)}</td></tr>`;
     })

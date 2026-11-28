@@ -12,7 +12,7 @@ test('starts Canal Crossing and restores the public four-round objective', async
   await expect(page.locator('#four-hold-progress')).toHaveText('中立 · 0/4');
   await expect
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.autosave') ?? 'null')?.archive.payload.map.match))
-    .toMatchObject({ sourceMapId: 'canal-crossroads', layoutVersion: 9, ending: 'unlimited', objective: { rounds: 4 } });
+    .toMatchObject({ sourceMapId: 'canal-crossroads', layoutVersion: 13, ending: 'unlimited', objective: { rounds: 4 } });
   await page.reload();
   await page.locator('#title-continue').click();
   await expect(page.locator('#four-board > .tile')).toHaveCount(252);

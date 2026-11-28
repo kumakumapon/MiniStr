@@ -7,8 +7,8 @@ import type { GameResult } from './types';
 
 export interface FourArmyArchive {
   format: typeof FOUR_ARMY_ARCHIVES.saveFormat;
-  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6;
-  ruleset: typeof FOUR_ARMY_ARCHIVES.ruleset | 'four-army-v2' | 'four-army-v3' | 'four-army-v4' | 'four-army-v5' | 'four-army-v6';
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  ruleset: typeof FOUR_ARMY_ARCHIVES.ruleset | 'four-army-v2' | 'four-army-v3' | 'four-army-v4' | 'four-army-v5' | 'four-army-v6' | 'four-army-v7';
   payload: { map: FourArmyMap; commands: FourArmyCommand[]; state: FourArmyState };
 }
 export const fourArmyArchiveRuleset = (version: FourArmyState['engineVersion']): FourArmyArchive['ruleset'] => `four-army-v${version}`;
@@ -77,7 +77,8 @@ export function* verifyFourArmyArchive(
       (v.schemaVersion === 3 && v.ruleset === 'four-army-v3') ||
       (v.schemaVersion === 4 && v.ruleset === 'four-army-v4') ||
       (v.schemaVersion === 5 && v.ruleset === 'four-army-v5') ||
-      (v.schemaVersion === 6 && v.ruleset === 'four-army-v6')
+      (v.schemaVersion === 6 && v.ruleset === 'four-army-v6') ||
+      (v.schemaVersion === 7 && v.ruleset === 'four-army-v7')
     ) ||
     !record(v.payload) ||
     !exact(v.payload, ['map', 'commands', 'state'])
