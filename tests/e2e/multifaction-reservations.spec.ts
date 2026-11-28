@@ -11,8 +11,11 @@ test('a waiting human can cancel a reserved army on mobile and reload its public
   await page.locator('#four-setup-summary').click();
   await page.locator('#four-manage-arrival').check();
   await expect(page.locator('#four-arrival-army4')).toHaveValue('reserve');
+  await page.locator('[data-reservation-round="army4"]').fill('5');
+  await page.locator('[data-reservation-round="army4"]').press('Tab');
   await page.locator('#four-start').click();
-  await expect(page.locator('.four-reservation-status')).toContainText('第8ラウンド以降');
+  await expect(page.locator('.four-reservation-status')).toContainText('第5ラウンド以降');
+  await expect(page.locator('.four-reservation-status')).not.toContainText('第8ラウンド');
   await expect(page.locator('#four-board .unit')).toHaveCount(0);
   await page.locator('[data-cancel-reservation="army4"]').click();
   await expect(page.locator('.four-reservation-status')).toContainText('予約取消');

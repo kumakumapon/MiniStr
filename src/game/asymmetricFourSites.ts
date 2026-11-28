@@ -432,7 +432,7 @@ export const authoredFourSites = {
       ['北・北の街道', 'North · northern highways'],
       ['西・西の迂回路', 'West · western approach'],
       ['東・東の都市群', 'East · eastern towns'],
-      ['南・第8ラウンドから参入', 'South · arrives from round eight'],
+      ['南・南の予備区域', 'South · reserve area'],
     ],
     terrain: [
       '...+.........+....',
