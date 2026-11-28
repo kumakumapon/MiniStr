@@ -516,6 +516,7 @@ export const isAuthoredFourSource = (source: unknown): source is AuthoredFourSou
 const originalDelayed = authoredFourSites['delayed-power'];
 const balancedDelayed: Battlefield = {
   ...originalDelayed,
+  terrain: originalDelayed.terrain.map((row, y) => (y === 5 ? row.replace('B', 'c') : y === 7 ? '..B..========..c..' : row)),
   sites: [
     {
       ...originalDelayed.sites[0],
@@ -525,8 +526,18 @@ const balancedDelayed: Battlefield = {
     {
       ...originalDelayed.sites[1],
       gold: 7500,
-      facilities: [...originalDelayed.sites[1].facilities, ['city', 3, 7]],
-      units: [...originalDelayed.sites[1].units.slice(0, 3), ['artillery', 4, 6], ['mech', 5, 6]],
+      facilities: [
+        ['factory', 2, 6],
+        ['city', 1, 5],
+        ['city', 3, 7],
+      ],
+      units: [
+        ['infantry', 2, 5],
+        ['infantry', 3, 6],
+        ['tank', 3, 5],
+        ['artillery', 4, 6],
+        ['mech', 5, 6],
+      ],
     },
     originalDelayed.sites[2],
     {

@@ -339,7 +339,7 @@ function sitePosition(home: Position, site: number, side: number, front: number)
 export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly FourArmyId[], layoutVersion = 5) {
   const count = siteArmies.length === 3 ? 3 : 4;
   const rows = isAuthoredFourSource(source)
-    ? authoredBattlefield(source).terrain
+    ? authoredBattlefield(source, layoutVersion).terrain
     : source === 'encirclement'
       ? encirclementRows
       : source === 'crown'

@@ -5,6 +5,11 @@ export function setLocale(value: string | null): Locale {
   locale = value === 'en' ? 'en' : 'ja';
   return locale;
 }
+export const featureLoadError = (): string =>
+  locale === 'en'
+    ? 'Could not load this feature. Try again, or reload the page if the game was updated.'
+    : '機能を読み込めませんでした。もう一度お試しください。更新直後はページを再読み込みしてください。';
+
 type Localized<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => string ? (...args: A) => string : string;
 };

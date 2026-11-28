@@ -51,7 +51,7 @@ import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysi
 import { weaponNames } from './ui/labels';
 import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
 import './style.css';
-import { getLocale, setLocale, prepareLocale, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
+import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
 import { renderLearning } from './ui/learning';
 import { emptyLearningProgress } from './game/learningLog';
@@ -110,9 +110,6 @@ async function changeLocale(value: string | null, current = () => true): Promise
   return true;
 }
 
-const chunkError = () => getLocale() === 'en'
-  ? 'Could not load this feature. Try again, or reload the page if the game was updated.'
-  : '機能を読み込めませんでした。もう一度お試しください。更新直後はページを再読み込みしてください。';
 import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
 import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, recordCampaignVictory, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
 import { type CpuDifficulty } from './ai';
@@ -369,9 +366,7 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
     render();
   },
   onLocale: async locale => {
-    try {
-      if (!await changeLocale(locale, () => !!fourArmyScreen?.active)) return;
-    } catch { return chunkError(); }
+    if (!await changeLocale(locale, () => !!fourArmyScreen?.active)) return;
     try { localStorage.setItem('ministr.locale', locale); } catch { /* The current locale still applies in memory. */ }
   },
   onGesture: () => unlockAudio(),
@@ -403,7 +398,7 @@ async function showMultiplayer(action: (screen: FourArmyScreen) => void, selecto
     if (current()) action(screen);
   } catch {
     if (!current()) return;
-    message = chunkError();
+    message = featureLoadError();
     titleState.setNotice(message);
     focusSelector = selector;
     render();
@@ -1162,7 +1157,7 @@ async function verifyMultiplayerRecord(raw: string, current: () => boolean, resu
     }
   } catch {
     if (!current()) return false;
-    message = chunkError();
+    message = featureLoadError();
   } finally {
     if (titleRecordRevision === screens.revision && current()) titleRecordRevision = undefined;
   }
@@ -1757,7 +1752,7 @@ function render(): void {
     advancedOpen: !!briefingContent?.querySelector('#briefing-advanced[open]') || !!deployment && !deployment.ok,
     variants: briefingVariant ? renderMatchVariants(briefingVariant, 'standard', 'briefing-match-variants') : undefined,
     visible: showBriefing,
-    notice: showBriefing && message === chunkError() ? message : undefined,
+    notice: showBriefing && message === featureLoadError() ? message : undefined,
     backToTitle: true,
     finiteSupplies,
     requiresStrategy: game.units.some(unit => unit.callsign !== undefined),
@@ -2094,7 +2089,7 @@ function render(): void {
     titleState.setNotice(message); render();
     const backup = await import('./game/backupValidation').catch(() => undefined);
     if (!isCurrent()) return;
-    if (!backup) { message = chunkError(); titleState.setNotice(message); render(); return; }
+    if (!backup) { message = featureLoadError(); titleState.setNotice(message); render(); return; }
     const preview = await backup.previewBackupAsync(localStorage, text, isCurrent);
     if (!preview || !isCurrent()) return;
     if (!preview.ok) { message = preview.error; titleState.setNotice(message); render(); return; }
@@ -2130,7 +2125,7 @@ function render(): void {
       if (!isCurrent()) return;
     }
     message = restored.ok ? 'バックアップを復元しました。保存一覧から再開できます。' : restored.error;
-    if (!localeLoaded) message = translateText(message) + ' ' + chunkError();
+    if (!localeLoaded) message = translateText(message) + ' ' + featureLoadError();
     titleState.setNotice(message); render();
   });
   app.querySelectorAll<HTMLSelectElement>('[data-locale]').forEach(select => select.addEventListener('change', async () => {
@@ -2141,7 +2136,7 @@ function render(): void {
     try { if (!await changeLocale(select.value, current)) return; }
     catch {
       if (!current()) return;
-      message = chunkError(); titleState.setNotice(message); focusSelector = selector; render(); return;
+      message = featureLoadError(); titleState.setNotice(message); focusSelector = selector; render(); return;
     }
     message = uiText.defaultInstruction;
     focusSelector = selector;
@@ -3176,7 +3171,7 @@ installShareLink(titleState, {
 }, () => render());
 if (localeStarting) {
   void changeLocale(initialLocale)
-    .catch(() => { titleState.setNotice(chunkError()); })
+    .catch(() => { titleState.setNotice(featureLoadError()); })
     .finally(() => { localeStarting = false; render(); });
 } else {
   render();

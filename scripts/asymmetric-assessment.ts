@@ -90,6 +90,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           const landingCaptures = fourArmyRoster(ids, () => 0);
           const firstObjectiveCapture = { army: null as FourArmyId | null, round: 0 };
           const fallbackReasons: Record<string, number> = {};
+          let firstElimination: { army: FourArmyId; round: number; actor: FourArmyId; command: FourArmyCommand['type']; capitalOwner?: FourArmyId } | undefined;
           const landed = new Set<FourArmyId>(),
             crossed = new Set<FourArmyId>(),
             farBankCapture = new Set<FourArmyId>();
@@ -108,6 +109,11 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               fallbacks++;
             }
             const after = value(next);
+            if (!firstElimination && after.eliminations.length) {
+              const { army, round } = after.eliminations[0]!;
+              const { x, y } = after.capitals[army];
+              firstElimination = { army, round, actor, command: command.type, capitalOwner: after.board.terrain[y]![x]!.owner };
+            }
             if (command.type === 'disembark') {
               landed.add(actor);
               const transport = state.units.find((u) => u.id === command.transportId);
@@ -177,6 +183,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               winner: state.outcome.type === 'victory' ? state.outcome.winner : state.outcome.type,
               ...(source === 'encirclement' && state.outcome.type === 'victory' ? { winningTeam: state.outcome.winner === sites[0] ? 'hegemon' : 'alliance' } : {}),
               firstOut: state.eliminations[0]?.army ?? null,
+              firstElimination,
               ending: state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'cutoff' : 'natural',
               pressure,
               firstFactory,

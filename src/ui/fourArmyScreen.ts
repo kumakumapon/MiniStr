@@ -85,7 +85,7 @@ import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { FourArmyReplay } from './fourArmyReplay';
 import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed } from './commandScheduler';
 import { fourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
-import { getLocale } from './locale';
+import { featureLoadError, getLocale } from './locale';
 import { escapeHtml, uiText } from './strings';
 import { renderBriefingShell, renderBriefingPreview, toggleBriefingPreview } from './briefingShell';
 import { terrainNames, unitNames } from './labels';
@@ -123,7 +123,7 @@ interface Dependencies {
   onClose: (classicMap?: string) => void;
   onTitle?: () => void;
   exportDiagnostics?: () => void;
-  onLocale: (locale: 'ja' | 'en') => void | string | Promise<void | string>;
+  onLocale: (locale: 'ja' | 'en') => void | Promise<void>;
   onGesture: () => void;
   onMusic?: (settings: MusicSettings) => void;
   titlePresentation?: () => { speed: CommandSpeed; zoomIndex: number; automatic: boolean };
@@ -1684,10 +1684,12 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-locale' && (input.value === 'ja' || input.value === 'en')) {
       this.pause(undefined, false);
-      const error = await this.deps.onLocale(input.value);
-      if (!this.active) return;
-      if (error) this.notice = error;
-      this.shell();
+      try {
+        await this.deps.onLocale(input.value);
+      } catch {
+        this.notice = featureLoadError();
+      }
+      if (this.active) this.shell();
       return;
     }
     if (input.id === 'four-mode' && (input.value === 'human' || input.value === 'spectator' || input.value === 'custom')) {
