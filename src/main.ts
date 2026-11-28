@@ -8,6 +8,8 @@ import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetti
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
 import { updateScreen } from './ui/screenView';
 import type { FourArmyScreen } from './ui/fourArmyScreen';
+// Keep the base multiplayer styles ahead of the shared HUD overrides.
+import './ui/fourArmyScreen.css';
 import type { FourArmyFileCodec } from './ui/fourArmyFileCodec';
 import type { FourArmyFileResult } from './game/fourArmySpectatorProtocol';
 import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, fourArmySlotName, isFourArmySaveKey, canReplayFourArmySave } from './game/fourArmySaveMetadata';
