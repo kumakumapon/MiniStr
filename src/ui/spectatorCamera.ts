@@ -1,5 +1,5 @@
 import { detectedContact } from '../game/tactics';
-import { isDeployedUnit, type DeployedUnit, type GameCommand, type GameState, type Position } from '../game';
+import { isDeployedUnit, type DeployedUnit, type GameCommand, type GameState, type Position } from '../game/classic';
 import { unitNames } from './labels';
 import { sideName } from './matchControl';
 import { escapeHtml, uiText } from './strings';

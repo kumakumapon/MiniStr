@@ -31,7 +31,8 @@ it('materializes the assigned reserve once, after the first seven rounds and wit
   const siteArmies = ['army4', 'army2', 'army3', 'army1'] as const;
   const map = value(createExpandedBattleMap({ sourceMapId, siteArmies, order: ['army1', 'army2', 'army3', 'army4'], rules: { version: 1, tactics: true } }));
   const reserve = fourArmyArrival(map.match)!;
-  expect(map.match).toMatchObject({ version: 3, layoutVersion: 10, arrival: { army: 'army1', team: 'army1', round: 8 } });
+  expect(map.match).toMatchObject({ version: 3, layoutVersion: 11, arrival: { army: 'army1', team: 'army1', round: 8 } });
+  expect(map.capitals.army2).toEqual({ x: 2, y: 7 });
   const initial = value(createFourArmyState(map));
   expect(initial.engineVersion).toBe(6);
   expect(initial.round.order[0]).toBe('army2');
@@ -75,7 +76,7 @@ it('materializes the assigned reserve once, after the first seven rounds and wit
     controllers,
     controlHistory: { initial: controllers, events: [] },
     experience: fourArmyExperienceManifest(emptyFourArmyExperience()),
-    cpuVersion: 'four-army-cpu-v7',
+    cpuVersion: 'four-army-cpu-v8',
     name: 'Arrival',
     savedAt: '2026-11-28T00:00:00.000Z',
     settings: defaultFourArmyCpuSettings(),
@@ -87,6 +88,20 @@ it('materializes the assigned reserve once, after the first seven rounds and wit
   expect(value(parseFourArmySpectatorSave(storage)).archive.payload.state).toEqual(initial);
   expect(serializeFourArmySpectatorSave({ ...save, view: 'all' }).ok).toBe(false);
   expect(serializeFourArmySpectatorSave({ ...save, schemaVersion: 6 }).ok).toBe(false);
+});
+
+it('keeps layout 10 and its original spawn resources when reading a version 7 replay', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId, layoutVersion: 10 }));
+  const commands: FourArmyCommand[] = [];
+  const state = endTo(value(createFourArmyState(map)), 8, commands);
+  const raw = value(serializeFourArmyArchive(map, commands, state));
+  expect(value(parseFourArmyArchive(raw)).payload.state).toEqual(state);
+  expect(map.capitals.army2).toEqual({ x: 2, y: 5 });
+  expect(fourArmyArrival(map.match)?.gold).toBe(15000);
+  expect(state.units.some((unit) => unit.kind === 'heavyTank' && unit.owner === 'army4')).toBe(true);
+  const changed = structuredClone(map);
+  if (changed.match?.version === 3) changed.match.layoutVersion = 11;
+  expect(createFourArmyState(changed).ok).toBe(false);
 });
 
 it('delays entry while a unit occupies the reservation, then admits it at the next clear boundary', () => {

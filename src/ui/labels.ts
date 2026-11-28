@@ -1,5 +1,5 @@
 import { japaneseUnitNames, englishUnitNames } from './unitNameText';
-import { unitWeapons, weaponsForUnit, type GameState, type PlayerId, type TerrainKind, type UnitKind, type WeaponKind } from '../game';
+import { unitWeapons, weaponsForUnit, type GameState, type PlayerId, type TerrainKind, type UnitKind, type WeaponKind } from '../game/classic';
 import { getLocale, localized } from './locale';
 
 /**

@@ -1,6 +1,6 @@
 import { openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error Optional JSDOM declarations are not required by this project.
 import { JSDOM } from 'jsdom';
 import { chooseCpuAction } from '../../src/ai/rules';
@@ -206,7 +206,7 @@ describe('daily challenge in the distributed app', () => {
     expect((document.querySelector('#difficulty') as HTMLSelectElement).value).toBe('easy');
   });
 
-  it('keeps today and the list of records in English, and deletes or resets only daily records', () => {
+  it('keeps today and the list of records in English, and deletes or resets only daily records', async () => {
     const records = JSON.stringify({
       schemaVersion: 1,
       records: [
@@ -215,6 +215,7 @@ describe('daily challenge in the distributed app', () => {
       ],
     });
     const document = launch({ locale: 'en', storage: { [DAILY_RECORDS_KEY]: records, 'ministr.operations.records': JSON.stringify({ schemaVersion: 1, records: [] }) } });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
     expect(document.querySelector('#daily-start')?.textContent).toBe("Today's battlefield");
     openTitlePanel(document, 'records');
     expect(document.querySelector('#daily-start')?.textContent).toContain("Start today's battlefield");
@@ -241,7 +242,7 @@ describe('daily challenge in the distributed app', () => {
   });
 });
 
-it.each(['ja', 'en'])('reports a discarded old victory truthfully in %s', (locale) => {
+it.each(['ja', 'en'])('reports a discarded old victory truthfully in %s', async (locale) => {
   const records = Array.from({ length: 60 }, (_, i) => ({
     date: new Date(Date.UTC(2026, 3, i + 1)).toISOString().slice(0, 10),
     generation: 'd1',
@@ -252,6 +253,7 @@ it.each(['ja', 'en'])('reports a discarded old victory truthfully in %s', (local
   }));
   const raw = JSON.stringify({ schemaVersion: 1, records });
   const document = launch({ locale, storage: { [saveKey]: finishedDailySave(), [DAILY_RECORDS_KEY]: raw } });
+  if (locale === 'en') await vi.waitFor(() => expect(document.documentElement.lang).toBe(locale));
   openTitlePanel(dom.window.document, 'home');
   click('#title-continue');
   const notice = document.querySelector('.daily-result')?.textContent ?? '';

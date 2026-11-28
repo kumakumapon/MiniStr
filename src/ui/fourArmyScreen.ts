@@ -58,7 +58,6 @@ import { renderUnitBrief } from './unitBrief';
 import { renderProductionCard, renderUnitActionCluster } from './overlays';
 import { fourArmyHumanChoices, type FourArmyHumanChoice, type FourArmyHumanAction } from './fourArmyHuman';
 import { unitStats } from '../game/units';
-import './fourArmyScreen.css';
 import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
 import type { FourArmyCheckpoint } from '../game/fourArmyArchive';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
@@ -76,7 +75,7 @@ import {
   type FourArmySpectatorSave,
   type FourArmyView,
 } from '../game/fourArmySpectatorSave';
-import { exportBackup } from '../game/backup';
+import { exportBackup } from '../game/backupExport';
 import type { StorageLike } from '../game/session';
 import type { Position, GameState } from '../game/types';
 import { FourArmyCpuSession } from './fourArmyCpuSession';
@@ -85,7 +84,7 @@ import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { FourArmyReplay } from './fourArmyReplay';
 import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed } from './commandScheduler';
 import { fourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
-import { getLocale } from './locale';
+import { featureLoadError, getLocale } from './locale';
 import { escapeHtml, uiText } from './strings';
 import { renderBriefingShell, renderBriefingPreview, toggleBriefingPreview } from './briefingShell';
 import { terrainNames, unitNames } from './labels';
@@ -100,20 +99,14 @@ import {
   type FourArmyExperience,
   type FourArmyObservedEvent,
 } from '../game/fourArmyExperience';
-import { FOUR_ARMY_AUTO_SAVE_KEY } from '../game/fourArmySpectatorSave';
+import { FOUR_ARMY_AUTO_SAVE_KEY, canReplayFourArmySave } from '../game/fourArmySaveMetadata';
+export { canReplayFourArmySave } from '../game/fourArmySaveMetadata';
 import { FourArmyUndoHistory, canUndoFourArmyCommand } from './fourArmyUndo';
 import { FourArmyAutosave } from './fourArmyAutosave';
 import { fourArmyEventText, fourArmyEventSound, renderFourArmyHistory, renderFourArmyResult } from './fourArmyExperienceView';
 import type { SoundEvent } from './presentationEffects';
 
 const text = (ja: string, en: string) => (getLocale() === 'en' ? en : ja);
-export function canReplayFourArmySave(saved: FourArmySpectatorSave): boolean {
-  if (saved.archive.payload.state.outcome.type !== 'ongoing') return true;
-  if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7) && saved.controlHistory.events.length > 0) return false;
-  const humans = fourArmyHumanArmies(savedFourArmyControllers(saved));
-  return humans.length <= 1 || !humans.some((army) => saved.archive.payload.state.alive.includes(army));
-}
-
 const armyName = (a: FourArmyId) => text(`第${a.slice(-1)}軍`, `Army ${a.slice(-1)}`);
 const options = (values: readonly string[], current: string, names: readonly string[]) =>
   values.map((v, i) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escapeHtml(names[i]!)}</option>`).join('');
@@ -129,7 +122,7 @@ interface Dependencies {
   onClose: (classicMap?: string) => void;
   onTitle?: () => void;
   exportDiagnostics?: () => void;
-  onLocale: (locale: 'ja' | 'en') => void;
+  onLocale: (locale: 'ja' | 'en') => void | Promise<void>;
   onGesture: () => void;
   onMusic?: (settings: MusicSettings) => void;
   titlePresentation?: () => { speed: CommandSpeed; zoomIndex: number; automatic: boolean };
@@ -402,6 +395,10 @@ export class FourArmyScreen {
     this.music = loadFourArmyMusic(this.deps.storage);
     if (this.active) this.shell();
   }
+  refreshLocale(): void {
+    if (this.active) this.shell();
+  }
+
   refreshStorage(): void {
     if (this.deps.conflicted())
       this.pause(text('別タブで保存が変更されました。書き出してから再読み込みしてください。', 'Saved data changed in another tab. Export before reloading.'));
@@ -833,20 +830,15 @@ export class FourArmyScreen {
   }
   private snapshot(): FourArmySpectatorSave {
     if (!this.session || !this.map) throw Error('No four-army match');
+    const recordsControlHistory =
+      this.session.state.engineVersion === 6 ||
+      ['four-army-cpu-v6', 'four-army-cpu-v7', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
+      this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
       controllers: structuredClone(this.controllers),
-      schemaVersion:
-        this.session.state.engineVersion === 6
-          ? 7
-          : ['four-army-cpu-v6', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0
-            ? 6
-            : this.map.match
-              ? 5
-              : 4,
-      ...(this.session.state.engineVersion === 6 || ['four-army-cpu-v6', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0
-        ? { controlHistory: structuredClone(this.controlHistory) }
-        : {}),
+      schemaVersion: this.session.state.engineVersion === 6 ? 7 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
+      ...(recordsControlHistory ? { controlHistory: structuredClone(this.controlHistory) } : {}),
       experience: fourArmyExperienceManifest(this.experience),
       cpuVersion: this.cpuVersion,
       name: this.name.trim() || text('四方の前線', 'Four Fronts'),
@@ -1695,8 +1687,12 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-locale' && (input.value === 'ja' || input.value === 'en')) {
       this.pause(undefined, false);
-      this.deps.onLocale(input.value);
-      this.shell();
+      try {
+        await this.deps.onLocale(input.value);
+      } catch {
+        this.notice = featureLoadError();
+      }
+      if (this.active) this.shell();
       return;
     }
     if (input.id === 'four-mode' && (input.value === 'human' || input.value === 'spectator' || input.value === 'custom')) {
@@ -2001,6 +1997,9 @@ export class FourArmyScreen {
     const locale = `<label>${text('言語', 'Language')}<select id="four-locale"><option value="ja" ${getLocale() === 'ja' ? 'selected' : ''}>日本語</option><option value="en" ${getLocale() === 'en' ? 'selected' : ''}>English</option></select></label>`;
     const contextState = readContextPanel(this.root);
     const head = `<header class="four-header command-bar"><div><p class="four-kicker">MINISTR / MULTI-ARMY</p><h1 id="four-heading" tabindex="-1">${this.heading}</h1></div>${locale}${titleAction}<button id="four-close">${closeLabel}</button></header><div id="four-storage"></div><p id="four-notice" role="status"></p>`;
+    const replayControls = this.replay
+      ? `<section class="four-replay-controls"><strong>${text('リプレイ', 'Replay')}</strong><button id="four-replay-start">|◀</button><button id="four-previous">◀</button><label>${text('命令位置', 'Command position')}<input id="four-position" type="range" min="0" max="${this.replay.commands.length}" value="${this.replay.position}"></label><output id="four-replay-count"></output><button id="four-replay-end">▶|</button><button id="four-replay-close">${text('対局へ戻る', 'Return to match')}</button></section>`
+      : '';
     const scrollTop = this.query('.briefing-content')?.scrollTop ?? 0;
     this.root.setAttribute('aria-labelledby', this.phase === 'menu' ? 'briefing-title' : 'four-heading');
     if (this.phase === 'menu') this.root.innerHTML = this.setupMenu(music, locale, sceneSettings, titleAction, closeLabel);
@@ -2011,7 +2010,7 @@ export class FourArmyScreen {
           COMMAND_SPEEDS.map(String),
           String(this.speed),
           COMMAND_SPEEDS.map((s) => s + '×'),
-        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu">${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section><div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>${this.replay ? `<section class="four-replay-controls"><strong>${text('リプレイ', 'Replay')}</strong><button id="four-replay-start">|◀</button><button id="four-previous">◀</button><label>${text('命令位置', 'Command position')}<input id="four-position" type="range" min="0" max="${this.replay.commands.length}" value="${this.replay.position}"></label><output id="four-replay-count"></output><button id="four-replay-end">▶|</button><button id="four-replay-close">${text('対局へ戻る', 'Return to match')}</button></section>` : ''}`;
+        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu">${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
     if (this.phase === 'watch') {
       this.mobileMarkup = '';
       this.query('#four-command-panel')?.insertAdjacentHTML(

@@ -1,6 +1,6 @@
 import { authoredArrival, isCanonicalArrival, fourArmyArrival, type FourArmyArrival } from './fourArmyArrival';
 import type { FourArmyHoldObjective } from './fourArmyObjective';
-import { authoredBattlefield, isAuthoredFourSource } from './asymmetricFourSites';
+import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout } from './asymmetricFourSites';
 import { encirclementAllianceLimit, isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
@@ -20,7 +20,7 @@ export interface ExpandedBattle {
   version: 2 | 3;
   arrival?: FourArmyArrival;
   sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
-  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];
@@ -91,7 +91,8 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       !names.every((k) => Object.hasOwn(m, k)) ||
       (objective !== undefined && !exactHoldObjective(m.objective, objective)) ||
       (isFixedFourArmySource(m.sourceMapId)
-        ? m.layoutVersion !== (reserve ? 10 : objective ? 9 : isAuthoredFourSource(m.sourceMapId) ? 8 : m.sourceMapId === 'encirclement' ? 7 : 6) ||
+        ? (m.layoutVersion !== (isAuthoredFourSource(m.sourceMapId) ? latestAuthoredFourLayout(m.sourceMapId) : m.sourceMapId === 'encirclement' ? 7 : 6) &&
+            !(m.sourceMapId === 'delayed-power' && m.layoutVersion === 10)) ||
           !Array.isArray(ids) ||
           ids.length !== 4 ||
           m.initiative !== 'rotating' ||
@@ -125,7 +126,8 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
         m.siteArmies.length !== ids.length ||
         new Set(m.siteArmies).size !== ids.length ||
         !m.siteArmies.every((a) => ids.includes(a)) ||
-        (reserve !== undefined && !isCanonicalArrival(m.arrival, authoredArrival(m.sourceMapId, m.siteArmies))) ||
+        (reserve !== undefined &&
+          !isCanonicalArrival(m.arrival, authoredArrival(m.sourceMapId, m.siteArmies, typeof m.layoutVersion === 'number' ? m.layoutVersion : undefined))) ||
         (m.sourceMapId === 'tundra' && (ids.length !== 3 || m.ending !== 'short')) ||
         !m.siteArmies.every((army, _, sites) => teams[army] === siteTeam(m.sourceMapId as AsymmetricSource, sites, army)))
     )

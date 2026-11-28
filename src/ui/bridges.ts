@@ -1,5 +1,5 @@
 import { destroyBridgeError } from '../game/bridges';
-import { BRIDGE_COST, MAX_BRIDGES, bridgeBanks, bridgeDestinations, bridgeError, hasBridge, usesBridgeRules, type GameState, type PlayerId, type Position } from '../game';
+import { BRIDGE_COST, MAX_BRIDGES, bridgeBanks, bridgeDestinations, bridgeError, hasBridge, usesBridgeRules, type GameState, type PlayerId, type Position } from '../game/classic';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
 

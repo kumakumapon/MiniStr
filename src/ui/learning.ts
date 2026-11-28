@@ -1,4 +1,4 @@
-import { incomePropertyCount, repairCost, REPAIR_HP_PER_TURN, weaponsForUnit, unitStats, type GameCommand, type GameState, type PlayerId, type UnitKind } from '../game';
+import { incomePropertyCount, repairCost, REPAIR_HP_PER_TURN, weaponsForUnit, unitStats, type GameCommand, type GameState, type PlayerId, type UnitKind } from '../game/classic';
 import { unitNames, unitWeaponName } from './labels';
 import { BattleHistory } from '../game/battleHistory';
 import { emptyLearningProgress, type LearningProgress } from '../game/learningLog';

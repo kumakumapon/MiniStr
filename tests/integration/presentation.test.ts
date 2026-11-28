@@ -1,5 +1,5 @@
 import { openTitlePanel } from './titleNavigation';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 // @ts-expect-error Optional JSDOM declarations are not shipped by the application.
 import { JSDOM } from 'jsdom';
 import { distributedSource } from './distributedSource';
@@ -25,6 +25,7 @@ afterEach(() => dom?.window.close());
 
 it('keeps the unit brief stable until the delayed touch compatibility click', async () => {
   const document = launch('en');
+  await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
   document.querySelector('#title-training').click();
   document.querySelector('#begin-operation').click();
   const tile = document.querySelector('.tile .unit.red').closest('.tile');
@@ -40,8 +41,9 @@ it('keeps the unit brief stable until the delayed touch compatibility click', as
   expect(document.querySelector('#unit-brief').innerHTML).not.toBe(brief);
 });
 
-it.each(['ja', 'en'])('migrates preferences and synchronizes title and match controls in %s', (locale) => {
+it.each(['ja', 'en'])('migrates preferences and synchronizes title and match controls in %s', async (locale) => {
   const document = launch(locale);
+  if (locale === 'en') await vi.waitFor(() => expect(document.documentElement.lang).toBe(locale));
   openTitlePanel(dom.window.document, 'settings');
   expect(document.querySelector('#title-music-track').value).toBe('mist');
   expect(document.querySelector('#title-music-volume').value).toBe('37');
@@ -68,8 +70,9 @@ it.each(['ja', 'en'])('migrates preferences and synchronizes title and match con
   expect(document.querySelector('.music-controls').textContent).toContain(locale === 'en' ? 'Red army / shared track' : '赤軍・共通曲');
 });
 
-it('reports storage failure while keeping the current settings and stored preferences', () => {
+it('reports storage failure while keeping the current settings and stored preferences', async () => {
   const document = launch('en');
+  await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
   const previous = dom.window.localStorage.getItem('ministr.music.settings');
   const original = dom.window.Storage.prototype.setItem;
   dom.window.Storage.prototype.setItem = function (key: string, value: string) {

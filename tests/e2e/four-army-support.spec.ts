@@ -52,7 +52,7 @@ for (const width of [1280, 390]) {
     expect(checked.ok).toBe(true);
     if (!checked.ok || checked.value.format !== 'ministr-four-army-configurable' || checked.value.schemaVersion !== 6) throw Error('Expected schema6');
     expect(checked.value.archive.payload.commands).toEqual([{ actor: 'army1', type: 'wait', unitId: 'u2' }]);
-    expect(checked.value.cpuVersion).toBe('four-army-cpu-v7');
+    expect(checked.value.cpuVersion).toBe('four-army-cpu-v8');
     expect(checked.value.experience.events.army1).toEqual([1]);
     await page.locator('#four-recon').click();
     await page.locator('#four-board > [data-x="16"][data-y="16"]').click();

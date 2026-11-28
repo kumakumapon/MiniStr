@@ -1,7 +1,18 @@
 import { detectedContact } from '../game/tactics';
-import { SUPPLY_CAPACITY, supplyStock, usesFiniteSupplyRules } from '../game';
+import { SUPPLY_CAPACITY, supplyStock, usesFiniteSupplyRules } from '../game/classic';
 import { supplyOutlook } from './frontline';
-import { isDeployedUnit, hasUsableWeapon, remainingAmmo, weaponAmmo, weaponsForUnit, unitStats, type WeaponSlot, type GameState, type PlayerId, type Position } from '../game';
+import {
+  isDeployedUnit,
+  hasUsableWeapon,
+  remainingAmmo,
+  weaponAmmo,
+  weaponsForUnit,
+  unitStats,
+  type WeaponSlot,
+  type GameState,
+  type PlayerId,
+  type Position,
+} from '../game/classic';
 import { sideLabel, unitNames, unitWeaponName, weaponNames } from './labels';
 import { getLocale } from './locale';
 import { escapeHtml, uiText } from './strings';

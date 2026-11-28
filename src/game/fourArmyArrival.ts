@@ -18,9 +18,9 @@ export interface FourArmyArrival {
   facilities: { kind: 'factory' | 'city' | 'airport' | 'port'; position: Position }[];
 }
 
-export function authoredArrival(source: unknown, sites: readonly FourArmyId[]): FourArmyArrival | undefined {
+export function authoredArrival(source: unknown, sites: readonly FourArmyId[], layoutVersion?: number): FourArmyArrival | undefined {
   if (!isAuthoredFourSource(source)) return undefined;
-  const spec = authoredBattlefield(source);
+  const spec = authoredBattlefield(source, layoutVersion);
   const schedule = spec.arrival;
   if (!schedule || !sites[schedule.site]) return undefined;
   const army = sites[schedule.site]!;

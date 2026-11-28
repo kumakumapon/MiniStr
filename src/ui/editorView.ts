@@ -1,4 +1,4 @@
-import { isEvacuationCondition, exportScenarioEditorJson, terrainKinds, type ScenarioEditorState, type UnitKind } from '../game';
+import { isEvacuationCondition, exportScenarioEditorJson, terrainKinds, type ScenarioEditorState, type UnitKind } from '../game/classic';
 import type { EditorHistory, PaintMode } from '../game/editorTools';
 import { terrainNames, unitNames, unitTokens } from './labels';
 import { escapeHtml } from './strings';

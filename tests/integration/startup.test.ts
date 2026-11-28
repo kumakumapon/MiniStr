@@ -1,6 +1,6 @@
 import { openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // jsdom is intentionally instantiated per test: startup listeners/timers cannot leak between apps.
 // @ts-expect-error The runtime is a dev dependency; production/test source does not require its optional declaration package.
 import { JSDOM } from 'jsdom';
@@ -499,13 +499,13 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector('.editor-overlay')).toBeNull();
   });
 
-  it('switches primary screens and persists English without changing scenario identifiers', () => {
+  it('switches primary screens and persists English without changing scenario identifiers', async () => {
     const document = launch();
     openTitlePanel(document, 'settings');
     const locale = document.querySelector('.title-overlay [data-locale]') as HTMLSelectElement;
     locale.value = 'en';
     locale.dispatchEvent(new dom.window.Event('change'));
-    expect(document.documentElement.lang).toBe('en');
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
     openTitlePanel(document, 'home');
     expect(document.querySelector('#title-training')?.textContent).toBe('Practice the basics');
     expect(dom.window.localStorage.getItem('ministr.locale')).toBe('en');
@@ -532,8 +532,9 @@ describe('distributed application boundaries', () => {
 });
 
 for (const lock of ['unsupported', 'busy'] as const) {
-  it(`keeps saved data intact and offers export when storage protection is ${lock}`, () => {
+  it(`keeps saved data intact and offers export when storage protection is ${lock}`, async () => {
     const document = launch({ lock, storage: { 'ministr.locale': 'en', 'ministr.save.manual': 'retained' } });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
     expect(document.querySelector('.storage-write-notice')?.textContent).toContain('cannot');
     expect(document.querySelector('[data-storage-write-export]')).not.toBeNull();
     click('.title-map-card');

@@ -18,7 +18,7 @@ import {
   type PlayerId,
   type Position,
   type Unit,
-} from '../game';
+} from '../game/classic';
 import { escapeHtml } from './strings';
 import { getLocale } from './locale';
 

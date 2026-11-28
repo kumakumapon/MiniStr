@@ -1,5 +1,5 @@
 import { DEFAULT_TACTICAL_PRESET, renderTacticalPreset } from './tactics';
-import { maps, operationScenarios, type PlayerId, type ScenarioTheme } from '../game';
+import { maps, operationScenarios, type PlayerId, type ScenarioTheme } from '../game/classic';
 import type { ScenarioDefinition } from '../game/maps';
 import type { GeneratedShare } from '../game/shareLink';
 import { learningOperationData } from '../game/learningOperations';

@@ -1,4 +1,4 @@
-import { operationScenarios, scenarioForState, type GameState, type PlayerId } from '../game';
+import { operationScenarios, scenarioForState, type GameState, type PlayerId } from '../game/classic';
 import type { LearningProgress } from '../game/learningLog';
 import { operationRevision } from '../game/operationRecords';
 import { tacticalScenario } from '../game/tacticalMaps';

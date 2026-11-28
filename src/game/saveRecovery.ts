@@ -1,4 +1,4 @@
-import { MAX_BACKUP_BYTES } from './backup';
+import { MAX_BACKUP_BYTES } from './backupExport';
 import { parseBoundedJson } from './jsonBoundary';
 import { parseSavedGame, saveGameToSlot, writeStorageChanges, type SavedGame, type StorageLike } from './session';
 import type { GameResult } from './types';
