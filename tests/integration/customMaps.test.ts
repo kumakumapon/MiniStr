@@ -1,6 +1,6 @@
 import { openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 // @ts-expect-error Optional JSDOM declarations are not required by this project.
 import { JSDOM } from 'jsdom';
 import { operationData } from '../../src/game/operations.fixture';
@@ -29,8 +29,9 @@ function click(selector: string) {
 }
 afterEach(() => dom?.window.close());
 
-it.each(['ja', 'en'])('confirms deletion in %s and keeps the running match and saved state', (locale) => {
+it.each(['ja', 'en'])('confirms deletion in %s and keeps the running match and saved state', async (locale) => {
   const document = launch(locale);
+  if (locale === 'en') await vi.waitFor(() => expect(document.documentElement.lang).toBe(locale));
   openTitlePanel(dom.window.document, 'settings');
   click('#title-tactical-preset'); // This regression exercises the original custom snapshot.
   openTitlePanel(document, 'home');
@@ -79,8 +80,9 @@ it('keeps the map and reports an error when catalog persistence fails', () => {
   expect(dom.window.localStorage.getItem(catalogKey)).toBe(before);
 });
 
-it.each(['finite', 'unlimited'])('records the chosen %s supply rule and restores it from a save', (mode) => {
+it.each(['finite', 'unlimited'])('records the chosen %s supply rule and restores it from a save', async (mode) => {
   const document = launch('en');
+  await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
   openTitlePanel(dom.window.document, 'settings');
   click('#title-tactical-preset'); // Unlimited supplies remain available with tactics OFF.
   openTitlePanel(dom.window.document, 'home');

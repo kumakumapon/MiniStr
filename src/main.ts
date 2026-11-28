@@ -97,6 +97,7 @@ import { parseSavedGame, withinInteractiveMatchBudget } from './game/session';
 const storageWriter = createStorageWriter(() => navigator.locks);
 const localStorage = createBrowserStorage(() => window.localStorage, () => storageWriter.writable);
 const initialLocale = localStorage.getItem('ministr.locale');
+document.documentElement.lang = setLocale('ja');
 let localeStarting = initialLocale === 'en';
 let localeRequest = 0;
 

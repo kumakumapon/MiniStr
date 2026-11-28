@@ -86,6 +86,23 @@ test('loads multiplayer save verification only for a backup that contains a mult
     ['ministr.locale', 'ja'],
     ['ministr.fourArmy.save.1', record.value],
   ]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).toBe(record.value);
   expect(loaded.some((url) => url.includes('/fourArmySpectatorSave-'))).toBe(true);
-  expect(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).toBe(record.value);
+});
+
+test('a title record can be replayed and sought on the desktop without the side panel covering the controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { fourArmySpectatorFixture } = await import('../../src/game/fourArmySpectator.fixture');
+  const { encodeFourArmySpectatorSave } = await import('../../src/game/fourArmySpectatorSave');
+  const record = encodeFourArmySpectatorSave(fourArmySpectatorFixture(128));
+  if (!record.ok) throw Error(record.error);
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await page.locator('#title-replay-file').setInputFiles({ name: 'long-replay.json', mimeType: 'application/json', buffer: Buffer.from(record.value) });
+  await page.locator('#title-record-replay').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('0/128');
+  await page.locator('#four-replay-end').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('128/128');
+  await page.locator('#four-replay-start').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('0/128');
 });
