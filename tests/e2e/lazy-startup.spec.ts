@@ -17,8 +17,24 @@ test('Japanese title and ordinary two-army play only request their own code', as
 
   await page.locator('#open-title').click();
   await openTitlePanel(page, 'settings');
-  await page.locator('.title-menu [data-locale]').selectOption('en');
+  let resumeDictionary!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    resumeDictionary = resolve;
+  });
+  await page.route(/\/englishDisplay-[^/]+\.js$/, async (route) => {
+    await blocked;
+    await route.continue();
+  });
+  try {
+    await page.locator('.title-menu [data-locale]').selectOption('en');
+    expect(await page.evaluate(() => localStorage.getItem('ministr.locale'))).toBe('en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+    await openTitlePanel(page, 'home');
+  } finally {
+    resumeDictionary();
+  }
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('#title-training')).toHaveText('Practice the basics');
   expect(loaded).toHaveLength(1);
   expect(loaded[0]).toMatch(/englishDisplay-/);
 });

@@ -396,6 +396,10 @@ export class FourArmyScreen {
     this.music = loadFourArmyMusic(this.deps.storage);
     if (this.active) this.shell();
   }
+  refreshLocale(): void {
+    if (this.active) this.shell();
+  }
+
   refreshStorage(): void {
     if (this.deps.conflicted())
       this.pause(text('別タブで保存が変更されました。書き出してから再読み込みしてください。', 'Saved data changed in another tab. Export before reloading.'));

@@ -101,6 +101,11 @@ document.documentElement.lang = setLocale('ja');
 let localeStarting = initialLocale === 'en';
 let localeRequest = 0;
 
+function rememberLocale(value: 'ja' | 'en'): boolean {
+  try { localStorage.setItem('ministr.locale', value); return true; }
+  catch { return false; }
+}
+
 async function changeLocale(value: string | null, current = () => true): Promise<boolean> {
   const request = ++localeRequest;
   const failure = await prepareLocale(value).then(() => undefined, (error: unknown) => ({ error }));
@@ -366,8 +371,8 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
     render();
   },
   onLocale: async locale => {
-    if (!await changeLocale(locale, () => !!fourArmyScreen?.active)) return;
-    try { localStorage.setItem('ministr.locale', locale); } catch { /* The current locale still applies in memory. */ }
+    rememberLocale(locale);
+    if (await changeLocale(locale) && !fourArmyScreen?.active) render();
   },
   onGesture: () => unlockAudio(),
   onSound: sound => soundPlayer.play(sound),
@@ -2133,14 +2138,20 @@ function render(): void {
     const panel = titleState.panel;
     const current = () => revision === screens.revision && panel === titleState.panel && !fourArmyScreen?.active;
     const selector = select.closest('.title-menu') ? '.title-menu [data-locale]' : '[data-locale]';
-    try { if (!await changeLocale(select.value, current)) return; }
+    const locale = select.value === 'en' ? 'en' : 'ja';
+    const stored = rememberLocale(locale);
+    try { if (!await changeLocale(locale)) return; }
     catch {
       if (!current()) return;
       message = featureLoadError(); titleState.setNotice(message); focusSelector = selector; render(); return;
     }
-    message = uiText.defaultInstruction;
+    if (!current()) {
+      if (fourArmyScreen?.active) fourArmyScreen.refreshLocale();
+      else render();
+      return;
+    }
+    message = stored ? uiText.defaultInstruction : locale === 'en' ? 'Language applies to this tab only.' : '言語はこのタブだけに適用します。';
     focusSelector = selector;
-    try { localStorage.setItem('ministr.locale', getLocale()); } catch { message = getLocale() === 'en' ? 'Language applies to this tab only.' : '言語はこのタブだけに適用します。'; }
     render();
   }));
   const guardCommand = (action: () => void) => () => { if (canCommand()) action(); };
