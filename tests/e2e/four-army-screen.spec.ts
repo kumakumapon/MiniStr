@@ -1,3 +1,4 @@
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../../src/ai/fourArmyCpuVersion';
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { test } from './helpers/engineTest';
@@ -88,7 +89,7 @@ for (const { locale, width } of [
     const checked = parseFourArmySpectatorSave(stored);
     expect(checked.ok).toBe(true);
     if (!checked.ok) throw Error(checked.error);
-    expect(checked.value.cpuVersion).toBe('four-army-cpu-v9');
+    expect(checked.value.cpuVersion).toBe(FOUR_ARMY_LATEST_CPU_VERSION);
     expect(checked.value.archive.payload.map.pathVersion).toBeUndefined();
     expect(checked.value.archive.payload.commands.slice(0, 2)).toEqual(source.archive.payload.commands);
     expect(checked.value.archive.payload.commands[2]).toMatchObject({ type: 'move', unitId: 'u4', destination: { x: 12, y: 5 } });

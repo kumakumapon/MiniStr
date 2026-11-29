@@ -22,7 +22,7 @@ export interface ExpandedBattle {
   arrival?: FourArmyArrival;
   reservations?: FourArmyReservation[];
   sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
-  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];

@@ -22,8 +22,8 @@ CPU v9は輸送艦・輸送ヘリが現地から到達できる海域と降車�
 
 ```sh
 npx vite-node scripts/asymmetric-assessment.ts validation 0 1 341389 ocean-alliance,four-homelands,canal-crossroads,delayed-power released 4 four-army-cpu-v8
-npx vite-node scripts/asymmetric-assessment.ts validation 0 1 341389 ocean-alliance,four-homelands,canal-crossroads,delayed-power current 4 four-army-cpu-v9
-npx vite-node scripts/asymmetric-assessment.ts endurance 0 1 341381 four-homelands,ocean-alliance,strait,encirclement current 4 four-army-cpu-v9
+npx vite-node scripts/asymmetric-assessment.ts validation 0 1 341389 ocean-alliance,four-homelands,canal-crossroads,delayed-power previous 4 four-army-cpu-v9
+npx vite-node scripts/asymmetric-assessment.ts endurance 0 1 341381 four-homelands,ocean-alliance,strait,encirclement previous 4 four-army-cpu-v9
 npx vite-node scripts/duel-assessment.ts 338081,338083,338089,338093,338099,338101,338109,338111 normal normal relief-corridor
 ```
 

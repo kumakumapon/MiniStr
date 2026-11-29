@@ -30,8 +30,9 @@ const bearing = (from: Position, to: Position) => {
 };
 const sources = ['canyon', 'marsh', 'skirmish', 'strait', 'river', 'tundra', 'crown', 'encirclement', ...authoredFourSources] as const;
 if (armyCount !== undefined && !['3', '4'].includes(armyCount)) throw Error('army count must be 3 or 4');
-if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', 'released', '4', '10'].includes(layout)) throw Error('invalid source or layout');
-const releasedLayout = { 'four-homelands': 8, 'canal-crossroads': 9, 'delayed-power': 11 } as const;
+if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', 'previous', 'released', '4', '10'].includes(layout)) throw Error('invalid source or layout');
+const releasedLayout = { 'ocean-alliance': 8, 'four-homelands': 8, 'canal-crossroads': 9, 'delayed-power': 11 } as const;
+const previousLayout = { 'ocean-alliance': 8, 'four-homelands': 12, 'canal-crossroads': 13, 'delayed-power': 14 } as const;
 let index = 0;
 for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
   for (const count of [3, 4]) {
@@ -53,7 +54,16 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           if (index++ % +parts !== +part) continue;
           const offset = swap ? 1 + (i % (count - 1)) : 0;
           const sites = [...ids.slice(offset), ...ids.slice(0, offset)];
-          const historicalLayout = layout === '4' ? 4 : layout === '10' ? 10 : layout === 'released' ? releasedLayout[source as keyof typeof releasedLayout] : undefined;
+          const historicalLayout =
+            layout === '4'
+              ? 4
+              : layout === '10'
+                ? 10
+                : layout === 'released'
+                  ? releasedLayout[source as keyof typeof releasedLayout]
+                  : layout === 'previous'
+                    ? previousLayout[source as keyof typeof previousLayout]
+                    : undefined;
           const map = value(
             createExpandedBattleMap({
               sourceMapId: source,
@@ -90,9 +100,11 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
             firstFactory = fourArmyRoster<number | null>(ids, () => null);
           const delivered = new Set<string>();
           const landingCaptures = fourArmyRoster(ids, () => 0);
+          const firstLanding = fourArmyRoster<{ round: number; position: Position } | null>(ids, () => null);
           const capitalCaptures = fourArmyRoster(ids, () => 0);
           const production = fourArmyRoster(ids, () => 0);
           const replenished = fourArmyRoster(ids, () => 0);
+          const objectiveStreak = fourArmyRoster(ids, () => 0);
           const firstObjectiveCapture = { army: null as FourArmyId | null, round: 0 };
           const fallbackReasons: Record<string, number> = {};
           let firstElimination: { army: FourArmyId; round: number; actor: FourArmyId; command: FourArmyCommand['type']; capitalOwner?: FourArmyId } | undefined;
@@ -114,6 +126,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               fallbacks++;
             }
             const after = value(next);
+            if (after.objectiveHold?.army) objectiveStreak[after.objectiveHold.army] = Math.max(objectiveStreak[after.objectiveHold.army], after.objectiveHold.rounds);
             if (command.type === 'produce') production[actor]++;
             if (command.type === 'endTurn' && after.outcome.type === 'ongoing') {
               const nextActor = after.round.order[after.round.index]!;
@@ -133,7 +146,10 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               const transport = state.units.find((u) => u.id === command.transportId);
               const cargo = state.units.find((u) => u.embarkedIn === command.transportId);
               const fleets = source !== 'ocean-alliance' || sites.indexOf(actor) < 2;
-              if (cargo && transport && (transport.kind === 'landingShip' || transport.kind === 'transportHelicopter') && fleets) delivered.add(cargo.id);
+              if (cargo && transport && (transport.kind === 'landingShip' || transport.kind === 'transportHelicopter')) {
+                firstLanding[actor] ??= { round: state.round.round, position: command.destination };
+                if (fleets) delivered.add(cargo.id);
+              }
             }
             if (command.type === 'capture') {
               const unit = state.units.find((u) => u.id === command.unitId);
@@ -185,6 +201,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               layoutVersion: map.match!.layoutVersion,
               cpuVersion,
               landed: [...landed],
+              firstLanding,
               landingCaptures,
               capitalCaptures,
               production,
@@ -193,7 +210,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               crossed: [...crossed],
               farBankCapture: [...farBankCapture],
               ...(source === 'delayed-power' ? { arrivedAt: state.arrivedAt ?? null } : {}),
-              ...(source === 'canal-crossroads' ? { heldRounds: state.objectiveHold?.rounds ?? 0, firstObjectiveCapture } : {}),
+              ...(source === 'canal-crossroads' ? { heldRounds: state.objectiveHold?.rounds ?? 0, firstObjectiveCapture, objectiveStreak } : {}),
               eliminated: state.eliminations.length,
               round: state.decision?.round ?? state.round.round,
               commands,

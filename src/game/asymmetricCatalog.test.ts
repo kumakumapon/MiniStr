@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { isObservedFourArmyCommand, chooseFourArmyCpuCommand } from '../ai/fourArmyCpu';
 import { crossingDistances } from '../ai/crossing';
+import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { asymmetricDuelData } from './asymmetricDuels';
 import { authoredBattlefield, authoredFourSources, latestAuthoredFourLayout } from './asymmetricFourSites';
 import { createExpandedBattleMap } from './expandedBattleMap';
@@ -91,4 +92,26 @@ it.each(authoredFourSources)('round-trips and validates four ordered sites in %s
   parsed.payload.map.players[sites[0]].gold++;
   expect(parseFourArmyArchive(JSON.stringify(parsed)).ok).toBe(false);
   expect(createExpandedBattleMap({ sourceMapId, layoutVersion: 7 }).ok).toBe(false);
+});
+
+it('retains the old coastal capitals and keeps new crossings open to both ground and ships', () => {
+  const west = (layoutVersion?: 8) => value(createExpandedBattleMap({ sourceMapId: 'ocean-alliance', layoutVersion })).capitals.army3;
+  expect(west(8)).toEqual({ x: 3, y: 6 });
+  expect(west()).toEqual({ x: 2, y: 8 });
+
+  const old = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion: 12 }));
+  const current = value(createExpandedBattleMap({ sourceMapId: 'four-homelands' }));
+  expect(old.bridges).toHaveLength(0);
+  expect(old.board.terrain[11]![10]!.kind).toBe('plain');
+  expect(current.board.terrain[11]![10]).toEqual({ kind: 'factory', capturePoints: 20 });
+  expect(current.bridges?.map((bridge) => bridge.position)).toEqual([
+    { x: 4, y: 8 },
+    { x: 12, y: 11 },
+  ]);
+  const start = value(createFourArmyState(current));
+  for (const bridge of current.bridges!) {
+    const view = fourArmyPlanningView(value(observeFourArmy(start, bridge.owner)));
+    expect(unitMovementCost(view, bridge.position, 'infantry')).toBe(1);
+    expect(unitMovementCost(view, bridge.position, 'landingShip')).toBe(1);
+  }
 });

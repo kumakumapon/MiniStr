@@ -557,6 +557,30 @@ const balancedDelayed: Battlefield = {
 
 const replaceTerrain = (rows: readonly string[], changes: readonly [x: number, y: number, tile: string][]) =>
   rows.map((row, y) => [...row].map((tile, x) => changes.find(([cx, cy]) => x === cx && y === cy)?.[2] ?? tile).join(''));
+const oceanAlliance = authoredFourSites['ocean-alliance'];
+const inlandOceanCapital: Battlefield = {
+  ...oceanAlliance,
+  briefing: [
+    '北島と南島の輸送艦は歩兵を搭載して開戦する。大陸西は内陸の司令部を長射程砲で守り、大陸東は街道と港から応援できる。固定2対2で、最後の生存チームが勝利する。',
+    'The northern and southern islands begin with infantry aboard transports. The western mainland defends its inland headquarters with rockets. The eastern army can reinforce it by road or sea. The last surviving team wins this fixed two-versus-two match.',
+  ],
+  terrain: replaceTerrain(oceanAlliance.terrain, [
+    [3, 6, '='],
+    [2, 8, 'C'],
+  ]),
+  sites: [
+    oceanAlliance.sites[0],
+    oceanAlliance.sites[1],
+    {
+      ...oceanAlliance.sites[2],
+      units: oceanAlliance.sites[2].units.map(([kind, x, y]) => [kind === 'recon' ? 'rocket' : kind, x, y]),
+    },
+    {
+      ...oceanAlliance.sites[3],
+      units: oceanAlliance.sites[3].units.map(([kind, x, y]) => [kind === 'recon' ? 'artillery' : kind, x, y]),
+    },
+  ],
+};
 const supportedHomelands: Battlefield = {
   ...authoredFourSites['four-homelands'],
   terrain: replaceTerrain(authoredFourSites['four-homelands'].terrain, [
@@ -572,6 +596,37 @@ const supportedHomelands: Battlefield = {
       units: authoredFourSites['four-homelands'].sites[2].units.map(([kind, x, y]) => (x === 3 && y === 8 ? [kind, 2, y] : [kind, x, y])),
     },
     authoredFourSites['four-homelands'].sites[3],
+  ],
+};
+const homelandBeachhead: Battlefield = {
+  ...supportedHomelands,
+  briefing: [
+    '北西は平原、北東は山岳、南西は水郷、南東は群島。南岸の中立工場を占領すると増援と補給に使える。水郷・群島への橋は陸路を開き、艦船と輸送ヘリからも上陸できる。',
+    'Four armies begin in the plains, mountains, wetlands, and islands. Capture the neutral southern factory to reinforce and resupply ground troops. Bridges connect the wetlands and islands, and transports can still land troops from the water or air.',
+  ],
+  terrain: replaceTerrain(supportedHomelands.terrain, [
+    [4, 8, 'b'],
+    [10, 11, 'f'],
+    [12, 11, 'b'],
+  ]),
+  sites: [
+    {
+      ...supportedHomelands.sites[0],
+      units: supportedHomelands.sites[0].units.map(([kind, x, y, embarked]) => (kind === 'tank' && y === 3 ? ['apc', x, y] : [kind, x, y, embarked])),
+    },
+    supportedHomelands.sites[1],
+    {
+      ...supportedHomelands.sites[2],
+      units: supportedHomelands.sites[2].units.map(([kind, x, y, embarked]) => (kind === 'landingShip' && x === 2 ? ['artillery', 4, 9] : [kind, x, y, embarked])),
+    },
+    {
+      ...supportedHomelands.sites[3],
+      units: supportedHomelands.sites[3].units.map(([kind, x, y, embarked]) => {
+        if (kind === 'landingShip' && x === 16) return ['artillery', 14, 12];
+        if (kind === 'destroyer') return [kind, 12, 10];
+        return [kind, x, y, embarked];
+      }),
+    },
   ],
 };
 const canal = authoredFourSites['canal-crossroads'];
@@ -607,6 +662,8 @@ const defendedDelayed: Battlefield = {
 };
 /** Site resources are versioned because they are part of the replay origin. */
 export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
+  if (source === 'ocean-alliance' && layoutVersion === 15) return inlandOceanCapital;
+  if (source === 'four-homelands' && layoutVersion === 16) return homelandBeachhead;
   if (source === 'four-homelands' && layoutVersion === 12) return supportedHomelands;
   if (source === 'canal-crossroads' && layoutVersion === 13) return easternCanal;
   if (source === 'delayed-power') {
@@ -616,9 +673,9 @@ export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: n
   return authoredFourSites[source];
 }
 const authoredLayouts = {
-  'ocean-alliance': [8],
+  'ocean-alliance': [8, 15],
   'sandwiched-alliance': [8],
-  'four-homelands': [8, 12],
+  'four-homelands': [8, 12, 16],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
 } as const satisfies Record<AuthoredFourSource, readonly number[]>;
