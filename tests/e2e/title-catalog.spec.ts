@@ -14,11 +14,20 @@ for (const locale of ['ja', 'en'] as const) {
     await page.locator('#title-filter-armies').selectOption('4');
     await page.locator('#title-filter-size').selectOption('wide');
     const result = catalog.locator('.title-map-card');
-    await expect(result).toHaveCount(2);
+    await expect(result).toHaveCount(3);
+    expect(await result.evaluateAll((cards) => cards.map((card) => card.getAttribute('data-map-id')))).toEqual([
+      'multiplayer:frontier',
+      'multiplayer:wide',
+      'multiplayer:wide-homelands',
+    ]);
     await expect(result.first()).toContainText('32×32');
     await expect(result.first().locator('.map-preview-property').first()).toBeVisible();
     await expect(result.first().locator('.map-preview-terrain, .map-preview-unit')).toHaveCount(0);
     await page.locator('#title-filter-terrain').selectOption('water');
+    await expect(result).toHaveCount(1);
+    await expect(result.first()).toHaveAttribute('data-map-id', 'multiplayer:wide-homelands');
+    await expect(result.first()).toContainText(locale === 'ja' ? '広域・四つの国土' : 'Four Homelands Wide');
+    await page.locator('#title-filter-armies').selectOption('3');
     await expect(result).toHaveCount(0);
     await expect(catalog.getByRole('status')).toHaveText(locale === 'ja' ? '該当する戦域がありません。' : 'No matching battlefields.');
     await page.locator('#title-filter-reset').click();
