@@ -104,6 +104,7 @@ export interface FourArmyObservation {
   rules?: FourArmyRules;
   extensions?: FourArmyRuleObservation;
   unitLimitPerArmy?: number;
+  setupVersion?: 2;
   viewer: FourArmyId;
   board: FourArmyMap['board'];
   capitals: FourArmyMap['capitals'];
@@ -376,7 +377,7 @@ function advance(state: FourArmyState): GameResult<FourArmyState> {
     }
     const due = dueFourArmyReservations(boundary, nextRound);
     if (due.length && isAsymmetricSource(match.sourceMapId)) {
-      const opening = createAsymmetricLayout(match.sourceMapId, match, boundary.rngSeed, boundary.rules);
+      const opening = createAsymmetricLayout(match.sourceMapId, match, boundary.rngSeed, boundary.rules, boundary.setup?.version);
       for (const { army } of due) boundary = enterFourArmyReservation(boundary, opening, army, nextRound);
     }
     return { ok: true, value: { ...ordered(boundary), paused: finished.value.completedRound % 100 === 0 } };
@@ -415,7 +416,8 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   if (value.engineVersion === 4 || value.engineVersion === 5 || value.engineVersion === 6 || value.engineVersion === 7) {
     if (!isSmallBattle(value.match) || value.match.version !== Number(value.engineVersion) - 3) return false;
   } else if (Object.hasOwn(value, 'match') || Object.hasOwn(value, 'decision') || Object.hasOwn(value, 'bridges')) return false;
-  const participants = isSmallBattle(value.match) ? value.match.participants : FOUR_ARMY_IDS;
+  const match = isSmallBattle(value.match) ? value.match : undefined;
+  const participants = match?.participants ?? FOUR_ARMY_IDS;
   if (
     !record(value.board) ||
     !keys(value.board, ['width', 'height', 'terrain']) ||
@@ -452,7 +454,13 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   if (
     value.engineVersion === 1
       ? Object.hasOwn(value, 'setup')
-      : !isFourArmySetup(value.setup, value.board as unknown as FourArmyMap['board'], capitalData as FourArmyMap['capitals'], participants)
+      : !isFourArmySetup(
+          value.setup,
+          value.board as unknown as FourArmyMap['board'],
+          capitalData as FourArmyMap['capitals'],
+          participants,
+          isExpandedBattle(match) ? match.sourceMapId : undefined,
+        )
   )
     return false;
   if (
@@ -564,7 +572,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     )
   )
     return false;
-  if (s.setup && FOUR_ARMY_IDS.some((a) => s.units.filter((u) => u.owner === a).length > fourArmyUnitLimit(s.match, s.setup!.unitLimitPerArmy, a))) return false;
+  if (s.setup && FOUR_ARMY_IDS.some((a) => s.units.filter((u) => u.owner === a).length > fourArmyUnitLimit(s.match, s.setup!.unitLimitPerArmy, a, s.setup!.version))) return false;
   if (
     s.engineVersion === 3 || ((s.engineVersion === 4 || s.engineVersion >= 5) && s.rules)
       ? !validFourArmyExtensions(s)
@@ -663,6 +671,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   if (!record(input) || !keys(input, ['id', 'board', 'capitals', 'units', 'players', 'order', 'seed'], ['setup', 'pathVersion', 'rules', 'match', 'bridges']) || !id(input.id))
     return fail('4軍マップが不正です。');
   if (Object.hasOwn(input, 'rules') && (!isFourArmyRules(input.rules) || !Object.hasOwn(input, 'setup'))) return fail('4軍の規則が不正です。');
+  if (Object.hasOwn(input, 'setup') && (!record(input.setup) || (input.setup.version !== 1 && input.setup.version !== 2))) return fail('未対応の部隊上限です。');
   const map = input as unknown as FourArmyMap;
   if (!Array.isArray(map.units) || map.units.length > 128) return fail('4軍の部隊数が不正です。');
   if (Object.hasOwn(input, 'match') && !smallBattleMapShape(map)) return fail('小型マップの契約が不正です。');
@@ -673,7 +682,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
     (reserve || map.match?.version === 4) &&
     isExpandedBattle(map.match) &&
     isAsymmetricSource(map.match.sourceMapId) &&
-    !isCanonicalArrival(map, createAsymmetricLayout(map.match.sourceMapId, map.match, map.seed, map.rules))
+    !isCanonicalArrival(map, createAsymmetricLayout(map.match.sourceMapId, map.match, map.seed, map.rules, map.setup?.version))
   )
     return fail('参入予約の初期盤面が不正です。');
   const order = (reserve || map.match?.version === 4) && isExpandedBattle(map.match) ? battleOrder(map.match, 1) : map.order;
@@ -749,7 +758,8 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
     if (
       command.type === 'produce' &&
       (input.units.length >= 128 ||
-        (input.setup && input.units.filter((u) => u.owner === command.actor).length >= fourArmyUnitLimit(input.match, input.setup.unitLimitPerArmy, command.actor)) ||
+        (input.setup &&
+          input.units.filter((u) => u.owner === command.actor).length >= fourArmyUnitLimit(input.match, input.setup.unitLimitPerArmy, command.actor, input.setup.version)) ||
         !canProduceUnit(input.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', input.rules ? 14 : 12))
     )
       return fail('対応する生産施設または部隊枠が必要です。');
@@ -834,6 +844,7 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
           }
         : {}),
       ...(input.setup ? { unitLimitPerArmy: input.setup.unitLimitPerArmy } : {}),
+      ...(input.setup?.version === 2 ? { setupVersion: 2 as const } : {}),
       board: {
         ...input.board,
         terrain: input.board.terrain.map((row, y) => row.map((tile, x) => (!seen.has(`${x},${y}`) && tile.capturePoints !== undefined ? { ...tile, capturePoints: 20 } : tile))),

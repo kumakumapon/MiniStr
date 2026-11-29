@@ -2,6 +2,7 @@ import { authoredBattlefield, authoredSiteTeam, isAuthoredFourSource, type Autho
 import type { FourArmyMap, FourArmyTerrain } from './fourArmyEngine';
 import type { FourArmyId } from './fourArmyFoundation';
 import type { ExpandedBattle } from './smallBattle';
+import { FOUR_ARMY_SETUP_LIMITS, fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
 import type { FourArmyRules } from './fourArmyRules';
 import type { Position, UnitKind } from './types';
 import { unitStats } from './units';
@@ -268,8 +269,8 @@ const centralSite: SiteResources = {
   facilities: [...standardSite.facilities, ['city', -2, 0], ['city', 2, 0], ['city', -1, -1], ['city', 1, -1]],
 };
 
-export const encirclementHegemonLimit = 10;
-export const encirclementAllianceLimit = 6;
+export const encirclementHegemonLimit = FOUR_ARMY_SETUP_LIMITS[1].hegemon;
+export const encirclementAllianceLimit = FOUR_ARMY_SETUP_LIMITS[1].alliance;
 
 const hegemonSite: SiteResources = {
   gold: 16000,
@@ -387,7 +388,13 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
   return { board: { width: rows[0]!.length, height: rows.length, terrain }, homes, bridges };
 }
 
-export function createAsymmetricLayout(source: AsymmetricSource, match: ExpandedBattle, seed: number, rules?: FourArmyRules): FourArmyMap {
+export function createAsymmetricLayout(
+  source: AsymmetricSource,
+  match: ExpandedBattle,
+  seed: number,
+  rules?: FourArmyRules,
+  setupVersion: FourArmySetup['version'] = 1,
+): FourArmyMap {
   const siteArmies = match.siteArmies!;
   const { board, homes, bridges } = asymmetricBoard(source, siteArmies, match.layoutVersion);
   const units: FourArmyMap['units'] = [];
@@ -453,7 +460,7 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
     seed,
     pathVersion: 3,
     bridges: match.version === 4 ? bridges.filter((bridge) => match.participants.includes(bridge.owner)) : bridges,
-    setup: { version: 1, unitLimitPerArmy: source === 'encirclement' ? encirclementHegemonLimit : board.width === 32 ? 16 : 8, startZones },
+    setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, board.width, source), startZones },
     ...(rules ? { rules: structuredClone(rules) } : {}),
   };
 }

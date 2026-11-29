@@ -2,8 +2,9 @@ import { authoredArrival, isCanonicalArrival, fourArmyArrival, type FourArmyArri
 import { fourArmyUnentered, validFourArmyReservations, type FourArmyMobilization, type FourArmyReservation } from './fourArmyMobilization';
 import type { FourArmyHoldObjective } from './fourArmyObjective';
 import { authoredArmyCounts, authoredBattlefield, isAuthoredFourSource, supportsAuthoredReservations, validAuthoredFourLayout } from './asymmetricFourSites';
-import { encirclementAllianceLimit, isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
+import { isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
+import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from './fourArmySetup';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
 import { isPropertyTerrainKind } from './facilities';
 import type { Position } from './types';
@@ -58,8 +59,8 @@ export function defendingFourArmy(match?: SmallBattle): FourArmyId | undefined {
 export const alliedArmies = (match: SmallBattle | undefined, a: FourArmyId, b: FourArmyId): boolean =>
   a === b || (isExpandedBattle(match) && match.participants.includes(a) && match.participants.includes(b) && match.teams[a] === match.teams[b]);
 /** The Encirclement roster shares a base limit, with lower ceilings at the three allied sites. */
-export function fourArmyUnitLimit(match: SmallBattle | undefined, limit: number, army: FourArmyId): number {
-  return isExpandedBattle(match) && match.sourceMapId === 'encirclement' && match.siteArmies?.[0] !== army ? Math.min(limit, encirclementAllianceLimit) : limit;
+export function fourArmyUnitLimit(match: SmallBattle | undefined, limit: number, army: FourArmyId, setupVersion: FourArmySetup['version'] = 1): number {
+  return isExpandedBattle(match) && match.sourceMapId === 'encirclement' && match.siteArmies?.[0] !== army ? Math.min(limit, FOUR_ARMY_SETUP_LIMITS[setupVersion].alliance) : limit;
 }
 export const matchTeams = (match?: SmallBattle) => (isExpandedBattle(match) ? match.teams : undefined);
 export function battleWinners(s: Pick<FourArmyState, 'match' | 'outcome' | 'arrivedAt' | 'mobilization'>): FourArmyId[] {

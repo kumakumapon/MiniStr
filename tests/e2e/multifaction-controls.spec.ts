@@ -293,6 +293,7 @@ test('opens revised outpost variants from one card and lets the player change st
   await expect(page.locator('#briefing-match-variants input[value="standard"]')).toBeChecked();
   await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
   await expect(page.locator('#four-start-summary')).toContainText('守備1軍・強襲2軍');
+  await expect(page.locator('#four-unit-limit')).toHaveText('各軍12部隊まで（搭載込み）');
   await expect(page.locator('#four-start-summary')).toContainText('第20ラウンドまで防衛');
   await page.locator('#four-setup-summary').press('Enter');
   await page.locator('#four-variants label:has(input[value="4"])').click();
@@ -315,9 +316,11 @@ test('starts the wide homelands with the southern desert on the board', async ({
   await page.locator('#four-setup-summary').click();
   await page.locator('#four-map').selectOption('wide-homelands');
   await expect(page.locator('#four-start-summary')).toContainText('決着まで');
+  await expect(page.locator('#four-unit-limit')).toHaveText('各軍24部隊まで（搭載込み）');
   await page.locator('#four-setup-confirm').click();
   await page.locator('#four-start').click();
   await expect(page.locator('.four-map-heading h2')).toHaveText('広域・四つの国土');
   await expect(page.locator('#four-board > button')).toHaveCount(1024);
+  await expect(page.locator('#four-army-info')).toContainText('8/24');
   await expect(page.locator('#four-board > [data-x="18"][data-y="26"] .terrain-art')).toHaveAttribute('style', /sepia/);
 });

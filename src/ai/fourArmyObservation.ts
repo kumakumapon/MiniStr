@@ -1,6 +1,7 @@
 import { validArrivalProgress, fourArmyArrival } from '../game/fourArmyArrival';
 import { validFourArmyMobilization } from '../game/fourArmyMobilization';
 import { heldObjectiveOutcome, isFourArmyHoldProgress } from '../game/fourArmyObjective';
+import { validExpandedUnitLimit } from '../game/fourArmySetup';
 import { alliedArmies, battleOrder, expandedBattleDimensions, fourArmyUnitLimit, isExpandedBattle, isSmallBattle } from '../game/smallBattle';
 import { fourArmyRuleProjection, isFourArmyRules } from '../game/fourArmyRules';
 import { isGameState } from '../game/session';
@@ -47,13 +48,14 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     !exactKeys(
       v,
       ['viewer', 'board', 'capitals', 'units', 'player', 'visible', 'round', 'alive', 'outcome'],
-      ['unitLimitPerArmy', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
+      ['unitLimitPerArmy', 'setupVersion', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
     ) ||
     !isArmy(v.viewer)
   )
     return false;
   if (Object.hasOwn(v, 'match') && !isSmallBattle(v.match)) return false;
-  const participants = isSmallBattle(v.match) ? v.match.participants : FOUR_ARMY_IDS;
+  const match = isSmallBattle(v.match) ? v.match : undefined;
+  const participants = match?.participants ?? FOUR_ARMY_IDS;
   if (!participants.includes(v.viewer) || (!v.match && Object.hasOwn(v, 'decision'))) return false;
   const deadline =
     isSmallBattle(v.match) &&
@@ -78,6 +80,12 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     !boundedInt(b.height, 2, 32) ||
     !Array.isArray(b.terrain) ||
     b.terrain.length !== b.height
+  )
+    return false;
+  if (
+    Object.hasOwn(v, 'setupVersion') &&
+    (v.setupVersion !== 2 ||
+      !validExpandedUnitLimit(v.unitLimitPerArmy, { width: b.width, height: b.height }, participants.length, isExpandedBattle(match) ? match.sourceMapId : undefined))
   )
     return false;
   if (!Array.isArray(alive) || alive.length > 4 || !alive.every((a) => isArmy(a) && participants.includes(a)) || new Set(alive).size !== alive.length) return false;
@@ -207,7 +215,11 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
       return false;
   }
   const view = fourArmyPlanningView(o);
-  if (o.unitLimitPerArmy !== undefined && FOUR_ARMY_IDS.some((a) => o.units.filter((u) => u.owner === a).length > fourArmyUnitLimit(o.match, o.unitLimitPerArmy!, a))) return false;
+  if (
+    o.unitLimitPerArmy !== undefined &&
+    FOUR_ARMY_IDS.some((a) => o.units.filter((u) => u.owner === a).length > fourArmyUnitLimit(o.match, o.unitLimitPerArmy!, a, o.setupVersion))
+  )
+    return false;
   const reserve = fourArmyArrival(o.match);
   if (!validArrivalProgress(o) || (reserve?.army === o.viewer && o.arrivedAt === undefined && (p.gold !== 0 || p.income !== 0 || o.visible.length))) return false;
   if (!isFourArmyHoldProgress(o) || (held?.type === 'victory' && (o.outcome.type !== 'victory' || held.winner !== o.outcome.winner))) return false;
