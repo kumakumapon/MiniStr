@@ -17,12 +17,12 @@ function scenario(patch: Partial<ScenarioDefinition> = {}): ScenarioDefinition {
 }
 
 /** Scenarios that deliberately replace the shared eliminate/capture objective pair. */
-const dedicatedObjectiveIds = new Set(['landing', 'industrial', 'tundra', 'relief-corridor', 'island-fortress']);
+const dedicatedObjectiveIds = new Set(['landing', 'industrial', 'tundra', 'relief-corridor', 'island-fortress', 'marsh-causeway']);
 
 describe('data-driven victory conditions', () => {
   it('keeps the standard-objective maps mirrored while allowing dedicated scenarios', () => {
     const standardMaps = maps.filter(map => !dedicatedObjectiveIds.has(map.id));
-    expect(standardMaps.map(map => map.id)).toEqual(['skirmish', 'islands', 'canyon', 'siege', 'river', 'outpost', 'marsh', 'admiralty', 'highland-crossing', 'peninsula-neck', 'forest-ambush', 'offset-crossroads', 'desert-coastal-road', 'river-delta']);
+    expect(standardMaps.map(map => map.id)).toEqual(['skirmish', 'islands', 'canyon', 'siege', 'river', 'outpost', 'marsh', 'admiralty', 'highland-crossing', 'peninsula-neck', 'forest-ambush', 'offset-crossroads', 'desert-coastal-road', 'river-delta', 'outpost-assault', 'canyon-passes']);
     for (const map of standardMaps) {
       expect(map.briefing.length).toBeGreaterThan(0);
       expect(map.victoryConditions).toEqual([{ type: 'eliminate' }, { type: 'captureCapital' }]);
@@ -35,7 +35,7 @@ describe('data-driven victory conditions', () => {
 
   it('gives the dedicated scenarios their own briefed objectives', () => {
     const dedicated = maps.filter(map => dedicatedObjectiveIds.has(map.id));
-    expect(dedicated.map(map => map.id)).toEqual(['landing', 'industrial', 'tundra', 'relief-corridor', 'island-fortress']);
+    expect(dedicated.map(map => map.id)).toEqual(['landing', 'industrial', 'tundra', 'relief-corridor', 'island-fortress', 'marsh-causeway']);
     for (const map of dedicated) {
       expect(map.briefing.length).toBeGreaterThan(0);
       expect(map.victoryConditions).not.toEqual([{ type: 'eliminate' }, { type: 'captureCapital' }]);

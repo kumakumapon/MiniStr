@@ -182,3 +182,16 @@ test('copies a share link from the generator, with a manual fallback when copyin
   await page.keyboard.press('Enter');
   await expect(page.locator('#title-generator [role="alert"]')).toHaveText('日替わり形式のseedは共有リンクにできません。');
 });
+
+test('opens and saves a 32×32 natural terrain link', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#ministr-gen2/4/32/ocean/natural/Natural-E2E');
+  await expect(page.locator('.share-link-facts')).toContainText('自然な地形');
+  await expect(page.locator('.share-link-facts')).toContainText('32×32');
+  await page.locator('#share-link-title').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('natural-terrain-share.png') });
+  await page.locator('#share-link-confirm').click();
+  await expect(page.locator('#briefing-title')).toContainText('Natural-E2E');
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.scenarios.custom'))).toContain('generated-v4-natural-32-ocean-Natural-E2E');
+});

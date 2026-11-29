@@ -14,6 +14,8 @@ import { combatSummaryForCommand, type CombatSummary } from './combatSummary';
 import {
   alliedArmies,
   battleOrder,
+  defendingFourArmy,
+  expandedBattleDimensions,
   matchTeams,
   fourArmyParticipants,
   fourArmyUnitLimit,
@@ -486,11 +488,12 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     return false;
   if (s.engineVersion === 4 && (!s.match || s.pathVersion !== 2 || s.board.width !== 18 || s.board.height !== 14)) return false;
   if (s.engineVersion >= 5) {
+    if (!isExpandedBattle(s.match)) return false;
+    const { width, height } = expandedBattleDimensions(s.match.sourceMapId);
     if (
-      !isExpandedBattle(s.match) ||
       s.pathVersion !== 3 ||
-      s.board.width !== (s.match.sourceMapId === 'frontier' ? 32 : s.match.sourceMapId === 'strait' ? 17 : 18) ||
-      s.board.height !== (s.match.sourceMapId === 'frontier' ? 32 : s.match.sourceMapId === 'strait' ? 15 : 14) ||
+      s.board.width !== width ||
+      s.board.height !== height ||
       JSON.stringify(s.round.order) !== JSON.stringify(battleOrder(s.match, s.round.round, s.arrivedAt, s.mobilization))
     )
       return false;
@@ -602,7 +605,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   if (!isFourArmyHoldProgress(s) || (s.decision && !deadline)) return false;
   const held = heldObjectiveOutcome(s);
   if (s.decision && held) return false;
-  if (deadline && s.match?.sourceMapId === 'tundra' && (!resolved.ok || resolved.value.outcome.type !== 'ongoing')) return false;
+  if (deadline && defendingFourArmy(s.match) && (!resolved.ok || resolved.value.outcome.type !== 'ongoing')) return false;
   const surrenderEnding =
     s.engineVersion === 7 && s.outcome?.type !== 'ongoing' && s.round.phase === 'pending' && s.eliminations.some((e) => e.reason === 'surrender' && e.round === s.round.round);
   if (s.match?.ending === 'short' && (s.round.round > s.match.roundLimit! + 1 || (s.round.round === s.match.roundLimit! + 1 && !deadline && !held && !surrenderEnding)))

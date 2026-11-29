@@ -70,7 +70,7 @@ const cornerNames = [
 ] as const;
 
 function previewLayout(source: MultiplayerMap, armies: readonly FourArmyId[]) {
-  if (isAsymmetricSource(source)) return asymmetricBoard(source, armies);
+  if (isAsymmetricSource(source)) return asymmetricBoard(source, armies, latestExpandedBattleLayout(source, armies.length));
   const sourceMapId = source === 'compact' ? 'skirmish' : source;
   const made =
     sourceMapId === 'wide'

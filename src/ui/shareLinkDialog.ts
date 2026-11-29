@@ -1,3 +1,4 @@
+import { generatedHeight } from '../game/mapGenerator';
 import type { GeneratedShare } from '../game/shareLink';
 import { localized } from './locale';
 import { escapeHtml } from './strings';
@@ -17,7 +18,7 @@ const text = localized(
     confirm: '生成して作戦準備へ',
     cancel: 'キャンセル',
     seaName: (sea: string) => ({ none: '海域なし', coast: '海域少なめ', ocean: '海域多め' })[sea] ?? sea,
-    presetName: (preset: string) => ({ standard: '標準', frontline: '前線補給・工兵' })[preset] ?? preset,
+    presetName: (preset: string) => ({ standard: '標準', frontline: '前線補給・工兵', natural: '自然な地形' })[preset] ?? preset,
   },
   {
     kicker: 'SHARED LINK',
@@ -33,7 +34,7 @@ const text = localized(
     confirm: 'Generate and prepare the operation',
     cancel: 'Cancel',
     seaName: (sea: string) => ({ none: 'No sea', coast: 'Light sea', ocean: 'Heavy sea' })[sea] ?? sea,
-    presetName: (preset: string) => ({ standard: 'Standard', frontline: 'Frontline supply and engineers' })[preset] ?? preset,
+    presetName: (preset: string) => ({ standard: 'Standard', frontline: 'Frontline supply and engineers', natural: 'Natural terrain' })[preset] ?? preset,
   },
 );
 
@@ -86,7 +87,7 @@ export function renderShareLinkDialog(view: ShareDialogView): string {
     `<section class="share-link-card"><p class="card-kicker">${text.kicker}</p><h2 id="share-link-title" tabindex="-1">${text.title}</h2><p>${text.lead}</p>` +
     `<dl class="share-link-facts">` +
     row(text.generation, `v${share.gen}`) +
-    row(text.size, `${share.size}×${share.size - 4}`) +
+    row(text.size, `${share.size}×${generatedHeight(share.size)}`) +
     row(text.sea, text.seaName(share.sea)) +
     row(text.preset, text.presetName(share.preset)) +
     row(text.seed, share.seed, true) +

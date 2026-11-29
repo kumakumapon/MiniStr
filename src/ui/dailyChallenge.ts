@@ -1,11 +1,14 @@
 import { dailyConditions, type DailyConditions, type DailyRecord, type DailyRecords } from '../game/dailyChallenge';
+import { DAILY_D2_TEMPLATES, type DailyRole } from '../game/dailyTerrainD2';
+import { generatedHeight } from '../game/mapGenerator';
 import { escapeHtml } from './strings';
 
 const seaNames = { none: '海域なし', coast: '海域少なめ', ocean: '海域多め' } as const;
 const presetNames = { standard: '標準', frontline: '前線補給・工兵' } as const;
+const roleNames: Record<DailyRole, string> = { attack: '攻撃', defend: '防衛', breakthrough: '突破', escort: '護衛' };
 
-/** Board size as shown elsewhere (`W×H`): generated boards are `size x (size - 4)`. */
-export const dailyBoardLabel = (size: number): string => `${Number(size)}×${size - 4}`;
+/** Board dimensions use the same size convention as manual generation. */
+export const dailyBoardLabel = (size: number): string => `${Number(size)}×${generatedHeight(size)}`;
 
 export interface DailyCardView {
   conditions: DailyConditions;
@@ -18,9 +21,14 @@ export interface DailyCardView {
 }
 
 function facts(conditions: DailyConditions): string {
-  return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${escapeHtml(conditions.code)}</code></dd></div><div><dt>盤面</dt><dd>${dailyBoardLabel(conditions.size)}</dd></div><div><dt>海域</dt><dd>${seaNames[conditions.sea]}</dd></div><div><dt>種別</dt><dd>${presetNames[conditions.preset]}</dd></div></dl>`;
+  const mode = conditions.generation === 'd2' ? DAILY_D2_TEMPLATES[conditions.template].title[0] : presetNames[conditions.preset];
+  const role = conditions.generation === 'd2' ? `<div><dt>今日の役割</dt><dd>${roleNames[conditions.role]}</dd></div>` : '';
+  return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${escapeHtml(conditions.code)}</code></dd></div><div><dt>盤面</dt><dd>${dailyBoardLabel(conditions.size)}</dd></div><div><dt>海域</dt><dd>${seaNames[conditions.sea]}</dd></div><div><dt>種別</dt><dd>${mode}</dd></div>${role}</dl>`;
 }
-const bestText = (record: Pick<DailyRecord, 'bestTurns' | 'bestLosses'>): string => `最短${Number(record.bestTurns)}ターン・損失${Number(record.bestLosses)}`;
+const bestText = (record: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRemainingHp'>): string =>
+  record.bestRemainingHp === undefined
+    ? `最短${Number(record.bestTurns)}ターン・損失${Number(record.bestLosses)}`
+    : `損失${Number(record.bestLosses)}・残存HP${Number(record.bestRemainingHp)}`;
 
 /** The title's "today's battlefield" card. It deliberately does not reuse `.title-map-card`. */
 export function renderDailyCard(view: DailyCardView): string {
@@ -30,7 +38,7 @@ export function renderDailyCard(view: DailyCardView): string {
       ? `<ol class="daily-record-list">${view.catalog.records
           .map((record) => {
             const recordConditions = dailyConditions(record.date, record.generation);
-            return `<li><article><h4><time datetime="${record.date}">${record.date}</time></h4><p><code class="daily-code">${recordConditions.ok ? escapeHtml(recordConditions.value.code) : ''}</code></p><p>${bestText(record)}</p><button type="button" class="save-action" data-daily-delete="${record.date}" aria-label="${record.date}の記録を削除">削除</button></article></li>`;
+            return `<li><article><h4><time datetime="${record.date}">${record.date}</time></h4><p><code class="daily-code">${recordConditions.ok ? escapeHtml(recordConditions.value.code) : ''}</code></p><p>${bestText(record)}</p><button type="button" class="save-action" data-daily-delete="${record.date}" data-daily-generation="${record.generation}" aria-label="${record.date}の記録を削除">削除</button></article></li>`;
           })
           .join('')}</ol>`
       : '<p>日替わりチャレンジの記録はまだありません。</p>'
@@ -46,7 +54,7 @@ export function renderDailyBriefingNote(view: { conditions: DailyConditions; sta
 export interface DailyResultView {
   code: string;
   /** This match's figures, present only when it qualified. */
-  record?: Pick<DailyRecord, 'bestTurns' | 'bestLosses'>;
+  record?: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRemainingHp'>;
   notice: string;
   copyNotice: string;
 }

@@ -91,6 +91,9 @@ describe('expanded map roster', () => {
       'offset-crossroads',
       'desert-coastal-road',
       'river-delta',
+      'outpost-assault',
+      'marsh-causeway',
+      'canyon-passes',
     ]);
     for (const map of maps) {
       expect(map.initialUnits.some((unit) => unit.owner === 'red')).toBe(true);

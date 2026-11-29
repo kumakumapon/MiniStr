@@ -17,6 +17,7 @@ import type { GameResult } from './types';
  * no rejection message repeats the input.
  */
 export const SHARE_LINK_FORMAT = 'ministr-gen1';
+const NATURAL_SHARE_FORMAT = 'ministr-gen2';
 /** Every link format version starts with this, so a newer version is told apart from an unrelated hash. */
 const SHARE_LINK_FAMILY = 'ministr-gen';
 /** Longest accepted hash, without the leading `#`. The longest valid link is 58 characters. */
@@ -28,8 +29,9 @@ export const SHARE_GEN1_GENERATIONS = {
   3: 'frontline',
 } as const satisfies Record<number, NonNullable<MapGenerationOptions['preset']>>;
 
-export type ShareGeneration = keyof typeof SHARE_GEN1_GENERATIONS;
-export type SharePreset = (typeof SHARE_GEN1_GENERATIONS)[ShareGeneration];
+const sharePresets = { ...SHARE_GEN1_GENERATIONS, 4: 'natural' } as const;
+export type ShareGeneration = keyof typeof sharePresets;
+export type SharePreset = (typeof sharePresets)[ShareGeneration];
 
 export interface GeneratedShare {
   gen: ShareGeneration;
@@ -57,6 +59,7 @@ export const shareMessages = {
 
 /** Day-by-day challenges own the `D<YYYYMMDD>` seeds; sharing them would leak the daily rules into custom maps. */
 const DAILY_SEED = /^D\d{8}$/;
+const DAILY_D2_SEED = /^D2-\d{8}$/;
 
 /**
  * True when the hash is meant as a share link (any link format version), so
@@ -77,20 +80,20 @@ export function parseGeneratedShare(hash: unknown): GameResult<GeneratedShare> {
   if (body.length > SHARE_HASH_MAX_LENGTH) return fail(shareMessages.tooLong);
   const parts = body.split('/');
   const [format, gen, size, sea, preset, seed] = parts;
-  if (format !== SHARE_LINK_FORMAT) return fail(format?.startsWith(SHARE_LINK_FAMILY) ? shareMessages.unsupportedFormat : shareMessages.malformed);
+  if (format !== SHARE_LINK_FORMAT && format !== NATURAL_SHARE_FORMAT)
+    return fail(format?.startsWith(SHARE_LINK_FAMILY) ? shareMessages.unsupportedFormat : shareMessages.malformed);
   if (parts.length !== 6 || parts.some((part) => part === '')) return fail(shareMessages.malformed);
-  const generation = (Object.keys(SHARE_GEN1_GENERATIONS) as `${ShareGeneration}`[]).find((key) => key === gen);
+  const generation = format === NATURAL_SHARE_FORMAT ? (gen === '4' ? 4 : undefined) : gen === '2' ? 2 : gen === '3' ? 3 : undefined;
   if (generation === undefined) return fail(shareMessages.unsupportedGeneration);
   const generatedSize = GENERATED_SIZES.find((candidate) => String(candidate) === size);
   if (generatedSize === undefined) return fail(shareMessages.invalidSize);
   const generatedSea = GENERATED_SEAS.find((candidate) => candidate === sea);
   if (generatedSea === undefined) return fail(shareMessages.invalidSea);
-  if (preset !== 'standard' && preset !== 'frontline') return fail(shareMessages.invalidPreset);
-  const gen1 = Number(generation) as ShareGeneration;
-  if (SHARE_GEN1_GENERATIONS[gen1] !== preset) return fail(shareMessages.presetMismatch);
+  if (preset !== 'standard' && preset !== 'frontline' && (format === SHARE_LINK_FORMAT || preset !== 'natural')) return fail(shareMessages.invalidPreset);
+  if (sharePresets[generation] !== preset) return fail(shareMessages.presetMismatch);
   if (seed === undefined || !GENERATED_SEED_PATTERN.test(seed)) return fail(shareMessages.invalidSeed);
-  if (DAILY_SEED.test(seed)) return fail(shareMessages.dailySeed);
-  return { ok: true, value: { gen: gen1, size: generatedSize, sea: generatedSea, preset, seed } };
+  if (DAILY_SEED.test(seed) || (generation === 4 && DAILY_D2_SEED.test(seed))) return fail(shareMessages.dailySeed);
+  return { ok: true, value: { gen: generation, size: generatedSize, sea: generatedSea, preset, seed } };
 }
 
 /**
@@ -99,14 +102,14 @@ export function parseGeneratedShare(hash: unknown): GameResult<GeneratedShare> {
  */
 export function serializeGeneratedShare(options: { size: number; sea: string; seed: string; preset?: string }): GameResult<string> {
   const preset = options.preset ?? 'standard';
-  const gen = preset === 'frontline' ? 3 : preset === 'standard' ? 2 : undefined;
+  const gen = preset === 'natural' ? 4 : preset === 'frontline' ? 3 : preset === 'standard' ? 2 : undefined;
   if (gen === undefined) return fail(shareMessages.invalidPreset);
-  const hash = `#${SHARE_LINK_FORMAT}/${gen}/${options.size}/${options.sea}/${preset}/${options.seed}`;
+  const hash = `#${gen === 4 ? NATURAL_SHARE_FORMAT : SHARE_LINK_FORMAT}/${gen}/${options.size}/${options.sea}/${preset}/${options.seed}`;
   const parsed = parseGeneratedShare(hash);
   return parsed.ok ? { ok: true, value: hash } : parsed;
 }
 
 /** Options for `generateSymmetricMap`; the standard preset is the plain call, as in the title form. */
 export function shareGenerationOptions(share: GeneratedShare): MapGenerationOptions {
-  return { size: share.size, sea: share.sea, seed: share.seed, ...(share.preset === 'frontline' ? { preset: 'frontline' as const } : {}) };
+  return { size: share.size, sea: share.sea, seed: share.seed, ...(share.preset === 'standard' ? {} : { preset: share.preset }) };
 }

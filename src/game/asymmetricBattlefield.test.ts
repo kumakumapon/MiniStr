@@ -263,3 +263,58 @@ it('keeps crown CPU choices independent of an unseen enemy and its treasury', ()
   expect(other).toEqual(observation);
   expect(chooseFourArmyCpuCommand(other, options, 'four-army-cpu-v7')).toEqual(chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v7'));
 });
+
+it.each([3, 4])('keeps the outpost attack and defense teams tied to sites in %i-army saves and at the deadline', (count) => {
+  const siteArmies = count === 3 ? (['army3', 'army1', 'army2'] as const) : (['army3', 'army4', 'army2', 'army1'] as const);
+  const order = [...siteArmies].reverse();
+  const options = { sourceMapId: 'outpost-assault', participants: FOUR_ARMY_IDS.slice(0, count), siteArmies, order, seed: 341, rules: { version: 1, tactics: true } } as const;
+  const map = value(createExpandedBattleMap(options));
+  const defenders = count === 3 ? ['army3'] : ['army1', 'army3'];
+  expect(map.match).toMatchObject({ roundLimit: 20, siteArmies, initialOrder: order, sharedVision: true });
+  if (count === 3) expect(map.board.terrain[11]![11]).toEqual({ kind: 'city', capturePoints: 20 });
+  let state = value(createFourArmyState(map));
+  const commands: FourArmyCommand[] = [];
+  for (let turn = 0; turn < count * 20; turn++) {
+    expect(state.outcome.type).toBe('ongoing');
+    const command: FourArmyCommand = { type: 'endTurn', actor: state.round.order[state.round.index]! };
+    state = value(applyFourArmyCommand(state, command));
+    commands.push(command);
+  }
+  expect(state.decision).toEqual({ round: 20 });
+  expect(battleWinners(state)).toEqual(defenders);
+  expect(value(parseFourArmyArchive(value(serializeFourArmyArchive(map, commands, state)))).payload).toEqual({ map, commands, state });
+  expect(value(createExpandedBattleMap(options))).toEqual(map);
+  expect(createExpandedBattleMap({ ...options, ending: 'unlimited' }).ok).toBe(false);
+  expect(createExpandedBattleMap({ ...options, reservations: [] }).ok).toBe(false);
+});
+
+it('allows the remaining outpost defender to win and removes the army that lost its headquarters', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'outpost-assault', order: ['army2', 'army1', 'army3', 'army4'] }));
+  let state = value(createFourArmyState(map));
+  const position = state.capitals.army1;
+  const unit = state.units.find((u) => u.owner === 'army2' && u.kind === 'infantry')!;
+  Object.assign(unit, { position });
+  state.board.terrain[position.y]![position.x]!.capturePoints = 1;
+  state = value(applyFourArmyCommand(state, { type: 'capture', actor: 'army2', unitId: unit.id }));
+  expect(state.alive).toEqual(['army2', 'army3', 'army4']);
+  while (state.outcome.type === 'ongoing') state = value(applyFourArmyCommand(state, { type: 'endTurn', actor: state.round.order[state.round.index]! }));
+  expect(state.outcome).toEqual({ type: 'victory', winner: 'army4' });
+  expect(state.decision).toEqual({ round: 20 });
+});
+
+it('starts the revised river and wide boards with the expected crossing and capacity contracts', () => {
+  const river = value(createExpandedBattleMap({ sourceMapId: 'border-river' }));
+  expect(river.bridges?.map((bridge) => bridge.position)).toEqual([{ x: 8, y: 6 }]);
+  expect(river.board.terrain[3]![9]!.kind).toBe('road');
+  expect(river.board.terrain[10]![11]!.kind).toBe('road');
+  expect(createExpandedBattleMap({ sourceMapId: 'border-river', participants: FOUR_ARMY_IDS.slice(0, 3) }).ok).toBe(false);
+  const strait = value(createExpandedBattleMap({ sourceMapId: 'strait-revised', participants: FOUR_ARMY_IDS.slice(0, 3) }));
+  expect(strait.board.terrain[9]![3]).toEqual({ kind: 'city', capturePoints: 20 });
+  expect(strait.bridges).toHaveLength(1);
+  expect(createFourArmyState(strait).ok).toBe(true);
+  const wide = value(createExpandedBattleMap({ sourceMapId: 'wide-homelands' }));
+  expect(wide.board).toMatchObject({ width: 32, height: 32 });
+  expect(wide.setup?.unitLimitPerArmy).toBe(16);
+  expect(wide.match?.ending).toBe('unlimited');
+  expect(createFourArmyState(wide).ok).toBe(true);
+});

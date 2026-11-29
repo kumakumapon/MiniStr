@@ -284,3 +284,40 @@ test('continue and record import route verified old saves to the right match', a
   await expect(page.locator('.research-status')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).toBe(four);
 });
+
+test('opens revised outpost variants from one card and lets the player change starting site', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await title(page, 'ja');
+  await page.locator('.title-map-card[data-map-id="outpost-assault"]').click();
+  await expect(page.locator('#briefing-title')).toHaveText('前哨基地強襲・改');
+  await expect(page.locator('#briefing-match-variants input[value="standard"]')).toBeChecked();
+  await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
+  await expect(page.locator('#four-start-summary')).toContainText('守備1軍・強襲2軍');
+  await expect(page.locator('#four-start-summary')).toContainText('第20ラウンドまで防衛');
+  await page.locator('#four-setup-summary').press('Enter');
+  await page.locator('#four-variants label:has(input[value="4"])').click();
+  await expect(page.locator('#four-start-summary')).toContainText('守備2軍・強襲2軍');
+  await page.locator('#four-site-army1').selectOption('1');
+  await expect(page.locator('#four-site-army1')).toHaveValue('1');
+  await page.locator('#four-setup-confirm').click();
+  await page.locator('#four-start').press('Enter');
+  await expect(page.locator('.four-map-heading h2')).toHaveText('前哨基地強襲・改');
+  await expect(page.locator('#four-board > button')).toHaveCount(252);
+  await expect(page.locator('#four-board > [data-x="1"][data-y="1"]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await page.screenshot({ path: info.outputPath('outpost-fixed-teams-mobile.png'), animations: 'disabled' });
+});
+
+test('starts the wide homelands with the southern desert on the board', async ({ page }) => {
+  await title(page, 'ja');
+  await page.locator('.title-map-card[data-map-id="skirmish"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('#four-setup-summary').click();
+  await page.locator('#four-map').selectOption('wide-homelands');
+  await expect(page.locator('#four-start-summary')).toContainText('決着まで');
+  await page.locator('#four-setup-confirm').click();
+  await page.locator('#four-start').click();
+  await expect(page.locator('.four-map-heading h2')).toHaveText('広域・四つの国土');
+  await expect(page.locator('#four-board > button')).toHaveCount(1024);
+  await expect(page.locator('#four-board > [data-x="18"][data-y="26"] .terrain-art')).toHaveAttribute('style', /sepia/);
+});

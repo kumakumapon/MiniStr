@@ -160,3 +160,22 @@ test('is available in English', async ({ page }) => {
   await expect(page.locator('.daily-card')).toContainText('09:00 in Japan');
   await expect(page.locator('.daily-card')).not.toContainText(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
 });
+
+test('shows the d2 role and starts the same challenge with fixed settings on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-04T12:00:00Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const card = page.locator('.daily-card');
+  await expect(card).toContainText('D2-20261204-river-defense');
+  await expect(card).toContainText('今日の役割');
+  await expect(card).toContainText('防衛');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await card.screenshot({ path: info.outputPath('daily-d2-mobile.png') });
+  await page.locator('#daily-start').press('Enter');
+  await expect(page.locator('.daily-briefing')).toContainText('D2-20261204-river-defense');
+  await expect(page.locator('#briefing-supply-mode')).toBeDisabled();
+  await page.locator('#begin-operation').press('Enter');
+  await expect(page.locator('.board')).toBeVisible();
+  await expect(page.locator('#map')).toHaveValue('daily-d2-20261204-river-defense');
+});
