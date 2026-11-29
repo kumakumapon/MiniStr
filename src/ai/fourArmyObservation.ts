@@ -1,8 +1,7 @@
 import { validArrivalProgress, fourArmyArrival } from '../game/fourArmyArrival';
 import { validFourArmyMobilization } from '../game/fourArmyMobilization';
-import { isExpandedBattle } from '../game/smallBattle';
 import { heldObjectiveOutcome, isFourArmyHoldProgress } from '../game/fourArmyObjective';
-import { alliedArmies, battleOrder, fourArmyUnitLimit, isSmallBattle } from '../game/smallBattle';
+import { alliedArmies, battleOrder, expandedBattleDimensions, fourArmyUnitLimit, isExpandedBattle, isSmallBattle } from '../game/smallBattle';
 import { fourArmyRuleProjection, isFourArmyRules } from '../game/fourArmyRules';
 import { isGameState } from '../game/session';
 import { bridgeBanks } from '../game/bridges';
@@ -114,12 +113,10 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     return false;
   if (deadline && v.outcome.type === 'ongoing') return false;
   const o = v as unknown as FourArmyObservation;
-  if (
-    o.match &&
-    (o.board.width !== (isExpandedBattle(o.match) && o.match.sourceMapId === 'frontier' ? 32 : isExpandedBattle(o.match) && o.match.sourceMapId === 'strait' ? 17 : 18) ||
-      o.board.height !== (isExpandedBattle(o.match) && o.match.sourceMapId === 'frontier' ? 32 : isExpandedBattle(o.match) && o.match.sourceMapId === 'strait' ? 15 : 14))
-  )
-    return false;
+  if (o.match) {
+    const { width, height } = expandedBattleDimensions(isExpandedBattle(o.match) ? o.match.sourceMapId : 'skirmish');
+    if (o.board.width !== width || o.board.height !== height) return false;
+  }
   if (!validFourArmyMobilization(o)) return false;
   if (isExpandedBattle(o.match) && JSON.stringify(o.round.order) !== JSON.stringify(battleOrder(o.match, o.round.round, o.arrivedAt, o.mobilization))) return false;
   if (

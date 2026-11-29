@@ -225,6 +225,7 @@ const ground: Record<string, FourArmyTerrain['kind']> = {
   c: 'city',
   p: 'port',
   a: 'airport',
+  d: 'supplyDepot',
 };
 const forward = [
   { x: 0, y: 1 },
@@ -233,7 +234,7 @@ const forward = [
   { x: 0, y: -1 },
 ] as const;
 type SiteUnit = readonly [kind: UnitKind, side: number, front: number, embarked?: true];
-type SiteFacility = readonly [kind: 'factory' | 'city' | 'airport' | 'port', side: number, front: number];
+type SiteFacility = readonly [kind: 'factory' | 'city' | 'airport' | 'port' | 'supplyDepot', side: number, front: number];
 interface SiteResources {
   readonly gold: number;
   readonly units: readonly SiteUnit[];
@@ -367,13 +368,14 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
     Array.from(row, (tile, x): FourArmyTerrain => {
       const site = 'ABCD'.indexOf(tile);
       if (site >= 0) {
-        const owner = siteArmies[site]!;
+        const owner = siteArmies[site];
+        if (!owner) return { kind: 'city', capturePoints: 20 };
         homes[owner] = { x, y };
         return { kind: 'capital', owner, capturePoints: 20 };
       }
       if (tile === 'b') bridges.push({ owner: siteArmies[bridges.length % siteArmies.length]!, position: { x, y } });
       const kind = ground[tile]!;
-      return kind === 'city' || kind === 'factory' || kind === 'port' || kind === 'airport' ? { kind, capturePoints: 20 } : { kind };
+      return kind === 'city' || kind === 'factory' || kind === 'port' || kind === 'airport' || kind === 'supplyDepot' ? { kind, capturePoints: 20 } : { kind };
     }),
   );
   siteArmies.forEach((army, site) => {
@@ -451,7 +453,7 @@ export function createAsymmetricLayout(source: AsymmetricSource, match: Expanded
     seed,
     pathVersion: 3,
     bridges: match.version === 4 ? bridges.filter((bridge) => match.participants.includes(bridge.owner)) : bridges,
-    setup: { version: 1, unitLimitPerArmy: source === 'encirclement' ? encirclementHegemonLimit : 8, startZones },
+    setup: { version: 1, unitLimitPerArmy: source === 'encirclement' ? encirclementHegemonLimit : board.width === 32 ? 16 : 8, startZones },
     ...(rules ? { rules: structuredClone(rules) } : {}),
   };
 }

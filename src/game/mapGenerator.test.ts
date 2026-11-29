@@ -130,3 +130,19 @@ describe('generated battle streams and old snapshots', () => {
     }
   });
 });
+
+describe('natural terrain', () => {
+  it('generates all supported sizes and waters with mirrored terrain, facilities and forces', () => {
+    for (const size of GENERATED_SIZES)
+      for (const sea of GENERATED_SEAS)
+        for (const seed of ['ridge-0', 'ridge-45', 'ridge-127']) {
+          const options = { size, sea, seed, preset: 'natural' } as const;
+          const map = valueOf(generateSymmetricMap(options));
+          expect(map.id).toBe(`generated-v4-natural-${size}-${sea}-${seed}`);
+          expect(inspectGeneratedMap(map)).toEqual([]);
+          expect(map).toEqual(valueOf(generateSymmetricMap(options)));
+          expect(map.board.terrain.flat().some((tile) => tile.kind === 'mountain')).toBe(true);
+          expect(map.board.terrain).not.toEqual(valueOf(generateSymmetricMapV2(options)).board.terrain);
+        }
+  });
+});

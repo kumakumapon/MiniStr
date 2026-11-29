@@ -1,5 +1,6 @@
 import { isPropertyTerrainKind } from './facilities';
 import { loadScenarioDefinitions, scenarioDefinitionToData, type InitialUnit, type ScenarioData, type ScenarioDefinition } from './maps';
+import { connectNaturalSites, naturalSeed, naturalTerrain, rotateNaturalTerrain } from './naturalTerrain';
 import { movementCost } from './terrain';
 import type { GameResult, PlayerId, Position, TerrainKind, UnitKind } from './types';
 
@@ -13,7 +14,7 @@ export interface MapGenerationOptions {
   size: (typeof GENERATED_SIZES)[number];
   sea: (typeof GENERATED_SEAS)[number];
   seed: string;
-  preset?: 'standard' | 'frontline';
+  preset?: 'standard' | 'frontline' | 'natural';
 }
 type Cell = [number, number, TerrainKind, PlayerId?];
 const rotateOwner = (owner?: PlayerId) => (owner === undefined ? undefined : owner === 'red' ? 'blue' : 'red');
@@ -196,9 +197,12 @@ export function generateSymmetricMapV2(input: unknown): GameResult<ScenarioDefin
 /** V3 is opt-in. Standard V1/V2 terrain, forces and battle streams remain identical. */
 export function generateSymmetricMap(input: unknown): GameResult<ScenarioDefinition> {
   const options = input as Partial<MapGenerationOptions> | null;
-  if (options?.preset !== undefined && options.preset !== 'standard' && options.preset !== 'frontline') return { ok: false, error: '生成設定が不正です。' };
+  if (options?.preset !== undefined && options.preset !== 'standard' && options.preset !== 'frontline' && options.preset !== 'natural')
+    return { ok: false, error: '生成設定が不正です。' };
   const generated = generateSymmetricMapV2(input);
-  if (!generated.ok || options?.preset !== 'frontline') return generated;
+  if (!generated.ok) return generated;
+  if (options?.preset === 'natural') return generateNaturalMap(generated.value, input as MapGenerationOptions);
+  if (options?.preset !== 'frontline') return generated;
   const data = scenarioDefinitionToData(generated.value);
   const { width, height } = data.board;
   const row = height / 2 - 2;
@@ -222,6 +226,40 @@ export function generateSymmetricMap(input: unknown): GameResult<ScenarioDefinit
   data.id = data.id.replace('generated-v2-', 'generated-v3-frontline-');
   data.name = `前線補給・工兵 ${options.seed}（${width}×${height}）`;
   data.briefing = data.briefing.replace('生成v2', '生成v3 / 前線補給・工兵') + '中立補給所2か所と各軍の工兵を追加。補給所の確保と防御陣地で進軍を支援せよ。内陸河川は生成しない。';
+  const loaded = loadScenarioDefinitions([data]);
+  if (!loaded.ok) return loaded;
+  const scenario = loaded.value[0]!;
+  const errors = inspectGeneratedMap(scenario);
+  return errors.length ? { ok: false, error: errors.join(' ') } : { ok: true, value: scenario };
+}
+
+/** The natural preset gets its own terrain and battle stream; share links pin it to v4. */
+function generateNaturalMap(base: ScenarioDefinition, options: MapGenerationOptions): GameResult<ScenarioDefinition> {
+  const data = scenarioDefinitionToData(base);
+  const { width, height } = data.board;
+  const terrain = naturalTerrain(width, height, 'v4:' + options.seed, options.sea === 'none' ? 'ridge' : options.sea, true);
+  rotateNaturalTerrain(terrain);
+  const properties = data.board.cells.filter(([, , kind]) => isPropertyTerrainKind(kind));
+  const root = properties.find(([, , kind, owner]) => kind === 'capital' && owner === 'red')!;
+  const sites = [...properties.map(([x, y]) => ({ x, y })), ...data.initialUnits.map(({ x, y }) => ({ x, y }))];
+  for (const { x, y } of sites) terrain[y]![x] = 'plain';
+  const water: Position[] = [];
+  for (const [x, y, kind] of properties)
+    if (kind === 'port')
+      for (let side = 0; side < Math.min(x, width - 1 - x); side++) {
+        const wx = x < width / 2 ? side : width - 1 - side;
+        terrain[y]![wx] = 'sea';
+        water.push({ x: wx, y });
+      }
+  connectNaturalSites(terrain, { x: root[0], y: root[1] }, sites, water);
+  // Joining roads from both sides keeps every settlement connected after rotation.
+  for (const [y, row] of terrain.entries()) for (const [x, kind] of row.entries()) if (kind === 'road') terrain[height - 1 - y]![width - 1 - x] = 'road';
+  const fixed = new Map(properties.map((cell) => [`${cell[0]},${cell[1]}`, cell]));
+  data.board.cells = terrain.flatMap((row, y) => row.map((kind, x): ScenarioData['board']['cells'][number] => fixed.get(`${x},${y}`) ?? [x, y, kind]));
+  data.id = `generated-v4-natural-${options.size}-${options.sea}-${options.seed}`;
+  data.name = `自然な地形 ${options.seed}（${width}×${height}）`;
+  data.briefing = '稜線の峠、まとまった森・湿地、集落をつなぐ道路がある回転対称の戦域。60ターン終了時に判定する。';
+  data.battleSeed = naturalSeed('battle:' + data.id);
   const loaded = loadScenarioDefinitions([data]);
   if (!loaded.ok) return loaded;
   const scenario = loaded.value[0]!;

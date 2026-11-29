@@ -20,6 +20,16 @@ describe('share link format', () => {
     expect(serializeGeneratedShare({ size: 24, sea: 'ocean', preset: 'frontline', seed: 'a_b-9' })).toEqual({ ok: true, value: '#ministr-gen1/3/24/ocean/frontline/a_b-9' });
   });
 
+  it('shares a 32×32 natural map with the same seed and definition', () => {
+    const form = { size: 32, sea: 'ocean', preset: 'natural', seed: 'Natural-32' } as const;
+    const hash = '#ministr-gen2/4/32/ocean/natural/Natural-32';
+    expect(serializeGeneratedShare(form)).toEqual({ ok: true, value: hash });
+    const parsed = parseGeneratedShare(hash);
+    expect(parsed).toEqual({ ok: true, value: { ...form, gen: 4 } });
+    if (!parsed.ok) throw Error(parsed.error);
+    expect(generateSymmetricMap(shareGenerationOptions(parsed.value))).toEqual(generateSymmetricMap(form));
+  });
+
   it('freezes the generation table: only v2 standard and v3 frontline', () => {
     expect(SHARE_GEN1_GENERATIONS).toEqual({ 2: 'standard', 3: 'frontline' });
   });
@@ -64,9 +74,12 @@ describe('share link rejection', () => {
     ['empty', '', shareMessages.malformed],
     ['hash only', '#', shareMessages.malformed],
     ['unknown prefix', '#other/2/20/coast/standard/a', shareMessages.malformed],
-    ['future link format', '#ministr-gen2/2/20/coast/standard/a', shareMessages.unsupportedFormat],
+    ['future link format', '#ministr-gen3/2/20/coast/standard/a', shareMessages.unsupportedFormat],
     ['format without separators', '#ministr-gen1', shareMessages.malformed],
     ['generation v1', '#ministr-gen1/1/20/coast/standard/a', shareMessages.unsupportedGeneration],
+    ['unsupported generator for the natural link', '#ministr-gen2/2/20/coast/standard/a', shareMessages.unsupportedGeneration],
+    ['natural generation with the standard preset', '#ministr-gen2/4/20/coast/standard/a', shareMessages.presetMismatch],
+    ['daily d2 seed', '#ministr-gen2/4/20/coast/natural/D2-20261201', shareMessages.dailySeed],
     ['generation v4', '#ministr-gen1/4/20/coast/standard/a', shareMessages.unsupportedGeneration],
     ['generation padded', '#ministr-gen1/02/20/coast/standard/a', shareMessages.unsupportedGeneration],
     ['unknown size', '#ministr-gen1/2/18/coast/standard/a', shareMessages.invalidSize],
@@ -110,7 +123,8 @@ describe('share link rejection', () => {
     });
 
   it('accepts a seed that merely starts with D, and one with the wrong digit count', () => {
-    for (const seed of ['D1234567', 'D123456789', 'Daily20260501', 'd20260501']) expect(parseGeneratedShare(`#ministr-gen1/2/20/coast/standard/${seed}`).ok).toBe(true);
+    for (const seed of ['D1234567', 'D123456789', 'D2-20261201', 'Daily20260501', 'd20260501'])
+      expect(parseGeneratedShare(`#ministr-gen1/2/20/coast/standard/${seed}`).ok).toBe(true);
   });
 
   it('accepts the hash with or without the leading #', () => {

@@ -47,7 +47,7 @@ import { remainingRecon } from './game/recon';
 import { renderControlObjective, renderOperationChallenges, renderReconControl } from './ui/operationsExpansion';
 import { deleteOperationRecord, loadOperationRecords, operationIds, operationVictory, resetOperationRecords, saveOperationVictory, type OperationRecord } from './game/operationRecords';
 import { applyDeploymentPreset, deleteDeploymentPreset, loadDeploymentPresets, resetDeploymentPresets, saveDeploymentPreset } from './game/deploymentPresets';
-import { dailyConditions, dailyDateKey, dailyDateOfScenarioId, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
+import { dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
 import { renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
@@ -178,7 +178,7 @@ let operationNotice = recordsLoad.ok ? '' : recordsLoad.error;
 const dailyLoad = loadDailyRecords(localStorage);
 let dailyCatalog = dailyLoad.ok ? dailyLoad.value : undefined;
 let dailyNotice = dailyLoad.ok ? '' : dailyLoad.error;
-let dailyOutcome: { code: string; record?: Pick<DailyRecord, 'bestTurns' | 'bestLosses'>; notice: string } | undefined;
+let dailyOutcome: { code: string; record?: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRemainingHp'>; notice: string } | undefined;
 let dailyResultGame: GameState | undefined;
 let dailyCopyNotice = '';
 /** The clock is replaceable only here, so the date a daily match uses is decided in one place. */
@@ -552,8 +552,8 @@ function applyDailyStartPolicy(targetId: string): void {
 const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
 /** Retrying a daily match rebuilds the canonical definition; the id-only lookup cannot find an unsaved one. */
 function restartDefinition(): ScenarioDefinition | undefined {
-  const date = campaignRun ? undefined : dailyDateOfScenarioId(selectedMap.id);
-  const canonical = date === undefined ? undefined : dailyScenario(date);
+  const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
+  const canonical = daily && dailyScenario(daily.date, daily.generation);
   return canonical?.ok ? canonical.value : undefined;
 }
 
@@ -1249,16 +1249,16 @@ function syncOperationOutcome(): void {
 }
 function syncDailyOutcome(): void {
   if (screens.titleOpen || screens.briefingOpen || screens.campaignMenuOpen || screens.editorOpen) return;
-  const date = !replay && !research && !campaignRun && game.winner ? dailyDateOfScenarioId(selectedMap.id) : undefined;
-  const conditions = date === undefined ? undefined : dailyConditions(date);
-  if (!conditions?.ok) { dailyOutcome = undefined; dailyResultGame = undefined; dailyCopyNotice = ''; return; }
+  const conditions = !replay && !research && !campaignRun && game.winner ? dailyConditionsForScenario(selectedMap.id) : undefined;
+  if (!conditions) { dailyOutcome = undefined; dailyResultGame = undefined; dailyCopyNotice = ''; return; }
   if (dailyResultGame === game) return;
   dailyResultGame = game;
   dailyCopyNotice = '';
-  const code = conditions.value.code;
-  const result = dailyVictory(initialState, game, commandHistory, { difficulty, matchMode }, dailyClock());
+  const code = conditions.code;
+  const result = dailyVictory(initialState, game, commandHistory, { difficulty, matchMode, humanPlayer }, dailyClock());
   if (!result.ok) { dailyOutcome = { code, notice: result.error }; return; }
-  const figures = { bestTurns: result.value.record.bestTurns, bestLosses: result.value.record.bestLosses };
+  const { bestTurns, bestLosses, bestRemainingHp } = result.value.record;
+  const figures = { bestTurns, bestLosses, bestRemainingHp };
   const saved = saveDailyVictory(localStorage, result.value.record);
   if (saved.ok) {
     dailyCatalog = saved.value.catalog;
@@ -1266,7 +1266,9 @@ function syncDailyOutcome(): void {
   } else dailyOutcome = { code, record: figures, notice: saved.error };
 }
 function dailyBriefingConditions() {
-  const conditions = dailyConditions(dailyDateOfScenarioId(selectedMap.id) ?? dailyDateKey(dailyClock()));
+  const origin = dailyConditionsForScenario(selectedMap.id);
+  if (origin) return origin;
+  const conditions = dailyConditions(dailyDateKey(dailyClock()));
   if (!conditions.ok) throw Error(conditions.error);
   return conditions.value;
 }
@@ -1317,9 +1319,9 @@ const dailyRecordActions: TitleEventDeps['dailyRecords'] = {
     else dailyNotice = result.error;
     titleState.dailyRecordsOpen = true; focusSelector = '#title-daily-records-heading'; render();
   },
-  delete(date) {
+  delete(date, generation) {
     if (!window.confirm(translateText('この日の記録を削除しますか？'))) return;
-    const result = deleteDailyRecord(localStorage, date);
+    const result = deleteDailyRecord(localStorage, date, generation);
     if (result.ok) { dailyCatalog = result.value; dailyNotice = 'この日の記録を削除しました。'; }
     else dailyNotice = result.error;
     titleState.dailyRecordsOpen = true; focusSelector = '#title-daily-records-heading'; render();

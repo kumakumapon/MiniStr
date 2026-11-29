@@ -1,7 +1,7 @@
 import { authoredArrival, isCanonicalArrival, fourArmyArrival, type FourArmyArrival } from './fourArmyArrival';
 import { fourArmyUnentered, validFourArmyReservations, type FourArmyMobilization, type FourArmyReservation } from './fourArmyMobilization';
 import type { FourArmyHoldObjective } from './fourArmyObjective';
-import { authoredBattlefield, isAuthoredFourSource, validAuthoredFourLayout } from './asymmetricFourSites';
+import { authoredArmyCounts, authoredBattlefield, isAuthoredFourSource, supportsAuthoredReservations, validAuthoredFourLayout } from './asymmetricFourSites';
 import { encirclementAllianceLimit, isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
@@ -22,7 +22,7 @@ export interface ExpandedBattle {
   arrival?: FourArmyArrival;
   reservations?: FourArmyReservation[];
   sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
-  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];
@@ -36,6 +36,25 @@ export interface ExpandedBattle {
 }
 export type SmallBattle = LegacySmallBattle | ExpandedBattle;
 export const isExpandedBattle = (match?: SmallBattle): match is ExpandedBattle => match?.version === 2 || match?.version === 3 || match?.version === 4;
+export function expandedBattleDimensions(source: ExpandedBattle['sourceMapId']) {
+  if (isAuthoredFourSource(source)) {
+    const terrain = authoredBattlefield(source).terrain;
+    return { width: terrain[0]!.length, height: terrain.length };
+  }
+  return source === 'frontier' ? { width: 32, height: 32 } : source === 'strait' ? { width: 17, height: 15 } : { width: 18, height: 14 };
+}
+function defenseSite(source: unknown, layoutVersion?: number): number | undefined {
+  return source === 'tundra' ? 0 : isAuthoredFourSource(source) ? authoredBattlefield(source, layoutVersion).defenseSite : undefined;
+}
+export const hasDefenseDeadline = (source: unknown): boolean => defenseSite(source) !== undefined;
+export function expandedBattleRoundLimit(source: unknown, count: number): 15 | 20 | 21 {
+  return source === 'tundra' ? 15 : count === 3 && !hasDefenseDeadline(source) ? 21 : 20;
+}
+export function defendingFourArmy(match?: SmallBattle): FourArmyId | undefined {
+  if (!isExpandedBattle(match)) return undefined;
+  const site = defenseSite(match.sourceMapId, match.layoutVersion);
+  return site === undefined ? undefined : match.siteArmies?.[site];
+}
 export const alliedArmies = (match: SmallBattle | undefined, a: FourArmyId, b: FourArmyId): boolean =>
   a === b || (isExpandedBattle(match) && match.participants.includes(a) && match.participants.includes(b) && match.teams[a] === match.teams[b]);
 /** The Encirclement roster shares a base limit, with lower ceilings at the three allied sites. */
@@ -85,7 +104,7 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
     const authored = isAsymmetricSource(m.sourceMapId);
     const objective = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).objective : undefined;
     const reserve = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).arrival : undefined;
-    if (editable ? !isAuthoredFourSource(m.sourceMapId) : (m.version === 3) !== !!reserve) return false;
+    if (editable ? !supportsAuthoredReservations(m.sourceMapId) : (m.version === 3) !== !!reserve) return false;
     const names = [
       ...expected,
       ...(authored ? ['siteArmies'] : []),
@@ -104,7 +123,7 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       (isFixedFourArmySource(m.sourceMapId)
         ? (isAuthoredFourSource(m.sourceMapId) ? !validAuthoredFourLayout(m.sourceMapId, m.layoutVersion) : m.layoutVersion !== (m.sourceMapId === 'encirclement' ? 7 : 6)) ||
           !Array.isArray(ids) ||
-          (!editable && ids.length !== 4) ||
+          (!editable && (isAuthoredFourSource(m.sourceMapId) ? !authoredArmyCounts(m.sourceMapId).some((n) => n === ids.length) : ids.length !== 4)) ||
           m.initiative !== (ids.length === 2 ? 'fixed' : 'rotating') ||
           m.sharedVision !== (isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).teams !== undefined : m.sourceMapId === 'encirclement')
         : authored
@@ -139,14 +158,15 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
         (!editable &&
           reserve !== undefined &&
           !isCanonicalArrival(m.arrival, authoredArrival(m.sourceMapId, m.siteArmies, typeof m.layoutVersion === 'number' ? m.layoutVersion : undefined))) ||
-        (m.sourceMapId === 'tundra' && (ids.length !== 3 || m.ending !== 'short')) ||
+        (m.sourceMapId === 'tundra' && ids.length !== 3) ||
+        (hasDefenseDeadline(m.sourceMapId) && m.ending !== 'short') ||
         !m.siteArmies.every((army, _, sites) => !ids.includes(army) || teams[army] === siteTeam(m.sourceMapId as AsymmetricSource, sites, army)))
     )
       return false;
     if (!ids.every((a) => Object.hasOwn(teams, a) && FOUR_ARMY_IDS.includes(teams[a] as FourArmyId)) || new Set(Object.values(teams)).size < 2) return false;
     if (new Set(Object.values(teams)).size < ids.length && !m.sharedVision) return false;
     return (
-      (m.ending === 'unlimited' || (m.ending === 'short' && m.roundLimit === (m.sourceMapId === 'tundra' ? 15 : ids.length === 3 ? 21 : 20))) &&
+      (m.ending === 'unlimited' || (m.ending === 'short' && m.roundLimit === expandedBattleRoundLimit(m.sourceMapId, ids.length))) &&
       (!editable || validFourArmyReservations(m as unknown as ExpandedBattle))
     );
   }
@@ -190,7 +210,9 @@ export function smallBattleStandings(s: Pick<FourArmyState, 'match' | 'alive' | 
 }
 export function smallBattleDecision(s: Pick<FourArmyState, 'match' | 'alive' | 'board' | 'units'>): FourArmyOutcome {
   if (isExpandedBattle(s.match)) {
-    if (s.match.sourceMapId === 'tundra') return { type: 'victory', winner: s.match.siteArmies![0]! };
+    const defender = defendingFourArmy(s.match);
+    const survivor = defender && (s.alive.includes(defender) ? defender : s.alive.find((army) => alliedArmies(s.match, defender, army)));
+    if (survivor) return { type: 'victory', winner: survivor };
     const groups = new Map<FourArmyId, { army: FourArmyId; properties: number; hp: number }>();
     for (const row of smallBattleStandings(s).filter((r) => r.alive)) {
       const team = s.match.teams[row.army],
@@ -212,15 +234,17 @@ export function fourArmyRoster<T>(ids: readonly FourArmyId[], make: (id: FourArm
   return Object.fromEntries(ids.map((id, i) => [id, make(id, i)])) as Record<FourArmyId, T>;
 }
 export function smallBattleMapShape(m: FourArmyMap): boolean {
-  if (isExpandedBattle(m.match))
+  if (isExpandedBattle(m.match)) {
+    if (!isSmallBattle(m.match)) return false;
+    const { width, height } = expandedBattleDimensions(m.match.sourceMapId);
     return (
-      isSmallBattle(m.match) &&
       m.pathVersion === 3 &&
       !!m.board &&
-      m.board.width === (m.match.sourceMapId === 'frontier' ? 32 : m.match.sourceMapId === 'strait' ? 17 : 18) &&
-      m.board.height === (m.match.sourceMapId === 'frontier' ? 32 : m.match.sourceMapId === 'strait' ? 15 : 14) &&
+      m.board.width === width &&
+      m.board.height === height &&
       m.id === `${m.match.sourceMapId}-multi-${m.match.participants.join('-')}-v${m.match.layoutVersion}`
     );
+  }
   return (
     !!m.match &&
     isSmallBattle(m.match) &&

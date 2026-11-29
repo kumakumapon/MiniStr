@@ -129,7 +129,7 @@ describe('share link in the distributed application', () => {
     ['encoded seed', '#ministr-gen1/2/16/none/standard/%41'],
     ['daily-style seed', '#ministr-gen1/2/16/none/standard/D20260501'],
     ['oversized seed', `#ministr-gen1/2/16/none/standard/${'a'.repeat(5000)}`],
-    ['unsupported format', '#ministr-gen2/2/16/none/standard/a'],
+    ['unsupported format', '#ministr-gen3/2/16/none/standard/a'],
   ])('refuses a share link with %s and preserves storage', async (_label, hash) => {
     launch(hash, seeded());
     await settle();

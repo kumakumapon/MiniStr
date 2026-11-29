@@ -1,10 +1,11 @@
+import { revisedFourSites } from './revisedFourSites';
 import type { FourArmyId } from './fourArmyFoundation';
 import type { UnitKind } from './types';
 import type { FourArmyHoldObjective } from './fourArmyObjective';
 import type { FourArmyStartZone } from './fourArmySetup';
 import type { Position } from './types';
 
-type Facility = 'factory' | 'city' | 'airport' | 'port';
+type Facility = 'factory' | 'city' | 'airport' | 'port' | 'supplyDepot';
 type SiteUnit = readonly [kind: UnitKind, x: number, y: number, embarked?: true];
 type SiteFacility = readonly [kind: Facility, x: number, y: number];
 export interface NewSiteResources {
@@ -13,7 +14,7 @@ export interface NewSiteResources {
   readonly facilities: readonly SiteFacility[];
 }
 type Copy = readonly [japanese: string, english: string];
-interface Battlefield {
+export interface Battlefield {
   title: Copy;
   briefing: Copy;
   terrain: readonly string[];
@@ -22,6 +23,8 @@ interface Battlefield {
   teamNames?: readonly Copy[];
   theme: 'coastal' | 'temperate';
   objective?: FourArmyHoldObjective;
+  armyCounts?: readonly (3 | 4)[];
+  defenseSite?: number;
   arrival?: { site: number; round: number; zone: FourArmyStartZone; capital: Position };
   sites: readonly [NewSiteResources, NewSiteResources, NewSiteResources, NewSiteResources];
 }
@@ -508,6 +511,7 @@ export const authoredFourSites = {
       },
     ],
   },
+  ...revisedFourSites,
 } as const satisfies Record<string, Battlefield>;
 
 export type AuthoredFourSource = keyof typeof authoredFourSites;
@@ -678,6 +682,10 @@ const authoredLayouts = {
   'four-homelands': [8, 12, 16],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
+  'outpost-assault': [17],
+  'border-river': [18],
+  'strait-revised': [19],
+  'wide-homelands': [20],
 } as const satisfies Record<AuthoredFourSource, readonly number[]>;
 export const validAuthoredFourLayout = (source: AuthoredFourSource, layout: unknown): boolean => (authoredLayouts[source] as readonly unknown[]).includes(layout);
 export const latestAuthoredFourLayout = (source: AuthoredFourSource) => authoredLayouts[source].at(-1)!;
@@ -689,3 +697,10 @@ export function authoredSiteTeam(source: AuthoredFourSource, sites: readonly Fou
 }
 
 export const coastalFourSource = (source: unknown): boolean => source === 'strait' || (isAuthoredFourSource(source) && authoredBattlefield(source).theme === 'coastal');
+
+export function authoredArmyCounts(source: AuthoredFourSource): readonly (3 | 4)[] {
+  return authoredBattlefield(source).armyCounts ?? [4];
+}
+export function supportsAuthoredReservations(source: unknown): source is AuthoredFourSource {
+  return isAuthoredFourSource(source) && authoredBattlefield(source).armyCounts === undefined;
+}

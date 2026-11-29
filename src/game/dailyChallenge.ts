@@ -1,9 +1,10 @@
+import { DAILY_D2_TEMPLATES, dailyD2Scenario, dailyD2Templates, type DailyD2Template, type DailyRole } from './dailyTerrainD2';
 import { parseBoundedJson } from './jsonBoundary';
 import { generateSymmetricMap, type MapGenerationOptions } from './mapGenerator';
 import { loadScenarioDefinitions, scenarioDefinitionToData, scenarioForState, type ScenarioDefinition } from './maps';
 import { canonicalOperationValue, replayOperationOutcome } from './operationRecords';
 import { isGameState, matchesScenarioInitialState, withinReplayBudget, type GameCommand, type StorageLike } from './session';
-import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type GameResult, type GameState } from './types';
+import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type GameResult, type GameState, type PlayerId } from './types';
 
 /**
  * Daily challenge (#230). Today's battlefield is derived from the UTC date alone, with no
@@ -14,28 +15,26 @@ import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type Ga
 export const DAILY_RECORDS_KEY = 'ministr.daily.records';
 export const MAX_DAILY_RECORDS = 60;
 export const MAX_DAILY_RECORD_BYTES = 32_000;
-export const DAILY_GENERATIONS = ['d1'] as const;
+export const DAILY_GENERATIONS = ['d1', 'd2'] as const;
+export const DAILY_D2_START = '2026-12-01';
 export type DailyGeneration = (typeof DAILY_GENERATIONS)[number];
 export type DailyPreset = 'standard' | 'frontline';
 
-export interface DailyConditions {
-  generation: DailyGeneration;
-  /** UTC calendar date, `YYYY-MM-DD`. */
+export type DailyConditions = {
+  /** UTC calendar date. */
   date: string;
   size: MapGenerationOptions['size'];
   sea: MapGenerationOptions['sea'];
-  preset: DailyPreset;
-  /** Generator seed: `D<YYYYMMDD>`. */
   seed: string;
-  /** Shareable identifier: `D1-YYYYMMDD-v{2|3}` (v2 standard, v3 frontline generator). */
   code: string;
-}
+} & ({ generation: 'd1'; preset: DailyPreset } | { generation: 'd2'; preset: 'natural'; template: DailyD2Template; role: DailyRole });
 export interface DailyRecord {
   date: string;
   generation: DailyGeneration;
   ruleVersion: NonNullable<GameState['ruleVersion']>;
   bestTurns: number;
   bestLosses: number;
+  bestRemainingHp?: number;
   updatedAt: string;
 }
 export interface DailyRecords {
@@ -46,6 +45,7 @@ export interface DailyRecords {
 export interface DailyMatchContext {
   difficulty: 'easy' | 'normal' | 'hard';
   matchMode: 'cpu' | 'hotseat' | 'spectate';
+  humanPlayer?: PlayerId;
 }
 
 /**
@@ -105,19 +105,30 @@ function fnv1a(text: string): number {
   return hash >>> 0;
 }
 
-export function dailyConditions(date: string, generation: DailyGeneration = 'd1'): GameResult<DailyConditions> {
+const dailyGeneration = (date: string): DailyGeneration => (typeof date === 'string' && date >= DAILY_D2_START ? 'd2' : 'd1');
+
+export function dailyConditions(date: string, generation: DailyGeneration = dailyGeneration(date)): GameResult<DailyConditions> {
   if (!isDailyDate(date)) return fail('日付が不正です。');
   if (!DAILY_GENERATIONS.includes(generation)) return fail('日替わりの版が不正です。');
   const hash = fnv1a(`daily-${generation}:${date}`);
-  const [size, sea, preset] = DAILY_TABLE_D1[((hash ^ (hash >>> 16)) >>> 0) % DAILY_TABLE_D1.length]!;
   const compact = date.replaceAll('-', '');
+  if (generation === 'd2') {
+    const day = Math.trunc(Date.parse(date) / 86400000);
+    const template = dailyD2Templates[day % dailyD2Templates.length]!;
+    const { role, form } = DAILY_D2_TEMPLATES[template];
+    const size = ([16, 20, 24, 32] as const)[(hash >>> 12) % 4]!;
+    const sea = form === 'ocean' ? 'ocean' : form === 'ridge' || form === 'river' ? 'none' : 'coast';
+    return { ok: true, value: { generation, date, size, sea, preset: 'natural', template, role, seed: `D2-${compact}`, code: `D2-${compact}-${template}` } };
+  }
+  const [size, sea, preset] = DAILY_TABLE_D1[((hash ^ (hash >>> 16)) >>> 0) % DAILY_TABLE_D1.length]!;
   return { ok: true, value: { generation, date, size, sea, preset, seed: `D${compact}`, code: `D1-${compact}-v${preset === 'frontline' ? 3 : 2}` } };
 }
 
 /** The canonical definition of a date, normalized exactly as a saved or loaded scenario would be. */
-export function dailyScenario(date: string, generation: DailyGeneration = 'd1'): GameResult<ScenarioDefinition> {
+export function dailyScenario(date: string, generation: DailyGeneration = dailyGeneration(date)): GameResult<ScenarioDefinition> {
   const conditions = dailyConditions(date, generation);
   if (!conditions.ok) return conditions;
+  if (conditions.value.generation === 'd2') return dailyD2Scenario(conditions.value);
   const { size, sea, seed, preset } = conditions.value;
   const generated = generateSymmetricMap({ size, sea, seed, ...(preset === 'frontline' ? { preset } : {}) });
   if (!generated.ok) return generated;
@@ -126,21 +137,25 @@ export function dailyScenario(date: string, generation: DailyGeneration = 'd1'):
 }
 
 const idPattern = /^generated-v(2|3-frontline)-(\d+)-(none|coast|ocean)-D(\d{8})$/;
-/**
- * The date encoded in a generated scenario id when it names exactly that date's derived
- * conditions. A hand-generated map with the same options is deliberately treated the same.
- */
-export function dailyDateOfScenarioId(id: string): string | undefined {
+const d2Id = /^daily-d2-(\d{8})-([a-z-]+)$/;
+const expandedDate = (digits: string) => `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+
+/** Read the origin's generation so that saved d1 matches keep their frozen data. */
+export function dailyConditionsForScenario(id: string): DailyConditions | undefined {
+  const second = d2Id.exec(id);
+  if (second) {
+    const result = dailyConditions(expandedDate(second[1]!), 'd2');
+    return result.ok && result.value.generation === 'd2' && result.value.template === second[2] ? result.value : undefined;
+  }
   const match = idPattern.exec(id);
   if (!match) return undefined;
-  const digits = match[4]!;
-  const date = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
-  const conditions = dailyConditions(date);
+  const conditions = dailyConditions(expandedDate(match[4]!), 'd1');
   if (!conditions.ok) return undefined;
   const { size, sea, preset } = conditions.value;
-  return Number(match[2]) === size && match[3] === sea && (match[1] === '3-frontline') === (preset === 'frontline') ? date : undefined;
+  return Number(match[2]) === size && match[3] === sea && (match[1] === '3-frontline') === (preset === 'frontline') ? conditions.value : undefined;
 }
-export const isDailyScenarioId = (id: string): boolean => dailyDateOfScenarioId(id) !== undefined;
+export const dailyDateOfScenarioId = (id: string): string | undefined => dailyConditionsForScenario(id)?.date;
+export const isDailyScenarioId = (id: string): boolean => dailyConditionsForScenario(id) !== undefined;
 
 /**
  * Full-data equality. An absent opening bonus and an explicit 0 are the same rule (the
@@ -156,8 +171,8 @@ function sameDefinition(left: ScenarioDefinition, right: ScenarioDefinition): bo
 }
 /** True only when the definition is exactly the canonical one for its date (forces, budget, seed included). */
 export function isStandardDailyDefinition(scenario: ScenarioDefinition): boolean {
-  const date = dailyDateOfScenarioId(scenario.id);
-  const canonical = date === undefined ? undefined : dailyScenario(date);
+  const conditions = dailyConditionsForScenario(scenario.id);
+  const canonical = conditions && dailyScenario(conditions.date, conditions.generation);
   return !!canonical?.ok && sameDefinition(scenario, canonical.value);
 }
 
@@ -165,14 +180,13 @@ export function isStandardDailyDefinition(scenario: ScenarioDefinition): boolean
  * The date and code of a turn-one state that is exactly the date's canonical match. The
  * embedded snapshot is compared in full, so a changed deployment is never mistaken for it.
  */
-export function dailyMatchOf(initial: GameState): { date: string; code: string } | undefined {
-  const date = dailyDateOfScenarioId(initial.scenarioId ?? '');
-  if (date === undefined || initial.scenarioSnapshot === undefined) return undefined;
-  const canonical = dailyScenario(date);
+export function dailyMatchOf(initial: GameState): DailyConditions | undefined {
+  const conditions = dailyConditionsForScenario(initial.scenarioId ?? '');
+  if (!conditions || initial.scenarioSnapshot === undefined) return undefined;
+  const canonical = dailyScenario(conditions.date, conditions.generation);
   const actual = scenarioForState(initial);
   if (!canonical.ok || !actual || !sameDefinition(actual, canonical.value) || !matchesScenarioInitialState(initial, actual)) return undefined;
-  const conditions = dailyConditions(date);
-  return conditions.ok ? { date, code: conditions.value.code } : undefined;
+  return conditions;
 }
 
 /** Whether a finished match may be recorded, and the figures to record. The caller supplies the live settings. */
@@ -188,7 +202,7 @@ export function dailyVictory(
   if (initial.turn !== 1 || initial.activePlayer !== 'red' || initial.winner || !isGameState(initial) || !isGameState(final)) return fail(DAILY_ERRORS.history);
   const match = dailyMatchOf(initial);
   if (!match) return fail(DAILY_ERRORS.deployment);
-  if (context.matchMode !== 'cpu') return fail(DAILY_ERRORS.matchMode);
+  if (context.matchMode !== 'cpu' || (context.humanPlayer !== undefined && context.humanPlayer !== 'red')) return fail(DAILY_ERRORS.matchMode);
   if (context.difficulty !== 'normal') return fail(DAILY_ERRORS.difficulty);
   if (initial.ruleVersion === undefined || initial.ruleVersion < FINITE_SUPPLY_RULE_VERSION || initial.ruleVersion > CURRENT_RULE_VERSION) return fail(DAILY_ERRORS.rules);
   if (final.winner !== 'red') return fail(DAILY_ERRORS.unfinished);
@@ -199,7 +213,17 @@ export function dailyVictory(
     ok: true,
     value: {
       code: match.code,
-      record: { date, generation: 'd1', ruleVersion: initial.ruleVersion, bestTurns: outcome.value.turns, bestLosses: outcome.value.losses, updatedAt: now.toISOString() },
+      record: {
+        date,
+        generation: match.generation,
+        ruleVersion: initial.ruleVersion,
+        bestTurns: outcome.value.turns,
+        bestLosses: outcome.value.losses,
+        ...(match.generation === 'd2' && match.role === 'defend'
+          ? { bestRemainingHp: final.units.filter((unit) => unit.owner === 'red').reduce((hp, unit) => hp + unit.hp, 0) }
+          : {}),
+        updatedAt: now.toISOString(),
+      },
     },
   };
 }
@@ -214,7 +238,11 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
   const keys = new Set<string>();
   const records: DailyRecord[] = [];
   for (const raw of value.records) {
-    if (!isRecord(raw) || !onlyKeys(raw, ['date', 'generation', 'ruleVersion', 'bestTurns', 'bestLosses', 'updatedAt'])) return fail('日替わりチャレンジの記録の項目が不正です。');
+    if (!isRecord(raw)) return fail('日替わりチャレンジの記録の項目が不正です。');
+    const definition = isDailyDate(raw.date) && raw.generation === 'd2' ? dailyConditions(raw.date, 'd2') : undefined;
+    const defense = definition?.ok && definition.value.generation === 'd2' && definition.value.role === 'defend';
+    if (!onlyKeys(raw, ['date', 'generation', 'ruleVersion', 'bestTurns', 'bestLosses', 'updatedAt', ...(defense ? ['bestRemainingHp'] : [])]))
+      return fail('日替わりチャレンジの記録の項目が不正です。');
     if (
       !isDailyDate(raw.date) ||
       !DAILY_GENERATIONS.includes(raw.generation as DailyGeneration) ||
@@ -225,6 +253,7 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
       !Number.isSafeInteger(raw.bestLosses) ||
       (raw.bestLosses as number) < 0 ||
       (raw.bestLosses as number) > 1000 ||
+      (!!defense && (!Number.isSafeInteger(raw.bestRemainingHp) || (raw.bestRemainingHp as number) < 0 || (raw.bestRemainingHp as number) > 12800)) ||
       typeof raw.updatedAt !== 'string' ||
       raw.updatedAt.length > 40 ||
       !Number.isFinite(Date.parse(raw.updatedAt))
@@ -256,16 +285,26 @@ export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): 
   if (!loaded.ok) return loaded;
   const existing = loaded.value.records.find((record) => record.date === candidate.date && record.generation === candidate.generation);
   // Records from different rule versions are not comparable, so the newer rules replace them.
-  const merged: DailyRecord =
-    existing && existing.ruleVersion === candidate.ruleVersion
-      ? {
-          ...existing,
-          bestTurns: Math.min(existing.bestTurns, candidate.bestTurns),
-          bestLosses: Math.min(existing.bestLosses, candidate.bestLosses),
-          updatedAt: candidate.updatedAt,
-        }
-      : candidate;
-  if (existing && existing.ruleVersion === merged.ruleVersion && existing.bestTurns === merged.bestTurns && existing.bestLosses === merged.bestLosses)
+  let merged = candidate;
+  if (existing?.ruleVersion === candidate.ruleVersion) {
+    if (candidate.bestRemainingHp !== undefined) {
+      if (candidate.bestLosses > existing.bestLosses || (candidate.bestLosses === existing.bestLosses && candidate.bestRemainingHp <= existing.bestRemainingHp!)) merged = existing;
+    } else {
+      merged = {
+        ...existing,
+        bestTurns: Math.min(existing.bestTurns, candidate.bestTurns),
+        bestLosses: Math.min(existing.bestLosses, candidate.bestLosses),
+        updatedAt: candidate.updatedAt,
+      };
+    }
+  }
+  if (
+    existing &&
+    existing.ruleVersion === merged.ruleVersion &&
+    existing.bestTurns === merged.bestTurns &&
+    existing.bestLosses === merged.bestLosses &&
+    existing.bestRemainingHp === merged.bestRemainingHp
+  )
     return { ok: true, value: { catalog: loaded.value, changed: false, retained: true } };
   const next = [...loaded.value.records.filter((record) => record !== existing), merged]
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
@@ -281,11 +320,12 @@ export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): 
     return fail('日替わりチャレンジの記録を保存できませんでした。既存記録は保持されています。');
   }
 }
-export function deleteDailyRecord(storage: StorageLike, date: string): GameResult<DailyRecords> {
+export function deleteDailyRecord(storage: StorageLike, date: string, generation?: DailyGeneration): GameResult<DailyRecords> {
   const loaded = loadDailyRecords(storage);
   if (!loaded.ok) return loaded;
-  if (!loaded.value.records.some((record) => record.date === date)) return fail('削除する記録がありません。');
-  const catalog: DailyRecords = { schemaVersion: 1, records: loaded.value.records.filter((record) => record.date !== date) };
+  const remaining = loaded.value.records.filter((record) => record.date !== date || (generation !== undefined && record.generation !== generation));
+  if (remaining.length === loaded.value.records.length) return fail('削除する記録がありません。');
+  const catalog: DailyRecords = { schemaVersion: 1, records: remaining };
   try {
     storage.setItem(DAILY_RECORDS_KEY, JSON.stringify(catalog));
     return { ok: true, value: catalog };

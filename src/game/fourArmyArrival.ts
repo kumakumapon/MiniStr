@@ -16,7 +16,7 @@ export interface FourArmyArrival {
   capital: Position;
   gold: number;
   units: { kind: UnitKind; position: Position }[];
-  facilities: { kind: 'factory' | 'city' | 'airport' | 'port'; position: Position }[];
+  facilities: { kind: 'factory' | 'city' | 'airport' | 'port' | 'supplyDepot'; position: Position }[];
 }
 
 export function authoredArrival(source: unknown, sites: readonly FourArmyId[], layoutVersion?: number): FourArmyArrival | undefined {

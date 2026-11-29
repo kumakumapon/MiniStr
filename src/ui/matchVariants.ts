@@ -1,5 +1,6 @@
-import { authoredBattlefield, authoredFourSources, isAuthoredFourSource } from '../game/asymmetricFourSites';
+import { authoredArmyCounts, authoredBattlefield, authoredFourSources, isAuthoredFourSource } from '../game/asymmetricFourSites';
 import { isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource } from '../game/asymmetricBattlefield';
+import { expandedBattleDimensions } from '../game/smallBattle';
 import { getLocale, localized } from './locale';
 import { escapeHtml } from './strings';
 
@@ -68,35 +69,56 @@ const briefings = localized(
 );
 export const multiplayerBriefing = (map: MultiplayerMap): string => (isAuthoredFourSource(map) ? authoredBattlefield(map).briefing[displayLanguage()] : briefings[map]);
 
-export const multiplayerOnlyMaps = ['strait', 'frontier', 'wide', 'crown', 'encirclement', ...authoredFourSources] as const;
-export const multiplayerMaps = ['compact', 'outpost', 'canyon', 'marsh', 'river', 'tundra', ...multiplayerOnlyMaps] as const;
+const independentMaps = ['strait', 'frontier', 'wide', 'crown', 'encirclement'] as const;
+export const multiplayerOnlyMaps = [...independentMaps, ...authoredFourSources.filter((source) => source !== 'outpost-assault')] as const;
+export const multiplayerMaps = ['compact', 'outpost', 'canyon', 'marsh', 'river', 'tundra', ...independentMaps, ...authoredFourSources] as const;
 export const encirclementTeamName = (hegemon: boolean) => (hegemon ? encirclementTeams.hegemon : encirclementTeams.alliance);
 const encirclementTeams = localized({ hegemon: '覇権国', alliance: '包囲同盟' }, { hegemon: 'Hegemon', alliance: 'Encircling alliance' });
 export const multiplayerName = (map: MultiplayerMap): string => (isAuthoredFourSource(map) ? authoredBattlefield(map).title[displayLanguage()] : names[map]);
 
 export const authoredTeamLabel = (map: unknown, site: number): string | undefined =>
   isAuthoredFourSource(map) ? authoredBattlefield(map).teamNames?.[site]?.[displayLanguage()] : undefined;
-export const fixedTeamFormat = (map: unknown): string | undefined => {
+export const fixedTeamFormat = (map: unknown, count = 4): string | undefined => {
   const language = displayLanguage();
+  if (map === 'outpost-assault')
+    return count === 3 ? ['守備1軍・強襲2軍', '1 defender vs 2 assault armies'][language] : ['守備2軍・強襲2軍', '2 defenders vs 2 assault armies'][language];
   if (map === 'encirclement') return ['覇権国1軍・包囲同盟3軍', '1 hegemon vs 3 allied armies'][language];
   if (map === 'ocean-alliance') return ['海洋同盟2軍・大陸同盟2軍', '2 oceanic vs 2 continental armies'][language];
   if (map === 'sandwiched-alliance') return ['単独2軍・同盟2軍（1対1対2）', 'Two independent armies vs a two-army alliance'][language];
   return undefined;
 };
 export const multiplayerSize = (map: MultiplayerMap): { width: number; height: number } =>
-  map === 'strait' ? { width: 17, height: 15 } : map === 'frontier' || map === 'wide' ? { width: 32, height: 32 } : { width: 18, height: 14 };
+  map === 'wide' ? { width: 32, height: 32 } : expandedBattleDimensions(map === 'compact' ? 'skirmish' : map);
 export const classicVariant = (map: MultiplayerMap): string | undefined =>
-  map === 'compact' ? 'skirmish' : map === 'outpost' || (isAsymmetricSource(map) && !isFixedFourArmySource(map)) ? map : undefined;
+  map === 'compact' ? 'skirmish' : map === 'outpost' || map === 'outpost-assault' || (isAsymmetricSource(map) && !isFixedFourArmySource(map)) ? map : undefined;
 export const multiplayerVariant = (id: string): MultiplayerMap | undefined =>
-  id === 'skirmish' ? 'compact' : id === 'outpost' || (isAsymmetricSource(id) && !isFixedFourArmySource(id)) ? id : undefined;
+  id === 'skirmish' ? 'compact' : id === 'outpost' || id === 'outpost-assault' || (isAsymmetricSource(id) && !isFixedFourArmySource(id)) ? id : undefined;
 export const multiplayerCardId = (map: MultiplayerMap): string => `multiplayer:${map}`;
 
 export function armyCountOptions(map: MultiplayerMap): readonly ArmyCount[] {
-  return map === 'wide' || isFixedFourArmySource(map) ? [4] : map === 'tundra' ? [3] : isAsymmetricSource(map) ? [3, 4] : [2, 3, 4];
+  return isAuthoredFourSource(map)
+    ? authoredArmyCounts(map)
+    : map === 'wide' || isFixedFourArmySource(map)
+      ? [4]
+      : map === 'tundra'
+        ? [3]
+        : isAsymmetricSource(map)
+          ? [3, 4]
+          : [2, 3, 4];
 }
 
 const labels = localized(
-  { standard: '通常の2軍', two: '2軍（複数軍ルール）', three: '3軍', four: '4軍', label: '参加軍数・規則', range: '2〜4軍', fixed: '固定4軍', defense: '2・3軍' },
+  {
+    standard: '通常の2軍',
+    two: '2軍（複数軍ルール）',
+    three: '3軍',
+    four: '4軍',
+    label: '参加軍数・規則',
+    range: '2〜4軍',
+    variable: '3・4軍',
+    fixed: '固定4軍',
+    defense: '2・3軍',
+  },
   {
     standard: 'Standard two-army',
     two: '2 armies (multiplayer rules)',
@@ -104,12 +126,22 @@ const labels = localized(
     four: '4 armies',
     label: 'Army count and rules',
     range: '2–4 armies',
+    variable: '3 or 4 armies',
     fixed: 'Fixed 4 armies',
     defense: '2 or 3 armies',
   },
 );
 
-export const armyCountLabel = (map: MultiplayerMap): string => (map === 'wide' || isFixedFourArmySource(map) ? labels.fixed : map === 'tundra' ? labels.defense : labels.range);
+export const armyCountLabel = (map: MultiplayerMap): string =>
+  map === 'outpost-assault'
+    ? labels.range
+    : isAuthoredFourSource(map) && authoredArmyCounts(map).length === 2
+      ? labels.variable
+      : map === 'wide' || isFixedFourArmySource(map)
+        ? labels.fixed
+        : map === 'tundra'
+          ? labels.defense
+          : labels.range;
 
 export function renderMatchVariants(map: MultiplayerMap, current: 'standard' | ArmyCount, id: string): string {
   const variants: { value: string; label: string }[] = armyCountOptions(map).map((count) => ({

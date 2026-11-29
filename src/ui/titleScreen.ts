@@ -1,3 +1,4 @@
+import { coastalFourSource } from '../game/asymmetricFourSites';
 import { DEFAULT_TACTICAL_PRESET, renderTacticalPreset } from './tactics';
 import { maps, operationScenarios, type PlayerId, type ScenarioTheme } from '../game/classic';
 import type { ScenarioDefinition } from '../game/maps';
@@ -22,7 +23,7 @@ import { defaultCatalogFilters, type CatalogFormat } from './titleCatalog';
 
 export function multiplayerCatalogFormat(map: MultiplayerMap, preview?: (count: ArmyCount) => string): CatalogFormat {
   const en = getLocale() === 'en';
-  const terrain = map === 'strait' || map === 'river' ? 'water' : 'land';
+  const terrain = coastalFourSource(map) || map === 'river' ? 'water' : 'land';
   return {
     armies: armyCountOptions(map),
     ...multiplayerSize(map),
@@ -34,10 +35,29 @@ export function multiplayerCatalogFormat(map: MultiplayerMap, preview?: (count: 
         ? en
           ? 'Keep the defender active through round 15, or eliminate it as the attackers.'
           : '守備軍は第15ラウンドまで生存、攻撃側はそれまでに守備軍を脱落させる。'
-        : en
-          ? 'Last surviving army or team wins.'
-          : '最後まで生き残った軍・チームが勝利。',
-    timing: map === 'wide' ? (en ? 'No round limit' : '期限なし') : map === 'tundra' ? (en ? '15 rounds' : '15ラウンド') : en ? 'Short or unlimited' : '短期戦／期限なし',
+        : map === 'outpost-assault'
+          ? en
+            ? 'The defending team wins if still active after round 20.'
+            : '第20ラウンド終了時に守備隊が残っていれば守備側が勝利。'
+          : en
+            ? 'Last surviving army or team wins.'
+            : '最後まで生き残った軍・チームが勝利。',
+    timing:
+      map === 'wide'
+        ? en
+          ? 'No round limit'
+          : '期限なし'
+        : map === 'tundra'
+          ? en
+            ? '15 rounds'
+            : '15ラウンド'
+          : map === 'outpost-assault'
+            ? en
+              ? '20 rounds'
+              : '20ラウンド'
+            : en
+              ? 'Short or unlimited'
+              : '短期戦／期限なし',
   };
 }
 
@@ -242,7 +262,7 @@ export function buildTitleOverlay(context: TitleOverlayContext): string {
             return today.ok
               ? renderDailyCard({
                   conditions: today.value,
-                  today: context.dailyCatalog?.records.find((record) => record.date === today.value.date),
+                  today: context.dailyCatalog?.records.find((record) => record.date === today.value.date && record.generation === today.value.generation),
                   catalog: context.dailyCatalog,
                   notice: context.dailyNotice,
                   recordsOpen: state.dailyRecordsOpen,

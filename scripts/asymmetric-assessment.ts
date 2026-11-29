@@ -1,4 +1,4 @@
-import { authoredFourSources } from '../src/game/asymmetricFourSites';
+import { authoredArmyCounts, authoredFourSources, isAuthoredFourSource } from '../src/game/asymmetricFourSites';
 import { isFixedFourArmySource } from '../src/game/asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
 import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
@@ -10,7 +10,7 @@ import { crossingDistances } from '../src/ai/crossing';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { positionKey } from '../src/game/terrain';
 import { fourArmyOrders } from './fourArmyAssessment';
-import { fourArmyRoster } from '../src/game/smallBattle';
+import { fourArmyRoster, hasDefenseDeadline } from '../src/game/smallBattle';
 
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
@@ -39,7 +39,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
     if (
       (armyCount && count !== Number(armyCount)) ||
       (source === 'tundra' && count !== 3) ||
-      (isFixedFourArmySource(source) && (count !== 4 || layout === '4')) ||
+      (isFixedFourArmySource(source) && (layout === '4' || (isAuthoredFourSource(source) ? !authoredArmyCounts(source).some((n) => n === count) : count !== 4))) ||
       (layout === '10' && source !== 'delayed-power')
     )
       continue;
@@ -67,7 +67,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           const map = value(
             createExpandedBattleMap({
               sourceMapId: source,
-              ending: stage === 'endurance' ? 'unlimited' : 'short',
+              ending: stage === 'endurance' && !hasDefenseDeadline(source) ? 'unlimited' : 'short',
               participants: ids,
               order,
               seed,

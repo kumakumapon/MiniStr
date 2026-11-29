@@ -4,6 +4,8 @@ import {
   DAILY_RECORDS_KEY,
   DAILY_TABLE_D1,
   dailyConditions,
+  dailyConditionsForScenario,
+  DAILY_D2_START,
   dailyDateKey,
   dailyDateOfScenarioId,
   dailyMatchOf,
@@ -19,6 +21,7 @@ import {
   saveDailyVictory,
   type DailyRecord,
 } from './dailyChallenge';
+import { DAILY_D2_TEMPLATES } from './dailyTerrainD2';
 import { createDeploymentScenario, deploymentSlots } from './deployment';
 import { inspectGeneratedMap } from './mapGenerator';
 import {
@@ -173,7 +176,7 @@ describe('date to conditions', () => {
       '2036-12-31': 'D1-20361231-v3 24 coast frontline',
     };
     for (const [date, text] of Object.entries(expected)) {
-      const conditions = must(dailyConditions(date));
+      const conditions = must(dailyConditions(date, 'd1'));
       expect(`${conditions.code} ${conditions.size} ${conditions.sea} ${conditions.preset}`, date).toBe(text);
       expect(conditions.seed).toBe(`D${date.replaceAll('-', '')}`);
     }
@@ -196,7 +199,7 @@ describe('date to conditions', () => {
     }
     expect(isDailyDate('2028-02-29')).toBe(true);
     expect(isDailyDate('2027-02-29')).toBe(false);
-    expect(dailyConditions('2026-01-01', 'd2' as never).ok).toBe(false);
+    expect(dailyConditions('2026-01-01', 'd3' as never).ok).toBe(false);
   });
   // One test per year: the sweep is CPU-bound, and short tests let the test runner keep reporting while it runs.
   it.each(Array.from({ length: 11 }, (_, at) => 2026 + at))(
@@ -207,10 +210,10 @@ describe('date to conditions', () => {
       for (let index = 0; dateAt(index) <= `${year}-12-31`; index++) {
         const date = dateAt(index);
         if (date < `${year}-01-01`) continue;
-        const scenario = must(dailyScenario(date));
+        const scenario = must(dailyScenario(date, 'd1'));
         days++;
         expect(inspectGeneratedMap(scenario), date).toEqual([]);
-        const conditions = must(dailyConditions(date));
+        const conditions = must(dailyConditions(date, 'd1'));
         expect(scenario.id.endsWith(`-${conditions.size}-${conditions.sea}-${conditions.seed}`), date).toBe(true);
         expect(dailyDateOfScenarioId(scenario.id), date).toBe(date);
       }
@@ -225,7 +228,7 @@ describe('date to conditions', () => {
     for (let index = 0; dateAt(index) <= '2036-12-31'; index++) {
       const date = dateAt(index);
       if (date < '2026-01-01') continue;
-      const conditions = must(dailyConditions(date));
+      const conditions = must(dailyConditions(date, 'd1'));
       shapes.add(`${conditions.size}/${conditions.sea}/${conditions.preset}`);
       days++;
     }
@@ -235,7 +238,7 @@ describe('date to conditions', () => {
   it('keeps past dates reproducible: the generated definitions are frozen', () => {
     const digests: Record<string, string> = {};
     for (const date of ['2026-01-01', '2026-02-03', '2026-02-17', '2027-07-04', '2030-02-28', '2036-12-31'])
-      digests[date] = fnv(canonicalOperationValue(scenarioDefinitionToData(must(dailyScenario(date)))));
+      digests[date] = fnv(canonicalOperationValue(scenarioDefinitionToData(must(dailyScenario(date, 'd1')))));
     expect(digests).toEqual(FROZEN_DIGESTS);
   });
 });
@@ -385,7 +388,7 @@ describe('daily records', () => {
       ['extra field', wrap([{ ...good, extra: 1 }])],
       ['missing field', wrap([{ date: good.date }])],
       ['bad date', wrap([{ ...good, date: '2026-02-30' }])],
-      ['bad generation', wrap([{ ...good, generation: 'd2' }])],
+      ['bad generation', wrap([{ ...good, generation: 'd3' }])],
       ['unknown rule version', wrap([{ ...good, ruleVersion: 99 }])],
       ['zero turns', wrap([{ ...good, bestTurns: 0 }])],
       ['fractional turns', wrap([{ ...good, bestTurns: 1.5 }])],
@@ -454,4 +457,103 @@ describe('daily records', () => {
     resetDailyRecords(storage);
     expect(storage.data.get('ministr.operations.records')).toBe('untouched');
   });
+});
+
+describe('daily d2', () => {
+  it('switches at UTC midnight, makes all roles available, and recognises both saved generations', () => {
+    const previous = dailyDateKey(new Date('2026-12-01T08:59:59+09:00'));
+    const first = dailyDateKey(new Date('2026-12-01T09:00:00+09:00'));
+    expect(first).toBe(DAILY_D2_START);
+    expect(must(dailyConditions(previous)).generation).toBe('d1');
+    expect(must(dailyConditions(first)).generation).toBe('d2');
+    const templates = new Set<string>();
+    const roles = new Set<string>();
+    for (let day = 1; day <= 11; day++) {
+      const date = `2026-12-${String(day).padStart(2, '0')}`;
+      const original = must(dailyScenario(date, 'd1'));
+      const revised = must(dailyScenario(date));
+      expect(dailyConditionsForScenario(original.id)?.generation).toBe('d1');
+      const conditions = must(dailyConditions(date));
+      expect(dailyConditionsForScenario(revised.id)).toEqual(conditions);
+      expect(dailyConditionsForScenario(revised.id + '-modified')).toBeUndefined();
+      expect(dailyMatchOf(createScenarioInitialState(revised))).toEqual(conditions);
+      if (conditions.generation !== 'd2') throw Error(date);
+      templates.add(conditions.template);
+      roles.add(conditions.role);
+    }
+    expect([...templates].sort()).toEqual(Object.keys(DAILY_D2_TEMPLATES).sort());
+    expect([...roles].sort()).toEqual(['attack', 'breakthrough', 'defend', 'escort']);
+  });
+
+  it.each(Array.from({ length: 11 }, (_, index) => 2026 + index))(
+    'generates structurally valid asymmetric challenges for each date in %i',
+    (year) => {
+      const start = Date.UTC(year, 0, 1),
+        end = Date.UTC(year + 1, 0, 1);
+      for (let time = start; time < end; time += 86_400_000) {
+        const date = dailyDateKey(new Date(time));
+        const conditions = must(dailyConditions(date, 'd2'));
+        const scenario = must(dailyScenario(date, 'd2'));
+        expect(dailyConditionsForScenario(scenario.id), date).toEqual(conditions);
+        expect(scenario.board.width, date).toBe(conditions.size);
+      }
+    },
+    60_000,
+  );
+
+  it('freezes representative d2 scenario definitions for future saved matches', () => {
+    for (const [date, digest] of Object.entries({
+      '2026-12-01': '9375a700',
+      '2026-12-04': '7036065d',
+      '2026-12-09': '64917d93',
+      '2027-01-09': 'd15004bb',
+      '2036-12-31': 'c5a937bc',
+    })) {
+      expect(fnv(canonicalOperationValue(scenarioDefinitionToData(must(dailyScenario(date, 'd2'))))), date).toBe(digest);
+    }
+  });
+
+  it('keeps d1 and d2 records on the same date and ranks defense by losses and remaining hit points', () => {
+    const storage = memoryStorage();
+    const date = Array.from({ length: 11 }, (_, index) => dateAt(335 + index)).find((day) => {
+      const today = must(dailyConditions(day));
+      return today.generation === 'd2' && today.role === 'defend';
+    })!;
+    const defense = record(date, { generation: 'd2', bestRemainingHp: 303, bestLosses: 2 });
+    must(saveDailyVictory(storage, record(date)));
+    must(saveDailyVictory(storage, defense));
+    expect(must(saveDailyVictory(storage, { ...defense, bestLosses: 3, bestRemainingHp: 500 })).changed).toBe(false);
+    expect(must(saveDailyVictory(storage, { ...defense, bestRemainingHp: 300 })).changed).toBe(false);
+    expect(must(saveDailyVictory(storage, { ...defense, bestRemainingHp: 335 })).changed).toBe(true);
+    expect(must(saveDailyVictory(storage, { ...defense, bestLosses: 1, bestRemainingHp: 271 })).changed).toBe(true);
+    expect(must(loadDailyRecords(storage)).records).toEqual([record(date), { ...defense, bestRemainingHp: 271, bestLosses: 1 }]);
+    for (const invalid of [undefined, -1, 12801, 1.5]) {
+      const result = saveDailyVictory(storage, { ...defense, bestRemainingHp: invalid });
+      expect(result.ok).toBe(false);
+    }
+    must(deleteDailyRecord(storage, date, 'd2'));
+    expect(must(loadDailyRecords(storage)).records).toEqual([record(date)]);
+  });
+});
+
+it('saves, resumes and replays a d2 defense with its actual remaining HP and original definition', () => {
+  const date = '2026-12-04';
+  const scenario = must(dailyScenario(date));
+  const initialState = createScenarioInitialState(scenario);
+  let gameState = initialState;
+  const commands: GameCommand[] = [];
+  while (!gameState.winner && gameState.turn <= 40) {
+    const command = { type: 'endTurn' } as const;
+    gameState = must(applyGameCommand(gameState, command));
+    commands.push(command);
+  }
+  const storage = memoryStorage();
+  must(saveGame(storage, MANUAL_SAVE_KEY, { mapId: scenario.id, difficulty: 'normal', initialState, commands, gameState }));
+  const resumed = must(loadGame(storage)!);
+  const won = must(dailyVictory(resumed.initialState, resumed.gameState, resumed.commands, { ...context, humanPlayer: 'red' }));
+  expect(won.record).toMatchObject({ date, generation: 'd2', bestLosses: 0, bestRemainingHp: 600 });
+  expect(dailyVictory(initialState, gameState, commands, { ...context, humanPlayer: 'blue' }).ok).toBe(false);
+  const replay = must(createReplay({ mapId: scenario.id, difficulty: 'normal', initialState, commands }));
+  expect(must(parseReplay(must(serializeReplay(replay)))).finalState).toEqual(gameState);
+  expect(createScenarioInitialState(must(dailyScenario(date, 'd2')))).toEqual(initialState);
 });
