@@ -1,7 +1,7 @@
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { FOUR_ARMY_IDS, createFourArmyRound, type FourArmyId } from './fourArmyFoundation';
 import type { FourArmyMap, FourArmyTerrain, FourArmyUnit } from './fourArmyEngine';
-import type { FourArmySetup } from './fourArmySetup';
+import { FOUR_ARMY_SETUP_LIMITS, fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
 import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { SUPPLY_CAPACITY } from './supplyStock';
@@ -9,7 +9,7 @@ import { weaponsForUnit } from './weapons';
 
 export const FOUR_ARMY_MAP32_ID = 'four-fronts-32-v1';
 /** Selected after the candidate-cap comparison recorded with this release. */
-export const FOUR_ARMY_MAP32_UNIT_LIMIT = 16;
+export const FOUR_ARMY_MAP32_UNIT_LIMIT = FOUR_ARMY_SETUP_LIMITS[1].wide;
 export function rotateFourArmy32(p: Position, turns: number): Position {
   let q = { ...p };
   for (let i = 0; i < turns; i++) q = { x: 31 - q.y, y: q.x };
@@ -17,7 +17,14 @@ export function rotateFourArmy32(p: Position, turns: number): Position {
 }
 
 /** Fixed map snapshot, independent of the first actor and the combat RNG stream. */
-export function createFourArmyMap32(seed = 1512, order: readonly FourArmyId[] = FOUR_ARMY_IDS, pathVersion?: 1, rules?: FourArmyRules): GameResult<FourArmyMap> {
+export function createFourArmyMap32(
+  seed = 1512,
+  order: readonly FourArmyId[] = FOUR_ARMY_IDS,
+  pathVersion?: 1,
+  rules?: FourArmyRules,
+  setupVersion: FourArmySetup['version'] = 1,
+): GameResult<FourArmyMap> {
+  if (setupVersion !== 1 && setupVersion !== 2) return { ok: false, error: '未対応の部隊上限です。' };
   if (rules !== undefined && !isFourArmyRules(rules)) return { ok: false, error: '4軍の規則が不正です。' };
   if (pathVersion !== undefined && pathVersion !== 1) return { ok: false, error: '未対応の経路規則です。' };
   const round = createFourArmyRound(order);
@@ -88,7 +95,7 @@ export function createFourArmyMap32(seed = 1512, order: readonly FourArmyId[] = 
       players: Object.fromEntries(FOUR_ARMY_IDS.map((a) => [a, { gold: 10000, income: 0 }])) as FourArmyMap['players'],
       order: [...round.value.order],
       seed,
-      setup: { version: 1, unitLimitPerArmy: FOUR_ARMY_MAP32_UNIT_LIMIT, startZones },
+      setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, board.width), startZones },
     },
   };
 }

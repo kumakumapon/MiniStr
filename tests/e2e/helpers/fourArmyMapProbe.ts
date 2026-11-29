@@ -2,10 +2,12 @@
 import { createFourArmyMap32, rotateFourArmy32 } from '../../../src/game/fourArmyMap32';
 import { createFourArmyState, type FourArmyState, type FourArmyMap } from '../../../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../../../src/game/fourArmyFoundation';
+import { FOUR_ARMY_SETUP_LIMITS } from '../../../src/game/fourArmySetup';
 import { unitStats } from '../../../src/game/units';
 
 export function fourArmyCapacityFixture(cap: number, crowded = false, actor: FourArmyId = 'army1'): { map: FourArmyMap; state: FourArmyState } {
-  const made = createFourArmyMap32(1512, [actor, ...FOUR_ARMY_IDS.filter((a) => a !== actor)]);
+  const setupVersion = cap === FOUR_ARMY_SETUP_LIMITS[2].wide ? 2 : 1;
+  const made = createFourArmyMap32(1512, [actor, ...FOUR_ARMY_IDS.filter((a) => a !== actor)], setupVersion === 2 ? 1 : undefined, undefined, setupVersion);
   if (!made.ok) throw Error(made.error);
   const map = made.value;
   map.id = `four-map-capacity-${cap}`;

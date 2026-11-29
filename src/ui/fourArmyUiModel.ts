@@ -22,7 +22,7 @@ export function fourArmyProductionFacilities(o: FourArmyObservation): Position[]
 
 export function fourArmyProductionOptions(o: FourArmyObservation, factory: Position) {
   const tile = o.board.terrain[factory.y]?.[factory.x];
-  const full = o.units.filter((u) => u.owner === o.viewer).length >= fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? 16, o.viewer);
+  const full = o.units.filter((u) => u.owner === o.viewer).length >= fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? 16, o.viewer, o.setupVersion);
   return (productionKindsForRule('facility-v2', o.rules ? 14 : 12)[tile?.kind ?? 'plain'] ?? []).map((kind) => ({
     kind,
     cost: unitStats[kind].cost,

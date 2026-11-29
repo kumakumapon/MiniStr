@@ -4,6 +4,7 @@ import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, su
 import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
+import { fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { expandedBattleDimensions, expandedBattleRoundLimit, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
@@ -23,6 +24,7 @@ export interface ExpandedBattleOptions {
   teams?: Partial<Record<FourArmyId, FourArmyId>>;
   sharedVision?: boolean;
   rules?: FourArmyRules;
+  setupVersion?: FourArmySetup['version'];
 }
 export { expandedBattleDimensions } from './smallBattle';
 /** Layout 3 protects the northern neutral facilities from simultaneous flank pressure; callers loading historical snapshots keep layout 2. */
@@ -49,11 +51,13 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     (options.reservations !== undefined && (!supportsAuthoredReservations(options.sourceMapId) || !Array.isArray(options.reservations)))
   )
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };
+  const { setupVersion = 1 } = options;
   const participants: FourArmyId[] = [...(options.participants ?? FOUR_ARMY_IDS)],
     sourceMapId = options.sourceMapId ?? 'skirmish',
     seed = options.seed ?? 1522,
     objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || sourceMapId === 'wide-homelands' || objective ? 'unlimited' : 'short');
+  if ((setupVersion !== 1 && setupVersion !== 2) || (setupVersion === 2 && participants.length < 3)) return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
   const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
   const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
@@ -84,7 +88,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   if (!isSmallBattle(match) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff || (options.rules !== undefined && !isFourArmyRules(options.rules)))
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };
   if (isAsymmetricSource(sourceMapId)) {
-    const map = createAsymmetricLayout(sourceMapId, match, seed, options.rules);
+    const map = createAsymmetricLayout(sourceMapId, match, seed, options.rules, setupVersion);
     const checked = createFourArmyState(map);
     return checked.ok ? { ok: true, value: map } : checked;
   }
@@ -297,7 +301,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     seed,
     pathVersion: 3,
     bridges,
-    setup: { version: 1, unitLimitPerArmy: wide ? 16 : 8, startZones: zones },
+    setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, width), startZones: zones },
     ...(options.rules ? { rules: structuredClone(options.rules) } : {}),
   };
   const checked = createFourArmyState(map);

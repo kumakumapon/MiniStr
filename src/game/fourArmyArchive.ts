@@ -93,7 +93,7 @@ export function* verifyFourArmyArchive(
   if (
     isExpandedBattle(map.match) &&
     isFixedFourArmySource(map.match.sourceMapId) &&
-    canonical(map) !== canonical(createAsymmetricLayout(map.match.sourceMapId, map.match, map.seed, map.rules))
+    canonical(map) !== canonical(createAsymmetricLayout(map.match.sourceMapId, map.match, map.seed, map.rules, map.setup?.version))
   ) {
     return fail('保存された初期配置が戦域の定義と一致しません。');
   }

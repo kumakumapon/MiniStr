@@ -1,14 +1,7 @@
 import { authoredBattlefield, isAuthoredFourSource } from '../game/asymmetricFourSites';
 import { armyEmblem } from './fourArmyEmblems';
-import {
-  asymmetricBoard,
-  encirclementAllianceLimit,
-  encirclementHegemonLimit,
-  isAsymmetricSource,
-  isFixedFourArmySource,
-  type AsymmetricSource,
-  startingSiteResources,
-} from '../game/asymmetricBattlefield';
+import { asymmetricBoard, isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource, startingSiteResources } from '../game/asymmetricBattlefield';
+import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from '../game/fourArmySetup';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
@@ -89,11 +82,12 @@ function countedNames(names: readonly string[]): string {
   return [...counts].map(([name, count]) => `${name} ×${count}`).join(' · ');
 }
 
-function siteResources(source: AsymmetricSource, site: number, en: boolean): string {
+function siteResources(source: AsymmetricSource, site: number, en: boolean, setupVersion: FourArmySetup['version']): string {
   const { gold, units, facilities } = startingSiteResources(source, site);
   const initialUnits = countedNames(units.map(([kind]) => unitNames[kind]));
   const buildings = countedNames([terrainNames.capital, ...facilities.map(([kind]) => terrainNames[kind])]);
-  const cap = source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? encirclementHegemonLimit : encirclementAllianceLimit}</dd>` : '';
+  const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[setupVersion];
+  const cap = source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? hegemon : alliance}</dd>` : '';
   return `<dl class="four-site-resources"><dt>${en ? 'Starting funds' : '初期資金'}</dt><dd>${gold.toLocaleString(en ? 'en-US' : 'ja-JP')}G</dd><dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${cap}</dl>`;
 }
 
@@ -103,6 +97,7 @@ export function renderStartingSites(
   controllers: FourArmyControllers,
   selectedArmy: FourArmyId,
   mode: 'human' | 'custom' | 'spectator',
+  setupVersion: FourArmySetup['version'],
   teams?: Readonly<Record<FourArmyId, FourArmyId>>,
   participation?: { armies: readonly FourArmyId[]; reservations: Partial<Record<FourArmyId, number>> },
 ): { diagram: string; roster: string } {
@@ -166,7 +161,7 @@ export function renderStartingSites(
         mode === 'custom' && isActive(army)
           ? `<label>${en ? 'Controller' : '操作担当'}<select id="four-controller-${army}" data-controller="${army}"><option value="human" ${controllers[army] === 'human' ? 'selected' : ''}>${en ? 'Human' : '人間'}</option><option value="cpu" ${controllers[army] === 'cpu' ? 'selected' : ''}>CPU</option></select></label>`
           : '';
-      return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${isFixedFourArmySource(source) ? siteResources(source, i, en) : ''}${controller}</li>`;
+      return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${isFixedFourArmySource(source) ? siteResources(source, i, en, setupVersion) : ''}${controller}</li>`;
     })
     .join('');
   const hint = authored

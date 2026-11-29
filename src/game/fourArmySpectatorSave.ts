@@ -178,9 +178,10 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               teams: map.match.teams,
               sharedVision: map.match.sharedVision,
               rules: map.rules,
+              setupVersion: map.setup?.version,
             })
           : createSmallBattleMap(map.match.participants.length as 3 | 4, map.seed, map.order, map.match.ending, map.rules)
-        : createFourArmyMap32(map.seed, map.order, map.pathVersion === 1 ? 1 : undefined, map.rules)
+        : createFourArmyMap32(map.seed, map.order, map.pathVersion === 1 ? 1 : undefined, map.rules, map.setup?.version)
       : undefined;
   if (
     !expected?.ok ||

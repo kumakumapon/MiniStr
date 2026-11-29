@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { build } from 'vite';
 import { test } from './helpers/engineTest';
 import { fourCpuMap, fourCpuUnit } from '../../src/ai/fourArmyCpu.fixture';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../../src/ai/fourArmyCpuVersion';
 import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
 import { createFourArmyState } from '../../src/game/fourArmyEngine';
 import { serializeFourArmyArchive } from '../../src/game/fourArmyArchive';
@@ -174,11 +175,11 @@ test('real Worker reaches an adjudicated finish and releases computation at game
   expect(serializeFourArmyArchive(map, result.commands, result.state).ok).toBe(true);
 });
 
-test('real Worker compares 32-board capacity candidates and cancels a crowded 64-unit request', async ({ page, browserName }, testInfo) => {
+test('real Worker compares 32-board capacity candidates and cancels a crowded 96-unit request', async ({ page, browserName }, testInfo) => {
   await page.goto('/');
   await page.addScriptTag({ content: library });
   const result = await page.evaluate(
-    async ({ workerCode }) => {
+    async ({ workerCode, capacities, cpuVersion }) => {
       const lib = (window as unknown as { FourArmyCpuLib: { FourArmyCpuPlanner: typeof FourArmyCpuPlanner; fourArmyCapacityFixture: typeof fourArmyCapacityFixture } })
         .FourArmyCpuLib;
       const url = URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' }));
@@ -195,7 +196,7 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
         };
         return w;
       };
-      for (const cap of [8, 12, 16]) {
+      for (const cap of capacities) {
         const planner = new lib.FourArmyCpuPlanner(factory);
         let cold = true;
         try {
@@ -204,7 +205,7 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
               const { state } = lib.fourArmyCapacityFixture(cap, crowded, actor);
               for (let sample = 0; sample < 2; sample++) {
                 const start = performance.now(),
-                  command = await planner.plan(state, { difficulty: 'hard', policy: 'balanced' });
+                  command = await planner.plan(state, { difficulty: 'hard', policy: 'balanced' }, cpuVersion);
                 if (!command || command.actor !== actor) throw Error('Capacity probe failed');
                 rows.push({ cap, crowded, actor, sample, cold, elapsedMs: performance.now() - start });
                 cold = false;
@@ -215,7 +216,7 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
         }
       }
       const planner = new lib.FourArmyCpuPlanner(factory),
-        stress = lib.fourArmyCapacityFixture(16, true).state;
+        stress = lib.fourArmyCapacityFixture(24, true).state;
       let timer = false;
       const timerDone = new Promise<void>((resolve) =>
         setTimeout(() => {
@@ -223,7 +224,7 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
           resolve();
         }, 0),
       );
-      await planner.plan(stress, { difficulty: 'hard', policy: 'defensive' });
+      await planner.plan(stress, { difficulty: 'hard', policy: 'defensive' }, cpuVersion);
       const timerBeforeReply = timer;
       await timerDone;
       const pending = planner.plan(stress, { difficulty: 'hard', policy: 'defensive' }),
@@ -234,16 +235,16 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
       URL.revokeObjectURL(url);
       return { rows, cancelled, cancelMs, timerBeforeReply, created, terminated };
     },
-    { workerCode },
+    { workerCode, capacities: [8, 12, 16, 24], cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION },
   );
   expect(result.cancelled).toBeUndefined();
   expect(result.cancelMs).toBeLessThan(250);
   expect(result.timerBeforeReply).toBe(true);
-  expect(result.created).toBe(4);
+  expect(result.created).toBe(5);
   expect(result.terminated).toBe(result.created);
-  expect(result.rows).toHaveLength(48);
+  expect(result.rows).toHaveLength(64);
   expect(result.rows.every((r) => r.elapsedMs < 2000)).toBe(true);
-  const summaries = [8, 12, 16].map((cap) => {
+  const summaries = [8, 12, 16, 24].map((cap) => {
     const times = result.rows
       .filter((r) => r.cap === cap && !r.cold)
       .map((r) => r.elapsedMs)
@@ -261,6 +262,7 @@ test('real Worker compares 32-board capacity candidates and cancels a crowded 64
     schemaVersion: 1,
     phase: 'four-army-capacity-worker',
     browser: browserName,
+    cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
     summaries,
     cancelMs: result.cancelMs,
     timerBeforeReply: result.timerBeforeReply,

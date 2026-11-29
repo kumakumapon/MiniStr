@@ -110,12 +110,14 @@ describe('four-army spectator controller', () => {
     start();
     expect(query<HTMLSelectElement>('#four-view').value).toBe('army3');
     expect(query('#four-army-info').children).toHaveLength(2);
+    expect(query('#four-army-info').textContent).toContain('4/8');
   });
   it.each([3, 4] as const)('starts compact %i-army play with a real roster and schema6 autosave', async (count) => {
     change('#four-map', 'compact');
     click(`#four-variants-${count}`);
     change('#four-mode', 'human');
     expect(query('#briefing-title').textContent).toBe('Green Border');
+    expect(query('#four-unit-limit').textContent).toBe('Up to 12 units per army including cargo');
     expect(query('#four-start-summary').textContent).toContain(`${count}-army match setup`);
     expect(query<HTMLInputElement>('#four-variants input:checked').value).toBe(String(count));
     start();
@@ -123,11 +125,15 @@ describe('four-army spectator controller', () => {
     expect(query('#four-turn').textContent).toContain(count === 3 ? '/21' : '/20');
     expect(query('#four-heading').textContent).toBe(`${count}-army match`);
     expect(query('#four-army-info').children).toHaveLength(count);
-    expect(query('#four-army-info').textContent).toContain('4/8');
+    expect(query('#four-army-info').textContent).toContain('4/12');
     if (count === 3) expect(query('#four-army-info').textContent).not.toContain('Army 4');
     await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
     const raw = JSON.parse(values.get(FOUR_ARMY_AUTO_SAVE_KEY)!);
-    expect(raw).toMatchObject({ schemaVersion: 6, cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION, archive: { payload: { map: { match: { ending: 'short' } } } } });
+    expect(raw).toMatchObject({
+      schemaVersion: 6,
+      cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
+      archive: { payload: { map: { match: { ending: 'short' }, setup: { version: 2, unitLimitPerArmy: 12 } } } },
+    });
     click(count === 3 ? '#four-board > [data-x="7"][data-y="2"]' : '#four-board > [data-x="2"][data-y="4"]');
     click('[data-human-action="wait"]');
     expect(query('#four-turn').textContent).toContain('1 commands');

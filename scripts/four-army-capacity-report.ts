@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { fourArmyCapacityFixture } from '../tests/e2e/helpers/fourArmyMapProbe';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { applyFourArmyCommand, observeFourArmy } from '../src/game/fourArmyEngine';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../src/ai/fourArmyCpuVersion';
 import { chooseFourArmyCpuCommand } from '../src/ai/fourArmyCpu';
 
 const rounded = (n: number) => Math.round(n * 1000) / 1000;
@@ -19,7 +20,8 @@ const summary = (values: number[]) => {
   };
 };
 const rows: { cap: number; totalUnits: number; crowded: boolean; actor: string; difficulty: string; sample: number; cpuMs: number; engineMs: number; command: string }[] = [];
-for (const cap of [8, 12, 16])
+const capacities = [8, 12, 16, 24];
+for (const cap of capacities)
   for (const crowded of [false, true])
     for (const actor of FOUR_ARMY_IDS)
       for (const difficulty of ['normal', 'hard'] as const) {
@@ -27,10 +29,10 @@ for (const cap of [8, 12, 16])
           observed = observeFourArmy(state, actor);
         if (!observed.ok) throw Error(observed.error);
         const options = { difficulty, policy: 'balanced' } as const;
-        const expected = JSON.stringify(chooseFourArmyCpuCommand(observed.value, options));
+        const expected = JSON.stringify(chooseFourArmyCpuCommand(observed.value, options, FOUR_ARMY_LATEST_CPU_VERSION));
         for (let sample = 0; sample < 5; sample++) {
           const began = performance.now(),
-            command = chooseFourArmyCpuCommand(observed.value, options),
+            command = chooseFourArmyCpuCommand(observed.value, options, FOUR_ARMY_LATEST_CPU_VERSION),
             planned = performance.now();
           if (JSON.stringify(command) !== expected) throw Error('Non-deterministic capacity probe');
           const next = applyFourArmyCommand(state, command),
@@ -56,7 +58,8 @@ const report = {
   measuredAt: new Date().toISOString(),
   source: process.env.MINISTR_SOURCE_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   environment: { node: process.version, platform: platform(), arch: arch(), cpu: cpus()[0]?.model ?? 'unknown' },
-  candidates: [8, 12, 16].map((cap) => ({
+  cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
+  candidates: capacities.map((cap) => ({
     cap,
     totalUnits: cap * 4,
     cpuMs: summary(rows.filter((r) => r.cap === cap).map((r) => r.cpuMs)),

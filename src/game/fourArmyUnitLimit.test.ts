@@ -1,0 +1,179 @@
+import { expect, it } from 'vitest';
+import { defaultFourArmyCpuSettings, isObservedFourArmyCommand } from '../ai/fourArmyCpu';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
+import { fourArmyPlanningView, isFourArmyObservation } from '../ai/fourArmyObservation';
+import { fourArmyProductionOptions } from '../ui/fourArmyUiModel';
+import { reachablePositions } from './commands';
+import { createExpandedBattleMap } from './expandedBattleMap';
+import { fourArmyArchiveRuleset, parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
+import { fourArmyControllers } from './fourArmyControl';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyMap } from './fourArmyEngine';
+import { advanceFourArmyExperience, fourArmyExperienceManifest, initialFourArmyExperience } from './fourArmyExperience';
+import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
+import { createFourArmyMap32 } from './fourArmyMap32';
+import { FourArmyReplay } from '../ui/fourArmyReplay';
+import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
+import { fourArmyUnitLimit } from './smallBattle';
+import { samePosition } from './terrain';
+import type { GameResult } from './types';
+
+function value<T>(result: GameResult<T>): T {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+}
+
+it.each([
+  { sourceMapId: 'skirmish', count: 3, limit: 12 },
+  { sourceMapId: 'strait-revised', count: 4, limit: 12 },
+  { sourceMapId: 'outpost-assault', count: 4, limit: 12 },
+  { sourceMapId: 'frontier', count: 3, limit: 24 },
+  { sourceMapId: 'wide-homelands', count: 4, limit: 24 },
+] as const)('uses setup 2 with up to $limit at $sourceMapId/$count, preserving the deployment', ({ sourceMapId, count, limit }) => {
+  const options = { sourceMapId, participants: FOUR_ARMY_IDS.slice(0, count) };
+  const old = value(createExpandedBattleMap(options));
+  const map = value(createExpandedBattleMap({ ...options, setupVersion: 2 }));
+  expect(map.setup).toEqual({ version: 2, unitLimitPerArmy: limit, startZones: old.setup!.startZones });
+  expect({ ...map, setup: old.setup }).toEqual(old);
+  const state = value(createFourArmyState(map));
+  const observation = value(observeFourArmy(state, 'army1'));
+  expect(observation).toMatchObject({ setupVersion: 2, unitLimitPerArmy: limit });
+  expect(isFourArmyObservation(observation)).toBe(true);
+  expect(isFourArmyObservation({ ...observation, unitLimitPerArmy: limit + 1 })).toBe(false);
+  expect(isFourArmyObservation({ ...observation, setupVersion: 3 })).toBe(false);
+  expect(isFourArmyObservation({ ...value(observeFourArmy(value(createFourArmyState(old)), 'army1')), setupVersion: 2 })).toBe(false);
+});
+
+function openSave(map: FourArmyMap, commands: FourArmyCommand[] = []) {
+  let state = value(createFourArmyState(map));
+  let experience = initialFourArmyExperience(state, 0);
+  for (const [index, command] of commands.entries()) {
+    const next = value(applyFourArmyCommand(state, command));
+    experience = advanceFourArmyExperience(experience, state, command, next, index + 1);
+    state = next;
+  }
+  const controllers = fourArmyControllers();
+  const save: FourArmySpectatorSave = {
+    format: 'ministr-four-army-configurable',
+    schemaVersion: map.match?.version === 4 ? 8 : map.match?.version === 3 ? 7 : 6,
+    cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
+    name: 'Production at the recorded limit',
+    savedAt: '2026-11-29T00:00:00.000Z',
+    settings: defaultFourArmyCpuSettings(),
+    controllers,
+    controlHistory: { initial: controllers, events: [] },
+    experience: fourArmyExperienceManifest(experience),
+    view: 'all',
+    speed: 1,
+    archive: { format: 'ministr-four-army-save', schemaVersion: state.engineVersion, ruleset: fourArmyArchiveRuleset(state.engineVersion), payload: { map, state, commands } },
+  };
+  return value(parseFourArmySpectatorSave(value(serializeFourArmySpectatorSave(save))));
+}
+
+function fillRoster(map: FourArmyMap, actor: FourArmyId, limit: number) {
+  let state = value(createFourArmyState(map));
+  const commands: FourArmyCommand[] = [];
+  const orders = state.board.terrain.flatMap((row, y) =>
+    row.flatMap((tile, x) => (tile.kind === 'factory' && tile.owner === actor ? [{ actor, type: 'produce', kind: 'infantry', factory: { x, y } } as const] : [])),
+  );
+  const order = orders[0]!;
+  const apply = (command: FourArmyCommand) => {
+    state = value(applyFourArmyCommand(state, command));
+    commands.push(command);
+  };
+  const nextOwnTurn = () => {
+    do apply({ type: 'endTurn', actor: state.round.order[state.round.index]! });
+    while (state.round.order[state.round.index] !== actor);
+  };
+  while (true) {
+    const occupant = state.units.find((unit) => unit.position && samePosition(unit.position, order.factory));
+    if (occupant) {
+      const view = fourArmyPlanningView(value(observeFourArmy(state, actor)));
+      const destination = reachablePositions(view, occupant.id)
+        .filter((p) => !orders.some(({ factory }) => samePosition(p, factory)))
+        .sort((a, b) => Math.abs(b.x - order.factory.x) + Math.abs(b.y - order.factory.y) - (Math.abs(a.x - order.factory.x) + Math.abs(a.y - order.factory.y)))[0]!;
+      apply({ type: 'move', actor, unitId: occupant.id, destination });
+    }
+    if (state.units.filter((u) => u.owner === actor).length === limit) break;
+    const observation = value(observeFourArmy(state, actor));
+    expect(isObservedFourArmyCommand(observation, order)).toBe(true);
+    apply(order);
+    nextOwnTurn();
+  }
+  return { state, commands, order };
+}
+
+it('produces a 12th unit on a compact naval battlefield with cargo in the roster, then stops at its limit', async () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'strait', setupVersion: 2 }));
+  const { state, commands, order } = fillRoster(map, 'army1', 12);
+  const observation = value(observeFourArmy(state, 'army1'));
+  expect(observation.units.filter((u) => u.owner === 'army1')).toHaveLength(12);
+  expect(observation.units.some((u) => u.owner === 'army1' && u.embarkedIn)).toBe(true);
+  expect(fourArmyProductionOptions(observation, order.factory).every((option) => option.reason === 'limit')).toBe(true);
+  expect(isObservedFourArmyCommand(observation, order)).toBe(false);
+  const frozen = structuredClone(state);
+  expect(applyFourArmyCommand(state, order).ok).toBe(false);
+  expect(state).toEqual(frozen);
+
+  const saved = openSave(map, commands);
+  expect(saved.archive.payload.state).toEqual(state);
+  const replay = new FourArmyReplay(saved.archive.payload.map, saved.archive.payload.commands);
+  expect(await replay.seek(commands.length)).toEqual(state);
+  expect(value(createFourArmyState(saved.archive.payload.map)).setup?.unitLimitPerArmy).toBe(12);
+});
+
+it('keeps the encirclement limits tied to roles after armies swap sites', () => {
+  const siteArmies = ['army3', 'army1', 'army2', 'army4'] as const;
+  const map = value(createExpandedBattleMap({ sourceMapId: 'encirclement', siteArmies, setupVersion: 2, ending: 'unlimited' }));
+  expect(map.setup?.unitLimitPerArmy).toBe(15);
+  expect(siteArmies.map((army) => fourArmyUnitLimit(map.match, 15, army, map.setup!.version))).toEqual([15, 9, 9, 9]);
+  const { state, commands, order } = fillRoster(map, 'army1', 9);
+  expect(isObservedFourArmyCommand(value(observeFourArmy(state, 'army1')), order)).toBe(false);
+  expect(applyFourArmyCommand(state, order).ok).toBe(false);
+  expect(openSave(map, commands).archive.payload.state).toEqual(state);
+  expect(value(parseFourArmyArchive(value(serializeFourArmyArchive(map, commands, state)))).payload.state).toEqual(state);
+});
+
+it('produces and restores the 24th unit on the classic wide map', () => {
+  const map = value(createFourArmyMap32(42, undefined, 1, undefined, 2));
+  const { state, commands, order } = fillRoster(map, 'army1', 24);
+  const observation = value(observeFourArmy(state, 'army1'));
+  expect(observation.units.filter((u) => u.owner === 'army1')).toHaveLength(24);
+  expect(isObservedFourArmyCommand(observation, order)).toBe(false);
+  expect(applyFourArmyCommand(state, order).ok).toBe(false);
+  expect(openSave(map, commands).archive.payload.state).toEqual(state);
+});
+
+it('restores the classic 32×32 map with either capacity and accepts the expanded setup on reserved arrivals', () => {
+  for (const version of [1, 2] as const) {
+    const map = value(createFourArmyMap32(42, undefined, 1, undefined, version));
+    const save = openSave(map);
+    expect(save.archive.payload.state.setup).toMatchObject({ version, unitLimitPerArmy: version === 2 ? 24 : 16 });
+  }
+  const map = value(
+    createExpandedBattleMap({
+      sourceMapId: 'delayed-power',
+      setupVersion: 2,
+      reservations: [{ army: 'army4', round: 2 }],
+    }),
+  );
+  const turns = FOUR_ARMY_IDS.slice(0, 3).map((actor) => ({ type: 'endTurn', actor }) as const);
+  const restored = openSave(map, turns).archive.payload;
+  expect(restored.map.setup?.unitLimitPerArmy).toBe(12);
+  expect(restored.state.mobilization?.arrived.army4).toBe(2);
+  const invalid = { ...map, setup: { ...map.setup!, unitLimitPerArmy: 16 } };
+  expect(createFourArmyState(invalid).ok).toBe(false);
+});
+
+it('rejects setup 2 on two-army play and on malformed states or archive starting conditions', () => {
+  const participants = FOUR_ARMY_IDS.slice(0, 2);
+  expect(value(createExpandedBattleMap({ participants })).setup?.unitLimitPerArmy).toBe(8);
+  expect(createExpandedBattleMap({ participants, setupVersion: 2 }).ok).toBe(false);
+  expect(createFourArmyMap32(42, undefined, 1, undefined, 3 as never).ok).toBe(false);
+  const map = value(createExpandedBattleMap({ setupVersion: 2 }));
+  const old = value(createExpandedBattleMap({}));
+  const state = value(createFourArmyState(old));
+  expect(createFourArmyState({ ...map, setup: { version: 3, unitLimitPerArmy: 12, startZones: map.setup!.startZones } }).ok).toBe(false);
+  const forged = JSON.parse(value(serializeFourArmyArchive(old, [], state)));
+  forged.payload.map.setup = map.setup;
+  expect(parseFourArmyArchive(JSON.stringify(forged)).ok).toBe(false);
+});
