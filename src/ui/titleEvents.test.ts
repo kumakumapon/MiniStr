@@ -388,8 +388,15 @@ describe('record panels', () => {
     const h = harness({ panel: 'records' });
     click('#daily-records-reset');
     expect(h.deps.dailyRecords.reset).toHaveBeenCalledTimes(1);
-    click('[data-daily-delete]');
-    expect(h.deps.dailyRecords.delete).toHaveBeenCalledWith('2026-04-30');
+    const record = h.app.querySelector<HTMLButtonElement>('[data-daily-delete]')!;
+    record.click();
+    expect(h.deps.dailyRecords.delete).toHaveBeenCalledWith('2026-04-30', 'd1');
+    record.dataset.dailyGeneration = 'd2';
+    record.click();
+    expect(h.deps.dailyRecords.delete).toHaveBeenLastCalledWith('2026-04-30', 'd2');
+    delete record.dataset.dailyGeneration;
+    record.click();
+    expect(h.deps.dailyRecords.delete).toHaveBeenCalledTimes(2);
     toggle('#daily-records', true);
     expect(h.state.dailyRecordsOpen).toBe(true);
     toggle('#daily-records', false);

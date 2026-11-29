@@ -33,6 +33,7 @@ const bestText = (record: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRe
 /** The title's "today's battlefield" card. It deliberately does not reuse `.title-map-card`. */
 export function renderDailyCard(view: DailyCardView): string {
   const { conditions } = view;
+  const dates = view.catalog && new Set(view.catalog.records.map((record) => record.date)).size;
   const records = view.catalog
     ? view.catalog.records.length
       ? `<ol class="daily-record-list">${view.catalog.records
@@ -43,7 +44,7 @@ export function renderDailyCard(view: DailyCardView): string {
           .join('')}</ol>`
       : '<p>日替わりチャレンジの記録はまだありません。</p>'
     : '<p>記録を読み出せませんでした。初期化すると記録保存を再開できます。</p>';
-  return `<section data-ui-copy class="daily-card" aria-labelledby="daily-heading" data-daily-date="${conditions.date}"><p class="card-kicker">DAILY CHALLENGE</p><h3 id="daily-heading">今日の戦域</h3><p class="daily-date"><time datetime="${conditions.date}">${conditions.date}</time> <small>UTC基準</small></p><p class="daily-note">日付はUTC基準で切り替わります（日本時間では9時）。</p>${facts(conditions)}<p class="daily-best">${view.today ? bestText(view.today) : '今日はまだクリアしていません。'}</p><p class="daily-rules">固定条件：難易度は普通、補給は有限、人間の赤軍対CPU。編成を変えると記録されません。</p><button id="daily-start" type="button" class="end-turn">今日の戦域を開始 <span aria-hidden="true">→</span></button>${view.notice ? `<p class="daily-notice" role="status">${escapeHtml(view.notice)}</p>` : ''}<details id="daily-records" class="history-panel daily-records" ${view.recordsOpen ? 'open' : ''}><summary id="title-daily-records-heading">日替わりチャレンジの記録${view.catalog ? `：${view.catalog.records.length}日分` : ''}</summary><p>最新60日分をこのブラウザーだけに保存します。ローカルで編集できるため、認証付きのランキングではありません。</p>${records}<button id="daily-records-reset" type="button" class="save-action">記録を初期化</button></details></section>`;
+  return `<section data-ui-copy class="daily-card" aria-labelledby="daily-heading" data-daily-date="${conditions.date}"><p class="card-kicker">DAILY CHALLENGE</p><h3 id="daily-heading">今日の戦域</h3><p class="daily-date"><time datetime="${conditions.date}">${conditions.date}</time> <small>UTC基準</small></p><p class="daily-note">日付はUTC基準で切り替わります（日本時間では9時）。</p>${facts(conditions)}<p class="daily-best">${view.today ? bestText(view.today) : '今日はまだクリアしていません。'}</p><p class="daily-rules">固定条件：難易度は普通、補給は有限、人間の赤軍対CPU。編成を変えると記録されません。</p><button id="daily-start" type="button" class="end-turn">今日の戦域を開始 <span aria-hidden="true">→</span></button>${view.notice ? `<p class="daily-notice" role="status">${escapeHtml(view.notice)}</p>` : ''}<details id="daily-records" class="history-panel daily-records" ${view.recordsOpen ? 'open' : ''}><summary id="title-daily-records-heading">日替わりチャレンジの記録${dates !== undefined ? `：${dates}日分` : ''}</summary><p>最新の記録を最大60件、このブラウザーに保存します。ローカルで編集できるため、認証付きのランキングではありません。</p>${records}<button id="daily-records-reset" type="button" class="save-action">記録を初期化</button></details></section>`;
 }
 
 /** Shown above the deployment panel while a daily battlefield is being prepared. */

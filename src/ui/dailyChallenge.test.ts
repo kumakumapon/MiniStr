@@ -55,6 +55,31 @@ describe('daily challenge card', () => {
     expect(root.querySelector('.daily-notice')?.textContent).toBe('削除しました');
     expect(root.querySelector('#title-daily-records-heading')?.textContent).toBe('日替わりチャレンジの記録：2日分');
   });
+  it('shows the d2 role and defense score with separate records for the same date in English', () => {
+    setLocale('en');
+    const derived = dailyConditions('2026-12-04');
+    if (!derived.ok) throw Error(derived.error);
+    const original = record(derived.value.date);
+    const defense = { ...original, generation: 'd2', bestRemainingHp: 505 } as const;
+    const card = mount(
+      renderDailyCard({
+        conditions: derived.value,
+        today: defense,
+        catalog: { schemaVersion: 1, records: [original, defense] },
+        notice: '',
+        recordsOpen: true,
+      }),
+    );
+    expectNoJapanese(card);
+    expect(card.querySelector('.daily-facts')?.textContent).toContain("Today's roleDefense");
+    expect(card.querySelector('.daily-best')?.textContent).toBe('Losses: 2 · Remaining HP: 505');
+    expect(card.querySelector('#title-daily-records-heading')?.textContent).toBe('Daily challenge records: 1 days');
+    expect([...card.querySelectorAll<HTMLElement>('[data-daily-delete]')].map((button) => button.dataset.dailyGeneration)).toEqual(['d1', 'd2']);
+    const result = mount(renderDailyResult({ code: derived.value.code, record: defense, notice: '', copyNotice: '' }));
+    expectNoJapanese(result);
+    expect(result.textContent).toContain('This match: 2 losses, 505 remaining HP');
+  });
+
   it('offers a reset when the stored records cannot be read, without listing anything', () => {
     const root = mount(renderDailyCard({ conditions, notice: 'bad', recordsOpen: true }));
     expect(root.querySelectorAll('[data-daily-delete]')).toHaveLength(0);

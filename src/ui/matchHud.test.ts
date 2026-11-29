@@ -27,6 +27,9 @@ describe('shared match screen controls', () => {
       'multiplayer:four-homelands',
       'multiplayer:canal-crossroads',
       'multiplayer:delayed-power',
+      'multiplayer:border-river',
+      'multiplayer:strait-revised',
+      'multiplayer:wide-homelands',
     ]);
     expect(classicVariant('crown')).toBeUndefined();
     expect(armyCountLabel('crown')).toBe('Fixed 4 armies');
@@ -45,6 +48,13 @@ describe('shared match screen controls', () => {
     expect(radios().map((radio) => radio.value)).toEqual(['standard', '2', '3', '4']);
     document.body.innerHTML = renderMatchVariants('wide', 4, 'variants');
     expect(radios().map((radio) => radio.value)).toEqual(['4']);
+    expect(multiplayerVariant('outpost-assault')).toBe('outpost-assault');
+    expect(armyCountLabel('outpost-assault')).toBe('2–4 armies');
+    expect(armyCountLabel('strait-revised')).toBe('3 or 4 armies');
+    expect(multiplayerSize('wide-homelands')).toEqual({ width: 32, height: 32 });
+    document.body.innerHTML = renderMatchVariants('outpost-assault', 'standard', 'variants');
+    expect(radios().map((radio) => radio.value)).toEqual(['standard', '3', '4']);
+    expect(radios().find((radio) => radio.checked)?.value).toBe('standard');
   });
 
   it('renders only the supplied command controls and escapes display content', () => {

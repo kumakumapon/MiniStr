@@ -43,7 +43,7 @@ export interface TitleEventDeps {
   chooseReplayFile: (event: Event) => void;
   previewMusic: (army: PlayerId) => void;
   operationRecords: { reset: () => void; delete: (id: number) => void };
-  dailyRecords: { reset: () => void; delete: (date: string, generation?: DailyGeneration) => void };
+  dailyRecords: { reset: () => void; delete: (date: string, generation: DailyGeneration) => void };
   /** Where share links point: the page's origin and path, never its search or hash. */
   pageBase: () => { origin: string; pathname: string };
   clipboard: () => Pick<Clipboard, 'writeText'> | undefined;
@@ -135,7 +135,6 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
     button.addEventListener('click', () => {
       const generation = button.dataset.dailyGeneration;
       if (generation === 'd1' || generation === 'd2') deps.dailyRecords.delete(button.dataset.dailyDelete ?? '', generation);
-      else deps.dailyRecords.delete(button.dataset.dailyDelete ?? '');
     }),
   );
   app.querySelector<HTMLDetailsElement>('#title-generator')?.addEventListener('toggle', (event) => {
