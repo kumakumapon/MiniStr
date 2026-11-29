@@ -32,7 +32,7 @@ test('restores oceanic and continental alliances by site after the assignment is
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.autosave') ?? 'null')?.archive.payload.map.match))
     .toMatchObject({
       sourceMapId: 'ocean-alliance',
-      layoutVersion: 8,
+      layoutVersion: 15,
       siteArmies: ['army3', 'army2', 'army1', 'army4'],
     });
   await page.reload();

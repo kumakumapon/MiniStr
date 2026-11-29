@@ -875,7 +875,9 @@ export class FourArmyScreen {
     if (!this.session || !this.map) throw Error('No four-army match');
     const engine = this.session.state.engineVersion;
     const recordsControlHistory =
-      engine >= 6 || ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) || this.controlHistory.events.length > 0;
+      engine >= 6 ||
+      ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', 'four-army-cpu-v9', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
+      this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
       controllers: structuredClone(this.controllers),

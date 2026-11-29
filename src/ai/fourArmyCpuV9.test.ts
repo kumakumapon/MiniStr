@@ -3,7 +3,6 @@ import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
 import type { GameResult } from '../game/types';
 import { chooseFourArmyCpuCommand, isObservedFourArmyCommand } from './fourArmyCpu';
-import { FOUR_ARMY_LATEST_CPU_VERSION } from './fourArmyCpuVersion';
 
 const options = { difficulty: 'normal', policy: 'balanced' } as const;
 function value<T>(result: GameResult<T>): T {
@@ -14,7 +13,7 @@ const actor = (state: FourArmyState) => state.round.order[state.round.index]!;
 const endTurn = (state: FourArmyState) => value(applyFourArmyCommand(state, { type: 'endTurn', actor: actor(state) }));
 const plan = (state: FourArmyState) => {
   const observation = value(observeFourArmy(state, actor(state)));
-  const command = chooseFourArmyCpuCommand(observation, options, FOUR_ARMY_LATEST_CPU_VERSION);
+  const command = chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v9');
   expect(isObservedFourArmyCommand(observation, command)).toBe(true);
   return command!;
 };
@@ -55,7 +54,9 @@ it.each([
 ] as const)(
   'lands units and reaches a natural ending in $sourceMapId with tactics $tactics',
   ({ sourceMapId, tactics, lastRound, captureRequired }) => {
-    const map = value(createExpandedBattleMap({ sourceMapId, seed: 341381, ending: 'unlimited', rules: { version: 1, tactics } }));
+    const map = value(
+      createExpandedBattleMap({ sourceMapId, layoutVersion: sourceMapId === 'ocean-alliance' ? 8 : 12, seed: 341381, ending: 'unlimited', rules: { version: 1, tactics } }),
+    );
     let state = value(createFourArmyState(map));
     const landings = new Set();
     let captures = 0;
@@ -77,6 +78,7 @@ it('uses the public schedule of multiple recent arrivals and keeps their observa
   const map = value(
     createExpandedBattleMap({
       sourceMapId: 'delayed-power',
+      layoutVersion: 14,
       reservations: [
         { army: 'army2', round: 7 },
         { army: 'army4', round: 7 },
@@ -89,6 +91,6 @@ it('uses the public schedule of multiple recent arrivals and keeps their observa
   expect(state.mobilization?.arrived).toEqual({ army2: 7, army4: 7 });
   const observation = value(observeFourArmy(state, 'army1'));
   const before = structuredClone(observation);
-  expect(chooseFourArmyCpuCommand(observation, options, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(plan(state));
+  expect(chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v9')).toEqual(plan(state));
   expect(observation).toEqual(before);
 });

@@ -127,8 +127,8 @@ describe('editable reservation rules', () => {
     expect(applyFourArmyCommand(final, cancel).ok).toBe(false);
   });
 
-  it('round-trips the command log and rejects altered progress or CPU requests masquerading as human', () => {
-    const map = value(createExpandedBattleMap({ sourceMapId: 'canal-crossroads', reservations: [{ army: 'army4', round: 2 }] }));
+  it.each(['four-army-cpu-v9', 'four-army-cpu-v10'] as const)('round-trips the %s log and rejects altered progress or CPU requests masquerading as human', (cpuVersion) => {
+    const map = value(createExpandedBattleMap({ sourceMapId: 'canal-crossroads', layoutVersion: 13, reservations: [{ army: 'army4', round: 2 }] }));
     const initial = value(createFourArmyState(map));
     let state = initial,
       experience = initialFourArmyExperience(initial, 0);
@@ -145,7 +145,7 @@ describe('editable reservation rules', () => {
     const save: FourArmySpectatorSave = {
       format: 'ministr-four-army-configurable',
       schemaVersion: 8,
-      cpuVersion: 'four-army-cpu-v9',
+      cpuVersion,
       name: 'Reservations',
       savedAt: '2026-11-28T00:00:00.000Z',
       settings: defaultFourArmyCpuSettings(),
@@ -158,7 +158,9 @@ describe('editable reservation rules', () => {
     };
     const encoded = value(serializeFourArmySpectatorSave(save));
     expect(JSON.parse(encoded).archive.payload.commands.encoding).toBe('four-army-log-v4');
-    expect(value(parseFourArmySpectatorSave(encoded)).archive.payload).toEqual(save.archive.payload);
+    const decoded = value(parseFourArmySpectatorSave(encoded));
+    expect(decoded.cpuVersion).toBe(cpuVersion);
+    expect(decoded.archive.payload).toEqual(save.archive.payload);
     const tampered = JSON.parse(encoded);
     tampered.archive.payload.state.mobilization.surrender = [];
     expect(parseFourArmySpectatorSave(JSON.stringify(tampered)).ok).toBe(false);

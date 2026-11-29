@@ -1,3 +1,4 @@
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../../src/ai/fourArmyCpuVersion';
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/engineTest';
 import { fourArmyHumanFinishedFixture } from '../../src/game/fourArmyHuman.fixture';
@@ -52,7 +53,7 @@ for (const width of [1280, 390]) {
     expect(checked.ok).toBe(true);
     if (!checked.ok || checked.value.format !== 'ministr-four-army-configurable' || checked.value.schemaVersion !== 6) throw Error('Expected schema6');
     expect(checked.value.archive.payload.commands).toEqual([{ actor: 'army1', type: 'wait', unitId: 'u2' }]);
-    expect(checked.value.cpuVersion).toBe('four-army-cpu-v9');
+    expect(checked.value.cpuVersion).toBe(FOUR_ARMY_LATEST_CPU_VERSION);
     expect(checked.value.experience.events.army1).toEqual([1]);
     await page.locator('#four-recon').click();
     await page.locator('#four-board > [data-x="16"][data-y="16"]').click();

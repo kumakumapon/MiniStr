@@ -1,16 +1,30 @@
 import { chooseCpuAction, type CpuDifficulty } from '../src/ai/rules';
-import { applyGameCommand, createScenarioInitialState, decisionStanding, isGameOver, scenarioById, tacticalScenario, victoryReason, type GameState } from '../src/game';
+import {
+  applyGameCommand,
+  createScenarioInitialState,
+  decisionStanding,
+  isGameOver,
+  loadScenarioDefinitions,
+  scenarioById,
+  scenarioDefinitionToData,
+  tacticalScenario,
+  victoryReason,
+  type GameState,
+  type ScenarioDefinition,
+} from '../src/game';
 import { LOGISTICS_RULE_VERSION } from '../src/game/logisticsOrders';
+import { combinedTactics, tacticalFeatures } from '../src/game/tactics';
+import { weaponAmmo } from '../src/game/weapons';
 
 // Run the same match initialization and CPU used for play, including the tactical map variant.
-const [seedList, red = 'normal', blue = 'normal', mapId = 'highland-crossing'] = process.argv.slice(2);
+const [seedList, red = 'normal', blue = 'normal', mapId = 'highland-crossing', profile] = process.argv.slice(2);
 const difficulty = (name: string): CpuDifficulty => {
   if (name === 'easy' || name === 'normal' || name === 'hard') return name;
   throw Error('Expected easy, normal or hard');
 };
 const redDifficulty = difficulty(red);
 const blueDifficulty = difficulty(blue);
-if (!seedList) throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id]');
+if (!seedList || (profile !== undefined && profile !== 'study')) throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id] [study]');
 const seeds = seedList.split(',').map((input) => {
   const seed = Number(input);
   if (!/^\d+$/.test(input) || !Number.isSafeInteger(seed) || seed > 0xffffffff) throw Error('Invalid battle seed');
@@ -18,14 +32,55 @@ const seeds = seedList.split(',').map((input) => {
 });
 const source = scenarioById(mapId);
 if (!source) throw Error(`Unknown scenario: ${mapId}`);
+const variants: { name: string; scenario: ScenarioDefinition; reserveRedRepairs?: true; varyWeather?: true }[] = [
+  { name: 'standard', scenario: source },
+  { name: 'tactical', scenario: tacticalScenario(source) },
+];
+if (profile === 'study') {
+  const fixedLayoutTactics = tacticalScenario(source, false);
+  // Non-authored operations can change terrain in the default tactical mode.
+  const sameLayout = JSON.stringify(fixedLayoutTactics.board) === JSON.stringify(variants[1]!.scenario.board);
+  if (!sameLayout) variants.push({ name: 'tactical-original-terrain', scenario: fixedLayoutTactics });
+  variants.push({ name: 'tactical-varied-weather', scenario: fixedLayoutTactics, varyWeather: true });
+  variants.push(
+    ...tacticalFeatures.map((feature) => ({
+      name: `tactical-without-${feature}`,
+      scenario: tacticalScenario(source, false, { ...combinedTactics, [feature]: false }),
+    })),
+  );
+  for (const { name, scenario } of variants.slice(0, 2)) {
+    if (mapId === 'relief-corridor') {
+      for (const [key, turns] of [
+        ['victoryConditions', 8],
+        ['defeatConditions', 3],
+      ] as const) {
+        const data = scenarioDefinitionToData(scenario);
+        data[key] = data[key].map((condition) => (condition.type === 'hold' ? { ...condition, turns } : condition));
+        const loaded = loadScenarioDefinitions([data]);
+        if (!loaded.ok) throw Error(loaded.error);
+        variants.push({ name: `${name}-${key === 'victoryConditions' ? 'red' : 'blue'}-hold-${turns}`, scenario: loaded.value[0]! });
+      }
+    }
+    if (mapId === 'island-fortress') variants.push({ name: `${name}-red-repair-reserve`, scenario, reserveRedRepairs: true });
+  }
+}
 for (const seed of seeds) {
-  for (const tactics of [false, true]) {
-    const scenario = tactics ? tacticalScenario(source) : source;
+  for (const { name, scenario: definition, reserveRedRepairs, varyWeather } of variants) {
+    const scenario = varyWeather ? { ...definition, battleSeed: seed } : definition;
+    const tactics = name.startsWith('tactical');
     let state: GameState = { ...createScenarioInitialState(scenario), ruleVersion: LOGISTICS_RULE_VERSION, rngSeed: seed };
+    if (reserveRedRepairs) {
+      if (state.activePlayer !== 'red') throw Error('Expected red to take the first turn');
+      const result = applyGameCommand(state, { type: 'repairReserve', amount: 1_000_000 });
+      if (!result.ok) throw Error(result.error);
+      state = result.value;
+    }
     let commands = 0;
     const landings: Record<string, number> = {};
     const captureRounds: Record<string, number> = {};
     const supply = { red: 0, blue: 0 };
+    const service = { red: { repaired: 0, hp: 0, refueled: 0, rearmed: 0 }, blue: { repaired: 0, hp: 0, refueled: 0, rearmed: 0 } };
+    const maxHold = { red: 0, blue: 0 };
     while (!isGameOver(state) && state.turn <= 100 && commands < 12000) {
       const action = chooseCpuAction(state, state.activePlayer === 'red' ? redDifficulty : blueDifficulty);
       const next = applyGameCommand(state, action);
@@ -46,11 +101,20 @@ for (const seed of seeds) {
         }
       }
       if (action.type === 'endTurn') {
+        for (const player of ['red', 'blue'] as const) maxHold[player] = Math.max(maxHold[player], ...Object.values(next.value.objectiveHoldTurns?.[player] ?? {}));
         const actor = next.value.activePlayer;
         const before = new Map(state.units.filter((unit) => unit.owner === actor).map((unit) => [unit.id, unit]));
         for (const unit of next.value.units.filter((unit) => unit.owner === actor)) {
           const old = before.get(unit.id);
-          if (old && (unit.hp > old.hp || (unit.fuel ?? 0) > (old.fuel ?? 0) || (unit.ammo ?? 0) > (old.ammo ?? 0))) supply[actor]++;
+          if (!old) continue;
+          const repaired = Math.max(0, unit.hp - old.hp);
+          const refueled = (unit.fuel ?? 0) > (old.fuel ?? 0);
+          const rearmed = weaponAmmo(unit, 0) > weaponAmmo(old, 0) || weaponAmmo(unit, 1) > weaponAmmo(old, 1);
+          service[actor].repaired += Number(repaired > 0);
+          service[actor].hp += repaired;
+          service[actor].refueled += Number(refueled);
+          service[actor].rearmed += Number(rearmed);
+          if (repaired > 0 || refueled || (unit.ammo ?? 0) > (old.ammo ?? 0)) supply[actor]++;
         }
       }
       state = next.value;
@@ -62,6 +126,8 @@ for (const seed of seeds) {
         redDifficulty,
         blueDifficulty,
         tactics,
+        variant: name,
+        weatherSeed: state.tactics?.weatherSeed,
         winner: state.winner ?? (state.draw ? 'draw' : 'cutoff'),
         reason: victoryReason(state, scenario) ?? (state.draw ? 'draw' : 'cutoff'),
         round: state.turn,
@@ -69,6 +135,8 @@ for (const seed of seeds) {
         landings,
         captureRounds,
         supply,
+        service,
+        maxHold,
         standing: { red: decisionStanding(state, 'red'), blue: decisionStanding(state, 'blue') },
       }),
     );
