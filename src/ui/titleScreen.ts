@@ -5,7 +5,7 @@ import type { ScenarioDefinition } from '../game/maps';
 import type { GeneratedShare } from '../game/shareLink';
 import { learningOperationData } from '../game/learningOperations';
 import { operationIds, operationRevision } from '../game/operationRecords';
-import { dailyConditions, dailyDateKey } from '../game/dailyChallenge';
+import { scheduledDaily, dailyDateKey } from '../game/dailyChallenge';
 import type { CommandSpeed } from './commandScheduler';
 import { renderDailyCard } from './dailyChallenge';
 import { getLocale, localized } from './locale';
@@ -258,7 +258,7 @@ export function buildTitleOverlay(context: TitleOverlayContext): string {
     daily:
       titleVisible && state.panel === 'records'
         ? (() => {
-            const today = dailyConditions(dailyDateKey(context.dailyClock()));
+            const today = scheduledDaily(dailyDateKey(context.dailyClock()));
             return today.ok
               ? renderDailyCard({
                   conditions: today.value,

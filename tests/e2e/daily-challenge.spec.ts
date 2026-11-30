@@ -179,3 +179,23 @@ test('shows the d2 role and starts the same challenge with fixed settings on a p
   await expect(page.locator('.board')).toBeVisible();
   await expect(page.locator('#map')).toHaveValue('daily-d2-20261204-river-defense');
 });
+
+for (const [date, armies] of [
+  ['2026-12-02', 3],
+  ['2026-12-03', 4],
+] as const) {
+  test(`opens the asymmetric daily battlefield with ${armies} armies`, async ({ page }, info) => {
+    if (armies === 3) await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date(date + 'T12:00:00Z'));
+    await page.goto('/');
+    await openTitlePanel(page, 'records');
+    const code = await page.locator('.daily-facts code').innerText();
+    expect(code).toContain(`D3-${date.replaceAll('-', '')}-${armies}-`);
+    await page.locator('#daily-start').press('Enter');
+    await expect(page.locator('#four-board')).toHaveAccessibleName(`${armies}軍対局盤面`);
+    await expect(page.locator('.four-map-heading')).toContainText(code);
+    await expect(page.locator('#four-difficulty-army1')).toBeDisabled();
+    await expect(page.locator('[data-live-controller]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`daily-${armies}-army.png`) });
+  });
+}

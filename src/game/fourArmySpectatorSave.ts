@@ -1,3 +1,4 @@
+import { dailyMultiOrigin } from './dailyMultiBattle';
 import { waitingFourArmyReservations } from './fourArmyMobilization';
 import { createExpandedBattleMap } from './expandedBattleMap';
 import { isFourArmyControlHistory, fourArmyControlVerifier, type FourArmyControlHistory } from './fourArmyControlHistory';
@@ -203,7 +204,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               save.cpuVersion === 'four-army-cpu-v9' ||
               save.cpuVersion === 'four-army-cpu-v10' ||
               (save.archive.schemaVersion !== 2 && !((save.schemaVersion === 3 || save.schemaVersion === 4) && save.archive.schemaVersion === 3))) ||
-    canonical(map) !== canonical(expected.value)
+    (canonical(map) !== canonical(expected.value) && !dailyMultiOrigin(map))
   )
     return fail('この4軍対局では四方の前線の固定初期条件を使用します。');
   const experience =

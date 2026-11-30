@@ -15,7 +15,7 @@ import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type Ga
 export const DAILY_RECORDS_KEY = 'ministr.daily.records';
 export const MAX_DAILY_RECORDS = 60;
 export const MAX_DAILY_RECORD_BYTES = 32_000;
-export const DAILY_GENERATIONS = ['d1', 'd2'] as const;
+export const DAILY_GENERATIONS = ['d1', 'd2', 'd3'] as const;
 export const DAILY_D2_START = '2026-12-01';
 export type DailyGeneration = (typeof DAILY_GENERATIONS)[number];
 export type DailyPreset = 'standard' | 'frontline';
@@ -105,11 +105,11 @@ function fnv1a(text: string): number {
   return hash >>> 0;
 }
 
-const dailyGeneration = (date: string): DailyGeneration => (typeof date === 'string' && date >= DAILY_D2_START ? 'd2' : 'd1');
+const dailyGeneration = (date: string): DailyConditions['generation'] => (typeof date === 'string' && date >= DAILY_D2_START ? 'd2' : 'd1');
 
-export function dailyConditions(date: string, generation: DailyGeneration = dailyGeneration(date)): GameResult<DailyConditions> {
+export function dailyConditions(date: string, generation: DailyConditions['generation'] = dailyGeneration(date)): GameResult<DailyConditions> {
   if (!isDailyDate(date)) return fail('日付が不正です。');
-  if (!DAILY_GENERATIONS.includes(generation)) return fail('日替わりの版が不正です。');
+  if (generation !== 'd1' && generation !== 'd2') return fail('日替わりの版が不正です。');
   const hash = fnv1a(`daily-${generation}:${date}`);
   const compact = date.replaceAll('-', '');
   if (generation === 'd2') {
@@ -124,8 +124,25 @@ export function dailyConditions(date: string, generation: DailyGeneration = dail
   return { ok: true, value: { generation, date, size, sea, preset, seed: `D${compact}`, code: `D1-${compact}-v${preset === 'frontline' ? 3 : 2}` } };
 }
 
+/** The UTC rotation starts with the natural two-army challenge on December 1. */
+export function dailyMultiConditions(date: string) {
+  if (!isDailyDate(date) || date < DAILY_D2_START) return;
+  const slot = ((Date.parse(date) - Date.parse(DAILY_D2_START)) / 86_400_000) % 3;
+  if (slot === 0) return;
+  const count = slot === 1 ? 3 : 4;
+  const source = (['canyon', 'marsh', 'river'] as const)[fnv1a('daily-d3:' + date) % 3]!;
+  const compact = date.replaceAll('-', '');
+  return { generation: 'd3' as const, date, count, source, seed: Number(compact), code: `D3-${compact}-${count}-${source}` } as const;
+}
+export type DailyMultiConditions = NonNullable<ReturnType<typeof dailyMultiConditions>>;
+
+export function scheduledDaily(date: string): GameResult<DailyConditions | DailyMultiConditions> {
+  const multi = dailyMultiConditions(date);
+  return multi ? { ok: true, value: multi } : dailyConditions(date);
+}
+
 /** The canonical definition of a date, normalized exactly as a saved or loaded scenario would be. */
-export function dailyScenario(date: string, generation: DailyGeneration = dailyGeneration(date)): GameResult<ScenarioDefinition> {
+export function dailyScenario(date: string, generation: DailyConditions['generation'] = dailyGeneration(date)): GameResult<ScenarioDefinition> {
   const conditions = dailyConditions(date, generation);
   if (!conditions.ok) return conditions;
   if (conditions.value.generation === 'd2') return dailyD2Scenario(conditions.value);
@@ -245,6 +262,7 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
       return fail('日替わりチャレンジの記録の項目が不正です。');
     if (
       !isDailyDate(raw.date) ||
+      (raw.generation === 'd3' && (!dailyMultiConditions(raw.date) || raw.ruleVersion !== 14)) ||
       !DAILY_GENERATIONS.includes(raw.generation as DailyGeneration) ||
       !ruleVersions.includes(raw.ruleVersion as never) ||
       !Number.isSafeInteger(raw.bestTurns) ||

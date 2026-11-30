@@ -1320,6 +1320,11 @@ export const englishResources: readonly (readonly [string, string])[] = [
   ['記録を初期化', 'Reset records'],
   ['日替わりチャレンジの条件', 'Daily challenge conditions'],
   ['日替わりチャレンジ', 'Daily challenge'],
+  [
+    '第1軍を操作します。他の軍は普通・均衡のCPUです。全軍が敵対し、第1軍の勝利を記録します。',
+    'Play as Army 1 against normal, balanced CPUs. All armies are opponents. Victories by Army 1 are recorded.',
+  ],
+  ['参加軍数', 'Participating armies'],
   ['今日の役割', "Today's role"],
   ['防衛', 'Defense'],
   ['突破', 'Breakthrough'],
