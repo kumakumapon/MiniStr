@@ -18,9 +18,12 @@ for (const width of [1280, 390])
       await openTitle(page, width, locale);
       await test.step('start a 32×32 spectator map and preserve its board when zooming', async () => {
         await page.locator('.title-map-card[data-map-id="wide-front"]').click();
+        await expect(page.locator('#briefing-copy')).toContainText(locale === 'ja' ? '北西に尾根' : 'ridges in the northwest');
         await page.locator('input[name="match-mode"][value="spectate"]').check();
         await page.locator('#begin-operation').click();
         await expect(page.locator('.board .tile')).toHaveCount(1024);
+        await expect(page.locator('.board .tile[data-x="3"][data-y="9"]')).toHaveAttribute('data-terrain', 'mountain');
+        await expect(page.locator('.board .tile[data-x="28"][data-y="22"]')).toHaveAttribute('data-terrain', 'plain');
         await expect(page.locator('.tactics-status')).toBeVisible();
         // Worker completion is independent of Playwright's paused timer clock.
         // Isolate zoom identity from legitimate CPU state updates.

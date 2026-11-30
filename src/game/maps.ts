@@ -1,5 +1,5 @@
 import { initialTactics, validTacticalOptions, type TacticalOptions } from './tactics';
-import { wideOperationData } from './wideOperations';
+import { legacyWideFrontData, wideOperationData } from './wideOperations';
 import { validCallsign } from './veteranIdentity';
 import { defaultProductionRule, isPropertyTerrainKind, productionRuleSet, type ProductionRule } from './facilities';
 import { MAX_EXPERIENCE } from './experience';
@@ -359,7 +359,7 @@ const rawBuiltInScenarioData = [
 /** Retain compact revisions for pre-snapshot saves; new matches use the wide catalog. */
 export const legacyBuiltInScenarioData = rawBuiltInScenarioData;
 export const builtInScenarioData = [...expandedScenarioData(rawBuiltInScenarioData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
-const legacyLoad = loadScenarioDefinitions(legacyBuiltInScenarioData, { defaultProductionRule });
+const legacyLoad = loadScenarioDefinitions([...legacyBuiltInScenarioData, legacyWideFrontData], { defaultProductionRule });
 const legacyBuiltInScenarios = legacyLoad.ok ? legacyLoad.value : [];
 
 // A compact, independently valid fallback keeps the app playable even if a

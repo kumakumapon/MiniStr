@@ -228,7 +228,8 @@ test('one map card opens standard and multiplayer variants without replacing the
   await expect(page.locator('#four-army-info > *')).toHaveCount(2);
 });
 
-test('the common map list includes water and both large layouts with their supported army counts', async ({ page }) => {
+test('the common list keeps the three multiplayer cards and starts the river terrain', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await title(page, 'en');
   await page.locator('.title-map-card[data-map-id="multiplayer:strait"]').click();
   await expect(page.locator('#four-start-summary')).toContainText('17 × 15');
@@ -241,6 +242,14 @@ test('the common map list includes water and both large layouts with their suppo
   await page.locator('#four-close').click();
   await page.locator('.title-map-card[data-map-id="multiplayer:frontier"]').click();
   await expect(page.locator('#four-variants input')).toHaveCount(3);
+  await expect(page.locator('#four-start-summary')).toContainText('32 × 32');
+  await page.locator('#four-start').click();
+  await expect(page.locator('#four-board > button')).toHaveCount(1024);
+  await expect(page.locator('#four-board > .tile[data-x="20"][data-y="7"]')).toHaveClass(/\bsea\b/);
+  await expect(page.locator('#four-board > .tile[data-x="20"][data-y="8"]')).toHaveClass(/\broad\b/);
+  await expect(page.locator('#four-board > .tile[data-x="19"][data-y="16"]')).toHaveClass(/\broad\b/);
+  await expect(page.locator('#four-board > .tile[data-x="16"][data-y="24"]')).toHaveClass(/\broad\b/);
+  await page.locator('.four-map-panel').screenshot({ path: info.outputPath('systems-new-four-fronts.png') });
 });
 
 test('continue and record import route verified old saves to the right match', async ({ page }) => {

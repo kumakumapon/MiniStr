@@ -8,6 +8,7 @@ import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from './fourArmySetup';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
 import { isPropertyTerrainKind } from './facilities';
 import type { Position } from './types';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, hasReplacementExpandedTerrain } from './replacementBattlefieldTerrain';
 
 /** Immutable contract of the authored compact variants; absent on all legacy games. */
 export interface LegacySmallBattle {
@@ -23,7 +24,7 @@ export interface ExpandedBattle {
   arrival?: FourArmyArrival;
   reservations?: FourArmyReservation[];
   sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
-  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+  layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | typeof EXPANDED_TERRAIN_LAYOUT_VERSION;
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];
@@ -129,7 +130,9 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
           m.sharedVision !== (isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).teams !== undefined : m.sourceMapId === 'encirclement')
         : authored
           ? m.layoutVersion !== 5 && !(m.layoutVersion === 4 && (m.sourceMapId === 'canyon' || m.sourceMapId === 'marsh'))
-          : m.layoutVersion !== 2 && !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId)))) ||
+          : m.layoutVersion !== 2 &&
+            !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
+            !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId))) ||
       (!authored && !['skirmish', 'outpost', 'strait', 'frontier'].includes(String(m.sourceMapId))) ||
       !Array.isArray(ids) ||
       ids.length < 2 ||

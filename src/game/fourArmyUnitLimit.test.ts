@@ -4,13 +4,13 @@ import { FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
 import { fourArmyPlanningView, isFourArmyObservation } from '../ai/fourArmyObservation';
 import { fourArmyProductionOptions } from '../ui/fourArmyUiModel';
 import { reachablePositions } from './commands';
-import { createExpandedBattleMap } from './expandedBattleMap';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from './expandedBattleMap';
 import { fourArmyArchiveRuleset, parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
 import { fourArmyControllers } from './fourArmyControl';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyMap } from './fourArmyEngine';
 import { advanceFourArmyExperience, fourArmyExperienceManifest, initialFourArmyExperience } from './fourArmyExperience';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
-import { createFourArmyMap32 } from './fourArmyMap32';
+import { createFourArmyMap32, createLatestFourArmyMap32 } from './fourArmyMap32';
 import { FourArmyReplay } from '../ui/fourArmyReplay';
 import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
 import { fourArmyUnitLimit } from './smallBattle';
@@ -68,6 +68,23 @@ function openSave(map: FourArmyMap, commands: FourArmyCommand[] = []) {
   };
   return value(parseFourArmySpectatorSave(value(serializeFourArmySpectatorSave(save))));
 }
+
+it.each(['strait', 'frontier', 'wide'] as const)('keeps both terrains of %s playable from their recorded saves and replays', async (source) => {
+  const rules = { version: 1, tactics: true } as const;
+  const maps =
+    source === 'wide'
+      ? [value(createFourArmyMap32(42, undefined, 1, rules, 2)), value(createLatestFourArmyMap32(42, undefined, rules, 2))]
+      : ([2, latestExpandedBattleLayout(source, 4)] as const).map((layoutVersion) =>
+          value(createExpandedBattleMap({ sourceMapId: source, layoutVersion, seed: 42, setupVersion: 2, rules })),
+        );
+  const commands = FOUR_ARMY_IDS.map((actor) => ({ type: 'endTurn', actor }) as const);
+  for (const map of maps) {
+    const { archive } = openSave(map, commands);
+    expect(archive.payload.map).toEqual(map);
+    expect(await new FourArmyReplay(archive.payload.map, archive.payload.commands).seek(commands.length)).toEqual(archive.payload.state);
+    expect(value(createFourArmyState(archive.payload.map)).board).toEqual(map.board);
+  }
+});
 
 function fillRoster(map: FourArmyMap, actor: FourArmyId, limit: number) {
   let state = value(createFourArmyState(map));

@@ -93,6 +93,7 @@ import { createStorageWriter, renderStorageWriterNotice } from './ui/storageWrit
 import { supportsDuelSideChoice } from './game/duelSide';
 import { observedEnemy } from './game/fog';
 import { scenarioForState, type ScenarioDefinition } from './game/maps';
+import { wideFrontId } from './game/wideOperations';
 import { campaignDeployment, campaignOperations, createCampaignScenario } from './game/campaignOperations';
 import { recordCampaignVeterans } from './game/campaign';
 import { parseSavedGame, withinInteractiveMatchBudget } from './game/session';
@@ -550,8 +551,9 @@ function applyDailyStartPolicy(targetId: string): void {
 }
 /** True while the fixed daily conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
 const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
-/** Retrying a daily match rebuilds the canonical definition; the id-only lookup cannot find an unsaved one. */
+/** Retain the recorded Wide Front terrain and rebuild unsaved daily matches. */
 function restartDefinition(): ScenarioDefinition | undefined {
+  if (selectedMap.id === wideFrontId) return selectedMap;
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
   const canonical = daily && dailyScenario(daily.date, daily.generation);
   return canonical?.ok ? canonical.value : undefined;

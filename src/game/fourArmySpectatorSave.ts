@@ -7,7 +7,7 @@ import { isFourArmyControllers, fourArmyHumanArmies, type FourArmyControllers } 
 import { FOUR_ARMY_FILE_BYTES } from './fourArmySaveMetadata';
 export { FOUR_ARMY_SAVE_KEYS, FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, isFourArmySaveKey, fourArmySlotName, savedFourArmyControllers } from './fourArmySaveMetadata';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
-import { createFourArmyMap32 } from './fourArmyMap32';
+import { createFourArmyMap32, FOUR_FRONTS_TERRAIN_ID } from './fourArmyMap32';
 import { isFourArmyState } from './fourArmyEngine';
 import { verifyFourArmyArchive, type FourArmyArchive, type FourArmyCheckpoint } from './fourArmyArchive';
 import { FOUR_ARMY_LONG_COMMANDS, packFourArmyCommands, unpackFourArmyCommands } from './fourArmyCommandLog';
@@ -181,7 +181,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               setupVersion: map.setup?.version,
             })
           : createSmallBattleMap(map.match.participants.length as 3 | 4, map.seed, map.order, map.match.ending, map.rules)
-        : createFourArmyMap32(map.seed, map.order, map.pathVersion === 1 ? 1 : undefined, map.rules, map.setup?.version)
+        : createFourArmyMap32(map.seed, map.order, map.pathVersion === 1 ? 1 : undefined, map.rules, map.setup?.version, map.id === FOUR_FRONTS_TERRAIN_ID ? 2 : 1)
       : undefined;
   if (
     !expected?.ok ||

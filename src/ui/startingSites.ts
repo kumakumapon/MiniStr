@@ -5,7 +5,7 @@ import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from '../game/fourArmySetu
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
-import { createFourArmyMap32 } from '../game/fourArmyMap32';
+import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
 import { authoredTeamLabel, encirclementTeamName, type MultiplayerMap } from './matchVariants';
 import { terrainNames, unitNames } from './labels';
 import { getLocale } from './locale';
@@ -48,7 +48,15 @@ const copy = {
   ],
 } as const;
 export function battlefieldTheme(source: unknown) {
-  return isAuthoredFourSource(source) ? authoredBattlefield(source).theme : source === 'tundra' ? 'snow' : source === 'canyon' ? 'desert' : 'temperate';
+  return isAuthoredFourSource(source)
+    ? authoredBattlefield(source).theme
+    : source === 'tundra'
+      ? 'snow'
+      : source === 'canyon'
+        ? 'desert'
+        : source === 'strait'
+          ? 'coastal'
+          : 'temperate';
 }
 const cardinalNames = [
   ['北', 'North'],
@@ -67,7 +75,7 @@ function previewLayout(source: MultiplayerMap, armies: readonly FourArmyId[]) {
   const sourceMapId = source === 'compact' ? 'skirmish' : source;
   const made =
     sourceMapId === 'wide'
-      ? createFourArmyMap32()
+      ? createLatestFourArmyMap32()
       : createExpandedBattleMap({
           sourceMapId,
           participants: armies,

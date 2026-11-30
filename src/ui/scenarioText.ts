@@ -4,7 +4,7 @@ import { maps, operationScenarios, scenarioHistory, trainingScenario, type Scena
 import { describeVictoryCondition } from '../game/victory';
 import { getLocale, translateGameText } from './locale';
 
-const builtIns = [...maps, ...operationScenarios, trainingScenario, ...maps.flatMap((scenario) => scenarioHistory(scenario.id))];
+const builtIns = [...maps, ...operationScenarios, trainingScenario, ...[...maps, ...operationScenarios].flatMap((scenario) => scenarioHistory(scenario.id))];
 
 function generatedMetadata(scenario: ScenarioDefinition) {
   const match = /^generated-v([123])-(frontline-)?(16|20|24|32)-(none|coast|ocean)-([A-Za-z0-9_-]{1,24})$/.exec(scenario.id);

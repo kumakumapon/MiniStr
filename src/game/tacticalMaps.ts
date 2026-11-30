@@ -1,6 +1,7 @@
 import { loadScenarioDefinitions, scenarioDefinitionToData, type ScenarioDefinition } from './maps';
 import { isAuthoredDuel } from './asymmetricDuels';
 import { peninsulaNeckId } from './peninsulaNeck';
+import { wideFrontId } from './wideOperations';
 import { combinedTactics, type TacticalOptions } from './tactics';
 
 const variants = new WeakMap<ScenarioDefinition, ScenarioDefinition>();
@@ -12,7 +13,7 @@ export function tacticalScenario(source: ScenarioDefinition, reviseLayout = true
   const data = scenarioDefinitionToData(source);
   data.tacticalOptions = { ...(options ?? combinedTactics) };
   // Keep authored routes and properties across tactical rulesets.
-  if (reviseLayout && !source.tacticalOptions && source.id !== peninsulaNeckId && !isAuthoredDuel(source.id)) {
+  if (reviseLayout && !source.tacticalOptions && source.id !== peninsulaNeckId && source.id !== wideFrontId && !isAuthoredDuel(source.id)) {
     const { width: w, height: h } = source.board;
     const reserved = new Set(source.initialUnits.map((u) => `${u.x},${u.y}`));
     for (const c of [...source.victoryConditions, ...source.defeatConditions]) if ('positions' in c) for (const p of c.positions) reserved.add(`${p.x},${p.y}`);
