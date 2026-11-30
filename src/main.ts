@@ -47,7 +47,7 @@ import { remainingRecon } from './game/recon';
 import { renderControlObjective, renderOperationChallenges, renderReconControl } from './ui/operationsExpansion';
 import { deleteOperationRecord, loadOperationRecords, operationIds, operationVictory, resetOperationRecords, saveOperationVictory, type OperationRecord } from './game/operationRecords';
 import { applyDeploymentPreset, deleteDeploymentPreset, loadDeploymentPresets, resetDeploymentPresets, saveDeploymentPreset } from './game/deploymentPresets';
-import { dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
+import { dailyMultiConditions, dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
 import { renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
@@ -330,6 +330,12 @@ let fourArmyScreen: FourArmyScreen | undefined;
 let loadingMultiplayer: Promise<FourArmyScreen> | undefined;
 const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] = {
   exportDiagnostics,
+  onDailyVictory: record => {
+    const saved = saveDailyVictory(localStorage, record);
+    if (!saved.ok) return translateText(saved.error);
+    dailyCatalog = saved.value.catalog;
+    return translateText(!saved.value.retained ? '保持対象の最新60日より古い日付のため、記録は保存されませんでした。' : saved.value.changed ? '日替わりチャレンジの最良記録を更新しました。' : '日替わりチャレンジの記録は保存済みです。');
+  },
   storage: localStorage,
   persistent: () => localStorage.persistent,
   writable: () => !localStorage.persistent || storageWriter.writable && !localStorage.conflicted,
@@ -1275,7 +1281,13 @@ function dailyBriefingConditions() {
 function startDaily(): void {
   if (!screens.titleOpen || !confirmReplaceMatch()) return;
   // The date is fixed here, at the moment of starting, and carried by the scenario id from then on.
-  const scenario = dailyScenario(dailyDateKey(dailyClock()));
+  const date = dailyDateKey(dailyClock());
+  const multi = dailyMultiConditions(date);
+  if (multi) {
+    void showMultiplayer(screen => screen.openDaily(multi), '#daily-start');
+    return;
+  }
+  const scenario = dailyScenario(date);
   if (!scenario.ok) { dailyNotice = scenario.error; render(); return; }
   dailyNotice = '';
   titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined;
