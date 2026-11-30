@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { dailyMultiConditions, scheduledDaily, parseDailyRecords } from './dailyChallenge';
 import { dailyMultiMap, dailyMultiOrigin, dailyMultiRecord } from './dailyMultiBattle';
 import { applyFourArmyCommand, createFourArmyState, type FourArmyCommand } from './fourArmyEngine';
-import { serializeFourArmyArchive } from './fourArmyArchive';
+import { fourArmyControllers } from './fourArmyControl';
+import { emptyFourArmyExperience, fourArmyExperienceManifest } from './fourArmyExperience';
+import { defaultFourArmyCpuSettings } from '../ai/fourArmyCpu';
+import { serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
 import type { GameResult } from './types';
 
 function must<T>(result: GameResult<T>): T {
@@ -63,7 +66,25 @@ describe('UTC daily army rotation', () => {
     const initial = must(createFourArmyState(map));
     const command: FourArmyCommand = { actor: 'army1', type: 'endTurn' };
     const next = must(applyFourArmyCommand(initial, command));
-    expect(must(serializeFourArmyArchive(map, [command], next))).toContain(String(day.seed));
+    const controllers = fourArmyControllers(['army1']);
+    const save: FourArmySpectatorSave = {
+      format: 'ministr-four-army-configurable',
+      schemaVersion: 6,
+      controllers,
+      controlHistory: { initial: controllers, events: [] },
+      experience: fourArmyExperienceManifest(emptyFourArmyExperience()),
+      cpuVersion: 'four-army-cpu-v10',
+      name: day.code,
+      savedAt: '2026-12-02T12:00:00.000Z',
+      settings: defaultFourArmyCpuSettings(),
+      view: 'army1',
+      speed: 1,
+      archive: { format: 'ministr-four-army-save', schemaVersion: 5, ruleset: 'four-army-v5', payload: { map, commands: [command], state: next } },
+    };
+    expect(must(serializeFourArmySpectatorSave(save))).toContain(String(day.seed));
+    const modified = structuredClone(save);
+    modified.archive.payload.map.players.army1.gold++;
+    expect(serializeFourArmySpectatorSave(modified).ok).toBe(false);
     expect(dailyMultiRecord(day, map, next, [command], new Date())).toBeUndefined();
     const record = dailyMultiRecord(day, map, { ...next, outcome: { type: 'victory', winner: 'army1' } }, [command], new Date())!;
     const parse = (date: string) => parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [{ ...record, date }] }));

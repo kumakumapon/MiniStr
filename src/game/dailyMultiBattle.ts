@@ -43,7 +43,7 @@ export function dailyMultiMap(day: DailyMultiConditions): GameResult<FourArmyMap
 export function dailyMultiOrigin(map: FourArmyMap): DailyMultiConditions | undefined {
   const date = String(map.seed).replace(/^(20\d\d)(\d\d)(\d\d)$/, '$1-$2-$3');
   const day = dailyMultiConditions(date);
-  if (!day || map.match?.sourceMapId !== day.source || map.order.length !== day.count) return;
+  if (!day || map.match?.sourceMapId !== day.source || !Array.isArray(map.order) || map.order.length !== day.count) return;
   const expected = dailyMultiMap(day);
   return expected.ok && canonicalOperationValue(expected.value) === canonicalOperationValue(map) ? day : undefined;
 }
