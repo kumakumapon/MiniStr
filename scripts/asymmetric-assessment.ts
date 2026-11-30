@@ -16,12 +16,14 @@ const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
   return result.value;
 };
-const [stage = 'validation', part = '0', parts = '1', seedText, sourceList = 'canyon,marsh,skirmish', layout = 'current', armyCount, cpuVersion = 'four-army-cpu-v7'] =
+const [stage = 'validation', part = '0', parts = '1', seedText, sourceList = 'canyon,marsh,skirmish', layout = 'current', armyCount, cpuVersion = 'four-army-cpu-v7', setup = '1'] =
   process.argv.slice(2);
 if (!['training', 'validation', 'routes', 'endurance'].includes(stage) || !Number.isInteger(+part) || !Number.isInteger(+parts) || +part < 0 || +parts < 1 || +part >= +parts)
   throw Error('training|validation|routes|endurance shard shardCount');
 const seed = seedText === undefined ? (stage === 'training' ? 33501 : 33509) : Number(seedText);
 if (!isFourArmyCpuVersion(cpuVersion)) throw Error('invalid CPU version');
+if (setup !== '1' && setup !== '2') throw Error('Setup version must be 1 or 2');
+const setupVersion = setup === '2' ? 2 : 1;
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw Error('invalid seed');
 const bearing = (from: Position, to: Position) => {
   const dx = from.x - to.x,
@@ -69,6 +71,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               sourceMapId: source,
               ending: stage === 'endurance' && !hasDefenseDeadline(source) ? 'unlimited' : 'short',
               participants: ids,
+              setupVersion,
               order,
               seed,
               rules: { version: 1, tactics },
@@ -199,6 +202,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               tactics,
               seed,
               layoutVersion: map.match!.layoutVersion,
+              setupVersion,
               cpuVersion,
               landed: [...landed],
               firstLanding,

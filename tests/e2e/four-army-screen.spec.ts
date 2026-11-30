@@ -322,7 +322,8 @@ test('four-army resumes a legacy record beyond its old limit and migrates on exp
   await expect(page.locator('#four-notice')).toHaveText('Saved to the four-army slot.', { timeout: 10000 });
 });
 
-test('four-army verifies a long JSON and keeps replay navigation and cancellation responsive', async ({ page }) => {
+test('four-army verifies a long JSON and keeps replay navigation and cancellation responsive', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const source = { ...fourArmySpectatorFixture(2050), schemaVersion: 2 as const };
   const encoded = encodeFourArmySpectatorSave(source);
   if (!encoded.ok) throw Error(encoded.error);
@@ -330,9 +331,14 @@ test('four-army verifies a long JSON and keeps replay navigation and cancellatio
   await importMatch(page, encoded.value);
   await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.', { timeout: 10000 });
   expect(await count(page)).toBe(2050);
+  await page.locator('#four-army-screen [data-hud-menu]').click();
+  await expect(page.locator('#four-command-panel')).toHaveAttribute('data-sheet', 'open');
   await playbackControls(page);
   await page.locator('#four-replay').click();
+  await expect(page.locator('#four-command-panel')).toHaveAttribute('data-sheet', 'closed');
+  await expect(page.locator('#four-replay-start')).toBeFocused();
   await expect(page.locator('#four-replay-count')).toHaveText('0/2050');
+  await page.screenshot({ path: info.outputPath('systems-four-replay-mobile.png'), animations: 'disabled' });
   await page.locator('#four-replay-end').click();
   await expect(page.locator('#four-replay-count')).toHaveText('2050/2050');
   await page.locator('#four-replay-start').click();
@@ -341,6 +347,7 @@ test('four-army verifies a long JSON and keeps replay navigation and cancellatio
     (e as HTMLInputElement).value = '1900';
   });
   await page.locator('#four-position').dispatchEvent('change');
+  await page.locator('#four-army-screen [data-hud-menu]').click();
   await page.locator('#four-menu').click();
   await page.locator('#four-return').click();
   expect(await count(page)).toBe(2050);
