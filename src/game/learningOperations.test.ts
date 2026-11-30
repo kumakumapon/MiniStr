@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { chooseCpuAction } from '../ai/rules';
 import { BattleHistory } from './battleHistory';
-import { maps, operationScenarios, trainingScenario, createScenarioInitialState, scenarioDefinitionToData } from './maps';
+import { maps, operationScenarios, trainingScenario, createScenarioInitialState, scenarioDefinitionToData, scenarioHistory } from './maps';
 import { canonicalOperationValue, operationVictory } from './operationRecords';
 import { parseSavedGame, replayCommands, saveGame, applyGameCommand, type GameCommand } from './session';
 import { createReplay, parseReplay, serializeReplay } from './replay';
 import { learningSteps } from '../ui/learningSteps';
 import { v146CatalogHashes } from './v146Catalog.fixture';
 import { valueOf } from './operations.fixture';
+import { wideFrontId } from './wideOperations';
 import type { GameState } from './types';
 
 const setups: Record<string, GameCommand[]> = {
@@ -36,7 +37,7 @@ it('preserves every released v1.4.6 scenario definition, including initial force
       old.map((map) => [
         map.id,
         createHash('sha256')
-          .update(canonicalOperationValue(scenarioDefinitionToData(map)))
+          .update(canonicalOperationValue(scenarioDefinitionToData(map.id === wideFrontId ? scenarioHistory(wideFrontId)[0]! : map)))
           .digest('hex'),
       ]),
     ),

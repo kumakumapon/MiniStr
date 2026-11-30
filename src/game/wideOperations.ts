@@ -1,5 +1,9 @@
+import { isPropertyTerrainKind } from './facilities';
 import type { InitialUnit, ScenarioData } from './maps';
+import { wideFrontTerrain } from './replacementBattlefieldTerrain';
 import type { PlayerId, TerrainKind } from './types';
+
+export const wideFrontId = 'wide-front';
 
 const cells = new Map<string, [number, number, TerrainKind, PlayerId?]>();
 function pair(x: number, y: number, kind: TerrainKind, owner?: PlayerId): void {
@@ -54,21 +58,36 @@ const control = {
   target: 20,
 };
 
-/** Front-line deployment keeps the square battlefield active from the opening. */
+/** The original operation remains available for records that predate scenario snapshots. */
+export const legacyWideFrontData: ScenarioData = {
+  id: wideFrontId,
+  name: '広域戦線32',
+  briefing:
+    '32×32の広域戦線。中央の補給所2か所の所有で各ラウンド1点ずつ獲得し、20点で勝利。敵司令部の占領でも勝利する。前線工場から増援し、砲兵と補給車を連携させよ。両軍は180度回転対称、後攻補償+2000G。90ターン終了時に判定。',
+  theme: 'temperate',
+  board: { width: 32, height: 32, cells: [...cells.values()] },
+  startingGold: 6000,
+  secondPlayerBonus: 2000,
+  decisionRound: 90,
+  productionRules: 'facility-v2',
+  initialUnits: [...red, ...red.map((unit) => ({ ...unit, owner: 'blue' as const, x: 31 - unit.x, y: 31 - unit.y }))],
+  victoryConditions: [control, { type: 'captureCapital' }, { type: 'eliminate' }],
+  defeatConditions: [control, { type: 'captureCapital' }, { type: 'eliminate' }],
+};
+
+const properties = new Map([...cells].filter(([, cell]) => isPropertyTerrainKind(cell[2])));
+const revisedCells = wideFrontTerrain().flatMap((row, y) =>
+  row.flatMap((kind, x) => {
+    const property = properties.get(`${x},${y}`);
+    return property ? [property] : kind === 'plain' ? [] : [[x, y, kind] as [number, number, TerrainKind]];
+  }),
+);
+
 export const wideOperationData: readonly ScenarioData[] = [
   {
-    id: 'wide-front',
-    name: '広域戦線32',
+    ...legacyWideFrontData,
     briefing:
-      '32×32の広域戦線。中央の補給所2か所の所有で各ラウンド1点ずつ獲得し、20点で勝利。敵司令部の占領でも勝利する。前線工場から増援し、砲兵と補給車を連携させよ。両軍は180度回転対称、後攻補償+2000G。90ターン終了時に判定。',
-    theme: 'temperate',
-    board: { width: 32, height: 32, cells: [...cells.values()] },
-    startingGold: 6000,
-    secondPlayerBonus: 2000,
-    decisionRound: 90,
-    productionRules: 'facility-v2',
-    initialUnits: [...red, ...red.map((unit) => ({ ...unit, owner: 'blue' as const, x: 31 - unit.x, y: 31 - unit.y }))],
-    victoryConditions: [control, { type: 'captureCapital' }, { type: 'eliminate' }],
-    defeatConditions: [control, { type: 'captureCapital' }, { type: 'eliminate' }],
+      '北西に尾根、北東に林地、南西に湿地が広がる32×32の広域戦線。街道と迂回路で中央の補給所2か所を争い、所有1か所につき各ラウンド1点、20点で勝利。敵司令部の占領または全滅でも決着する。後攻補償+2000G。',
+    board: { ...legacyWideFrontData.board, cells: revisedCells },
   },
 ];

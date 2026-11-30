@@ -110,6 +110,8 @@ for (const locale of ['ja', 'en'])
       await page.screenshot({ path: info.outputPath(`systems-four-setup-${locale}-${width}.png`), fullPage: true });
       await page.locator('#four-start').click();
       await expect(page.locator('#four-turn')).toContainText(locale === 'ja' ? '第4軍' : 'Army 4');
+      await expect(page.locator('#four-board > .tile[data-x="10"][data-y="3"]')).toHaveClass(/\bmountain\b/);
+      await expect(page.locator('#four-board > .tile[data-x="21"][data-y="28"]')).toHaveClass(/\bforest\b/);
       await expect(page.locator('#four-unit option')).toHaveCount(32);
       await page.locator('#four-zoom-in').click();
       await page.locator('#four-fit').click();

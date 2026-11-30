@@ -11,6 +11,7 @@ import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, frontierTerrain, hasReplacementExpandedTerrain, straitTerrain } from './replacementBattlefieldTerrain';
 
 export interface ExpandedBattleOptions {
   sourceMapId?: ExpandedBattle['sourceMapId'];
@@ -27,19 +28,15 @@ export interface ExpandedBattleOptions {
   setupVersion?: FourArmySetup['version'];
 }
 export { expandedBattleDimensions } from './smallBattle';
-/** Layout 3 protects the northern neutral facilities from simultaneous flank pressure; callers loading historical snapshots keep layout 2. */
-export const latestExpandedBattleLayout = (source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] =>
-  isAuthoredFourSource(source)
-    ? latestAuthoredFourLayout(source)
-    : source === 'encirclement'
-      ? 7
-      : source === 'crown'
-        ? 6
-        : isAsymmetricSource(source)
-          ? 5
-          : count === 3 && (source === 'skirmish' || source === 'outpost')
-            ? 3
-            : 2;
+export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] {
+  if (hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
+  if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
+  if (source === 'encirclement') return 7;
+  if (source === 'crown') return 6;
+  if (isAsymmetricSource(source)) return 5;
+  // Layout 3 protects the northern neutral facilities from simultaneous flank pressure.
+  return count === 3 && (source === 'skirmish' || source === 'outpost') ? 3 : 2;
+}
 /** Authored snapshots. No legacy preset is edited or used as a mutable source. */
 export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): GameResult<FourArmyMap> {
   if (
@@ -96,10 +93,13 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     wide = sourceMapId === 'frontier',
     sea = sourceMapId === 'strait',
     triangular = participants.length === 3;
+  const replacementTerrain = layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
   const board: FourArmyMap['board'] = {
     width,
     height,
-    terrain: Array.from({ length: height }, () => Array.from({ length: width }, () => ({ kind: sea && triangular ? 'sea' : 'plain' }))),
+    terrain:
+      replacementTerrain?.map((row) => row.map((kind) => ({ kind }))) ??
+      Array.from({ length: height }, () => Array.from({ length: width }, () => ({ kind: sea && triangular ? 'sea' : 'plain' }))),
   };
   const put = (p: Position, kind: FourArmyTerrain['kind'], owner?: FourArmyId) => {
     if (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height) throw Error('Preset outside board');
@@ -133,7 +133,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   const units: FourArmyMap['units'] = [],
     zones = {} as Record<FourArmyId, { x: number; y: number; width: number; height: number }>;
   const bridges: NonNullable<FourArmyMap['bridges']> = [];
-  if (sea && !triangular) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (x === 8 || y === 7) put({ x, y }, 'sea');
+  if (!replacementTerrain && sea && !triangular) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (x === 8 || y === 7) put({ x, y }, 'sea');
   participants.forEach((army, i) => {
     const home = homes[i]!,
       margin = wide ? 4 : 2;
@@ -144,7 +144,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       height: Math.min(height, home.y + (wide ? margin : 3) + 1) - Math.max(0, home.y - margin),
     };
     if (sea && triangular) {
-      for (let f = -2; f <= 2; f++) for (let side = -2; side <= 2; side++) put(local(i, side, f), 'plain');
+      if (!replacementTerrain) for (let f = -2; f <= 2; f++) for (let side = -2; side <= 2; side++) put(local(i, side, f), 'plain');
       zones[army] = i === 0 ? { x: 6, y: 0, width: 5, height: 6 } : i === 1 ? { x: 0, y: 6, width: 6, height: 5 } : { x: 11, y: 6, width: 6, height: 5 };
     }
     put(home, 'capital', army);
@@ -225,7 +225,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     }
   });
   if (sea && triangular) {
-    for (let y = 6; y <= 10; y++) for (let x = 6; x <= 10; x++) put({ x, y }, 'plain');
+    if (!replacementTerrain) for (let y = 6; y <= 10; y++) for (let x = 6; x <= 10; x++) put({ x, y }, 'plain');
     for (const p of [
       { x: 8, y: 6 },
       { x: 6, y: 8 },

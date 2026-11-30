@@ -55,7 +55,8 @@ if (mode !== 'teams') {
             map = value(
               createExpandedBattleMap({
                 sourceMapId,
-                layoutVersion: version === 'four-army-cpu-v7' ? latestExpandedBattleLayout(sourceMapId, n) : 2,
+                // This protocol reproduces the v1.5.25 boards and the CPU comparison recorded for that release.
+                layoutVersion: sourceMapId === 'skirmish' && version === 'four-army-cpu-v7' ? latestExpandedBattleLayout(sourceMapId, n) : 2,
                 participants,
                 seed,
                 rules: { version: 1, tactics: true },

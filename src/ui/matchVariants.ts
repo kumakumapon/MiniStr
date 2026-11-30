@@ -48,9 +48,9 @@ const briefings = localized(
     marsh: '湿地を横切る近道と、外周の乾いた道では部隊の進みやすさが異なります。',
     river: '各岸の司令部から川に向かって進みます。橋を押さえると対岸の拠点へ進めます。',
     tundra: '北の守備軍に対し、西と東の攻撃軍がチームを組んで両側の峠から進みます。',
-    strait: '各軍は港から出発できます。橋を渡る陸路と、海峡を進む航路を使い分けます。',
-    frontier: '広い戦域に司令部が点在します。前線の工場や都市を押さえながら進みます。',
-    wide: '四隅の司令部を道路が結びます。各軍は工場と空港のある陣地から進みます。',
+    strait: '入り江と岬が続く海峡です。位置によって陸地と航路の幅が異なります。各軍は港から出発し、橋と航路を使い分けます。',
+    frontier: '蛇行する大河が西の氾濫原と東の山林を分けます。北・中央・南の渡河路を使い、前線の工場や都市へ進みます。',
+    wide: '斜めに延びる山脈を挟み、西側には湿地、東側には街道と森林があります。四隅の陣地から峠や谷を通って進みます。',
   },
   {
     encirclement:
@@ -62,9 +62,9 @@ const briefings = localized(
     marsh: 'The shortcut across the wetlands and the dry perimeter road favor different approaches.',
     river: 'Advance from the banks toward the river. Control a bridge to reach properties on the opposite bank.',
     tundra: 'The western and eastern attackers advance through the passes together against the northern defender.',
-    strait: 'Each army has a port. Cross the bridges with land units or take the sea route through the strait.',
-    frontier: 'Headquarters are spread across a wide battlefield. Use forward factories and cities as you advance.',
-    wide: 'Roads connect the four corners. Each army starts with a factory and an airport near headquarters.',
+    strait: 'Bays and headlands form a strait with channels of different widths. Each army starts at a port and can advance by bridge or by sea.',
+    frontier: 'A winding river separates the western floodplain from the eastern wooded hills. Cross in the north, center, or south to reach forward factories and towns.',
+    wide: 'A diagonal ridge separates western wetlands from eastern roads and woods. Advance from the four corners through the passes and valleys.',
   },
 );
 export const multiplayerBriefing = (map: MultiplayerMap): string => (isAuthoredFourSource(map) ? authoredBattlefield(map).briefing[displayLanguage()] : briefings[map]);

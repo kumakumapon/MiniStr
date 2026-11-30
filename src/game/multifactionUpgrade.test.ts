@@ -86,8 +86,9 @@ describe('v1.5.25 explicit CPU and layout compatibility', () => {
       expect(createFourArmyState(next).ok).toBe(true);
     }
     expect(latestExpandedBattleLayout('skirmish', 3)).toBe(3);
-    expect(latestExpandedBattleLayout('strait', 3)).toBe(2);
-    expect(createExpandedBattleMap({ sourceMapId: 'strait', participants: ['army1', 'army2', 'army3'], layoutVersion: 3 }).ok).toBe(false);
+    const strait = { sourceMapId: 'strait', participants: ['army1', 'army2', 'army3'] } as const;
+    expect(value(createExpandedBattleMap(strait)).match?.layoutVersion).toBe(2);
+    expect(createExpandedBattleMap({ ...strait, layoutVersion: 3 }).ok).toBe(false);
     expect(createExpandedBattleMap({ layoutVersion: 3 }).ok).toBe(false);
   });
   it('rejects reserved future schemas, diplomacy and submarine commands without reinterpreting existing data', () => {
