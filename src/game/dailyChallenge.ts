@@ -109,7 +109,7 @@ const dailyGeneration = (date: string): DailyConditions['generation'] => (typeof
 
 export function dailyConditions(date: string, generation: DailyConditions['generation'] = dailyGeneration(date)): GameResult<DailyConditions> {
   if (!isDailyDate(date)) return fail('日付が不正です。');
-  if (!DAILY_GENERATIONS.includes(generation)) return fail('日替わりの版が不正です。');
+  if (generation !== 'd1' && generation !== 'd2') return fail('日替わりの版が不正です。');
   const hash = fnv1a(`daily-${generation}:${date}`);
   const compact = date.replaceAll('-', '');
   if (generation === 'd2') {

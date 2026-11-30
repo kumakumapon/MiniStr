@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { dailyMultiConditions, scheduledDaily, parseDailyRecords } from './dailyChallenge';
 import { dailyMultiMap, dailyMultiOrigin, dailyMultiRecord } from './dailyMultiBattle';
@@ -22,6 +23,20 @@ describe('UTC daily army rotation', () => {
     ]);
     expect(scheduledDaily('2026-02-30').ok).toBe(false);
   });
+  it('preserves the opening snapshots for previously issued codes', () => {
+    const hashes = ['2026-12-02', '2026-12-03', '2026-12-05'].map((date) => {
+      const map = must(dailyMultiMap(dailyMultiConditions(date)!));
+      return createHash('sha256').update(JSON.stringify(map)).digest('hex');
+    });
+    expect(hashes).toMatchInlineSnapshot(`
+      [
+        "dc390a758dde6cbfdf31a5b2886135f8ee6ee08fed6d38491c56f9ce13bcf36a",
+        "6be9bceefe77d456a8881aee2bc6f45dc922e7bf242524fcecdb81ceb46d31d9",
+        "90fb07be0577ec5f15a6507ae1b438d86b023e6b6f8ba70b053292a3682f6506",
+      ]
+    `);
+  });
+
   it('generates deterministic asymmetric boards, playable by exactly the scheduled participants', () => {
     for (let offset = 0; offset < 60; offset++) {
       const day = dailyMultiConditions(new Date(Date.UTC(2026, 11, 1 + offset)).toISOString().slice(0, 10));

@@ -28,7 +28,7 @@ function facts(conditions: DailyConditions | DailyMultiConditions): string {
   }
   const mode = conditions.generation === 'd2' ? DAILY_D2_TEMPLATES[conditions.template].title[0] : presetNames[conditions.preset];
   const role = conditions.generation === 'd2' ? `<div><dt>今日の役割</dt><dd>${roleNames[conditions.role]}</dd></div>` : '';
-  return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${escapeHtml(conditions.code)}</code></dd></div><div><dt>盤面</dt><dd>${dailyBoardLabel(conditions.size)}</dd></div><div><dt>海域</dt><dd>${seaNames[conditions.sea]}</dd></div><div><dt>種別</dt><dd>${mode}</dd></div>${role}</dl>`;
+  return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${escapeHtml(conditions.code)}</code></dd></div><div><dt>盤面</dt><dd>${dailyBoardLabel(conditions.size)}</dd></div><div><dt>海域</dt><dd>${seaNames[conditions.sea]}</dd></div><div><dt>種別</dt><dd>${mode}</dd></div>${role}<div><dt>参加軍数</dt><dd>2</dd></div></dl>`;
 }
 const bestText = (record: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRemainingHp'>): string =>
   record.bestRemainingHp === undefined
