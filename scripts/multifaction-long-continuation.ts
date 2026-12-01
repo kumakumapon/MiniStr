@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { reachablePositions } from '../src/game/commands';
-import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
 import { createFourArmyState, applyFourArmyCommand, observeFourArmy, type FourArmyState, type FourArmyCommand } from '../src/game/fourArmyEngine';
 import { fourArmyArchiveRuleset } from '../src/game/fourArmyArchive';
 import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../src/ai/fourArmyCpu';
@@ -29,11 +29,13 @@ const [
     shardText = '0',
     shardsText = '1',
     output = '/tmp/ministr1525-long/report.json',
+    layout = 'historical',
   ] = process.argv.slice(2),
   shard = Number(shardText),
   shards = Number(shardsText);
 if (
   !['ai', 'soak', 'catalog', 'capacity'].includes(kind) ||
+  !['current', 'historical'].includes(layout) ||
   !isFourArmyCpuVersion(version) ||
   !Number.isSafeInteger(shard) ||
   !Number.isSafeInteger(shards) ||
@@ -144,6 +146,7 @@ for (const [index, c] of cases.entries()) {
   const map = value(
     createExpandedBattleMap({
       sourceMapId: c.sourceMapId,
+      ...(layout === 'current' ? { layoutVersion: latestExpandedBattleLayout(c.sourceMapId, c.n) } : {}),
       participants,
       setupVersion: kind === 'capacity' ? 2 : 1,
       seed: c.seed,

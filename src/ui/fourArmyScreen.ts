@@ -32,8 +32,8 @@ import { fourArmyBattleIsVisible } from './fourArmyBattleScene';
 import { FourArmyTacticalScene } from './fourArmyTacticalScene';
 import { fourArmyActionSceneForCommand, fourArmyActionSceneForViewer } from './fourArmyActionScene';
 import type { ActionScene } from './actionScene';
-import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetting } from './actionSceneSettings';
-import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './battleSceneSettings';
+import { renderActionSceneSetting } from './actionSceneSettings';
+import { renderBattleSceneSetting } from './battleSceneSettings';
 import type { BattleScene } from './battleScene';
 import type { CombatSummary } from '../game/combatSummary';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
@@ -53,7 +53,8 @@ import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import type { ThreatPreview } from '../game/threat';
 import { fourArmyMovementKind, fourArmyThreats, renderFourArmyTileInfo } from './fourArmyIntel';
 import { editFourArmyMusic, fourArmyMusicPlayback, renderFourArmyMusic } from './fourArmyMusic';
-import { loadFourArmyMusic, saveFourArmyMusic, type FourArmyMusicSettings } from '../game/musicSettings';
+import type { FourArmyMusicSettings } from '../game/musicSettings';
+import { FourArmyPreferences } from './fourArmyPreferences';
 import type { MusicSettings } from './music';
 import { renderTerrainLegend } from './terrainLegend';
 import { forecastCombat } from '../game/combat';
@@ -69,6 +70,7 @@ import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
 import { createFourArmyState, observeFourArmy, type FourArmyMap, type FourArmyCommand, type FourArmyState, type FourArmyObservation } from '../game/fourArmyEngine';
 import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, type FourArmyCpuSettings } from '../ai/fourArmyCpu';
 import {
+  encodeFourArmySpectatorSave,
   FOUR_ARMY_COMMAND_LIMIT,
   FOUR_ARMY_CHECKPOINT_INTERVAL,
   FOUR_ARMY_FILE_BYTES,
@@ -116,6 +118,7 @@ const options = (values: readonly string[], current: string, names: readonly str
   values.map((v, i) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escapeHtml(names[i]!)}</option>`).join('');
 interface Dependencies {
   storage: StorageLike;
+  preferences?: FourArmyPreferences;
   persistent: () => boolean;
   writable: () => boolean;
   conflicted: () => boolean;
@@ -198,7 +201,7 @@ export class FourArmyScreen {
   private threatKey = '';
   private showThreats = false;
   private showSupply = true;
-  private music: FourArmyMusicSettings;
+  private preferences: FourArmyPreferences;
   private musicApplied?: { settings: FourArmyMusicSettings; actor?: FourArmyId };
   private boardPointerPending = false;
   private boardModelKey = '';
@@ -266,7 +269,7 @@ export class FourArmyScreen {
   private busy = false;
   private notice = '';
   private savedSignature = '';
-  private verifiedRecord?: { signature: string; text: string };
+  private verifiedRecord?: { signature: string; text?: string };
   private scheduler = new CommandScheduler();
   private codec: FourArmyFileCodec;
   private importMode: 'resume' | 'replay' = 'resume';
@@ -279,20 +282,14 @@ export class FourArmyScreen {
   private autosave: FourArmyAutosave;
   private autoTurn?: string;
   private autoSnapshot?: FourArmySpectatorSave;
-  private battleScenesEnabled = true;
-  private battlePreferenceSaved = true;
   private tacticalScene: FourArmyTacticalScene;
-  private actionScenesEnabled = true;
-  private actionPreferenceSaved = true;
   private queuedAction?: ActionScene;
   private handoffAction?: ActionScene;
   private feedback?: FourArmyObservedEvent;
   private feedbackTimer?: ReturnType<typeof setTimeout>;
   constructor(private deps: Dependencies) {
-    this.music = loadFourArmyMusic(deps.storage);
+    this.preferences = deps.preferences ?? new FourArmyPreferences(deps.storage);
     window.addEventListener('resize', () => this.resizeBoard());
-    this.battleScenesEnabled = loadBattleSceneSettings(deps.storage).multiArmy;
-    this.actionScenesEnabled = loadActionSceneSettings(deps.storage).multiArmy;
     this.tacticalScene = new FourArmyTacticalScene(this.root, {
       pause: () => this.pause(text('一時停止しました。', 'Paused.')),
       menu: () => {
@@ -395,20 +392,19 @@ export class FourArmyScreen {
         if (setup.mode === 'hotseat') this.setupControllers = fourArmyControllers(['army1', 'army2']);
       }
     }
-    if (this.battlePreferenceSaved) this.battleScenesEnabled = loadBattleSceneSettings(this.deps.storage).multiArmy;
-    if (this.actionPreferenceSaved) this.actionScenesEnabled = loadActionSceneSettings(this.deps.storage).multiArmy;
+    this.preferences.refresh();
     this.deps.onOpen();
     this.root.hidden = false;
     this.phase = 'menu';
     this.notice = '';
     this.shell();
   }
-  openDaily(day: DailyMultiConditions): void {
+  openDaily(day: DailyMultiConditions, stillCurrent: () => boolean = () => true): void {
     const map = dailyMultiMap(day);
     if (!map.ok) throw Error(map.error);
     const state = createFourArmyState(map.value);
     if (!state.ok) throw Error(state.error);
-    if (!this.replaceAllowed()) return;
+    if (!this.replaceAllowed() || !stillCurrent()) return;
     this.setupMap = day.source;
     this.setArmyCount(day.count);
     this.setupEnding = 'short';
@@ -439,10 +435,6 @@ export class FourArmyScreen {
     }
     const record = dailyMultiRecord(this.daily, this.map, state, [...this.prefix, ...this.session.commands], new Date());
     if (record) this.dailyResult = this.deps.onDailyVictory(record);
-  }
-  restoreMusicSettings(): void {
-    this.music = loadFourArmyMusic(this.deps.storage);
-    if (this.active) this.shell();
   }
   refreshLocale(): void {
     if (this.active) this.shell();
@@ -904,6 +896,14 @@ export class FourArmyScreen {
     await this.advance(generation);
     if (generation === this.generation) this.session.pause();
   }
+  private createReplay(): FourArmyReplay {
+    if (!this.map || !this.session) throw Error('No four-army match');
+    const commands = [...this.prefix, ...this.session.commands];
+    // Imported prefixes are fully verified; the live suffix has already been applied by this session.
+    const checkpoints = this.checkpoints.filter((point) => point.position < commands.length);
+    if (commands.length) checkpoints.push({ position: commands.length, state: this.session.state });
+    return new FourArmyReplay(this.map, commands, checkpoints);
+  }
   private async seek(position: number): Promise<void> {
     if (!this.replay) return;
     const before = this.replay.state,
@@ -933,7 +933,7 @@ export class FourArmyScreen {
     const engine = this.session.state.engineVersion;
     const recordsControlHistory =
       engine >= 6 ||
-      ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', 'four-army-cpu-v9', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
+      ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', 'four-army-cpu-v9', 'four-army-cpu-v10', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
       this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
@@ -1010,10 +1010,9 @@ export class FourArmyScreen {
     }
   }
   private setBattleScenes(enabled: boolean): void {
-    this.battleScenesEnabled = enabled;
-    this.battlePreferenceSaved = saveBattleSceneSetting(this.deps.storage, 'multiArmy', enabled);
+    const saved = this.preferences.setScene('battleScenes', enabled);
     if (!enabled && this.tacticalScene.kind === 'battle') this.tacticalScene.dismiss();
-    if (!this.battlePreferenceSaved) {
+    if (!saved) {
       this.notice = text('バトルシーン設定はこの画面だけに適用します。保存領域を確認してください。', 'Battle scene preference applies to this screen only. Check storage.');
       const notice = this.query('#four-notice');
       if (notice) notice.textContent = this.notice;
@@ -1023,14 +1022,13 @@ export class FourArmyScreen {
     });
   }
   private setActionScenes(enabled: boolean): void {
-    this.actionScenesEnabled = enabled;
-    this.actionPreferenceSaved = saveActionSceneSetting(this.deps.storage, 'multiArmy', enabled);
+    const saved = this.preferences.setScene('actionScenes', enabled);
     if (!enabled) {
       this.queuedAction = undefined;
       this.handoffAction = undefined;
       if (this.tacticalScene.kind === 'action') this.tacticalScene.dismiss();
     }
-    if (!this.actionPreferenceSaved) {
+    if (!saved) {
       this.notice = text(
         '占領・補給演出の設定はこの画面だけに適用します。保存領域を確認してください。',
         'Capture and supply preference applies to this screen only. Check storage.',
@@ -1043,11 +1041,11 @@ export class FourArmyScreen {
     });
   }
   private showAction(scene: ActionScene): void {
-    if (this.actionScenesEnabled && this.active && this.phase === 'watch' && !this.concealed && !document.hidden) this.tacticalScene.show(scene, this.running);
+    if (this.preferences.actionScenes && this.active && this.phase === 'watch' && !this.concealed && !document.hidden) this.tacticalScene.show(scene, this.running);
   }
   private presentScenes(combat: CombatSummary<FourArmyId> | undefined, before: FourArmyState, command: FourArmyCommand, after: FourArmyState): void {
     if (!this.active || this.phase !== 'watch' || document.hidden) return;
-    const resolved = this.actionScenesEnabled ? fourArmyActionSceneForCommand(before, command, after) : undefined;
+    const resolved = this.preferences.actionScenes ? fourArmyActionSceneForCommand(before, command, after) : undefined;
     const action = resolved ? fourArmyActionSceneForViewer(resolved, before, after, this.view) : undefined;
     if (this.concealed) {
       if (this.handoff && action?.kind === 'logistics') this.handoffAction = action;
@@ -1070,7 +1068,7 @@ export class FourArmyScreen {
   private presentBattle(combat: CombatSummary<FourArmyId> | undefined, before: FourArmyState, after: FourArmyState): void {
     if (
       !combat ||
-      !this.battleScenesEnabled ||
+      !this.preferences.battleScenes ||
       !this.active ||
       this.phase !== 'watch' ||
       this.concealed ||
@@ -1202,23 +1200,27 @@ export class FourArmyScreen {
     this.notice = text('保存内容を確認しています…', 'Checking the saved record…');
     this.paint();
     const signature = this.signature();
-    let encoded: string;
-    if (this.verifiedRecord?.signature === signature) {
-      encoded = this.verifiedRecord.text;
-      this.busy = false;
-    } else {
-      const result = await this.codec.run(this.snapshot(), (done, total) => this.verificationProgress(done, total));
+    const cached = this.verifiedRecord?.signature === signature ? this.verifiedRecord : undefined;
+    let encoded = cached?.text;
+    if (encoded === undefined) {
+      // A newly imported configurable record has already replayed every command. Its visible
+      // end-state sightings were derived during install; encode them and a fresh save date.
+      const result = cached ? encodeFourArmySpectatorSave(this.snapshot()) : await this.codec.run(this.snapshot(), (done, total) => this.verificationProgress(done, total));
       if (generation !== this.generation || !result) return;
-      this.busy = false;
       if (!result.ok) {
+        this.busy = false;
         this.notice = text('保存できませんでした。記録と既存の保存は保持しています。', 'Could not save. The record and existing saves are unchanged.') + ' ' + result.error;
         this.paint();
         return;
       }
-      encoded = result.value.text;
-      this.checkpoints = result.value.checkpoints;
+      if (typeof result.value === 'string') encoded = result.value;
+      else {
+        encoded = result.value.text;
+        this.checkpoints = result.value.checkpoints;
+      }
       this.verifiedRecord = { signature, text: encoded };
     }
+    this.busy = false;
     try {
       if (slot === undefined) downloadJson('ministr-four-army.json', encoded);
       else {
@@ -1298,8 +1300,11 @@ export class FourArmyScreen {
     this.setupControllers = structuredClone(this.controllers);
     this.setupHuman = this.humanArmy ?? 'army1';
     this.savedSignature = this.signature();
+    if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8)) {
+      this.verifiedRecord = { signature: this.savedSignature };
+    }
     if (mode === 'resume') this.recordDaily(saved.archive.payload.state);
-    if (mode === 'replay') this.replay = new FourArmyReplay(this.map!, [...this.prefix], this.checkpoints);
+    if (mode === 'replay') this.replay = this.createReplay();
     this.notice = text('停止状態で読み込みました。', 'Loaded and paused.');
     this.openMatch();
     return undefined;
@@ -1560,7 +1565,7 @@ export class FourArmyScreen {
       }
       this.pause();
       // Applied live commands and imported prefixes are already verified. Reuse their snapshots.
-      this.replay = new FourArmyReplay(this.map, [...this.prefix, ...this.session.commands], this.checkpoints);
+      this.replay = this.createReplay();
       this.shell(true);
       return;
     }
@@ -1979,24 +1984,23 @@ export class FourArmyScreen {
     this.paint();
   }
   private changeMusic(input: HTMLInputElement | HTMLSelectElement): void {
-    const next = editFourArmyMusic(this.music, input);
+    const next = editFourArmyMusic(this.preferences.music, input);
     if (!next) return;
-    this.music = next;
+    const saved = this.preferences.setMusic(next);
     this.applyMusic();
     if (input.id === 'four-music-by-army') {
       this.root.querySelectorAll<HTMLSelectElement>('[data-four-music-army]').forEach((select) => (select.disabled = !next.armyTracks));
     }
     const status = this.query('#four-music-status');
-    const saved = saveFourArmyMusic(this.deps.storage, next);
     if (status) status.textContent = saved ? '' : text('BGM設定を保存できません。変更はこのタブだけに適用します。', 'Could not save BGM settings. Changes apply to this tab.');
   }
   private applyMusic(): void {
     if (!this.active || !this.deps.onMusic) return;
     const state = this.replay?.state ?? this.session?.state;
-    const actor = this.phase === 'watch' && !this.concealed && this.music.armyTracks ? state?.round.order[state.round.index] : undefined;
-    if (this.musicApplied?.settings === this.music && this.musicApplied.actor === actor) return;
-    this.musicApplied = { settings: this.music, actor };
-    this.deps.onMusic(fourArmyMusicPlayback(this.music, actor));
+    const actor = this.phase === 'watch' && !this.concealed && this.preferences.music.armyTracks ? state?.round.order[state.round.index] : undefined;
+    if (this.musicApplied?.settings === this.preferences.music && this.musicApplied.actor === actor) return;
+    this.musicApplied = { settings: this.preferences.music, actor };
+    this.deps.onMusic(fourArmyMusicPlayback(this.preferences.music, actor));
   }
 
   private setupMenu(music: string, locale: string, sceneSettings: string, titleAction: string, closeLabel: string): string {
@@ -2163,9 +2167,9 @@ export class FourArmyScreen {
     this.historyMarkupKey = '';
     this.resultMarkup = '';
     const focus = openingReplay ? 'four-replay-start' : (document.activeElement as HTMLElement | null)?.id;
-    const music = renderFourArmyMusic(this.music, this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false);
+    const music = renderFourArmyMusic(this.preferences.music, this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false);
     const legend = renderTerrainLegend(this.terrainTheme, this.query<HTMLDetailsElement>('#four-terrain-legend')?.open ?? false, 'four-terrain-legend');
-    const sceneSettings = renderBattleSceneSetting('multiArmy', this.battleScenesEnabled) + renderActionSceneSetting('multiArmy', this.actionScenesEnabled);
+    const sceneSettings = renderBattleSceneSetting('multiArmy', this.preferences.battleScenes) + renderActionSceneSetting('multiArmy', this.preferences.actionScenes);
     const titleAction = this.session && this.deps.onTitle ? `<button id="four-title">${text('タイトルへ', 'Title')}</button>` : '';
     const closeLabel = titleAction ? text('対局を閉じる', 'Close match') : text('タイトルへ', 'Title');
     const locale = `<label>${text('言語', 'Language')}<select id="four-locale"><option value="ja" ${getLocale() === 'ja' ? 'selected' : ''}>日本語</option><option value="en" ${getLocale() === 'en' ? 'selected' : ''}>English</option></select></label>`;
@@ -2185,7 +2189,7 @@ export class FourArmyScreen {
           COMMAND_SPEEDS.map(String),
           String(this.speed),
           COMMAND_SPEEDS.map((s) => s + '×'),
-        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
+        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
     if (this.phase === 'watch') {
       this.mobileMarkup = '';
       this.query('#four-command-panel')?.insertAdjacentHTML(

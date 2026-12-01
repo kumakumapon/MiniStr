@@ -199,3 +199,92 @@ for (const [date, armies] of [
     await page.screenshot({ path: info.outputPath(`daily-${armies}-army.png`) });
   });
 }
+
+test('refreshes the displayed two-army card at 09:00 JST and starts the confirmed three-army ID', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T23:59:59Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await expect(page.locator('.daily-facts code')).toContainText('D2-20261201');
+  await page.clock.setFixedTime(new Date('2026-12-02T00:00:00Z'));
+  await page.locator('#daily-start').press('Enter');
+  await expect(page.locator('.daily-notice')).toContainText('新しい条件を確認');
+  await expect(page.locator('#daily-start')).toBeFocused();
+  const code = await page.locator('.daily-facts code').innerText();
+  expect(code).toContain('D3-20261202-3-');
+  await expect(page.locator('#four-board')).toHaveCount(0);
+  await page.locator('#daily-start').press('Enter');
+  await expect(page.locator('.four-map-heading')).toContainText(code);
+});
+
+test('rechecks the chosen multiplayer day after loading its screen', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T23:59:59Z'));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const asset = /\/fourArmyScreen-[^/]+\.js$/;
+  await page.route(asset, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const requested = page.waitForRequest(asset);
+  try {
+    await page.locator('#daily-start').click();
+    await requested;
+    await page.clock.setFixedTime(new Date('2026-12-03T00:00:00Z'));
+  } finally {
+    release();
+  }
+  await expect(page.locator('.daily-notice')).toBeVisible();
+  await expect(page.locator('#four-board')).toHaveCount(0);
+  const code = await page.locator('.daily-facts code').innerText();
+  expect(code).toContain('D3-20261203-4-');
+  await page.locator('#daily-start').click();
+  await expect(page.locator('.four-map-heading')).toContainText(code);
+});
+
+test('cancelling replacement at the daily card preserves the ongoing match', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T23:59:59Z'));
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('#begin-operation').click();
+  await page.locator('.tile[data-x="0"][data-y="1"]').click();
+  await page.locator('.tile[data-x="0"][data-y="2"]').click();
+  await expect(page.locator('.status-message')).toContainText('移動しました');
+  await page.locator('#open-title').click();
+  await openTitlePanel(page, 'records');
+  const unchanged = await page.evaluate(() => localStorage.getItem('ministr.save.auto'));
+  const confirmation = page.waitForEvent('dialog');
+  const click = page.locator('#daily-start').click();
+  await (await confirmation).dismiss();
+  await click;
+  await expect(page.locator('.daily-card')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ministr.save.auto'))).toBe(unchanged);
+  await openTitlePanel(page, 'home');
+  await page.locator('#title-resume').click();
+  await expect(page.locator('.tile[data-x="0"][data-y="2"] .unit.red')).toBeVisible();
+});
+
+test('a d1 match saved before the switch resumes with its original ID after 09:00 JST', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-30T23:59:59Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const code = await page.locator('.daily-facts code').innerText();
+  expect(code).toContain('D1-20261130');
+  await page.locator('#daily-start').click();
+  await expect(page.locator('.daily-briefing')).toContainText(code);
+  await page.locator('#begin-operation').click();
+  const map = await page.locator('#map').inputValue();
+  await page.locator('#save').click();
+  await page.clock.setFixedTime(new Date('2026-12-01T00:00:00Z'));
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await expect(page.locator('#map')).toHaveValue(map);
+  await expect(page.locator('.board')).toBeVisible();
+  expect(map).toContain('D20261130');
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.locator('#save').click();
+  expect(await page.evaluate(() => localStorage.getItem('ministr.save.manual'))).toContain(map);
+});

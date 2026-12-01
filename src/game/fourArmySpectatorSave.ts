@@ -203,6 +203,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               save.cpuVersion === 'four-army-cpu-v8' ||
               save.cpuVersion === 'four-army-cpu-v9' ||
               save.cpuVersion === 'four-army-cpu-v10' ||
+              save.cpuVersion === 'four-army-cpu-v11' ||
               (save.archive.schemaVersion !== 2 && !((save.schemaVersion === 3 || save.schemaVersion === 4) && save.archive.schemaVersion === 3))) ||
     (canonical(map) !== canonical(expected.value) && !dailyMultiOrigin(map))
   )

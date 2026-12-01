@@ -7,6 +7,8 @@ import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetti
 import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './ui/battleSceneSettings';
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
 import { updateScreen } from './ui/screenView';
+import { FourArmyPreferences } from './ui/fourArmyPreferences';
+import { editFourArmyMusic } from './ui/fourArmyMusic';
 import type { FourArmyScreen } from './ui/fourArmyScreen';
 // Keep the base multiplayer styles ahead of the shared HUD overrides.
 import './ui/fourArmyScreen.css';
@@ -47,7 +49,7 @@ import { remainingRecon } from './game/recon';
 import { renderControlObjective, renderOperationChallenges, renderReconControl } from './ui/operationsExpansion';
 import { deleteOperationRecord, loadOperationRecords, operationIds, operationVictory, resetOperationRecords, saveOperationVictory, type OperationRecord } from './game/operationRecords';
 import { applyDeploymentPreset, deleteDeploymentPreset, loadDeploymentPresets, resetDeploymentPresets, saveDeploymentPreset } from './game/deploymentPresets';
-import { dailyMultiConditions, dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
+import { scheduledDaily, dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
 import { renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
@@ -329,6 +331,7 @@ let pendingMultiplayerRecord: FourArmyFileResult | undefined;
 const exportDiagnostics = () => downloadJson('ministr-diagnostics.json', diagnosticReport({ persistent: localStorage.persistent, bytes: getStorageUsage(localStorage).bytes, locale: document.documentElement.lang, viewport: { width: window.innerWidth, height: window.innerHeight } }));
 let fourArmyScreen: FourArmyScreen | undefined;
 let loadingMultiplayer: Promise<FourArmyScreen> | undefined;
+const multiplayerPreferences = new FourArmyPreferences(localStorage);
 const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] = {
   exportDiagnostics,
   onDailyVictory: record => {
@@ -343,6 +346,7 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
   conflicted: () => localStorage.conflicted,
   writerState: () => storageWriter.state,
   retrySaving: () => storageWriter.acquire(storageWriterChanged),
+  preferences: multiplayerPreferences,
   titlePresentation: () => ({ speed: cpuSpeed, zoomIndex: boardZoomIndex, automatic: boardZoomAuto }),
   onMusic: settings => musicPlayer.setSettings(settings),
   onOpen: () => {
@@ -1280,18 +1284,30 @@ function dailyBriefingConditions() {
   if (!conditions.ok) throw Error(conditions.error);
   return conditions.value;
 }
-function startDaily(): void {
-  if (!screens.titleOpen || !confirmReplaceMatch()) return;
-  // The date is fixed here, at the moment of starting, and carried by the scenario id from then on.
-  const date = dailyDateKey(dailyClock());
-  const multi = dailyMultiConditions(date);
-  if (multi) {
-    void showMultiplayer(screen => screen.openDaily(multi), '#daily-start');
+function startDaily(displayedCode?: string): void {
+  if (!screens.titleOpen) return;
+  const today = scheduledDaily(dailyDateKey(dailyClock()));
+  if (!today.ok) { dailyNotice = today.error; render(); return; }
+  const day = today.value;
+  const selectedCode = displayedCode ?? day.code;
+  const stillCurrent = () => {
+    if (day.code === selectedCode && day.date === dailyDateKey(dailyClock())) return true;
+    titleState.panel = 'records';
+    dailyNotice = getLocale() === 'en'
+      ? "Today's battlefield has changed. Check the new conditions and start again."
+      : '日替わり戦域が切り替わりました。新しい条件を確認して、もう一度開始してください。';
+    focusSelector = '#daily-start';
+    render();
+    return false;
+  };
+  if (!stillCurrent() || !confirmReplaceMatch() || !stillCurrent()) return;
+  dailyNotice = '';
+  if (day.generation === 'd3') {
+    void showMultiplayer(screen => { if (stillCurrent()) screen.openDaily(day, stillCurrent); }, '#daily-start');
     return;
   }
-  const scenario = dailyScenario(date);
+  const scenario = dailyScenario(day.date);
   if (!scenario.ok) { dailyNotice = scenario.error; render(); return; }
-  dailyNotice = '';
   titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined;
   resetGame(scenario.value.id, scenario.value);
   message = '作戦ブリーフィングを確認してください。';
@@ -1367,7 +1383,7 @@ const titleEventDeps: TitleEventDeps = {
     resetGame(mapId);
     message = '作戦ブリーフィングを確認してください。';
   },
-  startDaily: () => startDaily(),
+  startDaily,
   continueSave: () => continueSavedGame(),
   continueOtherSave: () => continueLatestOtherSave(),
   openMultiplayerMap: (id, count) => {
@@ -1758,7 +1774,7 @@ function render(): void {
     savePicker: () => `<section aria-labelledby="title-saves-heading"><h2 id="title-saves-heading" tabindex="-1">${getLocale() === 'en' ? 'Saved matches' : '保存した対局'}</h2>` + renderPendingRecord() + (localStorage.conflicted ? `<p role="alert">${getLocale() === 'en' ? 'Another tab changed the data. Export your match before reloading.' : '別タブで変更されました。現在の対局を書き出してから再読み込みしてください。'}<button id="storage-session-export">${getLocale() === 'en' ? 'Export current match' : '現在の対局を書き出す'}</button><button id="storage-reload">${getLocale() === 'en' ? 'Reload' : '再読み込み'}</button></p>` : '') + renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), false, matchMode === 'spectate') + renderMultiplayerSaves() + renderResearchSaves(localStorage) + '</section>',
     cpuSpeed,
     boardZoom: { index: boardZoomIndex, automatic: boardZoomAuto },
-    musicSettings, battleScenesEnabled: battleSceneSettings.twoArmy, actionScenesEnabled: actionSceneSettings.twoArmy,
+    musicSettings, multiplayerPreferences, battleScenesEnabled: battleSceneSettings.twoArmy, actionScenesEnabled: actionSceneSettings.twoArmy,
     canContinue: hasSave() || screens.titleOpen && hasOtherMatchSaves(),
     storagePersistent: localStorage.persistent,
     hasStoredSave,
@@ -1910,7 +1926,7 @@ function render(): void {
     // On the title, a redraw keeps focus on the control in use (a failed load's
     // notice is announced by its status role).
     const titleFocus = titleOverlay && !gameOverOverlay && !editorOverlay && !campaignOverlay
-      && (focusSelector?.startsWith('#title-') || focusSelector?.startsWith('.title-map-card') || focusSelector === '.title-menu [data-locale]') && focusSelector && app.querySelector('.title-screen')?.querySelector(focusSelector) ? focusSelector : undefined;
+      && (focusSelector?.startsWith('#title-') || focusSelector?.startsWith('.title-map-card') || focusSelector === '#daily-start' || focusSelector === '.title-menu [data-locale]') && focusSelector && app.querySelector('.title-screen')?.querySelector(focusSelector) ? focusSelector : undefined;
     // Overlays place focus themselves, so the remembered control is always used
     // up here. A stale one (say, the title card just chosen) would otherwise stop
     // the next redraw from remembering the control actually in use.
@@ -2142,7 +2158,7 @@ function render(): void {
       battleSceneSettings = loadBattleSceneSettings(localStorage);
       actionSceneSettings = loadActionSceneSettings(localStorage);
       soundSettings = loadSoundSettings(localStorage); soundPlayer.setSettings(soundSettings); musicSettings = loadMusicSettings(localStorage); musicPlayer.setSettings(musicSettings);
-      fourArmyScreen?.restoreMusicSettings();
+      multiplayerPreferences.refresh(true);
       confirmEndTurnWithUnacted = localStorage.getItem(END_TURN_CONFIRM_KEY) !== 'false';
       localeLoaded = await changeLocale(localStorage.getItem('ministr.locale'), isCurrent).catch(() => false);
       if (!isCurrent()) return;
@@ -2234,6 +2250,22 @@ function render(): void {
     selectedFacility = { ...facility.position };
     focusSelector = '#production-facility';
     render();
+  });
+  const multiSettings = app.querySelector('#title-settings');
+  const tabOnly = getLocale() === 'en' ? 'Changes apply to this tab only.' : '設定はこのタブだけに適用します。';
+  multiSettings?.querySelectorAll<HTMLInputElement>('[data-battle-scenes="multiArmy"], [data-action-scenes="multiArmy"]').forEach(input => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.battleScenes ? 'battleScenes' : 'actionScenes';
+      multiSettings.querySelector('#title-multi-scene-status')!.textContent = multiplayerPreferences.setScene(key, input.checked) ? '' : tabOnly;
+    });
+  });
+  multiSettings?.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-four-music]').forEach(input => {
+    input.addEventListener(input.dataset.fourMusic === 'volume' ? 'input' : 'change', () => {
+      const next = editFourArmyMusic(multiplayerPreferences.music, input);
+      if (!next) return;
+      multiSettings.querySelector('#title-four-music-status')!.textContent = multiplayerPreferences.setMusic(next) ? '' : tabOnly;
+      multiSettings.querySelectorAll<HTMLSelectElement>('[data-four-music-army]').forEach(select => { select.disabled = !next.armyTracks; });
+    });
   });
   app.querySelectorAll<HTMLInputElement>('[data-action-scenes="twoArmy"]').forEach(input => input.addEventListener('change', () => {
     actionSceneSettings = { ...actionSceneSettings, twoArmy: input.checked };

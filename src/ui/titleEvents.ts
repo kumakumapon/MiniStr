@@ -29,7 +29,7 @@ export interface TitleEventDeps {
   startGeneratedMap: (saved: ScenarioDefinition) => void;
   /** Starts a listed map's briefing; the caller redraws. */
   startMap: (mapId: string) => void;
-  startDaily: () => void;
+  startDaily: (displayedCode?: string) => void;
   continueSave: () => boolean;
   continueOtherSave?: () => boolean;
   openMultiplayerMap?: (id: string, count?: ArmyCount) => boolean;
@@ -126,7 +126,8 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
   app
     .querySelectorAll<HTMLButtonElement>('[data-record-delete]')
     .forEach((button) => button.addEventListener('click', () => deps.operationRecords.delete(Number(button.dataset.recordDelete))));
-  app.querySelector<HTMLButtonElement>('#daily-start')?.addEventListener('click', deps.startDaily);
+  const dailyStart = app.querySelector<HTMLButtonElement>('#daily-start');
+  dailyStart?.addEventListener('click', () => deps.startDaily(dailyStart.dataset.dailyCode));
   app.querySelector<HTMLDetailsElement>('#daily-records')?.addEventListener('toggle', (event) => {
     state.dailyRecordsOpen = (event.currentTarget as HTMLDetailsElement).open;
   });
@@ -248,6 +249,9 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
       state.musicPreviewArmy = army;
       deps.previewMusic(army);
     });
+  app.querySelector<HTMLDetailsElement>('#title-four-music-settings')?.addEventListener('toggle', (event) => {
+    state.multiMusicOpen = (event.currentTarget as HTMLDetailsElement).open;
+  });
   app.querySelector<HTMLDetailsElement>('#title-music-settings')?.addEventListener('toggle', (event) => {
     state.musicOpen = (event.currentTarget as HTMLDetailsElement).open;
   });

@@ -9,6 +9,7 @@ import { scheduledDaily, dailyDateKey } from '../game/dailyChallenge';
 import type { CommandSpeed } from './commandScheduler';
 import { renderDailyCard } from './dailyChallenge';
 import { getLocale, localized } from './locale';
+import type { FourArmyPreferences } from './fourArmyPreferences';
 import type { MusicSettings } from './music';
 import { renderOperationRecords } from './operationsExpansion';
 import { renderTitleOverlay } from './overlays';
@@ -105,6 +106,7 @@ export class TitleState {
   /** Why an opened link was refused; shown on the title like any other title notice. */
   shareNotice = '';
   musicOpen = false;
+  multiMusicOpen = false;
   musicPreviewArmy: PlayerId = 'red';
   dailyRecordsOpen = false;
   operationRecordsOpen = false;
@@ -190,6 +192,7 @@ export interface TitleOverlayContext {
   cpuSpeed: CommandSpeed;
   boardZoom: { index: number; automatic: boolean };
   musicSettings: MusicSettings;
+  multiplayerPreferences?: FourArmyPreferences;
   battleScenesEnabled?: boolean;
   actionScenesEnabled?: boolean;
   canContinue: boolean;
@@ -251,6 +254,8 @@ export function buildTitleOverlay(context: TitleOverlayContext): string {
     cpuSpeed: context.cpuSpeed,
     boardZoom: context.boardZoom,
     musicSettings: context.musicSettings,
+    multiplayerPreferences: context.multiplayerPreferences,
+    multiMusicOpen: state.multiMusicOpen,
     battleScenesEnabled: context.battleScenesEnabled,
     actionScenesEnabled: context.actionScenesEnabled,
     musicOpen: state.musicOpen,

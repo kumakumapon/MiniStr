@@ -333,3 +333,36 @@ test('starts the wide homelands with the southern desert on the board', async ({
   await expect(page.locator('#four-army-info')).toContainText('8/24');
   await expect(page.locator('#four-board > [data-x="18"][data-y="26"] .terrain-art')).toHaveAttribute('style', /sepia/);
 });
+
+for (const [width, locale] of [
+  [390, 'ja'],
+  [1280, 'en'],
+] as const) {
+  test(`edits multiplayer music and scenes independently from the title at ${width}/${locale}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript((lang) => localStorage.setItem('ministr.locale', lang), locale);
+    await page.goto('/');
+    await openTitlePanel(page, 'settings');
+    const multi = page.locator('fieldset').filter({ has: page.locator('#title-four-music-settings') });
+    await expect(multi.locator('legend')).toHaveText(locale === 'ja' ? '複数軍' : 'Multiplayer match');
+    await page.locator('#battle-scenes-multiArmy-title').uncheck();
+    await page.locator('#action-scenes-multiArmy-title').uncheck();
+    await expect(page.locator('#battle-scenes-twoArmy-title')).toBeChecked();
+    await expect(page.locator('#action-scenes-twoArmy-title')).toBeChecked();
+    await multi.locator('summary').click();
+    await page.locator('#title-four-music-by-army').check();
+    await page.locator('#title-four-music-army4').selectOption('mist');
+    await page.locator('#title-four-music-shared').selectOption('drive');
+    await multi.screenshot({ path: info.outputPath(`systems-title-multiplayer-${width}.png`) });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+    await page.reload();
+    await page.locator('[data-map-id="skirmish"]').click();
+    await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+    await disclosures(page, '#four-music-settings');
+    await expect(page.locator('#four-music-army4')).toHaveValue('mist');
+    await expect(page.locator('#four-music-shared')).toHaveValue('drive');
+    await expect(page.locator('#battle-scenes-multiArmy')).not.toBeChecked();
+    await expect(page.locator('#action-scenes-multiArmy')).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem('ministr.music.settings'))).toBeNull();
+  });
+}

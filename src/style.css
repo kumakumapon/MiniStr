@@ -1399,3 +1399,8 @@ body.production-menu-open { overflow: hidden; }
   .title-home-header { gap: 6px; }
   .title-home-header button { padding: 6px 8px; }
 }
+
+.title-mode-settings { min-width: 0; margin: 12px 0; padding: 8px 12px; border: 1px solid #506b60; border-radius: 5px; }
+.title-mode-settings legend { font-weight: bold; padding-inline: 6px; }
+.title-mode-settings .battle-scene-setting { display: flex; min-height: 44px; align-items: center; gap: 8px; }
+.title-mode-settings [role="status"]:empty { margin: 0; }
