@@ -83,11 +83,28 @@ const revisedCells = wideFrontTerrain().flatMap((row, y) =>
   }),
 );
 
+/** First asymmetric board; older saves without snapshots may still refer to it. */
+export const firstAsymmetricWideFrontData: ScenarioData = {
+  ...legacyWideFrontData,
+  briefing:
+    '北西に尾根、北東に林地、南西に湿地が広がる32×32の広域戦線。街道と迂回路で中央の補給所2か所を争い、所有1か所につき各ラウンド1点、20点で勝利。敵司令部の占領または全滅でも決着する。後攻補償+2000G。',
+  board: { ...legacyWideFrontData.board, cells: revisedCells },
+};
+
+// Two short belts of cover flank the approach to the existing northwestern depot.
+const cover = [
+  [11, 14],
+  [12, 14],
+  [13, 14],
+  [15, 16],
+  [15, 17],
+] as const;
 export const wideOperationData: readonly ScenarioData[] = [
   {
-    ...legacyWideFrontData,
-    briefing:
-      '北西に尾根、北東に林地、南西に湿地が広がる32×32の広域戦線。街道と迂回路で中央の補給所2か所を争い、所有1か所につき各ラウンド1点、20点で勝利。敵司令部の占領または全滅でも決着する。後攻補償+2000G。',
-    board: { ...legacyWideFrontData.board, cells: revisedCells },
+    ...firstAsymmetricWideFrontData,
+    board: {
+      ...firstAsymmetricWideFrontData.board,
+      cells: [...revisedCells.filter(([x, y]) => !cover.some(([cx, cy]) => cx === x && cy === y)), ...cover.map(([x, y]): [number, number, TerrainKind] => [x, y, 'forest'])],
+    },
   },
 ];

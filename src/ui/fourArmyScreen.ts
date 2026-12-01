@@ -63,7 +63,7 @@ import { renderUnitBrief } from './unitBrief';
 import { renderProductionCard, renderUnitActionCluster } from './overlays';
 import { fourArmyHumanChoices, type FourArmyHumanChoice, type FourArmyHumanAction } from './fourArmyHuman';
 import { unitStats } from '../game/units';
-import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
+import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuCompatible, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
 import type { FourArmyCheckpoint } from '../game/fourArmyArchive';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
 import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
@@ -931,10 +931,7 @@ export class FourArmyScreen {
   private snapshot(): FourArmySpectatorSave {
     if (!this.session || !this.map) throw Error('No four-army match');
     const engine = this.session.state.engineVersion;
-    const recordsControlHistory =
-      engine >= 6 ||
-      ['four-army-cpu-v6', 'four-army-cpu-v7', 'four-army-cpu-v8', 'four-army-cpu-v9', 'four-army-cpu-v10', FOUR_ARMY_LATEST_CPU_VERSION].includes(this.cpuVersion) ||
-      this.controlHistory.events.length > 0;
+    const recordsControlHistory = engine >= 6 || isFourArmyCpuCompatible(this.cpuVersion, 2) || this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
       controllers: structuredClone(this.controllers),

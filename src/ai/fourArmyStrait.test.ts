@@ -39,7 +39,54 @@ describe('Cross Strait naval campaign', () => {
     expect(current.at(-1)?.type).toBe('endTurn');
     expect(opening(21, 'four-army-cpu-v10')[0]).toMatchObject({ type: 'disembark', destination: { x: 7, y: 4 } });
   });
+  it('secures and resupplies at the southeastern island city with a visible enemy nearby', () => {
+    const map = value(
+      createExpandedBattleMap({
+        sourceMapId: 'strait-revised',
+        layoutVersion: 19,
+        participants: ['army1', 'army2', 'army3', 'army4'],
+        order: ['army2', 'army3', 'army4', 'army1'],
+        seed: 341617,
+        rules: { version: 1, tactics: true },
+        setupVersion: 2,
+        ending: 'short',
+      }),
+    );
+    let state = value(createFourArmyState(map));
+    for (const u of state.units)
+      if (u.owner === 'army2') {
+        u.hasActed = true;
+        u.hasMoved = true;
+      }
+    state.players.army2.gold = 0;
+    Object.assign(
+      state.units.find((u) => u.id === 'u8')!,
+      { position: { x: 15, y: 10 }, hasActed: false, fuel: 49 },
+    );
+    state.units.find((u) => u.id === 'u18')!.position = { x: 14, y: 10 };
+    const choose = (version: FourArmyCpuVersion) => chooseFourArmyCpuCommand(value(observeFourArmy(state, 'army2')), { difficulty: 'normal', policy: 'balanced' }, version);
+    const round = () => {
+      do {
+        const actor = state.round.order[state.round.index]!;
+        state = value(applyFourArmyCommand(state, { actor, type: 'endTurn' }));
+      } while (state.round.order[state.round.index] !== 'army2');
+    };
+    expect(choose('four-army-cpu-v11')).toMatchObject({ type: 'attack', unitId: 'u8' });
+    for (let turn = 0; turn < 2; turn++) {
+      let command = choose('four-army-cpu-v12')!;
+      while (command.type !== 'endTurn' && !('unitId' in command && command.unitId === 'u8')) {
+        state = value(applyFourArmyCommand(state, command));
+        command = choose('four-army-cpu-v12')!;
+      }
+      expect(command).toEqual({ actor: 'army2', type: 'capture', unitId: 'u8' });
+      state = value(applyFourArmyCommand(state, command));
+      round();
+    }
+    expect(state.board.terrain[10]![15]!.owner).toBe('army2');
+    expect(state.units.find((u) => u.id === 'u8')!.fuel).toBeGreaterThan(49);
+  });
   it('preserves the opening on the historical crossing under both CPU versions', () => {
     expect(opening(2, 'four-army-cpu-v11')).toEqual(opening(2, 'four-army-cpu-v10'));
+    expect(opening(2, 'four-army-cpu-v12')).toEqual(opening(2, 'four-army-cpu-v11'));
   });
 });

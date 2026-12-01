@@ -118,6 +118,24 @@ describe('four-army command engine', () => {
     expect(isFourArmyCommand({ actor: 'army1', type: 'resume', extra: true })).toBe(false);
     expect(s).toEqual(before);
   });
+  it('verifies each archived wait against the live roster even when the next round resets the flags', () => {
+    const map = fixture();
+    const cargo = unit('cargo', 'army1', { x: 2, y: 1 });
+    delete cargo.position;
+    cargo.embarkedIn = 'carrier';
+    map.units.push(unit('carrier', 'army1', { x: 2, y: 1 }, 'apc'), cargo);
+    const start = value(createFourArmyState(map));
+    const wait = { actor: 'army1', type: 'wait', unitId: 'a0' } as const;
+    const turns = FOUR_ARMY_IDS.map((actor) => ({ actor, type: 'endTurn' as const }));
+    const commands = [wait, ...turns];
+    const state = commands.reduce((before, c) => value(applyFourArmyCommand(before, c)), start);
+    const archive = (history: FourArmyCommand[]) =>
+      JSON.stringify({ format: 'ministr-four-army-save', schemaVersion: 1, ruleset: 'four-army-v1', payload: { map, commands: history, state } });
+    expect(value(parseFourArmyArchive(archive(commands))).payload.state).toEqual(state);
+    for (const invalid of [wait, { ...wait, actor: 'army2' as const }, { ...wait, unitId: 'a1' }, { ...wait, unitId: 'cargo' }, { ...wait, unitId: 'missing' }]) {
+      expect(parseFourArmyArchive(archive([wait, invalid, ...turns])).ok).toBe(false);
+    }
+  });
   it('keeps enemy visibility, cargo, logistics, RNG and funds out of an army observation', () => {
     const map = fixture();
     map.units.push(unit('hidden', 'army2', { x: 5, y: 3 }), unit('contact', 'army3', { x: 2, y: 1 }));
