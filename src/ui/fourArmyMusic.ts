@@ -12,34 +12,35 @@ export function fourArmyMusicPlayback(settings: FourArmyMusicSettings, actor?: F
 }
 
 export function editFourArmyMusic(settings: FourArmyMusicSettings, input: HTMLInputElement | HTMLSelectElement): FourArmyMusicSettings | undefined {
+  const control = input.dataset.fourMusic;
   if (input instanceof HTMLInputElement) {
-    if (input.id === 'four-music-on') return { ...settings, muted: !input.checked };
-    if (input.id === 'four-music-by-army') return { ...settings, armyTracks: input.checked };
-    if (input.id === 'four-music-volume') {
+    if (control === 'on') return { ...settings, muted: !input.checked };
+    if (control === 'by-army') return { ...settings, armyTracks: input.checked };
+    if (control === 'volume') {
       const volume = input.valueAsNumber / 100;
       if (Number.isFinite(volume) && volume >= 0 && volume <= 1) return { ...settings, volume };
     }
   }
   const track = trackFor(input.value);
   if (!track) return;
-  if (input.id === 'four-music-shared') return { ...settings, fieldTrack: track };
-  const army = FOUR_ARMY_IDS.find((id) => input.id === `four-music-${id}`);
+  if (control === 'shared') return { ...settings, fieldTrack: track };
+  const army = FOUR_ARMY_IDS.find((id) => control === id);
   if (army) return { ...settings, tracks: { ...settings.tracks, [army]: track } };
 }
 
-export function renderFourArmyMusic(settings: FourArmyMusicSettings, open: boolean): string {
+export function renderFourArmyMusic(settings: FourArmyMusicSettings, open: boolean, prefix = 'four-music'): string {
   const en = getLocale() === 'en';
   const trackOptions = (track: FieldTrack) =>
     FIELD_TRACKS.map((id) => `<option value="${id}" ${track === id ? 'selected' : ''}>${escapeHtml(translateText(FIELD_TRACK_LABELS[id]))}</option>`).join('');
-  return `<details id="four-music-settings" class="four-music-settings" ${open ? 'open' : ''}>
+  return `<details id="${prefix}-settings" class="four-music-settings" ${open ? 'open' : ''}>
     <summary>${en ? 'BGM settings' : 'BGM設定'}</summary>
     <div class="four-music-controls">
-      <label><input id="four-music-on" type="checkbox" data-four-music ${settings.muted ? '' : 'checked'}> BGM</label>
-      <label>${en ? 'BGM volume' : 'BGM音量'} <input id="four-music-volume" type="range" min="0" max="100" data-four-music value="${Math.round(settings.volume * 100)}"></label>
-      <label><input id="four-music-by-army" type="checkbox" data-four-music ${settings.armyTracks ? 'checked' : ''}> ${en ? 'Switch by army turn' : '手番で曲を切り替える'}</label>
-      <label>${en ? 'Shared track' : '共通曲'} <select id="four-music-shared" data-four-music>${trackOptions(settings.fieldTrack)}</select></label>
-      ${FOUR_ARMY_IDS.map((army, i) => `<label>${en ? `Army ${i + 1} track` : `第${i + 1}軍の曲`} <select id="four-music-${army}" data-four-music data-four-music-army ${settings.armyTracks ? '' : 'disabled'}>${trackOptions(settings.tracks[army])}</select></label>`).join('')}
-      <p id="four-music-status" role="status"></p>
+      <label><input id="${prefix}-on" type="checkbox" data-four-music="on" ${settings.muted ? '' : 'checked'}> BGM</label>
+      <label>${en ? 'BGM volume' : 'BGM音量'} <input id="${prefix}-volume" type="range" min="0" max="100" data-four-music="volume" value="${Math.round(settings.volume * 100)}"></label>
+      <label><input id="${prefix}-by-army" type="checkbox" data-four-music="by-army" ${settings.armyTracks ? 'checked' : ''}> ${en ? 'Switch by army turn' : '手番で曲を切り替える'}</label>
+      <label>${en ? 'Shared track' : '共通曲'} <select id="${prefix}-shared" data-four-music="shared">${trackOptions(settings.fieldTrack)}</select></label>
+      ${FOUR_ARMY_IDS.map((army, i) => `<label>${en ? `Army ${i + 1} track` : `第${i + 1}軍の曲`} <select id="${prefix}-${army}" data-four-music="${army}" data-four-music-army ${settings.armyTracks ? '' : 'disabled'}>${trackOptions(settings.tracks[army])}</select></label>`).join('')}
+      <p id="${prefix}-status" role="status"></p>
     </div>
   </details>`;
 }

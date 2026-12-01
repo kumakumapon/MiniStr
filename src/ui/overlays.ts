@@ -4,6 +4,8 @@ import { renderActionSceneSetting } from './actionSceneSettings';
 import { renderBattleSceneSetting } from './battleSceneSettings';
 import { renderTitleCatalog, type CatalogFilters, type CatalogCategory, type CatalogFormat } from './titleCatalog';
 import { timingSummary } from './turnTiming';
+import { renderFourArmyMusic } from './fourArmyMusic';
+import type { FourArmyPreferences } from './fourArmyPreferences';
 import { renderMusicControls } from './musicControls';
 import type { MusicSettings } from './music';
 import { SUPPLY_CAPACITY } from '../game/supplyStock';
@@ -205,6 +207,8 @@ export function renderTitleOverlay(options: {
   battleScenesEnabled?: boolean;
   actionScenesEnabled?: boolean;
   musicOpen?: boolean;
+  multiplayerPreferences?: Pick<FourArmyPreferences, 'music' | 'actionScenes' | 'battleScenes'>;
+  multiMusicOpen?: boolean;
 }): string {
   if (!options.visible) return '';
   const automatic = options.boardZoom?.automatic ?? true;
@@ -229,8 +233,14 @@ export function renderTitleOverlay(options: {
     <button id="daily-start" class="save-action">${labels.daily}</button><button id="title-campaign" class="save-action">${uiText.titleCampaign}</button>
     <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button></nav>
     ${renderTitleCatalog(options.maps, options.catalogFilters)}`;
-  const settings = `<div class="title-menu title-settings-controls">${renderLocalePicker()}${renderCpuSpeedControl(options.cpuSpeed ?? 1, 'title-cpu-speed')}${zoomControl}${renderBattleSceneSetting('twoArmy', options.battleScenesEnabled ?? true, 'title')}${renderActionSceneSetting('twoArmy', options.actionScenesEnabled ?? true, 'title')}</div>
-    <details id="title-music-settings" class="title-music-settings" ${options.musicOpen ? 'open' : ''}><summary>${en ? 'BGM settings' : 'BGM設定'}</summary>${renderMusicControls(options.musicSettings, 'title-music', true)}</details>${options.tactics ?? ''}`;
+  const multi = options.multiplayerPreferences;
+  const settings =
+    panel === 'settings'
+      ? `<div class="title-menu title-settings-controls">${renderLocalePicker()}${renderCpuSpeedControl(options.cpuSpeed ?? 1, 'title-cpu-speed')}${zoomControl}</div>
+    <fieldset class="title-mode-settings"><legend>${en ? 'Standard two-army match' : '通常2軍'}</legend>${renderBattleSceneSetting('twoArmy', options.battleScenesEnabled ?? true, 'title')}${renderActionSceneSetting('twoArmy', options.actionScenesEnabled ?? true, 'title')}
+    <details id="title-music-settings" class="title-music-settings" ${options.musicOpen ? 'open' : ''}><summary>${en ? 'BGM settings' : 'BGM設定'}</summary>${renderMusicControls(options.musicSettings, 'title-music', true)}</details></fieldset>
+    ${multi ? `<fieldset class="title-mode-settings"><legend>${en ? 'Multiplayer match' : '複数軍'}</legend>${renderBattleSceneSetting('multiArmy', multi.battleScenes, 'title')}${renderActionSceneSetting('multiArmy', multi.actionScenes, 'title')}${renderFourArmyMusic(multi.music, options.multiMusicOpen ?? false, 'title-four-music')}<p id="title-multi-scene-status" role="status"></p></fieldset>` : ''}${options.tactics ?? ''}`
+      : '';
   const records = `<div class="title-record-actions"><button id="title-import-replay" class="save-action">${en ? 'Open record' : '記録を開く'}</button><input id="title-replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="${en ? 'Select a replay or research JSON file' : 'リプレイ・研究JSONファイルを選択'}"><button id="title-editor" class="save-action">${uiText.titleEditor}</button></div>${options.savePicker ?? ''}${options.generator ?? ''}${options.operationRecords ?? ''}${options.daily ?? ''}`;
   const panelHeading = panel === 'home' ? 'title-heading' : 'title-panel-heading';
   const header =

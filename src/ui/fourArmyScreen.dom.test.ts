@@ -8,7 +8,7 @@ import { setLocale } from './locale';
 import * as locale from './locale';
 import { fourArmySpectatorFixture } from '../game/fourArmySpectator.fixture';
 import { handleFourArmyCpuRequest } from '../ai/fourArmyCpuProtocol';
-import { encodeFourArmySpectatorSave, FOUR_ARMY_SAVE_KEYS, FOUR_ARMY_AUTO_SAVE_KEY } from '../game/fourArmySpectatorSave';
+import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave, FOUR_ARMY_SAVE_KEYS, FOUR_ARMY_AUTO_SAVE_KEY } from '../game/fourArmySpectatorSave';
 import * as download from './download';
 import { fourArmyActionFixture } from '../../tests/e2e/helpers/fourArmyActionFixture';
 import { type MusicSettings } from './music';
@@ -733,6 +733,25 @@ describe('four-army spectator controller', () => {
     expect(query('#four-notice').textContent).not.toContain('Loaded');
   });
 
+  it('re-saves a verified import without replaying it and verifies again after the next command', async () => {
+    const fixture = fourArmyActionFixture('capture');
+    const run = vi.spyOn(codec, 'run');
+    values.set(FOUR_ARMY_SAVE_KEYS[0], fixture.text);
+    screen.open();
+    click('[data-load-slot="0"]');
+    await vi.waitFor(() => expect(query('#four-notice').textContent).toBe('Loaded and paused.'));
+    click('[data-save-slot="1"]');
+    await vi.waitFor(() => expect(values.has(FOUR_ARMY_SAVE_KEYS[1])).toBe(true));
+    expect(run).toHaveBeenCalledTimes(1);
+    const restored = parseFourArmySpectatorSave(values.get(FOUR_ARMY_SAVE_KEYS[1])!);
+    expect(restored.ok && restored.value.archive.payload.state).toEqual(fixture.before);
+    const unit = fixture.before.units.find((u) => fixture.command.type === 'capture' && u.id === fixture.command.unitId)!;
+    click(`#four-board > [data-x="${unit.position!.x}"][data-y="${unit.position!.y}"]`);
+    click('[data-human-action="wait"]');
+    click('#four-export');
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(download.downloadJson).toHaveBeenCalled());
+  });
   it('reuses unchanged verified output and invalidates it on match replacement or rename', async () => {
     start();
     const run = vi.spyOn(codec, 'run');
