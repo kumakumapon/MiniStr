@@ -1,3 +1,4 @@
+import { waitUnitInRoster } from './commands';
 import { isExpandedBattle } from './smallBattle';
 import { createAsymmetricLayout, isFixedFourArmySource } from './asymmetricBattlefield';
 import { FOUR_ARMY_ARCHIVES } from './fourArmyFoundation';
@@ -61,6 +62,14 @@ export interface FourArmyCheckpoint {
   position: number;
   state: FourArmyState;
 }
+/** The map and the preceding transitions established this state. A wait cannot affect the board, fog, economy or outcome. */
+function replayCommand(state: FourArmyState, command: FourArmyCommand): GameResult<FourArmyState> {
+  if (command.type !== 'wait') return applyFourArmyCommand(state, command);
+  if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('待機できる手番ではありません。');
+  const units = waitUnitInRoster(state.units, command.unitId, command.actor);
+  return units.ok ? { ok: true, value: { ...state, units: units.value } } : units;
+}
+
 /** Checkpoints are derived from legal commands, never accepted as authority from a file. */
 export function* verifyFourArmyArchive(
   v: unknown,
@@ -100,8 +109,8 @@ export function* verifyFourArmyArchive(
   visit?.(replayed.value, 0);
   yield { position: 0, state: replayed.value };
   for (let i = 0; i < p.commands.length; i++) {
-    const command = p.commands[i];
-    replayed = applyFourArmyCommand(replayed.value, command);
+    const command = p.commands[i]!;
+    replayed = replayCommand(replayed.value, command);
     if (!replayed.ok) return fail('4軍保存の命令履歴を再現できません。');
     visit?.(replayed.value, i + 1);
     if ((i + 1) % 32 === 0) yield { position: i + 1, state: replayed.value };

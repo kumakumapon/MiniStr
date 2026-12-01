@@ -197,13 +197,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
           : save.schemaVersion === 5
             ? save.archive.schemaVersion !== 4 || !map.match || save.cpuVersion !== 'four-army-cpu-v5'
             : !!map.match ||
-              save.cpuVersion === 'four-army-cpu-v5' ||
-              save.cpuVersion === 'four-army-cpu-v6' ||
-              save.cpuVersion === 'four-army-cpu-v7' ||
-              save.cpuVersion === 'four-army-cpu-v8' ||
-              save.cpuVersion === 'four-army-cpu-v9' ||
-              save.cpuVersion === 'four-army-cpu-v10' ||
-              save.cpuVersion === 'four-army-cpu-v11' ||
+              isFourArmyCpuCompatible(save.cpuVersion, 1) ||
               (save.archive.schemaVersion !== 2 && !((save.schemaVersion === 3 || save.schemaVersion === 4) && save.archive.schemaVersion === 3))) ||
     (canonical(map) !== canonical(expected.value) && !dailyMultiOrigin(map))
   )
@@ -247,7 +241,7 @@ export function parseFourArmySpectatorSave(text: string): GameResult<FourArmySpe
   while (!next.done) next = verifier.next();
   return next.value.ok ? { ok: true, value: next.value.value.save } : next.value;
 }
-/** Used by the file Worker and cancellable fallback; 32 commands per cooperative slice. */
+/** Check cancellation every 32 commands and give the file Worker or UI fallback time to handle pending events. */
 export async function verifyFourArmySpectatorSaveAsync(
   text: string,
   current: () => boolean = () => true,
@@ -255,11 +249,15 @@ export async function verifyFourArmySpectatorSaveAsync(
 ): Promise<GameResult<VerifiedFourArmySave> | undefined> {
   const verifier = verifyFourArmySpectatorSave(text);
   let next = verifier.next();
+  let sliceStart = performance.now();
   while (!next.done) {
     if (!current()) return;
     if (next.value.position % FOUR_ARMY_CHECKPOINT_INTERVAL === 0) progress?.(next.value.position, next.value.total);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    if (!current()) return;
+    if (next.value.position === 0 || performance.now() - sliceStart >= 8) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!current()) return;
+      sliceStart = performance.now();
+    }
     next = verifier.next();
   }
   return current() ? next.value : undefined;

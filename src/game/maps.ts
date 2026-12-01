@@ -1,5 +1,5 @@
 import { initialTactics, validTacticalOptions, type TacticalOptions } from './tactics';
-import { legacyWideFrontData, wideOperationData } from './wideOperations';
+import { firstAsymmetricWideFrontData, legacyWideFrontData, wideOperationData } from './wideOperations';
 import { validCallsign } from './veteranIdentity';
 import { defaultProductionRule, isPropertyTerrainKind, productionRuleSet, type ProductionRule } from './facilities';
 import { MAX_EXPERIENCE } from './experience';
@@ -360,7 +360,9 @@ const rawBuiltInScenarioData = [
 export const legacyBuiltInScenarioData = rawBuiltInScenarioData;
 export const builtInScenarioData = [...expandedScenarioData(rawBuiltInScenarioData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
 const legacyLoad = loadScenarioDefinitions([...legacyBuiltInScenarioData, legacyWideFrontData], { defaultProductionRule });
-const legacyBuiltInScenarios = legacyLoad.ok ? legacyLoad.value : [];
+const asymmetricWideLoad = loadScenarioDefinitions([firstAsymmetricWideFrontData], { defaultProductionRule });
+if (!asymmetricWideLoad.ok) throw new Error(asymmetricWideLoad.error);
+const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value];
 
 // A compact, independently valid fallback keeps the app playable even if a
 // future edit corrupts the larger built-in data set. Keep this separate from

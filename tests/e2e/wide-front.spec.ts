@@ -24,6 +24,8 @@ for (const width of [1280, 390])
         await expect(page.locator('.board .tile')).toHaveCount(1024);
         await expect(page.locator('.board .tile[data-x="3"][data-y="9"]')).toHaveAttribute('data-terrain', 'mountain');
         await expect(page.locator('.board .tile[data-x="28"][data-y="22"]')).toHaveAttribute('data-terrain', 'plain');
+        await expect(page.locator('.board .tile[data-x="12"][data-y="14"]')).toHaveAttribute('data-terrain', 'forest');
+        await expect(page.locator('.board .tile[data-x="14"][data-y="15"]')).toHaveAttribute('data-terrain', 'supplyDepot');
         await expect(page.locator('.tactics-status')).toBeVisible();
         // Worker completion is independent of Playwright's paused timer clock.
         // Isolate zoom identity from legitimate CPU state updates.

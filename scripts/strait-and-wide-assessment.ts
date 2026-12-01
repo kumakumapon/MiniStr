@@ -1,3 +1,5 @@
+import { crossingDistances } from '../src/ai/crossing';
+import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../src/ai/fourArmyCpu';
 import { isFourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
 import { chooseCpuAction } from '../src/ai/rules';
@@ -5,18 +7,19 @@ import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand } from '../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { createLatestFourArmyMap32 } from '../src/game/fourArmyMap32';
-import { isGroundUnit } from '../src/game/logistics';
-import { createScenarioInitialState, scenarioById } from '../src/game/maps';
+import { canServiceUnitAt, isGroundUnit } from '../src/game/logistics';
+import { createScenarioInitialState, scenarioById, scenarioHistory } from '../src/game/maps';
 import { applyGameCommand } from '../src/game/session';
 import { positionKey } from '../src/game/terrain';
 import type { GameResult, PlayerId, Position } from '../src/game/types';
 
-const [source, countText, seedText, rotationText, version = 'four-army-cpu-v10'] = process.argv.slice(2);
+const [source, countText, seedText, rotationText, version = 'four-army-cpu-v10', wideLayout = 'current'] = process.argv.slice(2);
 const count = Number(countText),
   seed = Number(seedText),
   rotation = Number(rotationText);
 if (!Number.isInteger(seed) || !Number.isInteger(rotation) || rotation < 0 || rotation >= count || !isFourArmyCpuVersion(version))
   throw Error('Invalid seed, opening order or CPU version');
+if (wideLayout !== 'current' && !(source === 'wide-front' && wideLayout === 'previous')) throw Error('Unknown Wide Front layout');
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
   return result.value;
@@ -24,7 +27,8 @@ const value = <T>(result: GameResult<T>) => {
 const condition = { source, count, seed, rotation, version };
 if (source === 'wide-front') {
   if (count !== 2) throw Error('Wide Front requires two armies');
-  const base = scenarioById(source)!;
+  // History contains the original symmetric operation followed by its first asymmetric revision.
+  const base = wideLayout === 'previous' ? scenarioHistory(source)[1]! : scenarioById(source)!;
   const swap = (side: PlayerId) => (side === 'red' ? ('blue' as const) : ('red' as const));
   // Swap site ownership before the normal initialization: opening income and second-player compensation follow turn order.
   const map = rotation
@@ -53,7 +57,16 @@ if (source === 'wide-front') {
     state = after;
   }
   console.log(
-    JSON.stringify({ ...condition, winner: state.winner ?? (state.draw ? 'draw' : 'horizon'), scores: state.controlScores, firstArrival, firstDepot, round: state.turn, commands }),
+    JSON.stringify({
+      ...condition,
+      wideLayout,
+      winner: state.winner ?? (state.draw ? 'draw' : 'horizon'),
+      scores: state.controlScores,
+      firstArrival,
+      firstDepot,
+      round: state.turn,
+      commands,
+    }),
   );
 } else {
   if ((source !== 'strait' && source !== 'strait-revised' && source !== 'frontier' && source !== 'four-fronts') || (count !== 3 && count !== 4)) throw Error('Unknown battlefield');
@@ -84,13 +97,41 @@ if (source === 'wide-front') {
     hqs: Record<string, number> = {},
     crossings: Record<string, number> = {};
   const firstFacility: Record<string, { army: string; round: number }> = {};
-  const crossingRows = [8, 16, 24];
+  interface Landing {
+    army: string;
+    unitId: string;
+    kind: string;
+    round: number;
+    shore: Position;
+    service?: { round: number; position: Position; terrain: string };
+    capture?: number;
+    recovered?: number;
+    end?: { round: number; reason: 'lost' | 'embarked' };
+  }
+  const landingHistory: Landing[] = [];
+  const onShore = new Map<string, Landing>();
+  const firstCrossing: Record<string, { round: number; army: string }> = {};
+  const gates = [
+    { x: 20, y: 8 },
+    { x: 19, y: 16 },
+    { x: 16, y: 24 },
+  ];
+  const crossingRows = gates.map((g) => g.y);
+  const openingView = source === 'frontier' ? fourArmyPlanningView(value(observeFourArmy(state, order[0]!))) : undefined;
+  const crossingApproach = openingView
+    ? Object.fromEntries(
+        gates.map((gate) => {
+          const distances = crossingDistances(openingView, 'infantry', [gate]);
+          return [gate.y, Object.fromEntries(participants.map((army) => [army, distances.get(positionKey(map.capitals[army]))]))];
+        }),
+      )
+    : undefined;
   const lastBank = new Map<string, number>();
   const channel = map.board.terrain.map((row, y) => {
     if (source !== 'frontier') return 0;
     const water = row.flatMap((tile, x) => (tile.kind === 'sea' ? [x] : []));
     if (water.length) return water.reduce((a, b) => a + b, 0) / water.length;
-    return y === 8 ? 20 : y === 16 ? 19 : 16;
+    return gates.find((gate) => gate.y === y)!.x;
   });
   const bank = (p: Position) => Math.sign(p.x - channel[p.y]!);
   const increment = (counts: Record<string, number>, key: string) => {
@@ -111,6 +152,9 @@ if (source === 'wide-front') {
       const transport = action.transportId;
       const cargo = state.units.find((u) => u.embarkedIn === transport);
       if (cargo && state.units.find((u) => u.id === transport)?.kind === 'landingShip') {
+        const landing = { army: actor, unitId: cargo.id, kind: cargo.kind, round: state.round.round, shore: action.destination };
+        landingHistory.push(landing);
+        onShore.set(cargo.id, landing);
         delivered.add(cargo.id);
         increment(landings, actor);
       }
@@ -125,6 +169,8 @@ if (source === 'wide-front') {
         if (tile.owner === actor && old.owner !== actor) {
           firstFacility[positionKey(p)] ??= { army: actor, round: state.round.round };
           if (delivered.has(id)) increment(captures, actor);
+          const landing = onShore.get(id);
+          if (landing) landing.capture ??= state.round.round;
           if (tile.kind === 'capital') increment(hqs, actor);
         }
       }
@@ -134,16 +180,32 @@ if (source === 'wide-front') {
         const afterBank = bank(p);
         if (beforeBank && afterBank && beforeBank !== afterBank) {
           const y = (p.y + from.y) / 2;
-          increment(crossings, crossingRows.reduce((a, b) => (Math.abs(a - y) < Math.abs(b - y) ? a : b)).toString());
+          const row = crossingRows.reduce((a, b) => (Math.abs(a - y) < Math.abs(b - y) ? a : b)).toString();
+          increment(crossings, row);
+          firstCrossing[row] ??= { round: state.round.round, army: actor };
         }
         if (afterBank || beforeBank) lastBank.set(id, afterBank || beforeBank!);
+      }
+    }
+    for (const [id, landing] of onShore) {
+      const unit = after.units.find((u) => u.id === id);
+      if (!unit?.position) {
+        landing.end = { round: state.round.round, reason: unit ? 'embarked' : 'lost' };
+        onShore.delete(id);
+      } else if (!landing.service) {
+        const tile = after.board.terrain[unit.position.y]![unit.position.x]!;
+        if (canServiceUnitAt(tile.kind, unit.kind)) landing.service = { round: state.round.round, position: unit.position, terrain: tile.kind };
       }
     }
     if (action.type === 'endTurn' && delivered.size)
       for (const u of after.units) {
         if (!delivered.has(u.id) || u.embarkedIn) continue;
         const old = state.units.find((before) => before.id === u.id);
-        if (old && (u.hp > old.hp || (u.ammo ?? 0) > (old.ammo ?? 0) || (u.fuel ?? 0) > (old.fuel ?? 0))) supplied.add(u.id);
+        if (old && (u.hp > old.hp || (u.ammo ?? 0) > (old.ammo ?? 0) || (u.fuel ?? 0) > (old.fuel ?? 0))) {
+          supplied.add(u.id);
+          const landing = onShore.get(u.id);
+          if (landing) landing.recovered ??= after.round.round;
+        }
       }
     commands++;
     state = after;
@@ -164,7 +226,10 @@ if (source === 'wide-front') {
       captures,
       hqs,
       firstFacility,
+      landingHistory,
       crossings,
+      firstCrossing,
+      crossingApproach,
     }),
   );
 }

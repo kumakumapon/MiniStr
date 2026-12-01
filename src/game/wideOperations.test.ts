@@ -11,7 +11,10 @@ import type { GameCommand } from './session';
 
 it('provides an asymmetric 32×32 operation with independent approaches and the existing objectives', () => {
   const map = operationScenarios.find((map) => map.id === 'wide-front')!;
-  const old = scenarioHistory(map.id)[0]!;
+  const history = scenarioHistory(map.id);
+  const old = history[0]!;
+  expect(history[1]!.board.terrain[14]![12]!.kind).toBe('plain');
+  expect(map.board.terrain[14]![12]!.kind).toBe('forest');
   expect(map.board).toMatchObject({ width: 32, height: 32 });
   expect(inspectGeneratedMap(old)).toEqual([]);
   expect(inspectAsymmetricMap(map, { attacker: 'red', minimumForceRatio: 1, maximumForceRatio: 1, minimumApproaches: 2 })).toEqual([]);
@@ -33,9 +36,9 @@ it('provides an asymmetric 32×32 operation with independent approaches and the 
   });
 });
 
-it('restores the archived Wide Front board from a save or replay without a snapshot', () => {
+it.each([0, 1])('restores Wide Front revision %i from a save or replay without a snapshot', (revision) => {
   const mapId = 'wide-front';
-  const archived = scenarioHistory(mapId)[0]!;
+  const archived = scenarioHistory(mapId)[revision]!;
   const initialState = createScenarioInitialState(archived);
   const commands: GameCommand[] = [{ type: 'endTurn' }, { type: 'endTurn' }];
   const archivedStart = { ...initialState, scenarioSnapshot: undefined };
