@@ -1,7 +1,8 @@
 import { destroyBridgeError } from '../game/bridges';
-import { BRIDGE_COST, MAX_BRIDGES, bridgeBanks, bridgeDestinations, bridgeError, hasBridge, usesBridgeRules, type GameState, type PlayerId, type Position } from '../game/classic';
+import { BRIDGE_COST, MAX_BRIDGES, bridgeDestinations, bridgeError, hasBridge, usesBridgeRules, type GameState, type PlayerId, type Position } from '../game/classic';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
+import { bridgeAxes } from './roadAppearance';
 
 export interface BridgePending {
   unitId: string;
@@ -35,6 +36,6 @@ export function renderBridgeControls(state: GameState, viewer: PlayerId, selecte
 /** Completed crossings are public even under fog; this marker carries no unit information. */
 export function bridgeMarker(state: GameState, position: Position): string {
   if (!hasBridge(state, position)) return '';
-  const horizontal = bridgeBanks(state.board, position).some((bank) => bank.x !== position.x);
+  const horizontal = bridgeAxes(state.board, [{ position }]).get(`${position.x},${position.y}`) === 'horizontal';
   return `<span class="bridge-marker ${horizontal ? 'horizontal' : 'vertical'}" aria-hidden="true"><b>${getLocale() === 'en' ? 'B' : '橋'}</b></span>`;
 }

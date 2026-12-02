@@ -117,8 +117,8 @@ for (const { width, locale } of [
     await expect(page.locator('#four-music-on')).not.toBeChecked();
     await expect(page.locator('#four-music-army4')).toBeDisabled();
     await page.locator('#four-music-by-army').check();
-    await page.locator('#four-music-army4').selectOption('mist');
-    await page.locator('#four-music-shared').selectOption('drive');
+    await page.locator('#four-music-army4').selectOption('wave-signal');
+    await page.locator('#four-music-shared').selectOption('night-patrol');
     await page.locator('#four-music-volume').evaluate((e) => {
       (e as HTMLInputElement).value = '30';
       e.dispatchEvent(new Event('input', { bubbles: true }));
@@ -140,7 +140,7 @@ for (const { width, locale } of [
     if (width === 390) await page.locator('#four-command-panel [data-hud-close]').click();
     await page.locator('[aria-controls="four-hud-menu"][data-hud-menu]').click();
     await disclosures(page, '#four-music-settings');
-    await expect(page.locator('#four-music-army4')).toHaveValue('mist');
+    await expect(page.locator('#four-music-army4')).toHaveValue('wave-signal');
     await expect(page.locator('#four-music-volume')).toHaveValue('30');
     await page.locator('#four-music-settings').screenshot({ path: info.outputPath(`systems-v161-music-${width}.png`), animations: 'disabled' });
     if (width === 390) await page.locator('#four-command-panel [data-hud-close]').click();
@@ -161,8 +161,8 @@ for (const { width, locale } of [
     await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
     await disclosures(page, '#four-music-settings');
     await expect(page.locator('#four-music-by-army')).toBeChecked();
-    await expect(page.locator('#four-music-army4')).toHaveValue('mist');
-    await expect(page.locator('#four-music-shared')).toHaveValue('drive');
+    await expect(page.locator('#four-music-army4')).toHaveValue('wave-signal');
+    await expect(page.locator('#four-music-shared')).toHaveValue('night-patrol');
     await expect(page.locator('#four-music-volume')).toHaveValue('30');
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.music.settings')!))).toEqual(original);
   });
@@ -351,16 +351,16 @@ for (const [width, locale] of [
     await expect(page.locator('#action-scenes-twoArmy-title')).toBeChecked();
     await multi.locator('summary').click();
     await page.locator('#title-four-music-by-army').check();
-    await page.locator('#title-four-music-army4').selectOption('mist');
-    await page.locator('#title-four-music-shared').selectOption('drive');
+    await page.locator('#title-four-music-army4').selectOption('wave-signal');
+    await page.locator('#title-four-music-shared').selectOption('night-patrol');
     await multi.screenshot({ path: info.outputPath(`systems-title-multiplayer-${width}.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
     await page.reload();
     await page.locator('[data-map-id="skirmish"]').click();
     await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
     await disclosures(page, '#four-music-settings');
-    await expect(page.locator('#four-music-army4')).toHaveValue('mist');
-    await expect(page.locator('#four-music-shared')).toHaveValue('drive');
+    await expect(page.locator('#four-music-army4')).toHaveValue('wave-signal');
+    await expect(page.locator('#four-music-shared')).toHaveValue('night-patrol');
     await expect(page.locator('#battle-scenes-multiArmy')).not.toBeChecked();
     await expect(page.locator('#action-scenes-multiArmy')).not.toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem('ministr.music.settings'))).toBeNull();

@@ -2,7 +2,7 @@ import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import type { StorageLike } from './session';
 import { parseBoundedJson } from './jsonBoundary';
 
-export const FIELD_TRACKS = ['march', 'dawn', 'drive', 'wasteland', 'mist', 'rock-red', 'rock-blue'] as const;
+export const FIELD_TRACKS = ['march', 'dawn', 'drive', 'wasteland', 'mist', 'rock-red', 'rock-blue', 'night-patrol', 'wave-signal'] as const;
 export type FieldTrack = (typeof FIELD_TRACKS)[number];
 
 export interface MusicSettings {

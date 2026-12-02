@@ -39,10 +39,11 @@ it('uses safe fixed fallbacks for invalid kinds and themes', () => {
   expect(terrainFilter('plain', 'snow')).not.toBe(terrainFilter('plain', 'temperate'));
 });
 
-it('uses the forest, mountain and road cells actually present in the atlas', () => {
+it('uses the forest and mountain cells in the atlas and draws roads over grass', () => {
   expect(renderTerrainPattern('forest', 'forest-key')).toContain('viewBox="1 0 1 1"');
   expect(renderTerrainPattern('mountain', 'mountain-key')).toContain('viewBox="2 0 1 1"');
-  expect(renderTerrainPattern('road', 'road-key')).toContain('viewBox="3 0 1 1"');
+  expect(renderTerrainPattern('road', 'road-key')).toContain('viewBox="0 0 64 64"');
+  expect(renderTerrainArt('road', 'temperate')).toContain('data-road-mask="10"');
   expect(renderTerrainArt('forest', 'temperate')).toContain('background-position:33.333333333333336% 0%');
 });
 

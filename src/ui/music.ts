@@ -13,6 +13,8 @@ export const FIELD_TRACK_FILES: Record<FieldTrack, string> = {
   drive: 'drive-theme',
   wasteland: 'wasteland-theme',
   mist: 'mist-theme',
+  'night-patrol': 'night-patrol-theme',
+  'wave-signal': 'wave-signal-theme',
 };
 export const FIELD_TRACK_LABELS: Record<FieldTrack, string> = {
   'rock-red': '烈火（ロック・160 BPM）',
@@ -22,6 +24,8 @@ export const FIELD_TRACK_LABELS: Record<FieldTrack, string> = {
   drive: '疾走（突撃・156 BPM）',
   wasteland: '荒野（進軍・144 BPM）',
   mist: '霧（決意・132 BPM）',
+  'night-patrol': '夜間偵察（木管・84 BPM）',
+  'wave-signal': '波間の通信（木琴・6/8拍子・付点四分音符＝108 BPM）',
 };
 
 export interface LoopingAudio {

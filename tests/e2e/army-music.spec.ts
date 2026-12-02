@@ -128,7 +128,7 @@ type Probe = {
   contexts: Set<AudioContext>;
   effects: number;
   started: string[];
-  active: Map<unknown, string>;
+  active: Map<AudioBufferSourceNode, string>;
   peak: number;
   loops: boolean[];
   elements: HTMLAudioElement[];
@@ -158,6 +158,33 @@ async function expectSingleAudio(page: Page) {
   expect(await elementCount(page)).toBe(1);
   await expect.poll(() => playing(page).then((tracks) => tracks.split(',').filter(Boolean).length)).toBe(1);
 }
+
+test('previews the quieter themes and restores the selected field music after battle', async ({ page }) => {
+  await prepareMusic(page, 1280);
+  await openTitlePanel(page, 'settings');
+  await page.locator('#title-music-settings > summary').click();
+  await page.locator('#title-music-track').selectOption('night-patrol');
+  await page.locator('#title-music-blue-track').selectOption('wave-signal');
+  await page.locator('#title-music-preview-blue').click();
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg');
+  await page.locator('#title-music-preview-red').click();
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg');
+  await startHotseat(page);
+  await page.locator('.tile[data-x="1"][data-y="1"]').click();
+  await page.locator('.tile[data-x="2"][data-y="1"]').click();
+  await expect.poll(() => playing(page)).toContain('battle-theme.ogg');
+  await page.locator('#battle-scene-skip').press('Enter');
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg');
+  await page.locator('#end').click();
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg');
+  expect(
+    await page.evaluate(() => {
+      const { active, elements } = (window as unknown as { musicProbe: Probe }).musicProbe;
+      return [...active.keys()].some((source) => source.loop) || elements.some((element) => !element.paused && element.loop);
+    }),
+  ).toBe(true);
+  await expectSingleAudio(page);
+});
 
 for (const width of [1280, 390]) {
   test(`configures, previews and persists title music at ${width}`, async ({ page }, testInfo) => {

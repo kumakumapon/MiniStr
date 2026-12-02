@@ -1,5 +1,6 @@
 import atlasUrl from '../assets/terrain-atlas.webp';
 import type { ScenarioTheme, TerrainKind } from '../game';
+import { roadSurface, STRAIGHT_ROAD } from './roadAppearance';
 
 /** One atlas layout for the board, title miniature and terrain key. */
 const cells: Record<TerrainKind, readonly [number, number]> = {
@@ -40,18 +41,23 @@ export function terrainFilter(kind: TerrainKind, theme: ScenarioTheme): string {
 /** A fixed, ID-free pattern works in every miniature and avoids SVG ID clashes. */
 const depotPattern = '<rect width="16" height="16" fill="#646b3f"/><path d="M-8 0H0L16 16H8ZM8 0H16L32 16H24Z" fill="#8e8d54"/>';
 
-export function renderTerrainArt(kind: TerrainKind, theme: ScenarioTheme): string {
+export function renderTerrainArt(kind: TerrainKind, theme: ScenarioTheme, mask = STRAIGHT_ROAD): string {
   kind = safeKind(kind);
-  const [x, y] = cells[kind];
+  const [x, y] = cells[kind === 'road' ? 'plain' : kind];
   const filter = terrainFilter(kind, theme);
   if (kind === 'supplyDepot')
     return `<span class="terrain-art" data-terrain-art="${kind}" style="filter:${filter}" aria-hidden="true"><svg viewBox="0 0 16 16">${depotPattern}</svg></span>`;
-  return `<span class="terrain-art" data-terrain-art="${kind}" style="background-image:url('${atlasUrl}');background-size:400% 400%;background-position:${(x * 100) / 3}% ${(y * 100) / 3}%;filter:${filter}" aria-hidden="true"></span>`;
+  const road = kind === 'road' ? `<svg viewBox="0 0 64 64" preserveAspectRatio="none">${roadSurface(mask)}</svg>` : '';
+  return `<span class="terrain-art" data-terrain-art="${kind}"${road ? ` data-road-mask="${mask}"` : ''} style="background-image:url('${atlasUrl}');background-size:400% 400%;background-position:${(x * 100) / 3}% ${(y * 100) / 3}%;filter:${filter}" aria-hidden="true">${road}</span>`;
 }
 
 /** One small pattern per used terrain, then cheap row runs in the miniature. */
-export function renderTerrainPattern(kind: TerrainKind, id: string): string {
+export function renderTerrainPattern(kind: TerrainKind, id: string, mask = STRAIGHT_ROAD): string {
   kind = safeKind(kind);
+  if (kind === 'road') {
+    const [column, row] = cells.plain;
+    return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1" height="1" viewBox="0 0 64 64" overflow="hidden"><image href="${atlasUrl}" x="${-64 * column}" y="${-64 * row}" width="256" height="256"/>${roadSurface(mask)}</pattern>`;
+  }
   const [column, row] = cells[kind];
   const viewBox = kind === 'supplyDepot' ? '0 0 16 16' : `${column} ${row} 1 1`;
   const image = kind === 'supplyDepot' ? depotPattern : `<image href="${atlasUrl}" width="4" height="4"/>`;

@@ -1,6 +1,8 @@
 import { renderTerrainPattern, renderTerrainFilter, terrainFilter } from './terrainAppearance';
 import type { Board, PlayerId, ScenarioTheme, TerrainKind } from '../game';
 import type { FourArmyId } from '../game/fourArmyFoundation';
+import { bridgeAxes, roadMask, roadSurface } from './roadAppearance';
+import type { Position } from '../game';
 
 /** Close to the board's own tile colours, flattened for a few pixels per tile. */
 const terrainColors: Record<TerrainKind, string> = {
@@ -74,7 +76,7 @@ export interface PreviewUnit {
  */
 let previewSerial = 0;
 
-export function renderMapPreview(board: PreviewBoard, units: readonly PreviewUnit[], theme: ScenarioTheme, catalog = false): string {
+export function renderMapPreview(board: PreviewBoard, units: readonly PreviewUnit[], theme: ScenarioTheme, catalog = false, bridges?: readonly { position: Position }[]): string {
   const { width, height } = board;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width > 256 || height > 256) return '';
   const simple = catalog && Math.max(width, height) >= 32;
@@ -82,32 +84,45 @@ export function renderMapPreview(board: PreviewBoard, units: readonly PreviewUni
   const tiles: string[] = [];
   const properties: string[] = [];
   const artwork: string[] = [];
-  const patternKinds = new Set<TerrainKind>();
+  const crossings = bridgeAxes(board, bridges);
+  const patternKinds = new Map<string, { kind: TerrainKind; mask?: number }>();
+  const overviewRoads = new Set<number>();
   const prefix = `terrain-preview-${++previewSerial}`;
-  const patternId = (kind: TerrainKind) => `${prefix}-${kind}`;
+  const patternId = (kind: TerrainKind, mask?: number) => `${prefix}-${kind}${mask === undefined ? '' : `-${mask}`}`;
   for (let y = 0; y < height; y += 1) {
     // Runs of one colour along a row share a rect, so a large custom map stays light.
     let runStart = 0;
     let runColor = '';
     let textureStart = 0;
     let textureKind: TerrainKind | undefined;
+    let textureMask: number | undefined;
     for (let x = 0; x <= width; x += 1) {
       const tile = x < width ? board.terrain[y]?.[x] : undefined;
       const kind = previewTerrainKinds.find((known) => known === tile?.kind) ?? 'plain';
-      const color = x < width ? colors[kind] : '';
+      const color = x < width ? colors[simple && kind === 'road' ? 'plain' : kind] : '';
       if (color !== runColor) {
         if (runColor) tiles.push(`<rect x="${runStart}" y="${y}" width="${x - runStart}" height="1" fill="${runColor}"/>`);
         runStart = x;
         runColor = color;
       }
-      if (!simple && x < width) patternKinds.add(kind);
-      if (!simple && (x === width || kind !== textureKind)) {
-        if (textureKind && x > textureStart)
+      const mask = kind === 'road' ? roadMask(board, x, y, crossings) : undefined;
+      if (simple && mask !== undefined) {
+        overviewRoads.add(mask);
+        artwork.push(`<use href="#${patternId('road', mask)}" data-road-mask="${mask}" transform="translate(${x} ${y}) scale(0.015625)"/>`);
+      }
+      const nextKind = x < width && !simple ? kind : undefined;
+      const nextMask = nextKind === 'road' ? mask : undefined;
+      if (nextKind) patternKinds.set(patternId(nextKind, nextMask), { kind: nextKind, mask: nextMask });
+      if (nextKind !== textureKind || nextMask !== textureMask) {
+        if (textureKind && x > textureStart) {
+          const id = patternId(textureKind, textureMask);
           artwork.push(
-            `<rect class="map-preview-terrain" data-terrain-art="${textureKind}" x="${textureStart}" y="${y}" width="${x - textureStart}" height="1" fill="url(#${patternId(textureKind)})" filter="${terrainFilter(textureKind, theme) === 'none' ? 'none' : `url(#${patternId(textureKind)}-color)`}"/>`,
+            `<rect class="map-preview-terrain" data-terrain-art="${textureKind}"${textureMask === undefined ? '' : ` data-road-mask="${textureMask}"`} x="${textureStart}" y="${y}" width="${x - textureStart}" height="1" fill="url(#${id})" filter="${terrainFilter(textureKind, theme) === 'none' ? 'none' : `url(#${id}-color)`}"/>`,
           );
+        }
         textureStart = x;
-        textureKind = kind;
+        textureKind = nextKind;
+        textureMask = nextMask;
       }
       if (x === width || !tile || !propertyKinds.has(kind)) continue;
       const fill = ownerColors[tile.owner && Object.hasOwn(ownerColors, tile.owner) ? tile.owner : 'neutral'];
@@ -115,11 +130,18 @@ export function renderMapPreview(board: PreviewBoard, units: readonly PreviewUni
       properties.push(`<rect class="map-preview-property" x="${x + inset}" y="${y + inset}" width="${1 - inset * 2}" height="${1 - inset * 2}" fill="${fill}"/>`);
     }
   }
+  for (const [point, axis] of crossings) {
+    const [x, y] = point.split(',').map(Number) as [number, number];
+    const vertical = axis === 'vertical';
+    artwork.push(`<rect x="${x + (vertical ? 0.25 : 0)}" y="${y + (vertical ? 0 : 0.25)}" width="${vertical ? 0.5 : 1}" height="${vertical ? 1 : 0.5}" fill="#a39575"/>`);
+  }
   const dots = (simple ? [] : units)
     .filter((unit) => Number.isInteger(unit.x) && Number.isInteger(unit.y) && unit.x >= 0 && unit.y >= 0 && unit.x < width && unit.y < height)
     .map(
       (unit) =>
         `<circle class="map-preview-unit" cx="${Number(unit.x + 0.5)}" cy="${Number(unit.y + 0.5)}" r="0.26" fill="${ownerColors[Object.hasOwn(ownerColors, unit.owner) ? unit.owner : 'red']}" stroke="#0d1714" stroke-width="0.1"/>`,
     );
-  return `<svg class="map-preview" viewBox="0 0 ${Number(width)} ${Number(height)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><defs>${[...patternKinds].map((kind) => renderTerrainPattern(kind, patternId(kind)) + renderTerrainFilter(kind, theme, `${patternId(kind)}-color`)).join('')}</defs>${tiles.join('')}${artwork.join('')}${properties.join('')}<g shape-rendering="geometricPrecision">${dots.join('')}</g></svg>`;
+  const patterns = [...patternKinds].map(([id, { kind, mask }]) => renderTerrainPattern(kind, id, mask) + renderTerrainFilter(kind, theme, `${id}-color`));
+  const flatRoads = [...overviewRoads].map((mask) => `<g id="${patternId('road', mask)}">${roadSurface(mask)}</g>`);
+  return `<svg class="map-preview" viewBox="0 0 ${Number(width)} ${Number(height)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><defs>${patterns.join('')}${flatRoads.join('')}</defs>${tiles.join('')}${artwork.join('')}${properties.join('')}<g shape-rendering="geometricPrecision">${dots.join('')}</g></svg>`;
 }

@@ -17,12 +17,13 @@ export function multiplayerPreview(map: MultiplayerMap, count: 2 | 3 | 4): strin
       ? createLatestFourArmyMap32()
       : createExpandedBattleMap({ sourceMapId: source, participants: FOUR_ARMY_IDS.slice(0, count), layoutVersion: latestExpandedBattleLayout(source, count) });
   if (!made.ok) return '';
-  const { board, units } = made.value;
+  const { board, units, bridges } = made.value;
   const preview = renderMapPreview(
     board,
     isFixedFourArmySource(map) ? [] : units.flatMap((unit) => (unit.position ? [{ ...unit.position, owner: unit.owner }] : [])),
     battlefieldTheme(map),
     true,
+    bridges,
   );
   multiplayerPreviews.set(key, preview);
   return preview;

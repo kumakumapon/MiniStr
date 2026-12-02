@@ -28,7 +28,7 @@ test('lets the player choose a field track and keeps it after reload', async ({ 
   await page.getByRole('button', { name: '作戦開始', exact: true }).click();
   const track = page.locator('#music-track');
   await expect(track).toHaveValue('march');
-  await expect(track.locator('option')).toHaveCount(7);
+  await expect(track.locator('option')).toHaveCount(9);
 
   await track.selectOption('mist');
   const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.music.settings') ?? 'null'));

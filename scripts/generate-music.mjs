@@ -1,5 +1,5 @@
 // Run in an output directory: node /path/to/scripts/generate-music.mjs [battle frontier ...].
-// With no arguments all eight WAV themes are written. Battle is a 3.5-second
+// With no arguments all ten WAV themes are written. Battle is a 3.5-second
 // one-shot cue; the field themes loop. Encode battle at -5 dB and frontier
 // at -5 dB with ffmpeg libvorbis -q:a 3. See public/assets/*-theme.md.
 // Campaign quartet: render dawn drive wasteland mist together; encode each at -5 dB, libvorbis quality 3.
@@ -1401,17 +1401,149 @@ function rock(blue = false) {
     if (b % 4 === 3) for (let n = 0; n < 4; n++) snare(song, time + (3 + n / 4) * beat, 0.08 + n * 0.025);
   }
   reverb(song, 0.12, 0.55);
-  // Four milliseconds at each edge remove a sample step without an audible
-  // gap; the opening kick retains its full body after the short attack.
+  fadeLoopEdge(song);
+  finish(song, blue ? 'rock-blue.wav' : 'rock-red.wav', 1.45);
+}
+
+// Four milliseconds at each edge remove an abrupt sample step.
+function fadeLoopEdge(song) {
   for (let i = 0; i < song.N; i++) {
     const gain = Math.sin((Math.PI / 2) * Math.min(1, i / (SR * 0.004), (song.N - 1 - i) / (SR * 0.004)));
     song.L[i] *= gain;
     song.R[i] *= gain;
   }
-  finish(song, blue ? 'rock-blue.wav' : 'rock-red.wav', 1.45);
 }
 
-const renderers = { battle, frontier, dawn, drive, wasteland, mist, 'rock-red': () => rock(false), 'rock-blue': () => rock(true) };
+// Night Patrol: sparse 4/4, low woodwind phrases and pizzicato bass.
+function nightPatrol() {
+  seed = 37184;
+  const beat = 60 / 84;
+  const phrases = [
+    [
+      [0.5, 50, 0.65],
+      [2, 53, 0.8],
+    ],
+    [
+      [1, 48, 1],
+      [3, 45, 0.45],
+    ],
+    [
+      [0, 46, 0.55],
+      [2.5, 50, 0.8],
+    ],
+    [[0.5, 49, 1.15]],
+    [
+      [0.5, 50, 0.65],
+      [2, 57, 0.8],
+    ],
+    [
+      [1, 55, 0.95],
+      [3, 52, 0.45],
+    ],
+    [
+      [0, 53, 0.55],
+      [2.5, 46, 0.8],
+    ],
+    [
+      [0.5, 45, 1.15],
+      [2.5, 49, 0.5],
+    ],
+  ];
+  const roots = [38, 36, 34, 33, 38, 36, 34, 33];
+  const song = new Song(phrases.length * 4 * beat);
+  for (const [bar, phrase] of phrases.entries()) {
+    const time = bar * 4 * beat;
+    for (const [step, note, duration] of phrase) {
+      tone(song, {
+        t: time + step * beat,
+        dur: duration * beat,
+        freq: mtof(note),
+        wave: 'tri',
+        voices: 1,
+        vol: 0.17,
+        pan: -0.18,
+        attack: 0.09,
+        release: 0.28,
+        cutoff: 900,
+        vib: 0.006,
+      });
+    }
+    for (const [step, interval] of [
+      [0, 0],
+      [bar % 2 === 0 ? 2.75 : 2, 7],
+    ]) {
+      tone(song, {
+        t: time + step * beat,
+        dur: 0.075,
+        freq: mtof(roots[bar] + interval),
+        wave: 'tri',
+        voices: 1,
+        vol: 0.16,
+        pan: 0.28,
+        attack: 0.006,
+        release: 0.16,
+        cutoff: 485,
+        peak: 950,
+      });
+    }
+  }
+  reverb(song, 0.14, 0.65);
+  fadeLoopEdge(song);
+  finish(song, 'night-patrol.wav', 1.15);
+}
+
+// Wave Signal: 6/8, with a low response on the second dotted quarter.
+function waveSignal() {
+  seed = 371108;
+  const eighth = 60 / 108 / 3;
+  const phrases = [
+    [67, 71, 74],
+    [69, 71],
+    [67, 64, 67],
+    [66, 62],
+    [67, 71, 76],
+    [74, 71],
+    [72, 69, 67],
+    [66, 69],
+    [71, 74, 79],
+    [76, 74],
+    [71, 67, 69],
+    [66, 62],
+    [67, 71, 74],
+    [76, 74],
+    [72, 69, 67],
+    [66, 62],
+  ];
+  const roots = [43, 47, 48, 38, 43, 52, 48, 38];
+  const song = new Song(phrases.length * 6 * eighth);
+  const mallet = (time, midi, vol, pan) => {
+    const freq = mtof(midi);
+    tone(song, { t: time, dur: 0.025, freq, wave: 'sine', voices: 1, vol, pan, attack: 0.004, release: 0.25, cutoff: 1400 });
+    tone(song, { t: time, dur: 0.012, freq: freq * 4, wave: 'sine', voices: 1, vol: vol * 0.32, pan, attack: 0.003, release: 0.045, cutoff: 3800 });
+  };
+  for (const [bar, phrase] of phrases.entries()) {
+    const time = bar * 6 * eighth;
+    phrase.forEach((note, step) => mallet(time + step * eighth, note, step === 0 ? 0.24 : 0.17, -0.26));
+    mallet(time + 3 * eighth, roots[bar % roots.length], 0.2, 0.24);
+    if (bar % 2 === 0) mallet(time + 5 * eighth, phrase[1] - 24, 0.09, 0.36);
+  }
+  reverb(song, 0.17, 0.55);
+  fadeLoopEdge(song);
+  finish(song, 'wave-signal.wav', 1.12);
+}
+
+const renderers = {
+  battle,
+  frontier,
+  dawn,
+  drive,
+  wasteland,
+  mist,
+  'rock-red': () => rock(false),
+  'rock-blue': () => rock(true),
+  'night-patrol': nightPatrol,
+  'wave-signal': waveSignal,
+};
 const requested = new Set(process.argv.slice(2));
 for (const name of requested) if (!Object.hasOwn(renderers, name)) throw new Error(`Unknown theme: ${name}`);
 for (const [name, render] of Object.entries(renderers)) if (requested.size === 0 || requested.has(name)) render();
