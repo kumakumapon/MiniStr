@@ -37,6 +37,7 @@ import { northCorridorScenarioById } from './game/maps';
 import { defaultArmyPolicies, isArmyPolicy } from './game/armyPolicy';
 import { renderArmyPolicies, renderArmyPolicySummary } from './ui/armyPolicy';
 import { renderTerrainArt } from './ui/terrainAppearance';
+import { bridgeAxes, roadMask } from './ui/roadAppearance';
 import { renderTerrainLegend } from './ui/terrainLegend';
 import { renderMusicControls, syncMusicControls } from './ui/musicControls';
 import { BRIDGE_RULE_VERSION, CURRENT_RULE_VERSION } from './game/types';
@@ -1520,7 +1521,8 @@ function render(): void {
   const zones = selectedUnit?.owner === me ? renderMemo.get(renderedGame, `zoc:${me}:${selectedUnit.id}`, () => zocTiles(renderedGame, selectedUnit, detectedEnemies)) : new Set<string>();
   const unitsByPosition = new Map(renderedGame.units.filter(isDeployedUnit).filter(u => wholeBoardShown || u.owner === me || detectedIds.has(u.id)).map(unit => [key(unit.position), unit]));
   const cargoByTransport = new Map(renderedGame.units.filter(unit => unit.embarkedIn !== undefined).map(unit => [unit.embarkedIn!, unit]));
-  const terrainArtwork = new Map<TerrainKind, string>();
+  const terrainArtwork = new Map<TerrainKind | number, string>();
+  const crossings = bridgeAxes(renderedGame.board, renderedGame.bridges);
   const terrainLabels = new Map<string, string>();
   const boardIdentity = `${getLocale()}:${renderedGame.board.width}:${renderedGame.board.height}:${replayMode}`;
   const tileIdentity = `${getLocale()}:${me}:${wholeBoardShown}:${matchMode}:${replayMode}:${canAct}:${showReconMarkers}:${historyIndex}:${renderedMap.id}:${renderedMap.theme}`;
@@ -1565,8 +1567,10 @@ function render(): void {
       const label = unit && !hidden
         ? `<span class="unit ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}" aria-hidden="true"><span class="unit-art"></span><small>${Number(unit.hp)}</small><em>${escapeHtml(unitNames[unit.kind])}${cargo ? `・${escapeHtml(unitNames[cargo.kind])}搭載` : ''}</em><i class="unit-owner-marker">${unit.owner === me ? '自' : '敵'}</i>${cargo ? '<i class="cargo-marker">積</i>' : ''}${rank ? `<i class="rank-marker">${rankStars(rank)}</i>` : ''}${fuelWarning ? `<i class="fuel-warning">燃${fuelTurns}</i>` : ''}${ammoEmpty ? `<i class="ammo-warning">${uiText.ammo}0</i>` : ''}</span>`
         : contact ? renderReconMarker(contact) : '';
-      if (!hidden && !terrainArtwork.has(terrain.kind)) terrainArtwork.set(terrain.kind, renderTerrainArt(terrain.kind, renderedMap.theme));
-      const terrainArt = hidden ? '' : terrainArtwork.get(terrain.kind)!;
+      const mask = !hidden && terrain.kind === 'road' ? roadMask(renderedGame.board, x, y, crossings) : undefined;
+      const artworkKey = mask ?? terrain.kind;
+      if (!hidden && !terrainArtwork.has(artworkKey)) terrainArtwork.set(artworkKey, renderTerrainArt(terrain.kind, renderedMap.theme, mask));
+      const terrainArt = hidden ? '' : terrainArtwork.get(artworkKey)!;
       const facility = isPropertyDisplayed(terrain, me, !hidden)
         ? `<span class="facility facility-${escapeHtml(terrain.kind)} ${escapeHtml(propertyOwner ?? 'neutral')}" aria-hidden="true"><b>${terrain.kind === 'supplyDepot' ? '補' : terrain.kind === 'city' ? '市' : terrain.kind === 'factory' ? '工' : terrain.kind === 'airport' ? '空' : terrain.kind === 'port' ? '港' : '司'}</b><small>${propertyOwner === me ? '自軍' : propertyOwner === foe ? '敵軍' : '中立'}${capturePoints !== undefined ? ` ${escapeHtml(capturePointsLabel(capturePoints))}` : ''}</small></span>`
         : '';

@@ -112,10 +112,6 @@ export function renderStartingSites(
   const layout = previewLayout(source, armies);
   if (!layout) return { diagram: '', roster: '' };
   const { board, homes, bridges } = layout;
-  for (const {
-    position: { x, y },
-  } of bridges)
-    board.terrain[y]![x] = { kind: 'road' };
   const en = getLocale() === 'en';
   const loc = en ? 1 : 0;
   const armyName = (army: FourArmyId) => (en ? `Army ${army.slice(-1)}` : `第${army.slice(-1)}軍`);
@@ -184,7 +180,7 @@ export function renderStartingSites(
         ? 'Select a headquarters to inspect its army.'
         : '地図上の司令部を押して、担当する軍を確認できます。';
   return {
-    diagram: `<div class="briefing-map-viewport"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, [], battlefieldTheme(source))}${markers}</div></div>`,
+    diagram: `<div class="briefing-map-viewport"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, [], battlefieldTheme(source), false, bridges)}${markers}</div></div>`,
     roster: `<fieldset class="four-start-sites"><legend>${en ? 'Starting headquarters' : '出発地点・司令部'}</legend><p class="four-hint">${hint}</p>${picker}<ul>${rows}</ul></fieldset>`,
   };
 }
