@@ -36,7 +36,10 @@ for (const width of [1280, 390])
         await expect(panel.locator('summary')).toBeFocused();
         await panel.locator('summary').press('Enter');
         await expect(panel.locator('.learning-progress')).toContainText('1/6');
-        await expect(panel.locator('.unit-reference tbody tr')).toHaveCount(18);
+        const unitRows = panel.locator('.unit-reference tbody tr');
+        await expect(unitRows).toHaveCount(20);
+        await expect(unitRows.filter({ hasText: locale === 'en' ? 'Aircraft carrier' : '空母' })).toHaveCount(1);
+        await expect(unitRows.filter({ hasText: locale === 'en' ? 'Long-range anti-air' : '長距離対空車両' })).toHaveCount(1);
         if (locale === 'en') {
           expect(await panel.innerText()).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/);
           if (id === 'tactics-supply')
