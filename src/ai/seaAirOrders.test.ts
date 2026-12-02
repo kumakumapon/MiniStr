@@ -3,6 +3,10 @@ import { createBoard, createGameState } from '../game/state';
 import { applyGameCommand } from '../game/session';
 import type { GameState, Unit } from '../game/types';
 import { carrierOrder, withCargoManifest } from './seaAirOrders';
+import { chooseCpuAction } from './rules';
+import { combinedTactics } from '../game/tactics';
+import { createScenarioInitialState, scenarioById } from '../game/maps';
+import { peninsulaNeckId } from '../game/peninsulaNeck';
 
 const placed = (id: string, kind: Unit['kind'], x: number, y: number, extra: Partial<Unit> = {}): Unit => ({
   id,
@@ -69,4 +73,68 @@ it('seeks an owned port when a loaded carrier cannot rearm and declines a new lo
   expect(carrierOrder({ ...board, ruleVersion: 16 }, ship, [])).toBeUndefined();
   const dry = { ...board, units: [ship, { ...fighter, embarkedIn: undefined, position: { x: 3, y: 4 } }] };
   expect(carrierOrder(dry, ship, [])).toBeUndefined();
+});
+
+it('launches blue aircraft to distinct original-board cells after planning on the rotated board', () => {
+  const board = state(
+    placed('carrier', 'carrier', 4, 4, { owner: 'blue' }),
+    placed('fighter', 'fighter', 3, 4, { embarkedIn: 'carrier', position: undefined, owner: 'blue' }),
+    placed('helicopter', 'transportHelicopter', 5, 4, { embarkedIn: 'carrier', position: undefined, owner: 'blue' }),
+    placed('target', 'infantry', 7, 7, { hasActed: true }),
+  );
+  board.activePlayer = 'blue';
+  board.board.terrain[4]![4] = { kind: 'sea' };
+  board.board.terrain[7]![7] = { kind: 'capital', owner: 'red' };
+  const order = chooseCpuAction(board);
+  expect(order).toMatchObject({ type: 'deployCargo', deployments: [{ unitId: 'fighter' }, { unitId: 'helicopter' }] });
+  expect(applyGameCommand(board, order).ok).toBe(true);
+});
+
+it.each([3999, 4000])('considers a transport helicopter for an isolated infantry army with %i gold', (gold) => {
+  const board = state(placed('infantry', 'infantry', 1, 1, { hasActed: true }), placed('target', 'infantry', 7, 7, { owner: 'blue' }));
+  board.board.terrain[3] = board.board.terrain[3]!.map(() => ({ kind: 'sea' }));
+  board.board.terrain[7]![7] = { kind: 'capital', owner: 'blue' };
+  board.board.terrain[1]![2] = { kind: 'airport', owner: 'red' };
+  board.players.red.gold = gold;
+  const order = chooseCpuAction(board);
+  if (gold === 4000) {
+    expect(order).toEqual({ type: 'produce', kind: 'transportHelicopter', factory: { x: 2, y: 1 } });
+    expect(applyGameCommand(board, order).ok).toBe(true);
+  } else expect(order).toEqual({ type: 'endTurn' });
+});
+
+it('chooses specialist production in response to visible planes, surface ships and its own aviation', () => {
+  const scout = placed('scout', 'recon', 3, 3, { hasActed: true });
+  const enemyPlane = placed('enemyPlane', 'fighter', 4, 3, { owner: 'blue' });
+  const enemyBomber = placed('enemyBomber', 'bomber', 3, 4, { owner: 'blue' });
+  const enemyShip = placed('enemyShip', 'destroyer', 5, 3, { owner: 'blue' });
+  const plane = placed('plane', 'fighter', 1, 2, { hasActed: true });
+  const helicopter = placed('helicopter', 'transportHelicopter', 2, 1, { hasActed: true });
+  const aa = state(scout, enemyPlane, enemyBomber);
+  aa.board.terrain[1]![1] = { kind: 'factory', owner: 'red' };
+  aa.players.red.gold = 12000;
+  expect(chooseCpuAction(aa)).toMatchObject({ type: 'produce', kind: 'longRangeAntiAir' });
+  const naval = state(scout, enemyShip);
+  naval.board.terrain[3]![5] = { kind: 'sea' };
+  naval.board.terrain[1]![1] = { kind: 'port', owner: 'red' };
+  naval.players.red.gold = 18000;
+  naval.tactics = { options: combinedTactics, weatherSeed: 373, revealed: { red: [], blue: [] } };
+  expect(chooseCpuAction(naval)).toMatchObject({ type: 'produce', kind: 'submarine' });
+  expect(chooseCpuAction({ ...naval, units: [scout, enemyPlane, plane, helicopter] })).toMatchObject({ type: 'produce', kind: 'carrier' });
+});
+
+it('fills the second slot before leaving the peninsula when one passenger is already aboard', () => {
+  const setup = createScenarioInitialState(scenarioById(peninsulaNeckId)!);
+  const ship = setup.units.find((unit) => unit.kind === 'landingShip')!;
+  const [first, second] = setup.units.filter((unit) => unit.owner === 'red' && unit.kind === 'infantry');
+  setup.ruleVersion = 15;
+  setup.units = setup.units.map((unit) => {
+    if (unit.id === first!.id) return { ...unit, position: undefined, embarkedIn: ship.id };
+    if (unit.id === second!.id) return { ...unit, position: { x: 4, y: 3 } };
+    return { ...unit, hasActed: unit.id !== ship.id };
+  });
+  const order = chooseCpuAction(setup);
+  expect(order).toEqual({ type: 'embarkCargo', transportId: ship.id, unitIds: [second!.id] });
+  expect(applyGameCommand(setup, order).ok).toBe(true);
+  expect(chooseCpuAction({ ...setup, ruleVersion: 14 })).toMatchObject({ type: 'move', unitId: ship.id });
 });

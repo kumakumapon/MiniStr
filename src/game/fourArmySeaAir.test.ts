@@ -140,5 +140,81 @@ it('uses an already loaded landing ship’s second slot for stranded infantry', 
   const observation = value(observeFourArmy(state, 'army1'));
   const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
   expect(order).toEqual({ type: 'embarkCargo', actor: 'army1', transportId: 'ship', unitIds: ['infantry'] });
+  expect(isObservedFourArmyCommand(observation, order)).toBe(true);
+  expect(isObservedFourArmyCommand(observation, { ...order, unitIds: ['army2'] })).toBe(false);
   expect(value(applyFourArmyCommand(state, order!)).units.filter((candidate) => candidate.embarkedIn === 'ship')).toHaveLength(2);
+});
+
+it('validates both carrier launch slots and rejects a passenger outside the viewer’s army', () => {
+  const state = flotilla(3);
+  const carrier: FourArmyUnit = { ...state.units[0]!, id: 'carrier', kind: 'carrier', position: { x: 9, y: 6 }, ammo: 6 };
+  const fighter: FourArmyUnit = { id: 'fighter', kind: 'fighter', owner: 'army1', hp: 100, hasMoved: false, hasActed: false, embarkedIn: 'carrier' };
+  const helicopter = { ...fighter, id: 'helicopter', kind: 'transportHelicopter' as const };
+  state.units = [carrier, fighter, helicopter, { ...state.units[1]!, position: { x: 4, y: 4 } }, { ...state.units[2]!, position: { x: 12, y: 6 } }];
+  state.extensions!.recon.army1.remaining = 0;
+  const observed = value(observeFourArmy(state, 'army1'));
+  const order = chooseFourArmyCpuCommand(observed, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toMatchObject({ type: 'deployCargo', transportId: 'carrier', deployments: [{ unitId: 'fighter' }, { unitId: 'helicopter' }] });
+  if (order?.type !== 'deployCargo') throw Error('Expected carrier launch');
+  expect(isObservedFourArmyCommand(observed, order)).toBe(true);
+  const { destination } = order.deployments[0]!;
+  expect(isObservedFourArmyCommand(observed, { ...order, deployments: [{ unitId: 'plane', destination }] })).toBe(false);
+  const launched = value(applyFourArmyCommand(state, order));
+  expect(launched.units.find((unit) => unit.id === 'fighter')?.position).toEqual(destination);
+  expect(launched.units.find((unit) => unit.id === 'helicopter')?.position).not.toEqual(destination);
+});
+
+it('chooses to dive near a known surface ship without accepting forged sonar observations', () => {
+  const state = flotilla(3);
+  const submarine = { ...state.units[1]!, owner: 'army1' as const, position: { x: 8, y: 6 }, submerged: false };
+  const enemy = { ...state.units[0]!, owner: 'army2' as const, position: { x: 12, y: 6 } };
+  state.units = [submarine, enemy, { ...state.units[2]!, position: { x: 13, y: 9 } }];
+  state.extensions!.revealed!.army1 = [enemy.id];
+  const observation = value(observeFourArmy(state, 'army1'));
+  for (const revealed of [undefined, [enemy.id, enemy.id], ['unobserved'], Array.from({ length: 129 }, (_, n) => 'unit-' + n)]) {
+    expect(isFourArmyObservation({ ...observation, extensions: { ...observation.extensions, revealed } })).toBe(false);
+  }
+  const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toEqual({ type: 'dive', actor: 'army1', unitId: 'sub' });
+  expect(value(applyFourArmyCommand(state, order!)).units[0]?.submerged).toBe(true);
+});
+
+it('chooses long-range anti-air in response to two confirmed enemy aircraft', () => {
+  const state = flotilla(4);
+  state.units[0] = { ...state.units[0]!, kind: 'recon', position: { x: 8, y: 8 }, fuel: 60, ammo: 6, hasActed: true };
+  state.board.terrain[8]![8] = { kind: 'plain' };
+  state.board.terrain[8]![9] = { kind: 'factory', owner: 'army1' };
+  state.players.army1.gold = 12000;
+  const observation = value(observeFourArmy(state, 'army1'));
+  const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toEqual({ type: 'produce', kind: 'longRangeAntiAir', actor: 'army1', factory: { x: 9, y: 8 } });
+  expect(applyFourArmyCommand(state, order!).ok).toBe(true);
+});
+
+it('chooses a carrier when its army has two aircraft and an available port', () => {
+  const state = flotilla(3);
+  const { x, y } = state.units[0]!.position!;
+  state.board.terrain[y]![x + 1] = { kind: 'port', owner: 'army1' };
+  state.units[0] = { ...state.units[0]!, kind: 'fighter', fuel: unitStats.fighter.fuel, ammo: unitStats.fighter.ammo, hasActed: true };
+  state.units[1] = { id: 'guard', kind: 'infantry', owner: 'army2', hp: 100, hasMoved: false, hasActed: false, position: state.capitals.army2 };
+  state.units.push({ ...state.units[0]!, id: 'second-plane', position: { x, y: y + 1 } });
+  state.players.army1.gold = 18000;
+  const observation = value(observeFourArmy(state, 'army1'));
+  const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toEqual({ type: 'produce', kind: 'carrier', actor: 'army1', factory: { x: x + 1, y } });
+  expect(applyFourArmyCommand(state, order!).ok).toBe(true);
+});
+
+it.each([true, false])('only chooses to produce a submarine with submarine tactics enabled (%s)', (tactics) => {
+  const state = flotilla(3);
+  const { x, y } = state.units[0]!.position!;
+  state.rules!.tactics = tactics;
+  state.board.terrain[y]![x + 1] = { kind: 'port', owner: 'army1' };
+  state.units[0]!.hasActed = true;
+  state.units[1] = { ...state.units[0]!, id: 'enemy-ship', owner: 'army2', hasActed: false, position: { x: x + 3, y } };
+  state.players.army1.gold = 13000;
+  const observation = value(observeFourArmy(state, 'army1'));
+  const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toEqual({ type: 'produce', kind: tactics ? 'submarine' : 'destroyer', actor: 'army1', factory: { x: x + 1, y } });
+  expect(applyFourArmyCommand(state, order!).ok).toBe(true);
 });

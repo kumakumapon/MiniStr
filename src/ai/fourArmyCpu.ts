@@ -104,6 +104,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       : view;
   const ready = own.filter((u) => isDeployedUnit(u) && !u.hasActed).sort((a, b) => a.id.localeCompare(b.id, 'en'));
   const ownIds = o.rules?.version === 2 ? new Set(own.map((unit) => unit.id)) : undefined;
+  const aircraft = ownIds ? own.filter((unit) => unitCategory[unit.kind] === 'air').length : 0;
+  const enemyShips = ownIds && enemies.some((unit) => unitCategory[unit.kind] === 'sea');
+
   const candidates: { command: FourArmyCommand; score: number; key: string }[] = [];
   const modern = cpuVersion !== 'four-army-cpu-v1',
     order = fourArmyCpuOrder(o),
@@ -479,8 +482,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         for (const kind of kinds) {
           const cost = unitCost(kind, view.ruleVersion);
           if (cost > o.player.gold) continue;
-          if (kind === 'submarine' && !o.rules?.tactics) continue;
-          if (kind === 'carrier' && (own.some((unit) => unit.kind === 'carrier') || !own.some((unit) => unitCategory[unit.kind] === 'air'))) continue;
+          if (kind === 'submarine' && (!o.rules?.tactics || !enemyShips || own.some((unit) => unit.kind === kind))) continue;
+          if (kind === 'carrier' && (own.some((unit) => unit.kind === 'carrier') || aircraft === 0)) continue;
           if (coastalOffensive && kind === 'landingShip' && !hasSeaAccess({ x, y })) continue;
           const ferry = ferryNeeded && (kind === 'landingShip' || kind === 'transportHelicopter');
           const capitalDistance = landApproach?.get(positionKey({ x, y })) ?? Infinity;
@@ -494,7 +497,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           if (kind === 'apc' && !own.some((u) => u.kind === 'apc') && own.some((u) => isGroundUnit(u.kind) && (u.fuel ?? unitStats[u.kind].fuel) < 10)) score += 200;
           if (kind === 'antiAir' && enemies.some((e) => e.kind === 'fighter' || e.kind === 'bomber' || e.kind === 'helicopter')) score += late ? 500 : 240;
           if (kind === 'longRangeAntiAir' && enemies.filter((unit) => unitCategory[unit.kind] === 'air').length >= 2 && !own.some((unit) => unit.kind === kind)) score += 540;
-          if (kind === 'carrier') score += 105;
+          if (kind === 'carrier') score += aircraft >= 2 ? 155 : 105;
+          if (kind === 'submarine') score += 140;
           // Unobserved production can be rejected by a hidden occupant. Finish known unit actions first;
           // retain fog production without probing private occupancy or discarding those actions on rejection.
           add({ actor, type: 'produce', factory: { x, y }, kind }, modern && !visible.has(`${x},${y}`) ? score - 1000 : score);
