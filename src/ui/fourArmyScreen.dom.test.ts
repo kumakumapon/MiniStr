@@ -125,14 +125,14 @@ describe('four-army spectator controller', () => {
     expect(query('#four-turn').textContent).toContain(count === 3 ? '/21' : '/20');
     expect(query('#four-heading').textContent).toBe(`${count}-army match`);
     expect(query('#four-army-info').children).toHaveLength(count);
-    expect(query('#four-army-info').textContent).toContain('4/12');
+    expect(query('#four-army-info').textContent).toContain('6/12');
     if (count === 3) expect(query('#four-army-info').textContent).not.toContain('Army 4');
     await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
     const raw = JSON.parse(values.get(FOUR_ARMY_AUTO_SAVE_KEY)!);
     expect(raw).toMatchObject({
       schemaVersion: 6,
       cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
-      archive: { payload: { map: { match: { ending: 'short' }, setup: { version: 2, unitLimitPerArmy: 12 } } } },
+      archive: { payload: { map: { match: { ending: 'short' }, setup: { version: 3, unitLimitPerArmy: 12 } } } },
     });
     click(count === 3 ? '#four-board > [data-x="7"][data-y="2"]' : '#four-board > [data-x="2"][data-y="4"]');
     click('[data-human-action="wait"]');

@@ -4,7 +4,7 @@ import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, su
 import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
-import { fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
+import { fourArmySetupLimit, openingReinforcements, type FourArmySetup } from './fourArmySetup';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { expandedBattleDimensions, expandedBattleRoundLimit, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
@@ -12,6 +12,8 @@ import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, frontierTerrain, hasReplacementExpandedTerrain, straitTerrain } from './replacementBattlefieldTerrain';
+import { isPropertyTerrainKind } from './facilities';
+import { manhattanDistance, positionKey, terrainRules } from './terrain';
 
 export interface ExpandedBattleOptions {
   sourceMapId?: ExpandedBattle['sourceMapId'];
@@ -54,7 +56,9 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     seed = options.seed ?? 1522,
     objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || sourceMapId === 'wide-homelands' || objective ? 'unlimited' : 'short');
-  if ((setupVersion !== 1 && setupVersion !== 2) || (setupVersion === 2 && participants.length < 3)) return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
+  const reinforcements = setupVersion === 3 ? openingReinforcements(sourceMapId) : undefined;
+  if ((setupVersion !== 1 && participants.length < 3) || (setupVersion !== 1 && setupVersion !== 2 && !reinforcements))
+    return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
   const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
   const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
@@ -304,6 +308,45 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, width), startZones: zones },
     ...(options.rules ? { rules: structuredClone(options.rules) } : {}),
   };
+  if (reinforcements && !addOpeningUnits(map, participants, reinforcements)) return { ok: false, error: '開始区域に増援部隊を配置できません。' };
   const checked = createFourArmyState(map);
   return checked.ok ? { ok: true, value: map } : checked;
+}
+
+/** Setup 3 fills empty ground in the existing zones, nearest to each headquarters first. */
+function addOpeningUnits(map: FourArmyMap, armies: readonly FourArmyId[], kinds: readonly UnitKind[]): boolean {
+  const occupied = new Set(map.units.flatMap((unit) => (unit.position ? [positionKey(unit.position)] : [])));
+  for (const bridge of map.bridges ?? []) occupied.add(positionKey(bridge.position));
+  for (const army of armies) {
+    const zone = map.setup!.startZones[army];
+    const capital = map.capitals[army];
+    const cells: Position[] = [];
+    for (let y = zone.y; y < zone.y + zone.height; y += 1) {
+      for (let x = zone.x; x < zone.x + zone.width; x += 1) {
+        if (!isPropertyTerrainKind(map.board.terrain[y]![x]!.kind) && !occupied.has(positionKey({ x, y }))) cells.push({ x, y });
+      }
+    }
+    cells.sort((a, b) => manhattanDistance(a, capital) - manhattanDistance(b, capital) || a.y - b.y || a.x - b.x);
+    for (const kind of kinds) {
+      const position = cells.find((cell) => !occupied.has(positionKey(cell)) && Number.isFinite(terrainRules[map.board.terrain[cell.y]![cell.x]!.kind].movement[kind]));
+      if (!position) return false;
+      occupied.add(positionKey(position));
+      const stats = unitStats[kind];
+      const secondary = weaponsForUnit(kind, { ruleVersion: 12 })[1];
+      map.units.push({
+        id: `u${map.units.length + 1}`,
+        owner: army,
+        kind,
+        position,
+        hp: 100,
+        fuel: stats.fuel,
+        ammo: stats.ammo,
+        ...(secondary ? { secondaryAmmo: secondary.ammo } : {}),
+        ...(kind === 'apc' ? { supplyStock: SUPPLY_CAPACITY } : {}),
+        hasMoved: false,
+        hasActed: false,
+      });
+    }
+  }
+  return true;
 }

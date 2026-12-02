@@ -8,7 +8,7 @@ import { fourArmyObjective, type FourArmyHoldObjective } from '../game/fourArmyO
 import { authoredBattlefield, authoredFourSources, isAuthoredFourSource, supportsAuthoredReservations } from '../game/asymmetricFourSites';
 import { armyEmblem, armyShapes } from './fourArmyEmblems';
 import { isAsymmetricSource, isFixedFourArmySource } from '../game/asymmetricBattlefield';
-import { FOUR_ARMY_SETUP_LIMITS, fourArmySetupLimit, type FourArmySetup } from '../game/fourArmySetup';
+import { FOUR_ARMY_SETUP_LIMITS, fourArmySetupLimit, latestFourArmySetup, type FourArmySetup } from '../game/fourArmySetup';
 import { battlefieldTheme, renderStartingSites } from './startingSites';
 import { renderMatchActionBar, renderTurnProgress } from './matchHud';
 import { openContextSheet, readContextPanel } from './contextPanel';
@@ -223,7 +223,7 @@ export class FourArmyScreen {
     return this.setupMap === 'wide' ? FOUR_ARMY_IDS : this.setupParticipants;
   }
   private get setupVersion(): FourArmySetup['version'] {
-    return this.setupArmies.length >= 3 ? 2 : 1;
+    return latestFourArmySetup(this.setupMap === 'compact' ? 'skirmish' : this.setupMap, this.setupArmies.length);
   }
   private get displayedArmies(): readonly FourArmyId[] {
     return this.phase === 'watch' && this.map ? fourArmyParticipants(this.map) : this.setupArmies;
@@ -2037,6 +2037,7 @@ export class FourArmyScreen {
     const mapName = this.mapName(this.setupMap);
     const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[this.setupVersion];
     const limit = fourArmySetupLimit(this.setupVersion, width, this.setupMap);
+    const startingUnits = (width === 32 ? 8 : 4) + (this.setupVersion === 3 ? 2 : 0);
     const capacity =
       this.setupMap === 'encirclement'
         ? text(`部隊上限 覇権国${hegemon}・同盟各${alliance}（搭載込み）`, `Unit limit including cargo: hegemon ${hegemon}, each ally ${alliance}`)
@@ -2045,10 +2046,10 @@ export class FourArmyScreen {
       ? text('資金・部隊・保有施設は出発地点によって決まります。', 'Starting funds, units and owned properties follow the site.')
       : width !== 32
         ? text(
-            '各軍4部隊・基本資金6,000。人間1軍で20〜30分を目指す小型対局です（実時間は操作速度等で変わります）。',
-            'Each army starts with 4 units and 6,000 gold. This compact match targets 20–30 minutes.',
+            `各軍${startingUnits}部隊・基本資金6,000。人間1軍で20〜30分を目指す小型対局です（実時間は操作速度等で変わります）。`,
+            `Each army starts with ${startingUnits} units and 6,000 gold. This compact match targets 20–30 minutes.`,
           )
-        : text('各軍8部隊・基本資金10,000。100ラウンドごとに停止します。', 'Each army starts with 8 units and 10,000 gold. Pauses every 100 rounds.');
+        : text(`各軍${startingUnits}部隊・基本資金10,000。100ラウンドごとに停止します。`, `Each army starts with ${startingUnits} units and 10,000 gold. Pauses every 100 rounds.`);
     const overview = `<p id="four-start-summary" class="briefing-copy"><strong>${this.heading}</strong><br>${width} × ${height} · ${controls} · ${format} · ${ending} · <span id="four-unit-limit">${capacity}</span></p>
       <p class="four-map-description">${
         this.setupMap === 'delayed-power' && this.setupReservations

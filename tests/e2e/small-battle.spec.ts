@@ -36,6 +36,7 @@ for (const count of [3, 4] as const)
       await page.locator('#four-start').click();
       await expect(page.locator('#four-board > button')).toHaveCount(252);
       await expect(page.locator('#four-army-info > div')).toHaveCount(count);
+      await expect(page.locator('#four-army-info')).toContainText('6/12');
       await expect(page.locator('#four-turn')).toContainText(count === 3 ? '/21' : '/20');
       await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
       const original = await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'));
@@ -55,6 +56,8 @@ for (const count of [3, 4] as const)
         checked = value(parseFourArmySpectatorSave(saved));
       expect(checked.schemaVersion).toBe(6);
       expect(checked.archive.payload.map.match?.participants).toHaveLength(count);
+      expect(checked.archive.payload.map.setup?.version).toBe(3);
+      expect(checked.archive.payload.map.units).toHaveLength(count * 6);
       expect(checked.archive.payload.commands).toEqual([]);
       await page.locator('.four-playback-options').evaluate((e) => ((e as HTMLDetailsElement).open = true));
       await page.locator('#four-menu').click();
