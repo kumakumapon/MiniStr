@@ -5,6 +5,7 @@ import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
 import type { MultiplayerMap } from './matchVariants';
 import { isFixedFourArmySource } from '../game/asymmetricBattlefield';
 import { renderMapPreview } from './mapPreview';
+import { latestFourArmySetup } from '../game/fourArmySetup';
 
 const multiplayerPreviews = new Map<string, string>();
 export function multiplayerPreview(map: MultiplayerMap, count: 2 | 3 | 4): string {
@@ -15,7 +16,12 @@ export function multiplayerPreview(map: MultiplayerMap, count: 2 | 3 | 4): strin
   const made =
     source === 'wide'
       ? createLatestFourArmyMap32()
-      : createExpandedBattleMap({ sourceMapId: source, participants: FOUR_ARMY_IDS.slice(0, count), layoutVersion: latestExpandedBattleLayout(source, count) });
+      : createExpandedBattleMap({
+          sourceMapId: source,
+          participants: FOUR_ARMY_IDS.slice(0, count),
+          layoutVersion: latestExpandedBattleLayout(source, count),
+          setupVersion: latestFourArmySetup(source, count),
+        });
   if (!made.ok) return '';
   const { board, units, bridges } = made.value;
   const preview = renderMapPreview(

@@ -84,8 +84,14 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     return false;
   if (
     Object.hasOwn(v, 'setupVersion') &&
-    (v.setupVersion !== 2 ||
-      !validExpandedUnitLimit(v.unitLimitPerArmy, { width: b.width, height: b.height }, participants.length, isExpandedBattle(match) ? match.sourceMapId : undefined))
+    ((v.setupVersion !== 2 && v.setupVersion !== 3) ||
+      !validExpandedUnitLimit(
+        v.unitLimitPerArmy,
+        { width: b.width, height: b.height },
+        participants.length,
+        isExpandedBattle(match) ? match.sourceMapId : undefined,
+        v.setupVersion,
+      ))
   )
     return false;
   if (!Array.isArray(alive) || alive.length > 4 || !alive.every((a) => isArmy(a) && participants.includes(a)) || new Set(alive).size !== alive.length) return false;
