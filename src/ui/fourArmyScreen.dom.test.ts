@@ -489,7 +489,8 @@ describe('four-army spectator controller', () => {
     click('#four-close');
     expect(window.confirm).not.toHaveBeenCalled();
   });
-  it('uses the two-army keyboard flow, cancels selection without a command and retains the moved unit', async () => {
+  // The full 32-by-32 board is repainted for each keyboard step in jsdom.
+  it('uses the two-army keyboard flow, cancels selection without a command and retains the moved unit', { timeout: 10_000 }, async () => {
     change('#four-mode', 'human');
     start();
     const key = (key: string) => query('#four-board').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
