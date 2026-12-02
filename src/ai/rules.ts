@@ -28,6 +28,7 @@ import { manhattanDistance, unitMovementCost, terrainAt } from '../game/terrain'
 import { isDeployedUnit, usesDecisionRules, usesOperationsRules, usesModernRules, usesReconRules, type Board, type DeployedUnit, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from '../game/types';
 import { affordableRepair, fixedSupplyAvailable, resupplyAvailable, isGroundUnit, isServiceTile, REPAIR_HP_PER_TURN } from '../game/logistics';
 import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitCost, unitStats } from '../game/units';
+import { freeCargoSlots } from '../game/seaAirTransport';
 import { carrierOrder, withCargoManifest } from './seaAirOrders';
 import { coordinatedOrder, coordinationValue, cpuRole, escortScreenAt, isPriorityTarget, transportSafeAt } from './coordination';
 import { canEvacuateUnit, evacuationObjectives, isEvacuationTarget } from '../game/evacuation';
@@ -649,6 +650,10 @@ function peninsulaLandingAction(state: GameState, player: PlayerId, visibleEnemi
   const landing = adjacentPositions(ship.position).find(p => mainland(p) && !knownUnitAt(state, player, p, visibleEnemies));
   if (landing && (!ship.hasMoved || (state.ruleVersion ?? 0) >= TACTICAL_RULE_VERSION)) return { type: 'disembark', transportId: ship.id, destination: landing };
   if (!ship.hasMoved) {
+    if (freeCargoSlots(state, ship) > 0) {
+      const passenger = units.find(unit => isEmbarkableUnit(unit.kind) && !unit.hasActed && isAdjacent(unit.position, ship.position));
+      if (passenger) return { type: 'embark', unitId: passenger.id, transportId: ship.id };
+    }
     const coast = Array.from({ length: state.board.height }, (_, y) => ({ x: peninsulaMainlandEdge, y })).filter(mainland);
     const distance = (p: Position) => Math.min(...coast.map(target => manhattanDistance(p, target)));
     const destination = reachablePositionsForPlayer(state, ship.id, player)
@@ -707,7 +712,7 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     const remoteObjective = nextTarget !== undefined && !sameLandComponent(components, infantry.position, nextTarget);
     if (!remoteObjective) continue;
     const transport = units.find(candidate => candidate.kind === 'landingShip' && !candidate.hasMoved && !candidate.hasActed
-      && isAdjacent(infantry.position, candidate.position) && !state.units.some(unit => unit.embarkedIn === candidate.id));
+      && isAdjacent(infantry.position, candidate.position) && freeCargoSlots(state, candidate) > 0);
     if (transport) return { type: 'embark', unitId: infantry.id, transportId: transport.id };
     if (infantry.hasMoved) continue;
     // Meet an idle ship at its current coast instead of letting the empty ship

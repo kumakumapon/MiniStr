@@ -22,13 +22,16 @@ export function knownCargoBoard(state: GameState, viewer: PlayerId): GameState {
   return { ...state, units: state.units.filter((unit) => unit.owner === viewer || knownEnemies.has(unit.id)) };
 }
 
+export function freeCargoSlots(state: Pick<GameState, 'units' | 'ruleVersion'>, transport: Pick<Unit, 'id' | 'kind'>): number {
+  return transportCapacity(transport.kind, state.ruleVersion) - state.units.filter((unit) => unit.embarkedIn === transport.id).length;
+}
+
 export function embarkCargo(state: GameState, transportId: string, unitIds: readonly string[]): GameResult {
   const transport = state.units.find((unit) => unit.id === transportId);
   if (isGameOver(state) || !transport || !isDeployedUnit(transport) || !isSeaAirTransport(state, transport) || transport.owner !== state.activePlayer)
     return fail('An active landing ship or carrier is required');
   if (transport.hasMoved || transport.hasActed) return fail('Transport has already acted');
-  const capacity = transportCapacity(transport.kind, state.ruleVersion);
-  const available = capacity - state.units.filter((unit) => unit.embarkedIn === transportId).length;
+  const available = freeCargoSlots(state, transport);
   const passengers = new Set(unitIds);
   if (!unitIds.length || unitIds.length > available || passengers.size !== unitIds.length) return fail('Invalid cargo selection or transport capacity');
   for (const id of passengers) {

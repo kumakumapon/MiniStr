@@ -121,3 +121,24 @@ it('saves both transport layouts and round-trips the new compressed cargo and di
   expect(value(unpackFourArmyCommands(packed))).toHaveLength(3);
   expect(unpackFourArmyCommands({ ...packed, encoding: 'four-army-log-v4' }).ok).toBe(false);
 });
+
+it('uses an already loaded landing ship’s second slot for stranded infantry', () => {
+  const state = flotilla(4);
+  state.board.terrain = state.board.terrain.map((row) => row.map(() => ({ kind: 'sea' })));
+  for (const owner of FOUR_ARMY_IDS) {
+    const { x, y } = state.capitals[owner];
+    state.board.terrain[y]![x] = { kind: 'capital', owner };
+  }
+  state.board.terrain[8]![4] = { kind: 'plain' };
+  const unit = (id: string, kind: FourArmyUnit['kind']): FourArmyUnit => ({ id, kind, owner: 'army1', hp: 100, hasMoved: false, hasActed: false });
+  state.units = [
+    { ...unit('ship', 'landingShip'), position: { x: 5, y: 8 } },
+    { ...unit('engineer', 'engineer'), embarkedIn: 'ship' },
+    { ...unit('infantry', 'infantry'), position: { x: 4, y: 8 } },
+    ...FOUR_ARMY_IDS.slice(1).map((owner) => ({ ...unit(owner, 'infantry'), owner, position: state.capitals[owner] })),
+  ];
+  const observation = value(observeFourArmy(state, 'army1'));
+  const order = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(order).toEqual({ type: 'embarkCargo', actor: 'army1', transportId: 'ship', unitIds: ['infantry'] });
+  expect(value(applyFourArmyCommand(state, order!)).units.filter((candidate) => candidate.embarkedIn === 'ship')).toHaveLength(2);
+});

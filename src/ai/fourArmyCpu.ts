@@ -21,8 +21,9 @@ import { isFourArmyCommand, type FourArmyCommand, type FourArmyObservation } fro
 import { alliedArmies, fourArmyUnitLimit } from '../game/smallBattle';
 import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
 import { isDeployedUnit, type Position, type Unit } from '../game/types';
-import { isEmbarkableUnit, transportCapacity, unitCategory, unitCost, unitStats } from '../game/units';
+import { isEmbarkableUnit, unitCategory, unitCost, unitStats } from '../game/units';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { freeCargoSlots } from '../game/seaAirTransport';
 import { carrierOrder, withCargoManifest } from './seaAirOrders';
 import { manhattanDistance, positionKey, terrainAt, unitMovementCost } from '../game/terrain';
 import { crossingDistances } from './crossing';
@@ -335,7 +336,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     const embarkTargets =
       coastalOffensive && captureUnit && needsFerry(u) && (!secureLanding || !preparingBeachhead)
         ? own.flatMap((carrier) =>
-            seaLift(carrier) && carrier.position && !own.some((unit) => unit.embarkedIn === carrier.id)
+            seaLift(carrier) && carrier.position && freeCargoSlots(view, carrier) > 0
               ? neighbours(carrier.position).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind)))
               : [],
           )
@@ -450,13 +451,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     }
     if (!u.hasMoved && isEmbarkableUnit(u.kind) && (currentDistance > 6 || embarkTargets.length > 0)) {
       for (const carrier of ready)
-        if (
-          carrier.position &&
-          !carrier.hasMoved &&
-          transportCapacity(carrier.kind) > 0 &&
-          !own.some((c) => c.embarkedIn === carrier.id) &&
-          manhattanDistance(carrier.position, u.position) === 1
-        )
+        if (carrier.position && !carrier.hasMoved && carrier.kind !== 'carrier' && freeCargoSlots(view, carrier) > 0 && manhattanDistance(carrier.position, u.position) === 1)
           add({ actor, type: 'embark', unitId: u.id, transportId: carrier.id }, embarkTargets.length ? 460 : 220);
     }
   }
@@ -477,7 +472,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     for (let y = 0; y < o.board.height; y++)
       for (let x = 0; x < o.board.width; x++) {
         const tile = o.board.terrain[y]![x]!;
-        if ((coastal || canal || lateArrival) && !visible.has(positionKey({ x, y }))) continue;
+        // Avoid discarding a turn to an unobserved blocker on the strait’s landing route.
+        if ((coastal || canal || lateArrival || (o.rules?.version === 2 && straitCampaign)) && !visible.has(positionKey({ x, y }))) continue;
         if (tile.owner !== actor || view.units.some((u) => u.position?.x === x && u.position.y === y)) continue;
         const kinds = productionKindsForRule('facility-v2', o.rules?.version === 2 ? view.ruleVersion : 12)[tile.kind] ?? [];
         for (const kind of kinds) {
