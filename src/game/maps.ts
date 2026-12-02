@@ -1,3 +1,5 @@
+import { northCorridorChapters } from './northCorridorMaps';
+import { reviseClassicMaps } from './revisedClassicMaps';
 import { initialTactics, validTacticalOptions, type TacticalOptions } from './tactics';
 import { firstAsymmetricWideFrontData, legacyWideFrontData, wideOperationData } from './wideOperations';
 import { validCallsign } from './veteranIdentity';
@@ -358,11 +360,21 @@ const rawBuiltInScenarioData = [
 
 /** Retain compact revisions for pre-snapshot saves; new matches use the wide catalog. */
 export const legacyBuiltInScenarioData = rawBuiltInScenarioData;
-export const builtInScenarioData = [...expandedScenarioData(rawBuiltInScenarioData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
+const previousExpandedData = expandedScenarioData(rawBuiltInScenarioData);
+export const builtInScenarioData = [...reviseClassicMaps(previousExpandedData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
 const legacyLoad = loadScenarioDefinitions([...legacyBuiltInScenarioData, legacyWideFrontData], { defaultProductionRule });
 const asymmetricWideLoad = loadScenarioDefinitions([firstAsymmetricWideFrontData], { defaultProductionRule });
 if (!asymmetricWideLoad.ok) throw new Error(asymmetricWideLoad.error);
-const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value];
+const previousExpandedLoad = loadScenarioDefinitions(previousExpandedData, { defaultProductionRule });
+if (!previousExpandedLoad.ok) throw new Error(previousExpandedLoad.error);
+const previousExpandedScenarios = previousExpandedLoad.value;
+const campaignLoad = loadScenarioDefinitions(northCorridorChapters.map(chapter => chapter.data), { defaultProductionRule });
+if (!campaignLoad.ok) throw new Error(campaignLoad.error);
+const campaignScenarios = campaignLoad.value;
+export function northCorridorScenarioById(id: string): ScenarioDefinition | undefined { return campaignScenarios.find(map => map.id === id); }
+export function legacyCampaignBase(id: string): ScenarioDefinition | undefined { return previousExpandedScenarios.find(map => map.id === id); }
+const revisedIds = new Set(builtInScenarioData.filter((map, index) => previousExpandedData[index] && previousExpandedData[index] !== map).map(map => map.id));
+const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value, ...previousExpandedScenarios.filter(map => revisedIds.has(map.id))];
 
 // A compact, independently valid fallback keeps the app playable even if a
 // future edit corrupts the larger built-in data set. Keep this separate from
@@ -499,11 +511,15 @@ function replaceCustomScenarios(scenarios: readonly ScenarioDefinition[]): void 
   for (const scenario of scenarios) customScenarios.set(scenario.id, scenario);
 }
 
+function reservedScenarioId(id: string): boolean {
+  return id === trainingScenario.id || northCorridorScenarioById(id) !== undefined || [...maps, ...operationScenarios].some(map => map.id === id);
+}
+
 function parseCustomScenarioData(value: unknown): GameResult<readonly ScenarioDefinition[]> {
   if (!isRecord(value) || value.schemaVersion !== CUSTOM_SCENARIOS_SCHEMA_VERSION || !Array.isArray(value.scenarios) || value.scenarios.length > MAX_CUSTOM_SCENARIOS)
     return { ok: false, error: 'カスタムシナリオの内容が不正です。' };
   const loaded = value.scenarios.length === 0 ? { ok: true as const, value: [] } : loadScenarioDefinitions(value.scenarios);
-  if (!loaded.ok || loaded.value.some(scenario => scenario.id === trainingScenario.id || [...maps, ...operationScenarios].some(builtIn => builtIn.id === scenario.id)))
+  if (!loaded.ok || loaded.value.some(scenario => reservedScenarioId(scenario.id)))
     return { ok: false, error: 'カスタムシナリオの内容が不正です。' };
   return loaded;
 }
@@ -574,7 +590,7 @@ export function loadCustomScenarios(storage: ScenarioStorageLike): GameResult<re
     if (!Array.isArray(history) || history.length > 256) return { ok: false, error: 'シナリオ履歴が不正です。' };
     for (const entry of history) {
       const revision = loadScenarioDefinitions([entry]);
-      if (!revision.ok || (revision.value[0]!.id === trainingScenario.id || [...maps, ...operationScenarios].some(map => map.id === revision.value[0]!.id))) return { ok: false, error: 'シナリオ履歴が不正です。' };
+      if (!revision.ok || (reservedScenarioId(revision.value[0]!.id))) return { ok: false, error: 'シナリオ履歴が不正です。' };
       archived.push(revision.value[0]!);
     }
   }
@@ -587,7 +603,7 @@ export function saveCustomScenario(storage: ScenarioStorageLike, source: Scenari
   const loaded = loadScenarioDefinitions([source]);
   if (!loaded.ok) return loaded;
   const scenario = loaded.value[0]!;
-  if (scenario.id === trainingScenario.id || [...maps, ...operationScenarios].some(builtIn => builtIn.id === scenario.id)) return { ok: false, error: '組み込みシナリオのIDは上書きできません。' };
+  if (reservedScenarioId(scenario.id)) return { ok: false, error: '組み込みシナリオのIDは上書きできません。' };
   const next = new Map(customScenarios); next.set(scenario.id, scenario);
   if (next.size > MAX_CUSTOM_SCENARIOS) return { ok: false, error: `カスタムシナリオは${MAX_CUSTOM_SCENARIOS}件までです。` };
   const previous = customScenarios.get(scenario.id);

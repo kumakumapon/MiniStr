@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { maps, operationScenarios, scenarioDefinitionToData, scenarioHistory, trainingScenario, type VictoryCondition } from '../game/maps';
+import {
+  legacyCampaignBase,
+  maps,
+  northCorridorScenarioById,
+  operationScenarios,
+  scenarioDefinitionToData,
+  scenarioHistory,
+  trainingScenario,
+  type VictoryCondition,
+} from '../game/maps';
+import { northCorridorStages } from '../game/campaign';
 import { campaignOperations } from '../game/campaignOperations';
 import { generateSymmetricMap, generateSymmetricMapV1, generateSymmetricMapV2 } from '../game/mapGenerator';
 import { tacticalScenario } from '../game/tacticalMaps';
@@ -15,7 +25,10 @@ describe('scenario display localization', () => {
     const variant = tacticalScenario(maps[0]!);
     expect(scenarioDisplayName(variant)).toBe('Green Border');
     expect(scenarioDisplayName(tacticalScenario({ ...maps[0]!, name: '利用者の作戦' }))).toBe('利用者の作戦');
-    expect(variant.name).toBe('緑の国境 / Tactical v2');
+    expect(variant.name).toBe('緑の国境');
+    const historicalVariant = tacticalScenario(legacyCampaignBase('skirmish')!);
+    expect(historicalVariant.name).toBe('緑の国境 / Tactical v2');
+    expect(scenarioDisplayName(historicalVariant)).toBe('Green Border');
     expect(scenarioDisplayName({ ...variant, name: '緑の国境 / Tactical v1' })).toBe('Green Border');
     expect(scenarioDisplayName({ ...variant, name: '利用者の作戦 / Tactical v1' })).toBe('利用者の作戦');
   });
@@ -53,7 +66,13 @@ describe('scenario display localization', () => {
 
   it('translates every built-in name and briefing without changing scenario snapshots', () => {
     setLocale('en');
-    for (const scenario of [...maps, ...operationScenarios, trainingScenario, ...maps.flatMap((entry) => scenarioHistory(entry.id))]) {
+    for (const scenario of [
+      ...maps,
+      ...operationScenarios,
+      trainingScenario,
+      ...maps.flatMap((entry) => scenarioHistory(entry.id)),
+      ...northCorridorStages.map((stage) => northCorridorScenarioById(stage.scenarioId)!),
+    ]) {
       const snapshot = JSON.stringify(scenarioDefinitionToData(scenario));
       expect(scenarioDisplayName(scenario), scenario.id).not.toMatch(japanese);
       expect(scenarioDisplayBriefing(scenario), scenario.id).not.toMatch(japanese);

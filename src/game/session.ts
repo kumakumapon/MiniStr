@@ -55,6 +55,9 @@ export type GameCommand =
   | { type: 'dive'; unitId: string }
   | { type: 'endTurn' };
 
+export const isCampaignAttemptId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+
 export interface SavedGame {
   cpuPolicies?: ArmyPolicies;
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
@@ -65,6 +68,8 @@ export interface SavedGame {
   gameState: GameState;
   /** Present only when this save belongs to an active campaign battle. */
   campaignScenarioId?: string;
+  /** Separate attempts may use identical initial settings and commands. */
+  campaignAttemptId?: string;
   /** Match format; absent means a CPU match. Older app versions ignore it. */
   mode?: SavedMatchMode;
   /** The human seat in a CPU match. Saves through v4 always use red. */
@@ -404,6 +409,7 @@ function validateSavedGameShape(value: unknown): value is SavedGame {
     && matchesScenarioInitialState(value.initialState, scenario)
     && (value.cpuPolicies === undefined || ((value.initialState.ruleVersion ?? 0) >= 12 && validArmyPolicies(value.cpuPolicies)))
     && (value.campaignScenarioId === undefined || value.campaignScenarioId === value.mapId)
+    && (value.campaignAttemptId === undefined || (isCampaignAttemptId(value.campaignAttemptId) && value.campaignScenarioId === value.mapId))
     && (value.mode === undefined || value.mode === 'cpu' || value.mode === 'hotseat' || value.mode === 'spectate')
     && (value.humanPlayer === undefined || ((value.mode === undefined || value.mode === 'cpu')
       && (value.humanPlayer === 'red' || (value.humanPlayer === 'blue' && value.campaignScenarioId === undefined && supportsDuelSideChoice(value.mapId)))))

@@ -15,10 +15,16 @@ import {
   type GameCommand,
 } from '../src/game';
 
-export function playCampaignStage(progress: CampaignProgress, stage: CampaignStage, difficulty: CpuDifficulty) {
+export function playCampaignStage(progress: CampaignProgress, stage: CampaignStage, difficulty: CpuDifficulty, options: { withoutCarryover?: boolean; battleSeed?: number } = {}) {
   const scenario = createCampaignScenario(progress, stage.scenarioId);
   if (!scenario.ok) throw new Error(`${stage.scenarioId}: ${scenario.error}`);
-  const initialState = createScenarioInitialState(scenario.value);
+  const operation = scenario.value;
+  if (options.battleSeed !== undefined) operation.battleSeed = options.battleSeed;
+  if (options.withoutCarryover) {
+    operation.firstPlayerBonus = 0;
+    operation.initialUnits = operation.initialUnits.map((unit) => ({ ...unit, experience: undefined, callsign: undefined }));
+  }
+  const initialState = createScenarioInitialState(operation);
   let state = initialState;
   const commands: GameCommand[] = [];
   const turns = [];

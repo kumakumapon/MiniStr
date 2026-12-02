@@ -1,7 +1,8 @@
 import { validCallsign } from './veteranIdentity';
-import { scenarioById } from './maps';
+import { legacyCampaignBase, northCorridorScenarioById } from './maps';
+import { northCorridorChapters } from './northCorridorMaps';
 import { parseBoundedJson } from './jsonBoundary';
-import { isGameState, type StorageLike } from './session';
+import { isCampaignAttemptId, isGameState, type StorageLike } from './session';
 import { MAX_EXPERIENCE } from './experience';
 import { unitKindSet } from './units';
 import type { GameResult, GameState, PlayerId, UnitKind } from './types';
@@ -30,6 +31,8 @@ export const campaignStages: readonly CampaignStage[] = [
 
 export interface CampaignProgress {
   schemaVersion: typeof CAMPAIGN_SCHEMA_VERSION;
+  campaignId?: typeof NORTH_CORRIDOR_ID;
+  appliedResults?: string[];
   unlockedScenarioIds: string[];
   bestGrades: Partial<Record<string, CampaignGrade>>;
   updatedAt: string;
@@ -43,11 +46,20 @@ export const campaignSuccessors: Readonly<Record<string, readonly string[]>> = {
   skirmish: ['islands', 'canyon'], islands: ['canyon', 'siege'], canyon: ['siege'], siege: ['river'], river: ['tundra'],
   tundra: ['outpost', 'landing'], outpost: ['landing', 'industrial'], landing: ['industrial'], industrial: ['marsh'], marsh: [],
 };
-export function campaignPredecessor(progress: CampaignProgress, id: string): string | undefined {
-  return progress.predecessors?.[id] ?? campaignStages.filter(stage => campaignSuccessors[stage.scenarioId]?.includes(id) && progress.bestGrades[stage.scenarioId]).at(-1)?.scenarioId;
+export const NORTH_CORRIDOR_ID = 'north-corridor';
+export const NORTH_CORRIDOR_PROGRESS_KEY = 'ministr.campaign.north-corridor.progress';
+export const northCorridorStages = northCorridorChapters.map(({ data, recommendedTurns }) => ({ scenarioId: data.id, recommendedTurns }));
+const northCorridorIds = northCorridorStages.map(stage => stage.scenarioId);
+const northCorridorSuccessors = Object.fromEntries(northCorridorIds.map((id, index) => [id, northCorridorIds.slice(index + 1, index + 2)]));
+export function campaignGraph(progress: Pick<CampaignProgress, 'campaignId'>) {
+  return progress.campaignId === NORTH_CORRIDOR_ID
+    ? { ids: northCorridorIds, successors: northCorridorSuccessors, scenario: northCorridorScenarioById }
+    : { ids: legacyIds, successors: campaignSuccessors, scenario: legacyCampaignBase };
 }
-
-
+export function campaignPredecessor(progress: CampaignProgress, id: string): string | undefined {
+  const { ids, successors } = campaignGraph(progress);
+  return progress.predecessors?.[id] ?? ids.filter(stageId => successors[stageId]?.includes(id) && progress.bestGrades[stageId]).at(-1);
+}
 
 function migrateCampaignV1ToV2(value: Record<string, unknown>): Record<string, unknown> {
   return { ...structuredClone(value), schemaVersion: 2 };
@@ -88,13 +100,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
   Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
 const grades = new Set<CampaignGrade>(['S', 'A', 'B', 'C']);
-const stageIds = campaignStages.map(stage => stage.scenarioId);
-const stageIdSet = new Set(stageIds);
+const legacyIds = campaignStages.map(stage => stage.scenarioId);
 const gradeRank: Record<CampaignGrade, number> = { C: 0, B: 1, A: 2, S: 3 };
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
-export function createCampaignProgress(updatedAt = new Date().toISOString()): CampaignProgress {
-  return { schemaVersion: CAMPAIGN_SCHEMA_VERSION, unlockedScenarioIds: [stageIds[0]!], bestGrades: {}, updatedAt };
+export function createCampaignProgress(updatedAt = new Date().toISOString(), campaignId?: typeof NORTH_CORRIDOR_ID): CampaignProgress {
+  const { ids } = campaignGraph({ campaignId });
+  return { schemaVersion: CAMPAIGN_SCHEMA_VERSION, ...(campaignId ? { campaignId, appliedResults: [] } : {}), unlockedScenarioIds: [ids[0]!], bestGrades: {}, updatedAt };
 }
 export const isCampaignScenarioUnlocked = (progress: CampaignProgress, scenarioId: string): boolean =>
   progress.unlockedScenarioIds.includes(scenarioId);
@@ -132,7 +144,8 @@ export function recordCampaignVictory(
   updatedAt = new Date().toISOString(),
 ): GameResult<CampaignProgress> {
   if (!isCampaignProgress(progress)) return fail('キャンペーンデータの内容が不正です。');
-  const index = stageIds.indexOf(scenarioId);
+  const { ids, successors } = campaignGraph(progress);
+  const index = ids.indexOf(scenarioId);
   if (index < 0) return fail('キャンペーンに存在しないシナリオです。');
   if (!grades.has(grade)) return fail('評価が不正です。');
   if (!isCampaignScenarioUnlocked(progress, scenarioId)) return fail('未解放のシナリオです。');
@@ -141,12 +154,12 @@ export function recordCampaignVictory(
   if (!previous || gradeRank[grade] > gradeRank[previous]) bestGrades[scenarioId] = grade;
   const unlocked = new Set(progress.unlockedScenarioIds);
   const predecessors = { ...progress.predecessors };
-  for (const next of campaignSuccessors[scenarioId] ?? []) { unlocked.add(next); predecessors[next] = scenarioId; }
+  for (const next of successors[scenarioId] ?? []) { unlocked.add(next); predecessors[next] = scenarioId; }
   return ok({
-    ...(progress.veteransByScenario === undefined ? {} : { veteransByScenario: structuredClone(progress.veteransByScenario) }),
+    ...structuredClone(progress),
     predecessors,
     schemaVersion: CAMPAIGN_SCHEMA_VERSION,
-    unlockedScenarioIds: stageIds.filter(id => unlocked.has(id)),
+    unlockedScenarioIds: ids.filter(id => unlocked.has(id)),
     bestGrades,
     updatedAt,
   });
@@ -159,7 +172,7 @@ export function recordCampaignVeterans(progress: CampaignProgress, finalState: G
     return fail('生還部隊を記録できません。');
   const usedNames = new Set([...finalState.units, ...(finalState.evacuatedUnits ?? [])].flatMap(unit => unit.owner === 'red' && unit.callsign ? [unit.callsign] : []));
   const generatedName = (id: string): string => {
-    const base = `V${stageIds.indexOf(finalState.scenarioId!) + 1}-${id}`.slice(0, 24);
+    const base = `V${campaignGraph(progress).ids.indexOf(finalState.scenarioId!) + 1}-${id}`.slice(0, 24);
     let result = base, counter = 2;
     while (usedNames.has(result)) result = `${base}-${counter++}`;
     usedNames.add(result);
@@ -183,12 +196,21 @@ export function renameCampaignVeteran(progress: CampaignProgress, scenarioId: st
 export function isCampaignProgress(value: unknown): value is CampaignProgress {
   if (!isRecord(value)
     || !hasOnlyKeys(value, ['schemaVersion', 'unlockedScenarioIds', 'bestGrades', 'updatedAt',
+      ...(Object.hasOwn(value, 'campaignId') ? ['campaignId'] : []),
+      ...(Object.hasOwn(value, 'appliedResults') ? ['appliedResults'] : []),
       ...(Object.hasOwn(value, 'predecessors') ? ['predecessors'] : []),
       ...(Object.hasOwn(value, 'veteransByScenario') ? ['veteransByScenario'] : [])])
     || value.schemaVersion !== CAMPAIGN_SCHEMA_VERSION
     || !Array.isArray(value.unlockedScenarioIds) || !isRecord(value.bestGrades)
     || typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))
     || new Date(value.updatedAt).toISOString() !== value.updatedAt) return false;
+  const campaignId = value.campaignId;
+  if (campaignId !== undefined && campaignId !== NORTH_CORRIDOR_ID) return false;
+  if (campaignId === NORTH_CORRIDOR_ID) {
+    if (!Array.isArray(value.appliedResults) || !value.appliedResults.every(isCampaignAttemptId) || new Set(value.appliedResults).size !== value.appliedResults.length) return false;
+  } else if (value.appliedResults !== undefined) return false;
+  const { ids: stageIds, successors, scenario } = campaignGraph({ campaignId });
+  const stageIdSet = new Set(stageIds);
   const recordedGrades = value.bestGrades;
   const unlocked = value.unlockedScenarioIds;
   if (unlocked.length < 1 || unlocked.length > stageIds.length
@@ -196,7 +218,7 @@ export function isCampaignProgress(value: unknown): value is CampaignProgress {
     || stageIds.filter(id => unlocked.includes(id)).join() !== unlocked.join()) return false;
   const unlockedSet = new Set(unlocked as string[]);
   for (let index = 1; index < unlocked.length; index += 1) {
-    if (!campaignStages.some(stage => campaignSuccessors[stage.scenarioId]?.includes(unlocked[index] as string) && grades.has(recordedGrades[stage.scenarioId] as CampaignGrade))) return false;
+    if (!stageIds.some(id => successors[id]?.includes(unlocked[index] as string) && grades.has(recordedGrades[id] as CampaignGrade))) return false;
   }
   for (const [id, grade] of Object.entries(value.bestGrades)) {
     if (!stageIdSet.has(id) || !grades.has(grade as CampaignGrade) || !unlockedSet.has(id)) return false;
@@ -214,31 +236,42 @@ export function isCampaignProgress(value: unknown): value is CampaignProgress {
     }
   }
   if (value.predecessors !== undefined) {
-    if (!isRecord(value.predecessors) || Object.entries(value.predecessors).some(([id, parent]) => typeof parent !== 'string' || !stageIdSet.has(parent) || !unlockedSet.has(id) || !campaignSuccessors[parent]?.includes(id) || !grades.has(recordedGrades[parent] as CampaignGrade))) return false;
+    if (!isRecord(value.predecessors) || Object.entries(value.predecessors).some(([id, parent]) => typeof parent !== 'string' || !stageIdSet.has(parent) || !unlockedSet.has(id) || !successors[parent]?.includes(id) || !grades.has(recordedGrades[parent] as CampaignGrade))) return false;
   }
-  return campaignStages.every(stage => scenarioById(stage.scenarioId) !== undefined);
+  return stageIds.every(id => scenario(id) !== undefined);
 }
 
-export function parseCampaignProgress(serialized: string): GameResult<CampaignProgress> {
+export function parseCampaignProgress(serialized: string, campaignId?: typeof NORTH_CORRIDOR_ID): GameResult<CampaignProgress> {
   if (new TextEncoder().encode(serialized).byteLength > MAX_CAMPAIGN_BYTES) return fail('キャンペーンデータが大きすぎます。');
   const parsed = parseBoundedJson(serialized);
   if (!parsed.ok) return fail('キャンペーンデータが壊れています。');
   const value = parsed.value;
   if (!isRecord(value)) return fail('キャンペーンデータの形式が不正です。');
-  const migrated = migrateCampaign(value);
+  const migrated = campaignId ? value : migrateCampaign(value);
   if (!migrated) return fail('未対応のキャンペーンデータです。');
-  return isCampaignProgress(migrated) ? ok(structuredClone(migrated)) : fail('キャンペーンデータの内容が不正です。');
+  return isCampaignProgress(migrated) && migrated.campaignId === campaignId ? ok(structuredClone(migrated)) : fail('キャンペーンデータの内容が不正です。');
 }
 
-export function loadCampaignProgress(storage: StorageLike): GameResult<CampaignProgress> {
+export function loadCampaignProgress(storage: StorageLike, campaignId?: typeof NORTH_CORRIDOR_ID): GameResult<CampaignProgress> {
   let raw: string | null;
-  try { raw = storage.getItem(CAMPAIGN_STORAGE_KEY); } catch { return fail('キャンペーンデータを読み込めませんでした。'); }
-  return raw === null ? ok(createCampaignProgress()) : parseCampaignProgress(raw);
+  try { raw = storage.getItem(campaignId ? NORTH_CORRIDOR_PROGRESS_KEY : CAMPAIGN_STORAGE_KEY); } catch { return fail('キャンペーンデータを読み込めませんでした。'); }
+  return raw === null ? ok(createCampaignProgress(undefined, campaignId)) : parseCampaignProgress(raw, campaignId);
 }
 export function saveCampaignProgress(storage: StorageLike, progress: CampaignProgress): GameResult<void> {
   if (!isCampaignProgress(progress)) return fail('キャンペーンデータの内容が不正です。');
   const serialized = JSON.stringify(progress);
   if (new TextEncoder().encode(serialized).byteLength > MAX_CAMPAIGN_BYTES) return fail('キャンペーンデータが大きすぎます。');
-  try { storage.setItem(CAMPAIGN_STORAGE_KEY, serialized); return ok(undefined); }
+  try { storage.setItem(progress.campaignId ? NORTH_CORRIDOR_PROGRESS_KEY : CAMPAIGN_STORAGE_KEY, serialized); return ok(undefined); }
   catch { return fail('キャンペーンデータを書き込めませんでした。'); }
+}
+
+export function recordNorthCorridorResult(progress: CampaignProgress, state: GameState, grade: CampaignGrade, attemptId: string): GameResult<CampaignProgress> {
+  if (!isCampaignProgress(progress) || progress.campaignId !== NORTH_CORRIDOR_ID || !isCampaignAttemptId(attemptId) || state.winner !== 'red' || !state.scenarioId)
+    return fail('キャンペーンの作戦結果が不正です。');
+  if (progress.appliedResults?.includes(attemptId)) return ok(progress);
+  const cleared = recordCampaignVictory(progress, state.scenarioId, grade);
+  if (!cleared.ok) return cleared;
+  const veterans = recordCampaignVeterans(cleared.value, state);
+  if (!veterans.ok) return veterans;
+  return ok({ ...veterans.value, appliedResults: [...(progress.appliedResults ?? []), attemptId] });
 }

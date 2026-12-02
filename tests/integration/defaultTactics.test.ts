@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { distributedSource } from './distributedSource';
 import { createScenarioInitialState, maps, saveGame } from '../../src/game';
 import { combinedTactics } from '../../src/game/tactics';
+import { legacyCampaignBase, scenarioDefinitionToData } from '../../src/game/maps';
 import { valueOf } from '../../src/game/operations.fixture';
 const source = distributedSource();
 const saveKey = 'ministr.save.manual';
@@ -29,7 +30,7 @@ function snapshot() {
   return JSON.parse(dom.window.localStorage.getItem(saveKey)!);
 }
 afterEach(() => dom?.window.close());
-it.each(['cpu', 'hotseat', 'spectate'])('starts a fresh %s match with default tactics and the revised layout', (mode) => {
+it.each(['cpu', 'hotseat', 'spectate'])('starts a fresh %s match with default tactics on the current authored battlefield', (mode) => {
   const document = launch();
   openTitlePanel(dom.window.document, 'settings');
   expect(document.querySelector('#title-tactical-preset').checked).toBe(true);
@@ -53,7 +54,9 @@ it.each(['cpu', 'hotseat', 'spectate'])('starts a fresh %s match with default ta
   expect(saved.mode ?? 'cpu').toBe(mode);
   expect(saved.initialState.ruleVersion).toBe(14);
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toEqual(combinedTactics);
-  expect(saved.initialState.scenarioSnapshot.name).toContain('/ Tactical v2');
+  const authored = scenarioDefinitionToData(maps[0]!);
+  expect(saved.initialState.scenarioSnapshot.name).toBe(authored.name);
+  expect(saved.initialState.scenarioSnapshot.board).toEqual(authored.board);
   expect(maps[0]!.tacticalOptions).toBeUndefined();
   expect(maps[0]!.name).not.toContain('/ Tactical');
 });
@@ -73,7 +76,7 @@ it('offers original rules and unlimited supplies when explicitly switched OFF', 
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toBeUndefined();
 });
 it('loads an old OFF save unchanged while the new-match title remains ON', () => {
-  const initialState = createScenarioInitialState(maps[0]!);
+  const initialState = createScenarioInitialState(legacyCampaignBase('skirmish')!);
   let raw = '';
   valueOf(
     saveGame(
