@@ -537,6 +537,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .unit-destroyer .unit-art { background-position: 0 100%; }
 .unit-landingShip .unit-art { background-position: 33.3333% 100%; }
 .unit-battleship .unit-art { background-position: 66.6667% 100%; }
+.unit-carrier .unit-art, .unit-longRangeAntiAir .unit-art { background-size: 100% 100%; background-position: center; }
+.unit-carrier .unit-art { background-image: url('./assets/carrier.webp'); }
+.unit-longRangeAntiAir .unit-art { background-image: url('./assets/long-range-anti-air.webp'); }
+.unit-carrier::after, .unit-longRangeAntiAir::after {
+  content: 'CV'; position: absolute; bottom: 0; left: 0; color: white; background: #19323b; padding: 0 2px; font: bold 0.55rem sans-serif;
+}
+.unit-longRangeAntiAir::after { content: 'LAA'; }
 
 
 /* Cinematic combat: shared timing variables come from battleScene.ts. */

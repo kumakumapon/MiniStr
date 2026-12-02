@@ -66,7 +66,7 @@ export function combatDamageFactor(state: GameState, attacker: Unit, defender: U
 /** Select the strongest legal weapon; ties preserve primary ammunition order. */
 export function selectCombatWeapon(state: GameState, attacker: Unit, defender: Unit, requested?: WeaponSlot, counter = false): GameResult<{ slot: WeaponSlot; weapon: UnitWeapon }> {
   if (!isDeployedUnit(attacker) || !isDeployedUnit(defender)) return { ok: false, error: 'Embarked units cannot fight' };
-  if (defender.submerged && (!detectedContact(state, attacker.owner, defender) || !tacticalEnabled(state, 'submarines'))) return { ok: false, error: 'Target is not detected' };
+  if (defender.submerged && (!detectedContact(state, attacker.owner, defender, attacker.id) || !tacticalEnabled(state, 'submarines'))) return { ok: false, error: 'Target is not detected' };
   const weapons = weaponsForUnit(attacker.kind, state);
   if (!weapons.length) return { ok: false, error: 'Unit has no attack capability' };
   if (requested !== undefined && (requested !== 0 && requested !== 1 || !weapons[requested])) return { ok: false, error: 'Weapon is not available' };

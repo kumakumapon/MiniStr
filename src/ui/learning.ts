@@ -1,4 +1,5 @@
 import { incomePropertyCount, repairCost, REPAIR_HP_PER_TURN, weaponsForUnit, unitStats, type GameCommand, type GameState, type PlayerId, type UnitKind } from '../game/classic';
+import { unitCost } from '../game/units';
 import { unitNames, unitWeaponName } from './labels';
 import { BattleHistory } from '../game/battleHistory';
 import { emptyLearningProgress, type LearningProgress } from '../game/learningLog';
@@ -33,7 +34,7 @@ export function renderLearning(state: GameState, viewer: PlayerId, progress: Lea
           weaponsForUnit(kind, state)
             .map((weapon) => weapon.ammo)
             .join(' / ') || '0'
-        }</td><td>${unitStats[kind].cost}</td><td>${unitStats[kind].movement}</td><td>${
+        }</td><td>${unitCost(kind, state.ruleVersion)}</td><td>${unitStats[kind].movement}</td><td>${
           weaponsForUnit(kind, state)
             .map((weapon) => weapon.range.join('–'))
             .join(' / ') || '—'

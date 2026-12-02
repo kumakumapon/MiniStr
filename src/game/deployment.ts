@@ -1,7 +1,8 @@
 import { isEvacuationCondition, loadScenarioDefinitions, scenarioDefinitionToData, type ScenarioDefinition } from './maps';
 import { movementCost } from './terrain';
-import { unitCategory, unitKindSet, unitStats } from './units';
-import type { GameResult, PlayerId, UnitKind } from './types';
+import { unitCategory, unitCost, unitKindSet, unitStats } from './units';
+import { isUnitKindAvailable } from './facilities';
+import { LOGISTICS_RULE_VERSION, type GameResult, type PlayerId, type RuleVersion, type UnitKind } from './types';
 
 export interface DeploymentSlot {
   id: string;
@@ -16,7 +17,7 @@ export interface DeploymentSlot {
 const domain = (kind: UnitKind) => (unitCategory[kind] === 'air' ? 'air' : unitCategory[kind] === 'sea' ? 'sea' : 'ground');
 
 /** Stable initial IDs and positions keep mission targets and saved initial states reproducible. */
-export function deploymentSlots(scenario: ScenarioDefinition, player: PlayerId = 'red'): DeploymentSlot[] {
+export function deploymentSlots(scenario: ScenarioDefinition, player: PlayerId = 'red', ruleVersion: RuleVersion = LOGISTICS_RULE_VERSION): DeploymentSlot[] {
   const conditions = player === 'red' ? scenario.victoryConditions : scenario.defeatConditions;
   const protectedIds = new Set(
     conditions
@@ -31,13 +32,15 @@ export function deploymentSlots(scenario: ScenarioDefinition, player: PlayerId =
       const fixed = protectedIds.has(id) || unit.kind === 'landingShip' || unit.kind === 'transportHelicopter';
       const choices = fixed
         ? [unit.kind]
-        : (Object.keys(unitStats) as UnitKind[]).filter((kind) => domain(kind) === domain(unit.kind) && Number.isFinite(movementCost(scenario.board, unit, kind)));
+        : (Object.keys(unitStats) as UnitKind[]).filter(
+            (kind) => isUnitKindAvailable(kind, ruleVersion) && domain(kind) === domain(unit.kind) && Number.isFinite(movementCost(scenario.board, unit, kind)),
+          );
       return { id, index, kind: unit.kind, x: unit.x, y: unit.y, fixed, choices };
     });
 }
 
-export function deploymentBudget(scenario: ScenarioDefinition, player: PlayerId = 'red'): number {
-  return scenario.initialUnits.filter((unit) => unit.owner === player).reduce((sum, unit) => sum + unitStats[unit.kind].cost, 0);
+export function deploymentBudget(scenario: ScenarioDefinition, player: PlayerId = 'red', ruleVersion?: RuleVersion): number {
+  return scenario.initialUnits.filter((unit) => unit.owner === player).reduce((sum, unit) => sum + unitCost(unit.kind, ruleVersion), 0);
 }
 
 /** The fixed-size slots are the unit limit; budget is the original army's purchase value. */
@@ -46,13 +49,14 @@ export function createDeploymentScenario(
   choices: readonly UnitKind[],
   player: PlayerId = 'red',
   veterans?: readonly { kind: UnitKind; experience: number; callsign?: string }[],
+  ruleVersion?: RuleVersion,
 ): GameResult<ScenarioDefinition> {
-  const slots = deploymentSlots(scenario, player);
+  const slots = deploymentSlots(scenario, player, ruleVersion);
   if (!Array.isArray(choices) || choices.length !== slots.length || choices.some((kind, index) => !unitKindSet.has(kind) || !slots[index]!.choices.includes(kind)))
     return { ok: false, error: '編成の配置枠・兵科・地形または固定対象が不正です。' };
   const selected: readonly UnitKind[] = choices;
-  const cost = selected.reduce((sum, kind) => sum + unitStats[kind].cost, 0);
-  const budget = deploymentBudget(scenario, player);
+  const cost = selected.reduce((sum, kind) => sum + unitCost(kind, ruleVersion), 0);
+  const budget = deploymentBudget(scenario, player, ruleVersion);
   if (cost > budget) return { ok: false, error: `編成予算を${cost - budget}G超過しています。` };
   const conditions = player === 'red' ? scenario.victoryConditions : scenario.defeatConditions;
   const requiredCapturers = Math.min(

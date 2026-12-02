@@ -2,7 +2,7 @@ import { tacticalEnabled } from './tactics';
 import { scenarioForState, type ScenarioDefinition, type VictoryCondition } from './maps';
 import { playerOwnedProperties } from './state';
 import { BALANCED_RULE_VERSION, isDeployedUnit, otherPlayer, usesDecisionRules, usesReconRules, type GameState, type PlayerId, type Position } from './types';
-import { unitCategory, unitStats } from './units';
+import { unitCategory, unitCost } from './units';
 import { evacuationImpossible } from './evacuation';
 
 export interface ConditionProgress { current: number; target: number; complete: boolean }
@@ -230,7 +230,7 @@ export interface DecisionStanding {
 export function decisionStanding(state: GameState, player: PlayerId): DecisionStanding {
   return {
     properties: playerOwnedProperties(state, player).length,
-    unitValue: state.units.filter(unit => unit.owner === player).reduce((total, unit) => total + unitStats[unit.kind].cost * unit.hp, 0),
+    unitValue: state.units.filter(unit => unit.owner === player).reduce((total, unit) => total + unitCost(unit.kind, state.ruleVersion) * unit.hp, 0),
   };
 }
 

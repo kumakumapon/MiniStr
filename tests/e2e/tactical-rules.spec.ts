@@ -60,7 +60,7 @@ for (const width of [1280, 390])
       await expect(page.locator('.tactics-status')).toContainText(locale === 'en' ? 'Next round' : '次ラウンド');
       await page.locator('#save').click();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
-      expect(saved.gameState.ruleVersion).toBe(14);
+      expect(saved.gameState.ruleVersion).toBe(15);
       expect(saved.initialState.scenarioSnapshot.tacticalOptions).toEqual(combinedTactics);
       await page.reload();
       await page.locator('#title-continue').click();
@@ -86,7 +86,7 @@ for (const width of [1280, 390])
       await expect(page.locator('.tactics-status')).toHaveCount(0);
       await page.locator('#save').click();
       const before = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
-      expect(before.initialState.ruleVersion).toBe(14);
+      expect(before.initialState.ruleVersion).toBe(15);
       expect(before.initialState.scenarioSnapshot.tacticalOptions).toBeUndefined();
       await page.reload();
       await openTitlePanel(page, 'settings');

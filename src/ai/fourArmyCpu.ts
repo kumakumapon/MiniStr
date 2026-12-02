@@ -21,7 +21,9 @@ import { isFourArmyCommand, type FourArmyCommand, type FourArmyObservation } fro
 import { alliedArmies, fourArmyUnitLimit } from '../game/smallBattle';
 import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
 import { isDeployedUnit, type Position, type Unit } from '../game/types';
-import { isEmbarkableUnit, transportCapacity, unitStats } from '../game/units';
+import { isEmbarkableUnit, transportCapacity, unitCategory, unitCost, unitStats } from '../game/units';
+import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { carrierOrder, withCargoManifest } from './seaAirOrders';
 import { manhattanDistance, positionKey, terrainAt, unitMovementCost } from '../game/terrain';
 import { crossingDistances } from './crossing';
 import { exactKeys, fourArmyPlanningView, isFourArmyObservation, record } from './fourArmyObservation';
@@ -48,6 +50,8 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
   if (command.type === 'endTurn') return true;
   if ('unitId' in command && !o.units.some((u) => u.id === command.unitId && u.owner === o.viewer)) return false;
   if ('transportId' in command && !o.units.some((u) => u.id === command.transportId && u.owner === o.viewer)) return false;
+  if (command.type === 'embarkCargo' && command.unitIds.some((id) => !o.units.some((unit) => unit.id === id && unit.owner === o.viewer))) return false;
+  if (command.type === 'deployCargo' && command.deployments.some((slot) => !o.units.some((unit) => unit.id === slot.unitId && unit.owner === o.viewer))) return false;
   if (command.type === 'merge' && !o.units.some((u) => u.id === command.targetId && u.owner === o.viewer)) return false;
   if (command.type === 'produce' && o.board.terrain[command.factory.y]?.[command.factory.x]?.owner !== o.viewer) return false;
   if (['bridge', 'destroyBridge'].includes(command.type) && !isExpandedBattle(o.match)) return false;
@@ -57,7 +61,10 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
     o.units.filter((u) => u.owner === o.viewer).length >= fourArmyUnitLimit(o.match, o.unitLimitPerArmy, o.viewer, o.setupVersion)
   )
     return false;
-  if (command.type === 'produce' && !canProduceUnit(o.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', o.rules ? 14 : 12))
+  if (
+    command.type === 'produce' &&
+    !canProduceUnit(o.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', fourArmyRuleVersion(o.rules))
+  )
     return false;
   const { actor, ...c } = command;
   return actor === o.viewer && applyGameCommand(fourArmyPlanningView(o), c).ok;
@@ -95,11 +102,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         }
       : view;
   const ready = own.filter((u) => isDeployedUnit(u) && !u.hasActed).sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const ownIds = o.rules?.version === 2 ? new Set(own.map((unit) => unit.id)) : undefined;
   const candidates: { command: FourArmyCommand; score: number; key: string }[] = [];
   const modern = cpuVersion !== 'four-army-cpu-v1',
     order = fourArmyCpuOrder(o),
     visible = new Set(o.visible.map(positionKey));
   const add = (command: FourArmyCommand, score: number) => {
+    if (ownIds && (command.type === 'embark' || command.type === 'disembark')) command = { ...withCargoManifest(view, command, ownIds), actor: command.actor };
     if (Number.isFinite(score)) candidates.push({ command, score, key: modern ? order.key(command) : JSON.stringify(command) });
   };
   const actor = o.viewer,
@@ -239,6 +248,12 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   };
   for (const u of ready) {
     if (!u.position) continue;
+    if (u.kind === 'carrier') {
+      const support = carrierOrder(serviceView, u, [...enemies.map((enemy) => enemy.position!), ...hostileHomes], ownIds);
+      if (support) add({ ...support, actor }, 645);
+    }
+    if (u.kind === 'submarine' && !u.submerged && enemies.some((enemy) => unitCategory[enemy.kind] === 'sea' && manhattanDistance(enemy.position!, u.position!) <= 6))
+      add({ actor, type: 'dive', unitId: u.id }, 325);
     const tile = terrainAt(view.board, u.position)!;
     const capturePower = (unitStats[u.kind].capturePower * u.hp) / 100;
     if (capturePower > 0 && isPropertyTerrainKind(tile.kind) && tile.owner !== 'red') {
@@ -464,22 +479,26 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         const tile = o.board.terrain[y]![x]!;
         if ((coastal || canal || lateArrival) && !visible.has(positionKey({ x, y }))) continue;
         if (tile.owner !== actor || view.units.some((u) => u.position?.x === x && u.position.y === y)) continue;
-        const kinds = productionKindsForRule('facility-v2', 12)[tile.kind] ?? [];
+        const kinds = productionKindsForRule('facility-v2', o.rules?.version === 2 ? view.ruleVersion : 12)[tile.kind] ?? [];
         for (const kind of kinds) {
-          const stats = unitStats[kind];
-          if (stats.cost > o.player.gold) continue;
+          const cost = unitCost(kind, view.ruleVersion);
+          if (cost > o.player.gold) continue;
+          if (kind === 'submarine' && !o.rules?.tactics) continue;
+          if (kind === 'carrier' && (own.some((unit) => unit.kind === 'carrier') || !own.some((unit) => unitCategory[unit.kind] === 'air'))) continue;
           if (coastalOffensive && kind === 'landingShip' && !hasSeaAccess({ x, y })) continue;
           const ferry = ferryNeeded && (kind === 'landingShip' || kind === 'transportHelicopter');
           const capitalDistance = landApproach?.get(positionKey({ x, y })) ?? Infinity;
           const forwardCapturer = unitStats[kind].capturePower > 0 && capitalDistance <= forwardDistanceLimit;
           if (own.length >= limit && !(captureReinforcement && unitStats[kind].capturePower > 0) && !(forwardReinforcement && forwardCapturer) && !ferry) continue;
           const capturers = healthyCapturers;
-          let score = 80 + (kind === 'infantry' ? (capturers < 2 ? 180 : 10) : kind === 'tank' || kind === 'fighter' || kind === 'destroyer' ? 100 : 0) - stats.cost / 1000;
+          let score = 80 + (kind === 'infantry' ? (capturers < 2 ? 180 : 10) : kind === 'tank' || kind === 'fighter' || kind === 'destroyer' ? 100 : 0) - cost / 1000;
           if (improved) score += fourArmyCounterProduction(kind, own, enemies);
           if (ferry) score += 240;
           if (forwardCapturer) score += 180 - capitalDistance * 9;
           if (kind === 'apc' && !own.some((u) => u.kind === 'apc') && own.some((u) => isGroundUnit(u.kind) && (u.fuel ?? unitStats[u.kind].fuel) < 10)) score += 200;
           if (kind === 'antiAir' && enemies.some((e) => e.kind === 'fighter' || e.kind === 'bomber' || e.kind === 'helicopter')) score += late ? 500 : 240;
+          if (kind === 'longRangeAntiAir' && enemies.filter((unit) => unitCategory[unit.kind] === 'air').length >= 2 && !own.some((unit) => unit.kind === kind)) score += 540;
+          if (kind === 'carrier') score += 105;
           // Unobserved production can be rejected by a hidden occupant. Finish known unit actions first;
           // retain fog production without probing private occupancy or discarding those actions on rejection.
           add({ actor, type: 'produce', factory: { x, y }, kind }, modern && !visible.has(`${x},${y}`) ? score - 1000 : score);

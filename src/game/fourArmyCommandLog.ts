@@ -4,7 +4,7 @@ import type { GameResult } from './types';
 
 export const FOUR_ARMY_LONG_COMMANDS = 65536;
 export interface FourArmyCommandLog {
-  encoding: 'four-army-log-v1' | 'four-army-log-v2' | 'four-army-log-v3' | 'four-army-log-v4';
+  encoding: 'four-army-log-v1' | 'four-army-log-v2' | 'four-army-log-v3' | 'four-army-log-v4' | 'four-army-log-v5';
   ids: string[];
   rows: (string | number)[][];
 }
@@ -61,16 +61,24 @@ export function packFourArmyCommands(commands: readonly FourArmyCommand[]): Four
         return [17, a];
       case 'surrender':
         return [18, a];
+      case 'dive':
+        return [19, a, id(c.unitId)];
+      case 'embarkCargo':
+        return [20, a, id(c.transportId), ...c.unitIds.map(id)];
+      case 'deployCargo':
+        return [21, a, id(c.transportId), ...c.deployments.flatMap(({ unitId, destination }) => [id(unitId), destination.x, destination.y])];
     }
   });
   return {
-    encoding: rows.some((r) => Number(r[0]) >= 17)
-      ? 'four-army-log-v4'
-      : rows.some((r) => Number(r[0]) >= 15)
-        ? 'four-army-log-v3'
-        : rows.some((r) => Number(r[0]) >= 10)
-          ? 'four-army-log-v2'
-          : 'four-army-log-v1',
+    encoding: rows.some((r) => Number(r[0]) >= 19)
+      ? 'four-army-log-v5'
+      : rows.some((r) => Number(r[0]) >= 17)
+        ? 'four-army-log-v4'
+        : rows.some((r) => Number(r[0]) >= 15)
+          ? 'four-army-log-v3'
+          : rows.some((r) => Number(r[0]) >= 10)
+            ? 'four-army-log-v2'
+            : 'four-army-log-v1',
     ids,
     rows,
   };
@@ -80,7 +88,11 @@ export function unpackFourArmyCommands(input: unknown): GameResult<FourArmyComma
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).sort().join() !== 'encoding,ids,rows') return fail();
   const v = input as Record<string, unknown>;
   if (
-    (v.encoding !== 'four-army-log-v1' && v.encoding !== 'four-army-log-v2' && v.encoding !== 'four-army-log-v3' && v.encoding !== 'four-army-log-v4') ||
+    (v.encoding !== 'four-army-log-v1' &&
+      v.encoding !== 'four-army-log-v2' &&
+      v.encoding !== 'four-army-log-v3' &&
+      v.encoding !== 'four-army-log-v4' &&
+      v.encoding !== 'four-army-log-v5') ||
     !Array.isArray(v.ids) ||
     v.ids.length > FOUR_ARMY_LONG_COMMANDS * 2 ||
     !v.ids.every((s) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(s)) ||
@@ -99,11 +111,28 @@ export function unpackFourArmyCommands(input: unknown): GameResult<FourArmyComma
   const commands: FourArmyCommand[] = [];
   for (const row of v.rows) {
     if (!Array.isArray(row) || !Number.isInteger(row[1]) || row[1] < 0 || row[1] > 3) return fail();
-    const requiredVersion = Number(row[0]) >= 17 ? 4 : Number(row[0]) >= 15 ? 3 : Number(row[0]) >= 10 ? 2 : 1;
+    const requiredVersion = Number(row[0]) >= 19 ? 5 : Number(row[0]) >= 17 ? 4 : Number(row[0]) >= 15 ? 3 : Number(row[0]) >= 10 ? 2 : 1;
     if (requiredVersion > Number(v.encoding.at(-1))) return fail();
     const actor = FOUR_ARMY_IDS[row[1]];
     let command: unknown;
     switch (row[0]) {
+      case 19:
+        if (row.length !== 3) return fail();
+        command = { type: 'dive', actor, unitId: id(row[2]) };
+        break;
+      case 20:
+        if (row.length !== 4 && row.length !== 5) return fail();
+        command = { type: 'embarkCargo', actor, transportId: id(row[2]), unitIds: row.slice(3).map(id) };
+        break;
+      case 21:
+        if (row.length !== 6 && row.length !== 9) return fail();
+        command = {
+          type: 'deployCargo',
+          actor,
+          transportId: id(row[2]),
+          deployments: (row.length === 6 ? [3] : [3, 6]).map((i) => ({ unitId: id(row[i]), destination: { x: row[i + 1], y: row[i + 2] } })),
+        };
+        break;
       case 17:
       case 18:
         if (row.length !== 2) return fail();

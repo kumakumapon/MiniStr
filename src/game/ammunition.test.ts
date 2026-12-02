@@ -101,7 +101,7 @@ describe('unit weapons and ammunition bounds', () => {
     const state: GameState = {
       ...createGameState(createBoard(2, 1, { kind: terrain, owner: 'red' })),
       ...(kind === 'submarine' ? { tactics: initialTactics({ ...combinedTactics }, 1) } : {}),
-      ruleVersion: kind === 'submarine' ? 13 : kind === 'transportHelicopter' ? 11 : kind === 'engineer' ? 8 : 4,
+      ruleVersion: kind === 'carrier' || kind === 'longRangeAntiAir' ? 15 : kind === 'submarine' ? 13 : kind === 'transportHelicopter' ? 11 : kind === 'engineer' ? 8 : 4,
       units: [{ ...tank(0), kind }],
     };
     const before = structuredClone(state);

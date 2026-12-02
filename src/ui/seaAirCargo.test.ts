@@ -1,0 +1,48 @@
+import { afterEach, expect, it } from 'vitest';
+import { createBoard, createGameState } from '../game/state';
+import type { Unit } from '../game/types';
+import { setLocale } from './locale';
+import { readSeaAirCargo, renderSeaAirCargo } from './seaAirCargo';
+
+const base = { ...createGameState(createBoard(5, 5)), ruleVersion: 15 as const };
+const carrier: Unit = { id: 'carrier', owner: 'red', kind: 'carrier', position: { x: 2, y: 2 }, hp: 100, hasMoved: false, hasActed: false, supplyStock: 125 };
+const fighter: Unit = { id: 'fighter', owner: 'red', kind: 'fighter', position: { x: 2, y: 1 }, hp: 80, fuel: 20, ammo: 1, hasMoved: false, hasActed: false };
+const helicopter: Unit = { ...fighter, id: 'helicopter', kind: 'transportHelicopter', position: { x: 2, y: 3 } };
+
+afterEach(() => {
+  setLocale('ja');
+  document.body.innerHTML = '';
+});
+
+it('renders the visible cargo capacity and reads selected unit IDs in a load order', () => {
+  setLocale('en');
+  const state = { ...base, units: [carrier, fighter, helicopter] };
+  document.body.innerHTML = renderSeaAirCargo(state, carrier, true, new Set([fighter.id]));
+  expect(document.body.textContent).toContain('Cargo 0/2');
+  expect(document.body.textContent).toContain('Stock 125 / 300');
+  const form = document.querySelector('form')!;
+  expect(readSeaAirCargo(form)).toBeUndefined();
+  const choices = form.querySelectorAll('input');
+  expect(choices).toHaveLength(1);
+  choices[0]!.checked = true;
+  expect(readSeaAirCargo(form)).toEqual({ type: 'embarkCargo', transportId: 'carrier', unitIds: ['fighter'] });
+  expect(renderSeaAirCargo({ ...state, ruleVersion: 14 }, carrier, true)).toBe('');
+});
+
+it('renders each aircraft with separate supplies and sends only the selected launch', () => {
+  const state = {
+    ...base,
+    units: [carrier, ...[fighter, helicopter].map((unit) => ({ ...unit, position: undefined, embarkedIn: carrier.id }))],
+  };
+  document.body.innerHTML = renderSeaAirCargo(state, carrier, true);
+  expect(document.body.textContent).toContain('搭載 2/2');
+  expect(document.body.textContent).toContain('HP 80');
+  expect(document.body.textContent).toContain('燃料 20/60');
+  const form = document.querySelector('form')!;
+  form.querySelector<HTMLSelectElement>('select[name="helicopter"]')!.value = '3,2';
+  expect(readSeaAirCargo(form)).toEqual({ type: 'deployCargo', transportId: 'carrier', deployments: [{ unitId: 'helicopter', destination: { x: 3, y: 2 } }] });
+  expect(renderSeaAirCargo(state, carrier, false)).not.toContain('<select');
+  expect(renderSeaAirCargo({ ...state, ruleVersion: 16 }, carrier, false)).not.toContain('物資');
+  delete form.dataset.transportId;
+  expect(readSeaAirCargo(form)).toBeUndefined();
+});

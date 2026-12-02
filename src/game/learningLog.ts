@@ -70,6 +70,17 @@ export class LearningLog {
       }
       this.cargo[player].delete(command.transportId);
     }
+    if (command.type === 'embarkCargo') {
+      progress.embark = true;
+      if (command.unitIds.some((id) => isEvacuationTarget(before, id, player))) progress.missionEmbark = true;
+    }
+    if (command.type === 'deployCargo') {
+      for (const { unitId } of command.deployments) {
+        if (!after.units.some((unit) => unit.id === unitId && unit.owner === player && isDeployedUnit(unit))) continue;
+        progress.disembark = true;
+        if (isEvacuationTarget(before, unitId, player)) progress.missionUnload = true;
+      }
+    }
     if (command.type === 'evacuate' && isEvacuationTarget(before, command.unitId, player)) progress.missionEvacuate = true;
     if (command.type === 'endTurn') {
       const recipient = after.activePlayer;

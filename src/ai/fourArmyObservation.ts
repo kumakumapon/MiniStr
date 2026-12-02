@@ -159,7 +159,17 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
         exactKeys(
           u,
           ['id', 'kind', 'owner', 'hp', 'hasMoved', 'hasActed'],
-          ['position', 'embarkedIn', 'fuel', 'ammo', 'secondaryAmmo', 'supplyStock', 'experience', ...(o.rules ? ['ambush', 'logistics'] : [])],
+          [
+            'position',
+            'embarkedIn',
+            'fuel',
+            'ammo',
+            'secondaryAmmo',
+            'supplyStock',
+            'experience',
+            ...(o.rules ? ['ambush', 'logistics'] : []),
+            ...(o.rules?.version === 2 ? ['submerged', 'diveTurns'] : []),
+          ],
         ) &&
         typeof u.id === 'string' &&
         /^[A-Za-z0-9_-]{1,80}$/.test(u.id) &&
@@ -171,6 +181,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
         (alliedArmies(o.match, u.owner, o.viewer) ||
           (u.logistics === undefined &&
             u.ambush === undefined &&
+            u.diveTurns === undefined &&
             u.position !== undefined &&
             u.embarkedIn === undefined &&
             u.supplyStock === undefined &&
@@ -184,7 +195,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     const e = o.extensions;
     if (
       !record(e) ||
-      !exactKeys(e, ['recon', 'fortifications', 'repairReserve', 'weatherSeed']) ||
+      !exactKeys(e, ['recon', 'fortifications', 'repairReserve', 'weatherSeed', ...(o.rules.version === 2 ? ['revealed'] : [])]) ||
       !boundedInt(e.repairReserve, 0, 1_000_000) ||
       !boundedInt(e.weatherSeed, 0, 0xffffffff) ||
       !record(e.recon) ||
@@ -196,6 +207,14 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
       new Set(e.recon.centers.map(positionKey)).size !== e.recon.centers.length ||
       !Array.isArray(e.fortifications) ||
       e.fortifications.length > 16
+    )
+      return false;
+    if (
+      o.rules.version === 2 &&
+      (!Array.isArray(e.revealed) ||
+        e.revealed.length > 128 ||
+        new Set(e.revealed).size !== e.revealed.length ||
+        !e.revealed.every((id) => o.units.some((unit) => unit.id === id && unit.position)))
     )
       return false;
     if (o.round.order[o.round.index] !== o.viewer && e.recon.centers.length) return false;

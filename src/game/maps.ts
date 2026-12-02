@@ -19,7 +19,7 @@ import { frontlineOperationData } from './frontlineOperations';
 import { controlOperationData } from './controlOperations';
 import { createBoard, createGameState, incomePropertyCount } from './state';
 import { unitKindSet, unitStats } from './units';
-import { TACTICAL_RULE_VERSION, STRATEGY_RULE_VERSION, terrainKindSet, type Board, type GameResult, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
+import { SEA_AIR_RULE_VERSION, TACTICAL_RULE_VERSION, STRATEGY_RULE_VERSION, terrainKindSet, type Board, type GameResult, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
 
 export interface InitialUnit { callsign?: string; kind: UnitKind; owner: PlayerId; x: number; y: number; experience?: number }
 export const scenarioThemes = ['temperate', 'desert', 'snow', 'urban', 'coastal'] as const;
@@ -462,8 +462,10 @@ export function createScenarioInitialState(scenario: ScenarioDefinition): GameSt
   // income equal without changing the end-turn phase. Authored blue compensation
   // is a separate, one-off opening grant.
   const redIncome = incomePropertyCount(base, 'red') * 1000;
+  const ruleVersion = scenario.initialUnits.some(unit => unit.kind === 'carrier' || unit.kind === 'longRangeAntiAir')
+    ? SEA_AIR_RULE_VERSION : scenario.id === 'tactics-logistics' ? 14 : scenario.tacticalOptions ? TACTICAL_RULE_VERSION : STRATEGY_RULE_VERSION;
   return {
-    ...base, ...(scenario.tacticalOptions ? { tactics: initialTactics(scenario.tacticalOptions, scenario.battleSeed ?? 1) } : {}), scenarioId: scenario.id, scenarioSnapshot: scenarioDefinitionToData(scenario), ruleVersion: scenario.id === 'tactics-logistics' ? 14 : scenario.tacticalOptions ? TACTICAL_RULE_VERSION : STRATEGY_RULE_VERSION,
+    ...base, ...(scenario.tacticalOptions ? { tactics: initialTactics(scenario.tacticalOptions, scenario.battleSeed ?? 1) } : {}), scenarioId: scenario.id, scenarioSnapshot: scenarioDefinitionToData(scenario), ruleVersion,
     players: { red: { gold: scenario.startingGold + redIncome + (scenario.firstPlayerBonus ?? 0), income: redIncome }, blue: { gold: scenario.startingGold + (scenario.secondPlayerBonus ?? 0), income: 0 } },
     units: scenario.initialUnits.map(unit => {
       nextId[unit.owner] += 1;
