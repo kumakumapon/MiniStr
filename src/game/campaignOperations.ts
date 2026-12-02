@@ -1,5 +1,6 @@
-import { campaignPredecessor, campaignStages, isCampaignProgress, isCampaignScenarioUnlocked, type CampaignGrade, type CampaignProgress } from './campaign';
-import { loadScenarioDefinitions, scenarioById, scenarioDefinitionToData, type ScenarioData, type ScenarioDefinition, type VictoryCondition } from './maps';
+import { campaignGraph, campaignPredecessor, NORTH_CORRIDOR_ID, isCampaignProgress, isCampaignScenarioUnlocked, type CampaignGrade, type CampaignProgress } from './campaign';
+import { loadScenarioDefinitions, scenarioDefinitionToData, northCorridorScenarioById, type ScenarioData, type ScenarioDefinition, type VictoryCondition } from './maps';
+import { canonicalOperationValue } from './operationRecords';
 import type { GameResult, PlayerId, UnitKind } from './types';
 
 export interface CampaignOperation {
@@ -210,8 +211,8 @@ const supportByGrade: Record<CampaignGrade, number> = { S: 2000, A: 1500, B: 100
 
 export function campaignDeployment(progress: CampaignProgress, scenarioId: string) {
   const predecessorId = campaignPredecessor(progress, scenarioId);
-  const routeSupport =
-    predecessorId && campaignStages.findIndex((stage) => stage.scenarioId === scenarioId) - campaignStages.findIndex((stage) => stage.scenarioId === predecessorId) > 1 ? 3000 : 0;
+  const { ids } = campaignGraph(progress);
+  const routeSupport = !progress.campaignId && predecessorId && ids.indexOf(scenarioId) - ids.indexOf(predecessorId) > 1 ? 3000 : 0;
   const grade = predecessorId ? progress.bestGrades[predecessorId] : undefined;
   return {
     predecessorId,
@@ -223,35 +224,55 @@ export function campaignDeployment(progress: CampaignProgress, scenarioId: strin
 /** All campaign differences live in a validated snapshot, keeping saves and replays deterministic. */
 export function createCampaignScenario(progress: CampaignProgress, scenarioId: string): GameResult<ScenarioDefinition> {
   if (!isCampaignProgress(progress) || !isCampaignScenarioUnlocked(progress, scenarioId)) return { ok: false, error: 'この作戦はまだ解放されていません。' };
-  const base = scenarioById(scenarioId);
-  const operation = campaignOperations[scenarioId];
-  if (!base || !operation) return { ok: false, error: 'キャンペーン作戦が見つかりません。' };
+  const base = campaignGraph(progress).scenario(scenarioId);
+  if (!base) return { ok: false, error: 'キャンペーン作戦が見つかりません。' };
   const deployment = campaignDeployment(progress, scenarioId);
   const veterans = deployment.veterans.sort((a, b) => b.experience - a.experience);
   const source = scenarioDefinitionToData(base);
+  const legacy = !progress.campaignId ? campaignOperations[scenarioId] : undefined;
   const cells = new Map(source.board.cells.map((cell) => [`${cell[0]},${cell[1]}`, cell]));
-  for (const cell of operation.frontline?.cells ?? []) cells.set(`${cell[0]},${cell[1]}`, cell);
-  const initialForces = [...source.initialUnits, ...(operation.frontline?.units ?? []).map(([kind, x, y, owner = 'blue']) => ({ kind, x, y, owner }))];
+  for (const cell of legacy?.frontline?.cells ?? []) cells.set(`${cell[0]},${cell[1]}`, cell);
+  const initialForces = [...source.initialUnits, ...(legacy?.frontline?.units ?? []).map(([kind, x, y, owner = 'blue']) => ({ kind, x, y, owner }))];
   const initialUnits = initialForces.map((unit) => {
     if (unit.owner !== 'red') return unit;
     const index = veterans.findIndex((veteran) => veteran.kind === unit.kind);
     const veteran = index < 0 ? undefined : veterans.splice(index, 1)[0];
     return veteran ? { ...unit, experience: veteran.experience, ...(veteran.callsign ? { callsign: veteran.callsign } : {}) } : unit;
   });
-  const victoryConditions: VictoryCondition[] = [structuredClone(operation.objective)];
-  if (operation.objective.type !== 'captureCapital') victoryConditions.push({ type: 'captureCapital' });
   const loaded = loadScenarioDefinitions([
     {
       ...source,
-      name: operation.title,
-      briefing: `${operation.orders} 別途、敵司令部の占領でも勝利。補給方針：${operation.logistics} 敵軍の作戦：${operation.enemyOrders}`,
-      board: { ...source.board, cells: [...cells.values()] },
+      ...(legacy && {
+        name: legacy.title,
+        briefing: `${legacy.orders} 別途、敵司令部の占領でも勝利。補給方針：${legacy.logistics} 敵軍の作戦：${legacy.enemyOrders}`,
+        board: { ...source.board, cells: [...cells.values()] },
+        victoryConditions: [legacy.objective, ...(legacy.objective.type === 'captureCapital' ? [] : [{ type: 'captureCapital' }])],
+        defeatConditions: [{ type: 'captureCapital' }, { type: 'eliminate' }],
+        turnLimit: legacy.deadline,
+      }),
       firstPlayerBonus: deployment.support,
       initialUnits,
-      victoryConditions,
-      defeatConditions: [{ type: 'captureCapital' }, { type: 'eliminate' }],
-      turnLimit: operation.deadline,
     },
   ]);
   return loaded.ok ? { ok: true, value: loaded.value[0]! } : loaded;
+}
+
+/** Authoritative chapter content is fixed; only legal carry-over fields can vary between starts. */
+export function isNorthCorridorDeployment(scenario: ScenarioDefinition): boolean {
+  const chapter = northCorridorScenarioById(scenario.id);
+  if (!chapter || ![0, ...Object.values(supportByGrade)].includes(scenario.firstPlayerBonus ?? 0)) return false;
+  const actual = scenarioDefinitionToData(scenario);
+  const expected = scenarioDefinitionToData(chapter);
+  if (
+    expected.id === campaignGraph({ campaignId: NORTH_CORRIDOR_ID }).ids[0] &&
+    ((actual.firstPlayerBonus ?? 0) !== 0 || actual.initialUnits.some((unit) => unit.experience !== undefined || unit.callsign !== undefined))
+  )
+    return false;
+  return (
+    canonicalOperationValue({
+      ...actual,
+      firstPlayerBonus: undefined,
+      initialUnits: actual.initialUnits.map((unit) => (unit.owner === 'red' ? { ...unit, experience: undefined, callsign: undefined } : unit)),
+    }) === canonicalOperationValue(expected)
+  );
 }

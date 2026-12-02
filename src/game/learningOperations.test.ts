@@ -1,3 +1,4 @@
+import { legacyCampaignBase } from './maps';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { chooseCpuAction } from '../ai/rules';
@@ -37,7 +38,7 @@ it('preserves every released v1.4.6 scenario definition, including initial force
       old.map((map) => [
         map.id,
         createHash('sha256')
-          .update(canonicalOperationValue(scenarioDefinitionToData(map.id === wideFrontId ? scenarioHistory(wideFrontId)[0]! : map)))
+          .update(canonicalOperationValue(scenarioDefinitionToData(map.id === wideFrontId ? scenarioHistory(wideFrontId)[0]! : (legacyCampaignBase(map.id) ?? map))))
           .digest('hex'),
       ]),
     ),

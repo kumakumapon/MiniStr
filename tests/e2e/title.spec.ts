@@ -196,11 +196,11 @@ for (const locale of ['ja', 'en'] as const) {
     await page.addInitScript((value) => localStorage.setItem('ministr.locale', value), locale);
     await page.goto('/');
     await page.locator('#title-campaign').click();
-    const timing = locale === 'en' ? 'Recommended: 22 rounds (grading guide) / Deadline: end of round 50' : '推奨：22ラウンド（評価の目安） / 期限：50ラウンド終了';
+    const timing = locale === 'en' ? 'Recommended: 6 rounds (grading guide) / Deadline: end of round 14' : '推奨：6ラウンド（評価の目安） / 期限：14ラウンド終了';
     await expect(page.locator('.campaign-timing').first()).toHaveText(timing);
-    await page.locator('.campaign-start[data-campaign-id="skirmish"]').click();
+    await page.locator('.campaign-start[data-campaign-id="north-corridor-relay"]').click();
     await expect(page.locator('.briefing-timing')).toHaveText(timing);
     await page.locator('#begin-operation').click();
-    await expect(page.locator('.mission-timing')).toHaveText(locale === 'en' ? 'Deadline: end of round 50' : '期限：50ラウンド終了');
+    await expect(page.locator('.mission-timing')).toHaveText(locale === 'en' ? 'Deadline: end of round 14' : '期限：14ラウンド終了');
   });
 }

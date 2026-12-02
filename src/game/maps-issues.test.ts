@@ -2,7 +2,7 @@ import { isAuthoredDuel } from './asymmetricDuels';
 import { describe, expect, it } from 'vitest';
 import { endTurn } from './commands';
 import { idleProductionFacilities } from './facilities';
-import { createScenarioInitialState, maps } from './maps';
+import { createScenarioInitialState, legacyCampaignBase, maps } from './maps';
 import type { PlayerId, TerrainKind } from './types';
 
 const swapOwner = (owner: PlayerId | undefined): PlayerId | undefined =>
@@ -33,9 +33,10 @@ describe('issues #85, #87, and #90 built-in map invariants', () => {
     }
   });
 
-  it('keeps the documented symmetric maps rotationally symmetric', () => {
+  it('keeps historical symmetric positions and maps available', () => {
     const symmetricIds = ['skirmish', 'islands', 'landing', 'canyon', 'siege', 'river', 'industrial', 'outpost', 'marsh', 'admiralty'];
-    for (const scenario of maps.filter(candidate => symmetricIds.includes(candidate.id))) {
+    for (const id of symmetricIds) {
+      const scenario = legacyCampaignBase(id)!;
       for (let y = 0; y < scenario.board.height; y += 1) for (let x = 0; x < scenario.board.width; x += 1) {
         const mirrorX = scenario.board.width - 1 - x;
         const mirrorY = scenario.board.height - 1 - y;

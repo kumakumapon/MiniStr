@@ -5,7 +5,7 @@ import { createReplay, type ReplayFile } from '../../../src/game/replay';
 import { applyGameCommand, saveGame, saveGameToSlot, type GameCommand, type StorageLike } from '../../../src/game/session';
 import { dailyScenario, dailyVictory, DAILY_RECORDS_KEY } from '../../../src/game/dailyChallenge';
 import { operationVictory, OPERATION_RECORDS_KEY } from '../../../src/game/operationRecords';
-import { createCampaignProgress, CAMPAIGN_STORAGE_KEY } from '../../../src/game/campaign';
+import { createCampaignProgress, CAMPAIGN_STORAGE_KEY, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY } from '../../../src/game/campaign';
 import { createCampaignScenario } from '../../../src/game/campaignOperations';
 import { operation, valueOf } from '../../../src/game/operations.fixture';
 import { researchReplayFixture } from '../../../src/game/research.fixture';
@@ -31,6 +31,7 @@ export function normalResearchTestEntries(): Record<string, string> {
   valueOf(saveGame(storage, 'ministr.save.auto', input));
   valueOf(saveGameToSlot(storage, 'protected', 'Protected normal match', input));
   values.set(CAMPAIGN_STORAGE_KEY, JSON.stringify(createCampaignProgress('2026-11-12T00:00:00.000Z')));
+  values.set(NORTH_CORRIDOR_PROGRESS_KEY, JSON.stringify(createCampaignProgress('2026-11-12T00:00:00.000Z', NORTH_CORRIDOR_ID)));
   values.set(DAILY_RECORDS_KEY, JSON.stringify({ schemaVersion: 1, records: [] }));
   values.set(OPERATION_RECORDS_KEY, JSON.stringify({ schemaVersion: 1, records: [] }));
   return Object.fromEntries(values);
@@ -44,7 +45,7 @@ export function recordableResearchReplay(kind: 'operation' | 'daily' | 'campaign
     kind === 'daily'
       ? valueOf(dailyScenario('2026-11-12'))
       : kind === 'campaign'
-        ? valueOf(createCampaignScenario(createCampaignProgress(), 'skirmish'))
+        ? valueOf(createCampaignScenario(createCampaignProgress(undefined, NORTH_CORRIDOR_ID), 'north-corridor-relay'))
         : (operationScenarios.find((s) => s.id === 'convoy-escort') ?? operation());
   const initialState: GameState = { ...createScenarioInitialState(map), ruleVersion: kind === 'operation' ? 14 : CURRENT_RULE_VERSION };
   let state = initialState;

@@ -2,7 +2,7 @@ import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { operation, valueOf } from '../../src/game/operations.fixture';
 import { createScenarioInitialState, applyGameCommand, saveGame, type GameCommand } from '../../src/game';
-import { createCampaignProgress, recordCampaignVictory } from '../../src/game/campaign';
+import { createCampaignProgress, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, recordCampaignVictory } from '../../src/game/campaign';
 
 // Every case owns its page, clock and saved fixture; distribute independent cases across the existing workers.
 test.describe.configure({ mode: 'parallel' });
@@ -72,26 +72,28 @@ for (const width of [1280, 390])
       await expect(page.locator('.bridge-marker')).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`systems-demolition-${width}-${locale}.png`) });
     });
-    test(`opens branches and edits a survivor callsign at ${width}/${locale}`, async ({ page }, info) => {
-      const progress = valueOf(recordCampaignVictory(createCampaignProgress(), 'skirmish', 'A'));
-      progress.veteransByScenario = { skirmish: [{ kind: 'infantry', experience: 2, callsign: 'ALPHA-01' }] };
+    test(`unlocks the next chapter and edits a survivor callsign at ${width}/${locale}`, async ({ page }, info) => {
+      const progress = valueOf(recordCampaignVictory(createCampaignProgress(undefined, NORTH_CORRIDOR_ID), 'north-corridor-relay', 'A'));
+      progress.veteransByScenario = { 'north-corridor-relay': [{ kind: 'infantry', experience: 2, callsign: 'ALPHA-01' }] };
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript(
-        ({ locale, progress }) => {
+        ({ locale, progress, key }) => {
           localStorage.setItem('ministr.locale', locale);
-          localStorage.setItem('ministr.campaign.progress', JSON.stringify(progress));
+          localStorage.setItem(key, JSON.stringify(progress));
         },
-        { locale, progress },
+        { locale, progress, key: NORTH_CORRIDOR_PROGRESS_KEY },
       );
       await page.goto('/');
       await page.locator('#title-campaign').click();
-      await expect(page.locator('.campaign-start[data-campaign-id="islands"]')).toBeEnabled();
-      await expect(page.locator('.campaign-start[data-campaign-id="canyon"]')).toBeEnabled();
+      await expect(page.locator('.campaign-start[data-campaign-id="north-corridor-rescue"]')).toBeEnabled();
+      await expect(page.locator('.campaign-start[data-campaign-id="north-corridor-convoy"]')).toBeDisabled();
       await page.locator('.campaign-roster summary').first().click();
-      await page.locator('input[data-veteran-stage="skirmish"]').fill('BRAVO-02');
-      await page.locator('.campaign-veteran-rename[data-veteran-stage="skirmish"]').click();
-      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.campaign.progress')!).veteransByScenario.skirmish[0].callsign)).toBe('BRAVO-02');
-      await page.screenshot({ path: info.outputPath(`systems-campaign-branch-${width}-${locale}.png`) });
+      await page.locator('input[data-veteran-stage="north-corridor-relay"]').fill('BRAVO-02');
+      await page.locator('.campaign-veteran-rename[data-veteran-stage="north-corridor-relay"]').click();
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).veteransByScenario['north-corridor-relay'][0].callsign, NORTH_CORRIDOR_PROGRESS_KEY)).toBe(
+        'BRAVO-02',
+      );
+      await page.screenshot({ path: info.outputPath(`systems-campaign-roster-${width}-${locale}.png`) });
     });
   }
 
@@ -185,11 +187,9 @@ for (const width of [1280, 390])
   }
 
 test('pre-operation positions stay outside campaign and other operations', async ({ page }) => {
-  const progress = valueOf(recordCampaignVictory(createCampaignProgress(), 'skirmish', 'A'));
-  await page.addInitScript((progress) => localStorage.setItem('ministr.campaign.progress', JSON.stringify(progress)), progress);
   await page.goto('/');
   await page.locator('#title-campaign').click();
-  await page.locator('.campaign-start[data-campaign-id="canyon"]').click();
+  await page.locator('.campaign-start[data-campaign-id="north-corridor-relay"]').click();
   await page.locator('#briefing-advanced > summary').click();
   await page.locator('#briefing-deployment summary').click();
   await expect(page.locator('[data-position-player]')).toHaveCount(0);

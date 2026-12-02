@@ -32,8 +32,8 @@ import { UndoHistory } from './ui/undoHistory';
 import { StateMemo } from './ui/stateMemo';
 import { updateBoardZoomView } from './ui/boardZoomView';
 import { renderCampaignRoster } from './ui/campaignRoster';
-import { renameCampaignVeteran } from './game/campaign';
-import { campaignSuccessors } from './game/campaign';
+import { CAMPAIGN_STORAGE_KEY, campaignGraph, NORTH_CORRIDOR_ID, northCorridorStages, recordNorthCorridorResult, renameCampaignVeteran } from './game/campaign';
+import { northCorridorScenarioById } from './game/maps';
 import { defaultArmyPolicies, isArmyPolicy } from './game/armyPolicy';
 import { renderArmyPolicies, renderArmyPolicySummary } from './ui/armyPolicy';
 import { renderTerrainArt } from './ui/terrainAppearance';
@@ -96,8 +96,7 @@ import { supportsDuelSideChoice } from './game/duelSide';
 import { observedEnemy } from './game/fog';
 import { scenarioForState, type ScenarioDefinition } from './game/maps';
 import { wideFrontId } from './game/wideOperations';
-import { campaignDeployment, campaignOperations, createCampaignScenario } from './game/campaignOperations';
-import { recordCampaignVeterans } from './game/campaign';
+import { campaignDeployment, campaignOperations, createCampaignScenario, isNorthCorridorDeployment } from './game/campaignOperations';
 import { parseSavedGame, withinInteractiveMatchBudget } from './game/session';
 const storageWriter = createStorageWriter(() => navigator.locks);
 const localStorage = createBrowserStorage(() => window.localStorage, () => storageWriter.writable);
@@ -121,7 +120,7 @@ async function changeLocale(value: string | null, current = () => true): Promise
 }
 
 import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
-import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, recordCampaignVictory, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
+import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, usesFiniteSupplyRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
 import { type CpuDifficulty } from './ai';
 import { nextBoardPosition } from './ui/boardNavigation';
 import { renderCpuSpeedControl } from './ui/cpuSpeed';
@@ -157,7 +156,7 @@ import './ui/contextPanel.css';
 import { commandAllowed, cpuDifficultyFor, cpuShouldRun, cpuSkipAllowed, handoffAfterEndTurn, menuAllowed, parseMatchMode, autosaveAllowed, manualSaveTarget, matchSaveDeletionAllowed, showsWholeBoard, sideName, spectateContinues, SPECTATE_TURN_LIMIT, undoAllowed, viewerFor, type MatchContext, type MatchMode } from './ui/matchControl';
 import { deleteSaveSlot, getStorageUsage, listSaveSlots, loadGameFromSlot, saveGameToSlot, type SavedGame, type ScenarioTheme } from './game/classic';
 
-let campaignRun: { scenarioId: string } | undefined;
+let campaignRun: { scenarioId: string; attemptId?: string } | undefined;
 let tacticalPreset = DEFAULT_TACTICAL_PRESET;
 let selectedMap = maps[0]!;
 let game = start(selectedMap.id);
@@ -320,8 +319,9 @@ function commitEditor(next: ScenarioEditorState, group?: string): void {
 let focusSelector: string | undefined;
 const END_TURN_CONFIRM_KEY = 'ministr.confirmEndTurnWithUnacted';
 let confirmEndTurnWithUnacted = localStorage.getItem(END_TURN_CONFIRM_KEY) !== 'false';
-const loadedCampaign = loadCampaignProgress(localStorage);
-let campaignProgress = loadedCampaign.ok ? loadedCampaign.value : createCampaignProgress();
+let legacyCampaign = loadCampaignProgress(localStorage);
+const loadedCampaign = loadCampaignProgress(localStorage, NORTH_CORRIDOR_ID);
+let campaignProgress = loadedCampaign.ok ? loadedCampaign.value : createCampaignProgress(undefined, NORTH_CORRIDOR_ID);
 let campaignNotice = loadedCampaign.ok ? '' : loadedCampaign.error;
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let titleRecordCodec: FourArmyFileCodec | undefined;
@@ -561,17 +561,17 @@ function applyDailyStartPolicy(targetId: string): void {
 }
 /** True while the fixed daily conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
 const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
-/** Retain the recorded Wide Front terrain and rebuild unsaved daily matches. */
+/** A rematch keeps the recorded board revision. Daily matches retain their generated conditions. */
 function restartDefinition(): ScenarioDefinition | undefined {
-  if (selectedMap.id === wideFrontId) return selectedMap;
+  if (selectedMap.id === wideFrontId || campaignStages.some(stage => stage.scenarioId === selectedMap.id)) return selectedMap;
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
   const canonical = daily && dailyScenario(daily.date, daily.generation);
   return canonical?.ok ? canonical.value : undefined;
 }
 
-function start(id: string, operation?: ScenarioDefinition): GameState {
+function start(id: string, operation?: ScenarioDefinition, useSettings = true): GameState {
   selectedMap = operation ?? scenarioById(id) ?? maps[0]!;
-  if (tacticalPreset && !campaignRun && !isDailyScenarioId(selectedMap.id) && selectedMap.id !== 'training') selectedMap = tacticalScenario(selectedMap);
+  if (useSettings && tacticalPreset && !campaignRun && !isDailyScenarioId(selectedMap.id) && selectedMap.id !== 'training') selectedMap = tacticalScenario(selectedMap);
   return createScenarioInitialState(selectedMap);
 }
 
@@ -678,7 +678,7 @@ function canPositionDeployment(): boolean { return !!deploymentBase && !campaign
 function plannedDeployment(): GameResult<ScenarioDefinition> {
   if (!deploymentBase || deploymentBase.id === 'training') return { ok: true, value: selectedMap };
   if (canPositionDeployment()) return createPositionedDeploymentScenario(deploymentBase, deploymentChoices, deploymentPlacements, positionDeploymentPlayers());
-  const veterans = campaignRun ? campaignDeployment(campaignProgress, campaignRun.scenarioId).veterans : undefined;
+  const veterans = campaignRun?.attemptId ? campaignDeployment(campaignProgress, campaignRun.scenarioId).veterans : undefined;
   if (matchMode === 'cpu') return createDeploymentScenario(deploymentBase, deploymentChoices[humanPlayer], humanPlayer, veterans);
   const red = createDeploymentScenario(deploymentBase, deploymentChoices.red, 'red', veterans);
   if (!red.ok) return red;
@@ -696,7 +696,7 @@ function deleteCustomMapWithConfirmation(id: string): GameResult<void> | undefin
   return deleteCustomScenario(localStorage, id);
 }
 
-function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red'): void {
+function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion'>): void {
   humanPlayer = side;
   research = undefined;
   applyDailyStartPolicy(operation?.id ?? mapId);
@@ -711,10 +711,14 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   skipCpuImmediately = undefined;
   pendingPresentationEffects = [];
   pendingHandoffActionScene = undefined;
-  game = start(mapId, operation);
+  game = start(mapId, operation, !recordedRules);
   if (game.tactics) finiteSupplies = true;
   if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: LOGISTICS_RULE_VERSION };
   if (!campaignRun && !finiteSupplies && !game.tactics) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
+  if (recordedRules) {
+    game = { ...game, ruleVersion: recordedRules.ruleVersion };
+    finiteSupplies = usesFiniteSupplyRules(game);
+  }
   deploymentBase = selectedMap;
   deploymentChoices = { red: deploymentSlots(selectedMap, 'red').map(slot => slot.kind), blue: deploymentSlots(selectedMap, 'blue').map(slot => slot.kind) };
   deploymentPlacements = defaultDeploymentPlacements(selectedMap);
@@ -739,8 +743,8 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   syncBoardZoom(game.board.width);
 }
 function finishCampaignBattle(): void {
-  if (research || !campaignRun || game.winner !== 'red' || campaignOutcome) return;
-  const stage = campaignStages.find(candidate => candidate.scenarioId === campaignRun!.scenarioId);
+  if (replay || research || !campaignRun?.attemptId || game.winner !== 'red' || campaignOutcome || !isNorthCorridorDeployment(selectedMap)) return;
+  const stage = northCorridorStages.find(candidate => candidate.scenarioId === campaignRun!.scenarioId);
   const summary = resultCache.summarize(game, initialState, commandHistory, selectedMap.id, difficulty);
   if (!stage) { campaignNotice = 'キャンペーン作戦が見つかりません。'; return; }
   if (!summary.ok) { campaignNotice = summary.error; return; }
@@ -749,16 +753,15 @@ function finishCampaignBattle(): void {
     recommendedTurns: stage.recommendedTurns,
   });
   if (!graded.ok) { campaignNotice = graded.error; return; }
-  const recorded = recordCampaignVictory(campaignProgress, stage.scenarioId, graded.value.grade);
-  if (!recorded.ok) { campaignNotice = recorded.error; return; }
-  const veterans = recordCampaignVeterans(recorded.value, game);
-  if (!veterans.ok) { campaignNotice = veterans.error; return; }
-  const choices = campaignSuccessors[stage.scenarioId] ?? [];
-  const nextScenarioId = choices.length === 1 ? choices[0] : undefined;
-  const saved = saveCampaignProgress(localStorage, veterans.value);
-  if (saved.ok) campaignProgress = veterans.value;
+  const latest = loadCampaignProgress(localStorage, NORTH_CORRIDOR_ID);
+  const result = latest.ok ? recordNorthCorridorResult(latest.value, game, graded.value.grade, campaignRun.attemptId) : latest;
+  const nextScenarioId = campaignGraph(campaignProgress).successors[stage.scenarioId]?.[0];
+  const saved = result.ok
+    ? result.value === (latest.ok && latest.value) ? { ok: true as const } : saveCampaignProgress(localStorage, result.value)
+    : result;
+  if (saved.ok && result.ok) campaignProgress = result.value;
   campaignOutcome = { result: graded.value, persisted: saved.ok, nextScenarioId: saved.ok ? nextScenarioId : undefined,
-    veteranCount: veterans.value.veteransByScenario?.[stage.scenarioId]?.length ?? 0 };
+    veteranCount: campaignProgress.veteransByScenario?.[stage.scenarioId]?.length ?? 0 };
   campaignNotice = saved.ok ? `${graded.value.grade}評価を記録しました。` : saved.error;
 }
 function dispatch(command: GameCommand, undoable = false): boolean {
@@ -847,7 +850,7 @@ function recordVisibleCpuAction(before: GameState, command: GameCommand): void {
 function savedMatch(): Omit<SavedGame, 'schemaVersion' | 'savedAt'> {
   return {
     mapId: selectedMap.id, difficulty, initialState, commands: commandHistory, gameState: game,
-    campaignScenarioId: campaignRun?.scenarioId, mode: matchMode,
+    campaignScenarioId: campaignRun?.scenarioId, campaignAttemptId: campaignRun?.attemptId, mode: matchMode,
     ...((game.ruleVersion ?? 0) >= 12 ? { cpuPolicies: structuredClone(dailyLocked() ? defaultArmyPolicies() : cpuPolicies) } : {}),
     ...(matchMode === 'spectate' ? { redDifficulty } : matchMode === 'cpu' && humanPlayer === 'blue' ? { humanPlayer } : {}),
   };
@@ -914,8 +917,12 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   game = { ...structuredClone(saved.gameState), scenarioId: map.id };
   if (isLearningOperation(game)) learningOpen = true;
   resetSpectatorCamera();
-  if (saved.campaignScenarioId && isCampaignScenarioUnlocked(campaignProgress, saved.campaignScenarioId)) {
-    campaignRun = { scenarioId: saved.campaignScenarioId };
+  if (!origin && saved.campaignScenarioId) {
+    if (saved.campaignAttemptId && saved.initialState.ruleVersion === CURRENT_RULE_VERSION && isNorthCorridorDeployment(map)) {
+      campaignRun = { scenarioId: saved.campaignScenarioId, attemptId: saved.campaignAttemptId };
+    } else if (campaignStages.some(stage => stage.scenarioId === saved.campaignScenarioId)) {
+      campaignRun = { scenarioId: saved.campaignScenarioId };
+    }
   }
   // A resumed daily match keeps its saved settings; the player's own are kept aside and given back on leaving it.
   if (!research && !campaignRun && isDailyScenarioId(map.id)) dailyUserSettings = settingsBeforeLoad;
@@ -943,21 +950,22 @@ function openCampaignMenu(): void {
   screens.campaignMenuOpen = true;
   render();
 }
-function startCampaignScenario(scenarioId: string): void {
-  const operation = createCampaignScenario(campaignProgress, scenarioId);
+function startCampaignScenario(scenarioId: string, retry?: ScenarioDefinition): void {
+  const operation = retry ? { ok: true as const, value: retry } : createCampaignScenario(campaignProgress, scenarioId);
   if (!operation.ok) {
     campaignNotice = operation.error;
     render();
     return;
   }
   if (!confirmReplaceMatch()) return;
-  campaignRun = { scenarioId };
+  campaignRun = { scenarioId, attemptId: crypto.randomUUID() };
   campaignOutcome = undefined;
   screens.campaignMenuOpen = false;
   titleState.clearReturn();
   // Give the player's own settings back before overriding them; resetGame would otherwise restore over this.
   restoreUserSettings();
   matchMode = 'cpu';
+  finiteSupplies = true;
   resetGame(scenarioId, operation.value);
   message = '作戦ブリーフィングを確認してください。';
   render();
@@ -1498,6 +1506,12 @@ function render(): void {
   const idleFacilityKeys = new Set(viewerAtUnitLimit ? [] : idleFacilities.map(facility => key(facility.position)));
   const ownEvacuation = evacuationObjectives(renderedGame, me);
   const exitPositions = new Set(ownEvacuation.flatMap(condition => condition.positions.map(key)));
+  const evacuationDetails = !campaignRun?.attemptId ? '' : ownEvacuation.map(condition => {
+    const targets = condition.unitIds.flatMap(id => initialState.units.find(unit => unit.id === id && unit.owner === me) ?? []);
+    const names = targets.map(unit => unit.callsign ?? `${unitNames[unit.kind]} ${unit.id.slice(1)}`);
+    const completed = getConditionProgress(renderedGame, condition, me).current;
+    return `<p class="campaign-evacuation" data-user-content>${getLocale() === 'en' ? 'Targets' : '作戦対象'} · ${names.map(escapeHtml).join(' / ')} · ${getLocale() === 'en' ? 'Still required' : '残り必要数'} ${Math.max(0, condition.required - completed)}</p>`;
+  }).join('');
   const missionTargets = new Set(ownEvacuation.flatMap(condition => condition.unitIds));
   const objectivePositions = new Set(renderedMap.victoryConditions.flatMap(condition => condition.type === 'hold' || condition.type === 'control' || isEvacuationCondition(condition) ? condition.positions.map(key) : []));
   const supplyTiles = !boardCovered && showSupplyRange ? supplyRange(renderedGame, me, selected) : new Set<string>();
@@ -1654,7 +1668,7 @@ function render(): void {
   const campaignResultActions = research
     ? `<button id="restart" class="save-action">${getLocale() === 'en' ? 'Retry from branch point' : '分岐点からやり直す'}</button><button id="result-title-menu" class="save-action">${getLocale() === 'en' ? 'Title' : 'タイトルへ'}</button>`
     : campaignRun
-    ? `<button id="campaign-retry" class="save-action">再挑戦</button><button id="campaign-back" class="save-action">キャンペーンへ戻る</button>${campaignOutcome?.nextScenarioId ? '<button id="campaign-next" class="end-turn">次の戦場へ</button>' : ''}`
+    ? `${campaignRun.attemptId ? `<button id="campaign-retry" class="save-action">${getLocale() === 'en' ? 'Retry same conditions' : '同条件で再挑戦'}</button>` : ''}<button id="campaign-back" class="save-action">${getLocale() === 'en' ? 'Chapter list' : '章一覧へ'}</button>${campaignOutcome?.nextScenarioId ? `<button id="campaign-next" class="end-turn">${getLocale() === 'en' ? 'Next operation' : '次の作戦'}</button>` : ''}`
     : `<button id="restart" class="save-action">${getLocale() === 'en' ? 'Rematch same conditions' : '同条件で再戦'}</button><button id="result-title-menu" class="save-action">タイトルへ</button>`;
   const gameOverOverlay = renderGameOverOverlay({
     visible: !activeTacticalScene && !screens.campaignMenuOpen && !screens.titleOpen && !replayMode && (renderedGame.winner !== undefined || renderedGame.draw === true),
@@ -1690,7 +1704,7 @@ function render(): void {
   // Property ownership is public; unit value is not shown because it would reveal hidden units.
   const renderedDecisionRound = renderedTiming.decision;
   const decisionPanel = renderedDecisionRound === undefined ? '' : `<div class="objective-group decision"><h3>判定</h3><ul><li><span>${escapeHtml(uiText.decisionRule(renderedDecisionRound))}</span><strong>${getLocale() === 'en' ? 'Properties' : '拠点'} ${Number(decisionStanding(renderedGame, me).properties)} ${getLocale() === 'en' ? 'vs' : '対'} ${Number(decisionStanding(renderedGame, foe).properties)}・${escapeHtml(timingProgress(renderedTiming, renderedGame.turn))}</strong></li></ul></div>`;
-  const objectivePanel = `<section class="objective-card" aria-labelledby="objective-title"><div class="objective-heading"><div><p class="card-kicker">MISSION</p><h2 id="objective-title">作戦目標</h2></div><span class="turn-limit">${escapeHtml(timingProgress(renderedTiming, renderedGame.turn))}</span></div><p class="mission-timing">${escapeHtml(timingSummary(renderedTiming))}</p><div class="objective-group victory"><h3>勝利条件</h3><ul>${me === 'red' ? objectiveList(renderedMap.victoryConditions, renderedGame, 'red', me) : objectiveList(renderedMap.defeatConditions, renderedGame, 'blue', me)}</ul></div><div class="objective-group defeat"><h3>敗北条件</h3><ul>${me === 'red' ? objectiveList(renderedMap.defeatConditions, renderedGame, 'blue', me) : objectiveList(renderedMap.victoryConditions, renderedGame, 'red', me)}</ul></div>${decisionPanel}${campaignRun ? `<details class="campaign-orders"><summary>作戦指令・補給方針</summary><p data-user-content>${escapeHtml(scenarioDisplayBriefing(renderedMap))}</p></details>` : ''}</section>`;
+  const objectivePanel = `<section class="objective-card" aria-labelledby="objective-title"><div class="objective-heading"><div><p class="card-kicker">MISSION</p><h2 id="objective-title">作戦目標</h2></div><span class="turn-limit">${escapeHtml(timingProgress(renderedTiming, renderedGame.turn))}</span></div><p class="mission-timing">${escapeHtml(timingSummary(renderedTiming))}</p><div class="objective-group victory"><h3>勝利条件</h3><ul>${me === 'red' ? objectiveList(renderedMap.victoryConditions, renderedGame, 'red', me) : objectiveList(renderedMap.defeatConditions, renderedGame, 'blue', me)}</ul></div><div class="objective-group defeat"><h3>敗北条件</h3><ul>${me === 'red' ? objectiveList(renderedMap.defeatConditions, renderedGame, 'blue', me) : objectiveList(renderedMap.victoryConditions, renderedGame, 'red', me)}</ul></div>${decisionPanel}${evacuationDetails}${campaignRun ? `<details class="campaign-orders"><summary>作戦指令・補給方針</summary><p data-user-content>${escapeHtml(scenarioDisplayBriefing(renderedMap))}</p></details>` : ''}</section>`;
   const unactedUnits = !replayMode && canAct ? unactedOwnUnits(renderedGame, me) : [];
   const unitQueuePanel = !replayMode ? `<section class="unit-queue-card" aria-labelledby="unit-queue-title"><div><p class="card-kicker">UNIT STATUS</p><h2 id="unit-queue-title">未行動部隊 <strong>${unactedUnits.length}</strong></h2></div>${unactedUnits.length ? `<ol>${unactedUnits.map(unit => `<li><button class="unit-queue-item" data-unit-id="${escapeHtml(unit.id)}" aria-label="${escapeHtml(unitNames[unit.kind])}、耐久 ${Number(unit.hp)}、マス ${Number(unit.position.x) + 1}、${Number(unit.position.y) + 1} を選択"><span class="${escapeHtml(unit.owner)}" aria-hidden="true">${escapeHtml(unitTokens[unit.kind])}</span>${escapeHtml(unitNames[unit.kind])} <em>${Number(unit.hp)}</em></button></li>`).join('')}</ol><button id="next-unit" class="save-action" ${canAct ? '' : 'disabled'}>次の未行動部隊 <kbd>N</kbd></button>` : '<p class="unit-queue-empty">未行動の自軍ユニットはありません。</p>'}</section>` : '';
   // Phones put the command panel a long scroll below the board, so the actions a
@@ -1707,16 +1721,29 @@ function render(): void {
   const turnSetting = !replayMode ? `<section class="turn-setting"><label><input id="confirm-end-turn" type="checkbox" ${confirmEndTurnWithUnacted ? 'checked' : ''}> 未行動部隊がいる時にターン終了を確認する</label></section>` : '';
   const saveSlotManager = !replayMode && !research && !screens.titleOpen ? renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), true, matchMode === 'spectate') : '';
   const cpuActivityPanel = !replayMode && matchMode === 'cpu' ? `<section class="intel-card" aria-labelledby="cpu-activity-title"><p class="card-kicker">ENEMY ACTIVITY</p><h2 id="cpu-activity-title">直前のCPU行動</h2>${cpuActivity.length ? `<ol>${cpuActivity.map(entry => `<li>${escapeHtml(translateGameText(entry))}</li>`).join('')}</ol>` : '<p>視認できる敵行動はありません。</p>'}</section>` : '';
-  const campaignCards = screens.campaignMenuOpen ? campaignStages.map((stage, index) => {
-    const map = maps.find(candidate => candidate.id === stage.scenarioId);
-    const operation = campaignOperations[stage.scenarioId];
-    const unlocked = !!map && isCampaignScenarioUnlocked(campaignProgress, stage.scenarioId);
+  const english = getLocale() === 'en';
+  const campaignCards = screens.campaignMenuOpen ? northCorridorStages.map((stage, index) => {
+    const map = northCorridorScenarioById(stage.scenarioId)!;
+    const unlocked = isCampaignScenarioUnlocked(campaignProgress, stage.scenarioId);
     const grade = campaignProgress.bestGrades[stage.scenarioId];
-    if (!map) return `<article data-ui-copy class="campaign-stage locked"><div class="campaign-stage-number">0${Number(index + 1)}</div><div><p class="card-kicker">UNAVAILABLE</p><h3>作戦データを読み込めません</h3><p>組み込みシナリオの読み込みに失敗したため、この作戦は開始できません。</p><span>推奨 ${Number(stage.recommendedTurns)} ターン</span></div><button class="save-action" disabled>利用不可</button></article>`;
     const deployment = campaignDeployment(campaignProgress, stage.scenarioId);
-    return `<article data-ui-copy class="campaign-stage ${unlocked ? '' : 'locked'}"><div class="campaign-stage-number">${String(index + 1).padStart(2, '0')}</div><div><p class="card-kicker">${grade ? 'CLEARED' : unlocked ? 'OPEN' : 'LOCKED'} · ${escapeHtml(translateText(operation?.phase ?? ''))}</p><h3>${escapeHtml(operation?.title ?? map.name)}</h3><p>${escapeHtml(operation?.orders ?? map.briefing)}</p>${operation ? `<details class="campaign-orders"><summary>敵情・補給方針</summary><p>${escapeHtml(operation.enemyOrders)}</p><p>${escapeHtml(operation.logistics)}</p></details>` : ''}<span class="campaign-timing">${escapeHtml(campaignTimingSummary(stage.recommendedTurns, { deadline: operation?.deadline }))}</span>${renderCampaignRoster(stage.scenarioId, campaignProgress.veteransByScenario?.[stage.scenarioId] ?? [])}${unlocked ? `<p class="campaign-deployment">出撃支援 +${Number(deployment.support)}G ／ 引継候補 ${deployment.veterans.length}部隊</p>` : ''}</div>${grade ? `<strong class="campaign-grade grade-${escapeHtml(grade.toLowerCase())}">${escapeHtml(grade)}</strong>` : ''}<button class="save-action campaign-start" data-campaign-id="${stage.scenarioId}" ${unlocked ? '' : 'disabled'}>${grade ? '再出撃' : '作戦準備'}</button></article>`;
+    return `<article class="campaign-stage ${unlocked ? '' : 'locked'}"><div class="campaign-stage-number">${index + 1}</div><div>
+      <p class="card-kicker">${grade ? (english ? 'CLEARED' : 'クリア済み') : unlocked ? (english ? 'OPEN' : '解放済み') : (english ? 'LOCKED' : '未解放')}</p>
+      <h3>${escapeHtml(scenarioDisplayName(map))}</h3><p>${escapeHtml(scenarioDisplayBriefing(map))}</p>
+      <span class="campaign-timing">${escapeHtml(campaignTimingSummary(stage.recommendedTurns, { deadline: map.turnLimit }))}</span>
+      ${renderCampaignRoster(stage.scenarioId, campaignProgress.veteransByScenario?.[stage.scenarioId] ?? [])}
+      ${unlocked ? `<p class="campaign-deployment">${english ? 'Support' : '出撃支援'} +${deployment.support}G · ${english ? 'Veteran candidates' : '引継候補'} ${deployment.veterans.length}</p>` : ''}</div>
+      ${grade ? `<strong class="campaign-grade grade-${grade.toLowerCase()}">${grade}</strong>` : ''}
+      <button class="save-action campaign-start" data-campaign-id="${stage.scenarioId}" ${unlocked ? '' : 'disabled'}>${grade ? (english ? 'Deploy again' : '再出撃') : (english ? 'Prepare operation' : '作戦準備')}</button></article>`;
   }).join('') : '';
-  const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, campaignStages.length, campaignNotice, campaignCards);
+  const legacy = screens.campaignMenuOpen && legacyCampaign.ok && localStorage.getItem(CAMPAIGN_STORAGE_KEY) ? legacyCampaign.value : undefined;
+  const archive = legacy ? `<details class="campaign-orders"><summary>${english ? 'Border Campaign archive' : '旧「国境戦役」の記録'}</summary><ul>${campaignStages.map(({ scenarioId }) => {
+    const stage = campaignOperations[scenarioId]!;
+    const roster = (legacy.veteransByScenario?.[scenarioId] ?? []).flatMap(unit => unit.callsign ? [unit.callsign] : []);
+    const grade = legacy.bestGrades[scenarioId] ?? (legacy.unlockedScenarioIds.includes(scenarioId) ? (english ? 'Open' : '解放済み') : (english ? 'Locked' : '未解放'));
+    return `<li>${escapeHtml(translateGameText(stage.title))} · ${escapeHtml(grade)}${roster.length ? ` · ${escapeHtml(roster.join('、'))}` : ''}</li>`;
+  }).join('')}</ul></details>` : '';
+  const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, northCorridorStages.length, campaignNotice, campaignCards, archive);
   const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory) : "";
   const boardZoomControls = `<div class="board-zoom-controls" aria-label="盤面の拡大率"><button id="board-zoom-out" class="save-action" aria-label="盤面を縮小" title="盤面を縮小" ${boardZoomIndex === 0 ? 'disabled' : ''}>−</button><span aria-live="polite">${boardZoomPercent(boardZoomIndex)}%</span><button id="board-zoom-in" class="save-action" aria-label="盤面を拡大" title="盤面を拡大" ${boardZoomIndex === BOARD_ZOOM_LEVELS.length - 1 ? 'disabled' : ''}>＋</button></div>`;
   const spectateCameraControls = !replayMode && matchMode === 'spectate' && !screens.briefingOpen && !screens.titleOpen && !screens.campaignMenuOpen && !screens.editorOpen
@@ -1811,7 +1838,7 @@ function render(): void {
     spectateDifficulties: { red: redDifficulty, blue: difficulty, levels: cpuDifficulties.map(level => ({ value: level, label: difficultyNames[level] })) },
     defeatConditions: (briefingFoe === 'blue' ? renderedMap.defeatConditions : renderedMap.victoryConditions).map(condition => scenarioConditionDescription(renderedMap, condition, briefingFoe, matchMode === 'cpu' ? briefingSide : briefingFoe)),
     startingGold: (deployment?.ok ? createScenarioInitialState(deployment.value) : initialState).players[briefingSide].gold,
-    timing: campaignRun ? campaignTimingSummary(campaignStages.find(stage => stage.scenarioId === campaignRun?.scenarioId)?.recommendedTurns ?? 0, renderedTiming) : timingSummary(renderedTiming),
+    timing: campaignRun ? campaignTimingSummary((campaignRun.attemptId ? northCorridorStages : campaignStages).find(stage => stage.scenarioId === campaignRun?.scenarioId)?.recommendedTurns ?? 0, renderedTiming) : timingSummary(renderedTiming),
     difficultyName: matchDifficultyName(),
     campaignRun: campaignRun !== undefined,
     campaignPreparation: campaignRun ? {
@@ -2153,7 +2180,8 @@ function render(): void {
       presetCatalog = restoredPresets.ok ? restoredPresets.value : undefined;
       presetNotice = restoredPresets.ok ? '' : restoredPresets.error;
       presetDraftNames = {};
-      const progress = loadCampaignProgress(localStorage);
+      legacyCampaign = loadCampaignProgress(localStorage);
+      const progress = loadCampaignProgress(localStorage, NORTH_CORRIDOR_ID);
       if (progress.ok) campaignProgress = progress.value;
       battleSceneSettings = loadBattleSceneSettings(localStorage);
       actionSceneSettings = loadActionSceneSettings(localStorage);
@@ -2729,7 +2757,8 @@ function render(): void {
   document.querySelector<HTMLButtonElement>('#restart')?.addEventListener('click', guardMenu(() => {
     if (research) { retryCurrentResearch(); return; }
     if (!confirmReplaceMatch()) return;
-    resetGame(selectedMap.id, restartDefinition(), humanPlayer); message = 'ユニットを選択して行動してください。'; render();
+    const keepRules = selectedMap.id === wideFrontId || campaignStages.some(stage => stage.scenarioId === selectedMap.id);
+    resetGame(selectedMap.id, restartDefinition(), humanPlayer, keepRules ? initialState : undefined); message = 'ユニットを選択して行動してください。'; render();
   }));
   document.querySelector<HTMLButtonElement>('#open-campaign')?.addEventListener('click', guardMenu(openCampaignMenu));
   document.querySelector<HTMLButtonElement>('#open-campaign-briefing')?.addEventListener('click', guardMenu(openCampaignMenu));
@@ -2744,7 +2773,7 @@ function render(): void {
     if (campaignRun && !confirmReplaceMatch()) return;
     const campaignScenarioId = campaignRun?.scenarioId;
     campaignRun = undefined; campaignOutcome = undefined; screens.campaignMenuOpen = false;
-    if (campaignScenarioId) resetGame(campaignScenarioId);
+    if (campaignScenarioId) resetGame(maps[0]!.id);
     screens.briefingOpen = campaignScenarioId !== undefined || campaignReturnToBriefing; campaignReturnToBriefing = false;
     message = '単体戦モードに戻りました。戦域を自由に選択できます。';
     titleState.backToTitleIfOpenedThere();
@@ -2754,7 +2783,7 @@ function render(): void {
     button.addEventListener('click', () => startCampaignScenario(button.dataset.campaignId ?? ''));
   });
   document.querySelector<HTMLButtonElement>('#campaign-retry')?.addEventListener('click', () => {
-    if (campaignRun) startCampaignScenario(campaignRun.scenarioId);
+    if (campaignRun?.attemptId) startCampaignScenario(campaignRun.scenarioId, selectedMap);
   });
   document.querySelector<HTMLButtonElement>('#campaign-next')?.addEventListener('click', () => {
     if (campaignOutcome?.nextScenarioId) startCampaignScenario(campaignOutcome.nextScenarioId);

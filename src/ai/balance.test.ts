@@ -67,9 +67,9 @@ describe('simulateMatch', () => {
   });
 
   it('records modern repair costs and none under classic rules', () => {
-    const match = simulateMatch(scenarioById('outpost')!, 'hard', 'modern', 7919, 20);
+    const match = simulateMatch(scenarioById('outpost')!, 'hard', 'modern', 7919, 32);
     expect(match.ok && match.value.repairCost.red + match.value.repairCost.blue).toBeGreaterThan(0);
-    const classic = simulateMatch(scenarioById('outpost')!, 'hard', 'classic', 7919, 20);
+    const classic = simulateMatch(scenarioById('outpost')!, 'hard', 'classic', 7919, 32);
     expect(classic.ok && classic.value.repairCost).toEqual({ red: 0, blue: 0 });
   });
 

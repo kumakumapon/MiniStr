@@ -3,7 +3,7 @@ import { BATTLE_SCENE_SETTINGS_KEY, parseBattleSceneSettings } from './battleSce
 import { isResearchKey, parseResearch } from './research';
 import { isFourArmySaveKey, FOUR_ARMY_FILE_BYTES } from './fourArmySaveMetadata';
 import { FOUR_ARMY_MUSIC_KEY, MUSIC_SETTINGS_KEY, parseFourArmyMusic, parseMusicSettings } from './musicSettings';
-import { CAMPAIGN_STORAGE_KEY, parseCampaignProgress } from './campaign';
+import { CAMPAIGN_STORAGE_KEY, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, parseCampaignProgress } from './campaign';
 import { DAILY_RECORDS_KEY, parseDailyRecords } from './dailyChallenge';
 import { DEPLOYMENT_PRESETS_KEY, parseDeploymentPresets } from './deploymentPresets';
 import { OPERATION_RECORDS_KEY, parseOperationRecords } from './operationRecords';
@@ -70,8 +70,8 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
         if (!study.ok) return { ok: false, error: `${key}: ${study.error}` };
       } else if (isFourArmySaveKey(key)) {
         continue;
-      } else if (key === CAMPAIGN_STORAGE_KEY) {
-        const campaign = parseCampaignProgress(raw);
+      } else if (key === CAMPAIGN_STORAGE_KEY || key === NORTH_CORRIDOR_PROGRESS_KEY) {
+        const campaign = parseCampaignProgress(raw, key === NORTH_CORRIDOR_PROGRESS_KEY ? NORTH_CORRIDOR_ID : undefined);
         if (!campaign.ok) return campaign;
       } else if (key === SAVE_SLOT_INDEX_KEY) {
         const index = parseBoundedJson(raw, 32_000);
@@ -142,7 +142,7 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
       saveCount: [...keys].filter((k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isFourArmySaveKey(k))
         .length,
       hasScenarios: keys.has(CUSTOM_SCENARIOS_KEY),
-      hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY),
+      hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY) || keys.has(NORTH_CORRIDOR_PROGRESS_KEY),
       ...(keys.has(DAILY_RECORDS_KEY) ? { hasDaily: true } : {}),
       removedEntryCount: [...appEntries(storage).keys()].filter((k) => !keys.has(k)).length,
     };

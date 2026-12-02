@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { scenarioById, scenarioDefinitionToData } from '../src/game/maps';
+import { legacyCampaignBase, scenarioById, scenarioDefinitionToData } from '../src/game/maps';
 import { evaluationScenario } from './tacticsV151Scenario';
 it('exchanges armies and roles twice without altering opening turn-order grants or the catalog', () => {
   const source = scenarioById('skirmish')!;
@@ -12,11 +12,13 @@ it('exchanges armies and roles twice without altering opening turn-order grants 
   expect(back.secondPlayerBonus).toBe(outward.secondPlayerBonus);
   expect(scenarioDefinitionToData(source)).toEqual(before);
 });
-it('separates rule changes from terrain changes and refuses asymmetric deadlines', () => {
-  const source = scenarioById('skirmish')!;
+it('preserves original layout experiments and applies tactics without altering the newly authored terrain', () => {
+  const source = legacyCampaignBase('skirmish')!;
   expect(evaluationScenario(source, 'rules-only').board).toEqual(source.board);
   expect(evaluationScenario(source, 'default').board).not.toEqual(source.board);
   expect(evaluationScenario(source, 'off').tacticalOptions).toBeUndefined();
   expect(evaluationScenario(source, 'rules-only').tacticalOptions).toEqual(evaluationScenario(source, 'default').tacticalOptions);
+  const revised = scenarioById('skirmish')!;
+  expect(evaluationScenario(revised, 'default').board).toEqual(revised.board);
   expect(() => evaluationScenario(scenarioById('convoy-escort')!, 'default', 15101, true)).toThrow('symmetric');
 });

@@ -1,3 +1,5 @@
+import { northCorridorChapters } from '../game/northCorridorMaps';
+import { revisedClassicBriefing } from '../game/revisedClassicMaps';
 import { generatedHeight } from '../game/mapGenerator';
 import { campaignOperations } from '../game/campaignOperations';
 import { maps, operationScenarios, scenarioHistory, trainingScenario, type ScenarioDefinition, type VictoryCondition } from '../game/maps';
@@ -29,12 +31,20 @@ function generatedMetadata(scenario: ScenarioDefinition) {
 /** Translate known app-provided metadata without modifying its saved definition. */
 export function scenarioDisplayName(scenario: ScenarioDefinition): string {
   const name = scenario.tacticalOptions ? scenario.name.replace(/ \/ Tactical v[12]$/, '') : scenario.name;
+  const chapter = northCorridorChapters.find(({ data }) => data.id === scenario.id);
+  if (getLocale() === 'en' && chapter?.data.name === name) return chapter.english[0];
   const canonical = builtIns.filter((entry) => entry.id === scenario.id);
   const operation = campaignOperations[scenario.id];
   return canonical.some((entry) => entry.name === name) || operation?.title === name || generatedMetadata(scenario)?.name === name ? translateGameText(name) : name;
 }
 
 export function scenarioDisplayBriefing(scenario: ScenarioDefinition): string {
+  if (getLocale() === 'en') {
+    const chapter = northCorridorChapters.find(({ data }) => data.id === scenario.id);
+    if (chapter?.data.briefing === scenario.briefing) return chapter.english[1];
+    const revised = revisedClassicBriefing(scenario.id, scenario.briefing);
+    if (revised) return revised;
+  }
   const canonical = builtIns.filter((entry) => entry.id === scenario.id);
   const operation = campaignOperations[scenario.id];
   const orders = operation && `${operation.orders} 別途、敵司令部の占領でも勝利。補給方針：${operation.logistics} 敵軍の作戦：${operation.enemyOrders}`;
