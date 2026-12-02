@@ -104,6 +104,7 @@ for (const kind of ['operation', 'daily', 'campaign'] as const) {
     await expect(page.locator('#export-replay')).toHaveCount(0);
     await protectedData(page, entries);
     await page.locator('[data-research-save]').click();
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), RESEARCH_MANUAL_KEY)).not.toBeNull();
     await page.reload();
     await openTitlePanel(page, 'records', true);
     await page.locator(`[data-research-resume="${RESEARCH_MANUAL_KEY}"]`).click();
