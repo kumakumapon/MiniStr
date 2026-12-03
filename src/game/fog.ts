@@ -1,4 +1,4 @@
-import { detectedContact, visionRange } from './tactics';
+import { detectedContact, scopedSubmarineContact, visionRange } from './tactics';
 import { manhattanDistance } from './terrain';
 import { unitStats } from './units';
 import { reconPositions } from './recon';
@@ -16,7 +16,9 @@ export function visiblePositions(state: GameState, player: PlayerId): Position[]
     }
   }
   for (const position of reconPositions(state, player)) visible.set(`${position.x},${position.y}`, position);
-  if (state.tactics) for (const unit of state.units) if (isDeployedUnit(unit) && state.tactics.revealed[player].includes(unit.id)) visible.set(`${unit.position.x},${unit.position.y}`, unit.position);
+  if (state.tactics) for (const unit of state.units)
+    if (isDeployedUnit(unit) && (state.tactics.revealed[player].includes(unit.id) || scopedSubmarineContact(state, player, unit)))
+      visible.set(`${unit.position.x},${unit.position.y}`, unit.position);
   return [...visible.values()];
 }
 

@@ -45,18 +45,35 @@ export function weatherAt(state: GameState, round = state.turn): 'clear' | 'rain
 }
 export const visionRange = (state: GameState, unit: Unit): number => Math.max(1, unitStats[unit.kind].vision - (weatherAt(state) === 'rain' ? 1 : 0));
 export const groundUnit = (unit: Pick<Unit, 'kind'>): boolean => ['foot', 'vehicle'].includes(unitDefinitions[unit.kind].movementProfile);
+type ScopedSonar = (player: PlayerId, target: Unit, observerId?: string) => boolean;
+const sonarScopes = new WeakMap<TacticalState, ScopedSonar>();
+
+/** An internal coalition projection may restrict which actual armies contribute sonar. */
+export function restrictSonar(view: GameState, detection: ScopedSonar): GameState {
+  if (view.tactics) sonarScopes.set(view.tactics, detection);
+  return view;
+}
+
+export function scopedSubmarineContact(state: GameState, player: PlayerId, target: Unit): boolean {
+  return !!target.submerged && !!state.tactics && sonarScopes.get(state.tactics)?.(player, target) === true;
+}
+
+export function sonarDetects(observer: Pick<Unit, 'kind' | 'position'>, target: Position): boolean {
+  return (
+    !!observer.position &&
+    (observer.kind === 'destroyer' || observer.kind === 'submarine') &&
+    manhattanDistance(observer.position, target) <= (observer.kind === 'destroyer' ? 3 : 2)
+  );
+}
+
 /** Terrain visibility and submerged contact detection are deliberately separate. */
-export function detectedContact(state: GameState, player: PlayerId, target: Unit): boolean {
+export function detectedContact(state: GameState, player: PlayerId, target: Unit, observerId?: string): boolean {
   if (!isDeployedUnit(target)) return false;
   if (!tacticalEnabled(state, 'submarines') || !target.submerged) return true;
+  const scoped = state.tactics && sonarScopes.get(state.tactics);
+  if (scoped) return scoped(player, target, observerId);
   if (state.tactics?.revealed[player].includes(target.id)) return true;
-  return state.units.some(
-    (observer) =>
-      observer.owner === player &&
-      isDeployedUnit(observer) &&
-      (observer.kind === 'destroyer' || observer.kind === 'submarine') &&
-      manhattanDistance(observer.position, target.position) <= (observer.kind === 'destroyer' ? 3 : 2),
-  );
+  return state.units.some((observer) => observer.owner === player && sonarDetects(observer, target.position));
 }
 export function revealContact(state: GameState, player: PlayerId, id: string): GameState {
   if (!state.tactics) return state;

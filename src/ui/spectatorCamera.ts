@@ -30,13 +30,21 @@ export function spectatorUnits(state: GameState, visible: ReadonlySet<string>, w
 export function spectatorActionPosition(before: GameState, after: GameState, command: GameCommand): Position | undefined {
   if (command.type === 'recon') return { ...command.center };
   if (command.type === 'disembark' || command.type === 'bridge' || command.type === 'destroyBridge') return { ...command.destination };
+  if (command.type === 'deployCargo') return command.deployments[0]?.destination;
   if (command.type === 'produce') return { ...command.factory };
   if (command.type === 'repairReserve') return undefined;
   if (command.type === 'endTurn') {
     const unit = after.units.find((unit) => unit.owner === after.activePlayer && isDeployedUnit(unit));
     return unit?.position && { ...unit.position };
   }
-  const ids = command.type === 'embark' ? [command.transportId, command.unitId] : command.type === 'merge' ? [command.unitId, command.targetId] : [command.unitId];
+  const ids =
+    command.type === 'embarkCargo'
+      ? [command.transportId]
+      : command.type === 'embark'
+        ? [command.transportId, command.unitId]
+        : command.type === 'merge'
+          ? [command.unitId, command.targetId]
+          : [command.unitId];
   for (const state of [after, before]) {
     for (const id of ids) {
       const unit = state.units.find((unit) => unit.id === id && isDeployedUnit(unit));

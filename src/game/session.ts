@@ -10,7 +10,8 @@ import { isValidSupplyStock } from './supplyStock';
 import { isUnitKindAvailable } from './facilities';
 import { createScenarioInitialState, scenarioForState, scenarioHistory, scenarioDefinitionToData, scenarioCatalogRevision, type ScenarioDefinition } from './maps';
 import { ruleVersions, usesOperationsRules, terrainKindSet, type GameResult, type GameState, type PlayerId, type Position, type UnitKind } from './types';
-import { isEmbarkableUnit, isValidUnitAmmo, transportCapacity, unitKindSet } from './units';
+import { canCarryUnit, isValidUnitAmmo, transportCapacity, unitKindSet } from './units';
+import { deployCargo, embarkCargo, type CargoDeployment } from './seaAirTransport';
 import { isValidSecondaryAmmo } from './weapons';
 import { evacuationObjectives } from './evacuation';
 import { isEvacuationCondition } from './maps';
@@ -51,6 +52,8 @@ export type GameCommand =
   | { type: 'produce'; factory: Position; kind: UnitKind }
   | { type: 'embark'; unitId: string; transportId: string }
   | { type: 'disembark'; transportId: string; destination: Position }
+  | { type: 'embarkCargo'; transportId: string; unitIds: string[] }
+  | { type: 'deployCargo'; transportId: string; deployments: CargoDeployment[] }
   | { type: 'ambush'; unitId: string; weaponSlot?: WeaponSlot }
   | { type: 'dive'; unitId: string }
   | { type: 'endTurn' };
@@ -179,6 +182,8 @@ export function applyGameCommand(state: GameState, command: GameCommand): GameRe
     case 'produce': return produceUnit(state, command.factory, command.kind);
     case 'embark': return embarkUnit(state, command.unitId, command.transportId);
     case 'disembark': return disembarkUnit(state, command.transportId, command.destination);
+    case 'embarkCargo': return embarkCargo(state, command.transportId, command.unitIds);
+    case 'deployCargo': return deployCargo(state, command.transportId, command.deployments);
     case 'ambush': return prepareAmbush(state, command.unitId, command.weaponSlot);
     case 'dive': return toggleDive(state, command.unitId);
     case 'endTurn': return { ok: true, value: endTurn(state) };
@@ -290,6 +295,16 @@ export function isGameCommand(value: unknown): value is GameCommand {
   if (value.type === 'capture') return typeof value.unitId === 'string';
   if (value.type === 'embark') return typeof value.unitId === 'string' && typeof value.transportId === 'string';
   if (value.type === 'disembark') return typeof value.transportId === 'string' && isPosition(value.destination);
+  if (value.type === 'embarkCargo' || value.type === 'deployCargo') {
+    const id = (input: unknown): input is string => typeof input === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(input);
+    if (!id(value.transportId)) return false;
+    if (value.type === 'embarkCargo') return Object.keys(value).sort().join() === 'transportId,type,unitIds' &&
+      Array.isArray(value.unitIds) && value.unitIds.length >= 1 && value.unitIds.length <= 2 && value.unitIds.every(id) && new Set(value.unitIds).size === value.unitIds.length;
+    return Object.keys(value).sort().join() === 'deployments,transportId,type' &&
+      Array.isArray(value.deployments) && value.deployments.length >= 1 && value.deployments.length <= 2 &&
+      value.deployments.every((entry) => isRecord(entry) && Object.keys(entry).sort().join() === 'destination,unitId' &&
+        id(entry.unitId) && isPosition(entry.destination) && Object.keys(entry.destination).sort().join() === 'x,y');
+  }
   return value.type === 'produce' && isPosition(value.factory)
     && typeof value.kind === 'string' && unitKindSet.has(value.kind);
 }
@@ -356,15 +371,16 @@ export function isGameState(value: unknown): value is GameState {
     if (!withdrawn) unitsById.set(unit.id, unit);
   }
   const cargoByTransport = new Map<string, number>();
+  const ruleVersion = value.ruleVersion as GameState['ruleVersion'];
   for (const unit of value.units) {
     if (!isRecord(unit) || unit.embarkedIn === undefined) continue;
     const transport = unitsById.get(unit.embarkedIn as string);
     if (!transport || typeof transport.kind !== 'string' || !unitKindSet.has(transport.kind)
       || transport.owner !== unit.owner || transport.embarkedIn !== undefined
       || (unit.logistics !== undefined && (!usesLogisticsOrders(value as unknown as GameState) || !validLogisticsOrder(unit.logistics)))
-      || typeof unit.kind !== 'string' || !unitKindSet.has(unit.kind) || !isEmbarkableUnit(unit.kind as UnitKind)) return false;
+      || typeof unit.kind !== 'string' || !unitKindSet.has(unit.kind) || !canCarryUnit(transport.kind as UnitKind, unit.kind as UnitKind, ruleVersion)) return false;
     const cargoCount = (cargoByTransport.get(unit.embarkedIn as string) ?? 0) + 1;
-    if (cargoCount > transportCapacity(transport.kind as UnitKind)) return false;
+    if (cargoCount > transportCapacity(transport.kind as UnitKind, ruleVersion)) return false;
     cargoByTransport.set(unit.embarkedIn as string, cargoCount);
   }
   const scenario = typeof value.scenarioId === 'string' ? scenarioForState(value as unknown as GameState) : undefined;

@@ -20,6 +20,8 @@ export const japaneseUnitNames: Record<UnitKind, string> = {
   helicopter: '戦闘ヘリ',
   transportHelicopter: '輸送ヘリ',
   battleship: '戦艦',
+  carrier: '空母',
+  longRangeAntiAir: '長距離対空車両',
 };
 export const englishUnitNames: Record<UnitKind, string> = {
   submarine: 'Submarine',
@@ -40,4 +42,6 @@ export const englishUnitNames: Record<UnitKind, string> = {
   helicopter: 'Helicopter',
   transportHelicopter: 'Transport helicopter',
   battleship: 'Battleship',
+  carrier: 'Aircraft carrier',
+  longRangeAntiAir: 'Long-range anti-air',
 };

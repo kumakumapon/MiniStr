@@ -17,7 +17,7 @@ import { SUPPLY_CAPACITY, stockCanSupply, supplyStock } from '../game/supplyStoc
 import { hasUsableWeapon, weaponAmmo, weaponsForUnit } from '../game/weapons';
 import type { WeaponSlot } from '../game/units';
 import { fortificationError, unitDefenseStars } from '../game/engineering';
-import { usesBridgeRules, usesFrontlineRules, usesFiniteSupplyRules } from '../game/types';
+import { usesBridgeRules, usesFrontlineRules, usesFiniteSupplyRules, usesSeaAirRules } from '../game/types';
 import { forecastCombat, terrainDefenseReduction } from '../game/combat';
 import { observeLogistics } from '../game/fog';
 import { endTurn, reachablePositionsForPlayer } from '../game/commands';
@@ -27,7 +27,9 @@ import { scenarioForState, type EvacuationCondition } from '../game/maps';
 import { manhattanDistance, unitMovementCost, terrainAt } from '../game/terrain';
 import { isDeployedUnit, usesDecisionRules, usesOperationsRules, usesModernRules, usesReconRules, type Board, type DeployedUnit, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from '../game/types';
 import { affordableRepair, fixedSupplyAvailable, resupplyAvailable, isGroundUnit, isServiceTile, REPAIR_HP_PER_TURN } from '../game/logistics';
-import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitStats } from '../game/units';
+import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitCost, unitStats } from '../game/units';
+import { freeCargoSlots } from '../game/seaAirTransport';
+import { carrierOrder, withCargoManifest } from './seaAirOrders';
 import { coordinatedOrder, coordinationValue, cpuRole, escortScreenAt, isPriorityTarget, transportSafeAt } from './coordination';
 import { canEvacuateUnit, evacuationObjectives, isEvacuationTarget } from '../game/evacuation';
 import { isEvacuationCondition } from '../game/maps';
@@ -94,7 +96,7 @@ export const cpuDifficultyConfig: Record<CpuDifficulty, CpuDifficultyConfig> = {
 export const MIN_CPU_FORCE = 4;
 
 export type CpuAction =
-  | Extract<import('../game/session').GameCommand, { type: 'logistics' | 'repairReserve' }>
+  | Extract<import('../game/session').GameCommand, { type: 'logistics' | 'repairReserve' | 'embarkCargo' | 'deployCargo' }>
   | { type: 'destroyBridge'; unitId: string; destination: Position }
   | { type: 'recon'; center: Position }
   | { type: 'fortify'; unitId: string }
@@ -263,6 +265,11 @@ function specialistProduction(state: GameState, player: PlayerId, visibleEnemies
   const hasSea = state.board.terrain.some(row => row.some(tile => tile.kind === 'sea'));
   const ownKinds = new Set(state.units.filter(unit => unit.owner === player).map(unit => unit.kind));
   const candidates: UnitKind[] = [];
+  if (usesSeaAirRules(state)) {
+    if (!ownKinds.has('longRangeAntiAir') && visible.filter(unit => unitCategory[unit.kind] === 'air').length >= 2) candidates.push('longRangeAntiAir');
+    if (hasSea && tacticalEnabled(state, 'submarines') && !ownKinds.has('submarine') && visible.some(unit => unitCategory[unit.kind] === 'sea')) candidates.push('submarine');
+    if (hasSea && !ownKinds.has('carrier') && state.units.filter(unit => unit.owner === player && unitCategory[unit.kind] === 'air').length >= 2) candidates.push('carrier');
+  }
   if (hasSea && !ownKinds.has('destroyer') && (visible.some(unit => unit.kind === 'destroyer' || unit.kind === 'landingShip') || state.board.terrain.some(row => row.some(tile => tile.kind === 'port')))) candidates.push('destroyer');
   if (!ownKinds.has('antiAir') && visible.some(unit => unit.kind === 'fighter' || unit.kind === 'bomber')) candidates.push('antiAir');
   if (!ownKinds.has('fighter') && visible.some(unit => unit.kind === 'fighter' || unit.kind === 'bomber')) candidates.push('fighter');
@@ -278,7 +285,7 @@ function specialistProduction(state: GameState, player: PlayerId, visibleEnemies
   }
   for (const kind of candidates) {
     if (remoteGround && isGroundUnit(kind) && !isEmbarkableUnit(kind)) continue;
-    if (unitStats[kind].cost > gold) continue;
+    if (unitCost(kind, state.ruleVersion) > gold) continue;
     const factory = emptyOwnedFacility(state, player, kind);
     if (factory) return { type: 'produce', factory, kind };
   }
@@ -325,7 +332,7 @@ function productionAction(state: GameState, player: PlayerId, config: CpuDifficu
   if (isUnitKindAvailable('transportHelicopter', state.ruleVersion) && hasRemoteInfantry && !hasLandingShip
     && !state.units.some(unit => unit.owner === player && unit.kind === 'transportHelicopter')) {
     const airport = emptyOwnedFacility(state, player, 'transportHelicopter');
-    if (airport) return state.players[player].gold >= unitStats.transportHelicopter.cost ? { type: 'produce', factory: airport, kind: 'transportHelicopter' } : undefined;
+    if (airport) return state.players[player].gold >= unitCost('transportHelicopter', state.ruleVersion) ? { type: 'produce', factory: airport, kind: 'transportHelicopter' } : undefined;
   }
   const warships = state.units.filter(unit => unit.owner === player && (unit.kind === 'destroyer' || unit.kind === 'battleship')).length;
   const remoteGround = usesOperationsRules(state) && hasRemoteInfantry && !state.board.terrain.some((row, y) => row.some((tile, x) =>
@@ -605,7 +612,7 @@ function blocksProduction(state: GameState, player: PlayerId, position: Position
   // Reserve ports and airports before their expensive units are affordable;
   // otherwise cheap ground production can gridlock them before a fleet is lost.
   if (tile.kind !== 'port' && tile.kind !== 'airport'
-    && !kinds.some(kind => unitStats[kind].cost <= state.players[player].gold)) return false;
+    && !kinds.some(kind => unitCost(kind, state.ruleVersion) <= state.players[player].gold)) return false;
   // Holding the facility is the right call when a visible enemy capturer could take it.
   return !knownEnemies.some(enemy => isDeployedUnit(enemy) && unitStats[enemy.kind].capturePower > 0 && manhattanDistance(enemy.position, position) <= 2);
 }
@@ -643,6 +650,10 @@ function peninsulaLandingAction(state: GameState, player: PlayerId, visibleEnemi
   const landing = adjacentPositions(ship.position).find(p => mainland(p) && !knownUnitAt(state, player, p, visibleEnemies));
   if (landing && (!ship.hasMoved || (state.ruleVersion ?? 0) >= TACTICAL_RULE_VERSION)) return { type: 'disembark', transportId: ship.id, destination: landing };
   if (!ship.hasMoved) {
+    if (freeCargoSlots(state, ship) > 0) {
+      const passenger = units.find(unit => isEmbarkableUnit(unit.kind) && !unit.hasActed && isAdjacent(unit.position, ship.position));
+      if (passenger) return { type: 'embark', unitId: passenger.id, transportId: ship.id };
+    }
     const coast = Array.from({ length: state.board.height }, (_, y) => ({ x: peninsulaMainlandEdge, y })).filter(mainland);
     const distance = (p: Position) => Math.min(...coast.map(target => manhattanDistance(p, target)));
     const destination = reachablePositionsForPlayer(state, ship.id, player)
@@ -701,7 +712,7 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     const remoteObjective = nextTarget !== undefined && !sameLandComponent(components, infantry.position, nextTarget);
     if (!remoteObjective) continue;
     const transport = units.find(candidate => candidate.kind === 'landingShip' && !candidate.hasMoved && !candidate.hasActed
-      && isAdjacent(infantry.position, candidate.position) && !state.units.some(unit => unit.embarkedIn === candidate.id));
+      && isAdjacent(infantry.position, candidate.position) && freeCargoSlots(state, candidate) > 0);
     if (transport) return { type: 'embark', unitId: infantry.id, transportId: transport.id };
     if (infantry.hasMoved) continue;
     // Meet an idle ship at its current coast instead of letting the empty ship
@@ -904,10 +915,12 @@ export function createCpuPlanningContext(state: GameState, player: PlayerId, con
 /** Select the next legal high-level CPU order. The caller applies it with the game command layer. */
 export function chooseCpuAction(state: GameState, difficulty: CpuDifficulty = 'normal', player: PlayerId = state.activePlayer, policy: ArmyPolicy = 'balanced', adaptTactics = true): CpuAction {
   if (state.winner || state.draw || player !== state.activePlayer) return { type: 'endTurn' };
-  const action = chooseOrientedCpuAction(player === 'blue' ? bluePlanningState(state) : state, difficulty, player, (state.ruleVersion ?? 0) >= 12 ? policy : 'balanced', adaptTactics);
+  const oriented = player === 'blue' ? bluePlanningState(state) : state;
+  const action = withCargoManifest(oriented, chooseOrientedCpuAction(oriented, difficulty, player, (state.ruleVersion ?? 0) >= 12 ? policy : 'balanced', adaptTactics));
   if (player !== 'blue') return action;
   if (action.type === 'move' || action.type === 'disembark' || action.type === 'bridge' || action.type === 'destroyBridge') return { ...action, destination: rotatePosition(action.destination, state.board) };
   if (action.type === 'produce') return { ...action, factory: rotatePosition(action.factory, state.board) };
+  if (action.type === 'deployCargo') return { ...action, deployments: action.deployments.map(({ unitId, destination }) => ({ unitId, destination: rotatePosition(destination, state.board) })) };
   if (action.type === 'recon') return { ...action, center: rotatePosition(action.center, state.board) };
   return action;
 }
@@ -1094,6 +1107,7 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
       return evaluateCpuPosition(state, player, truck, position, context.targets, config, context.visibleEnemies);
     }) : undefined)
     ?? clearNavalServiceLane(state, player, readyUnits)
+    ?? readyUnits.filter((unit) => unit.kind === 'carrier').flatMap((carrier) => carrierOrder(state, carrier, context.targets) ?? [])[0]
     ?? chooseAirliftAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics)
     ?? (adaptTactics ? peninsulaLandingAction(state, player, context.visibleEnemies) : undefined)
     ?? transportAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics)

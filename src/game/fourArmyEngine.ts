@@ -26,7 +26,16 @@ import {
   type SmallBattle,
 } from './smallBattle';
 import { bridgeBanks } from './bridges';
-import { fourArmyRuleProjection, initialFourArmyExtensions, isFourArmyRules, type FourArmyRules, type FourArmyExtensions, type FourArmyRuleObservation } from './fourArmyRules';
+import {
+  fourArmyRuleProjection,
+  fourArmyRuleVersion,
+  initialFourArmyExtensions,
+  isFourArmyRules,
+  type FourArmyRules,
+  type FourArmyExtensions,
+  type FourArmyRuleObservation,
+} from './fourArmyRules';
+import { restrictSonar, sonarDetects, tacticalTurnStart } from './tactics';
 import { isGroundUnit } from './logistics';
 import { validRepairReserve } from './logisticsOrders';
 import { applyGameCommand, isGameCommand, isGameState, type GameCommand } from './session';
@@ -52,7 +61,7 @@ import {
 } from './fourArmyFoundation';
 import type { Board, GameResult, GameState, PlayerState, Position, Terrain, Unit } from './types';
 
-export type FourArmyUnit = Omit<Unit, 'owner' | 'callsign' | 'submerged' | 'diveTurns'> & { owner: FourArmyId };
+export type FourArmyUnit = Omit<Unit, 'owner' | 'callsign'> & { owner: FourArmyId };
 export type FourArmyTerrain = Omit<Terrain, 'owner'> & { owner?: FourArmyId };
 export interface FourArmyMap {
   match?: SmallBattle;
@@ -127,6 +136,9 @@ type BasicCommand = Extract<
       | 'produce'
       | 'embark'
       | 'disembark'
+      | 'embarkCargo'
+      | 'deployCargo'
+      | 'dive'
       | 'endTurn'
       | 'fortify'
       | 'recon'
@@ -147,6 +159,9 @@ const commandTypes = [
   'produce',
   'embark',
   'disembark',
+  'embarkCargo',
+  'deployCargo',
+  'dive',
   'endTurn',
   'resume',
   'fortify',
@@ -172,7 +187,7 @@ const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** Ephemeral actor-only projection. Enemy armies NEVER share a stored identity or turn. */
 function project(state: FourArmyState, actor: FourArmyId, coalition = false): GameState {
   const friendly = (owner: FourArmyId) => owner === actor || (coalition && alliedArmies(state.match, actor, owner));
-  return {
+  const view: GameState = {
     board: {
       ...state.board,
       terrain: state.board.terrain.map((row) => row.map((tile) => ({ ...tile, owner: tile.owner === undefined ? undefined : friendly(tile.owner) ? 'red' : 'blue' }))),
@@ -195,6 +210,7 @@ function project(state: FourArmyState, actor: FourArmyId, coalition = false): Ga
             fortifications: state.extensions.fortifications,
             repairReserve: state.extensions.repairReserve[actor],
             weatherSeed: state.extensions.weatherSeed,
+            revealed: state.extensions.revealed?.[actor],
           }
         : undefined,
       actor,
@@ -203,10 +219,30 @@ function project(state: FourArmyState, actor: FourArmyId, coalition = false): Ga
       ? { fortifications: state.extensions.fortifications.map((f) => ({ ...f, owner: friendly(f.owner) ? ('red' as const) : ('blue' as const) })) }
       : {}),
   };
+  if (state.rules?.version !== 2 || !view.tactics) return view;
+  const owners = new Map(state.units.map((unit) => [unit.id, unit.owner]));
+  const shared = isExpandedBattle(state.match) && state.match.sharedVision;
+  return restrictSonar(view, (side, target, observerId) => {
+    const observer = side === 'red' ? actor : owners.get(observerId ?? '');
+    if (!observer || !target.position) return false;
+    const sharesSonar = (army: FourArmyId) => army === observer || (shared && alliedArmies(state.match, observer, army));
+    return (
+      fourArmyParticipants(state).some((army) => sharesSonar(army) && state.extensions?.revealed?.[army]?.includes(target.id)) ||
+      state.units.some((unit) => sharesSonar(unit.owner) && sonarDetects(unit, target.position!))
+    );
+  });
 }
 
 function restore(before: FourArmyState, next: GameState, actor: FourArmyId): FourArmyState {
   const owners = new Map(before.units.map((u) => [u.id, u.owner]));
+  const revealed = before.extensions?.revealed && { ...before.extensions.revealed };
+  if (revealed && next.tactics) {
+    revealed[actor] = next.tactics.revealed.red;
+    const defender = owners.get(next.tactics.lastCombat?.defenderId ?? '');
+    if (defender && next.tactics.revealed.blue.length) revealed[defender] = [...new Set([...revealed[defender], ...next.tactics.revealed.blue])];
+    const newlySubmerged = new Set(next.units.filter((unit) => unit.submerged && !before.units.find((old) => old.id === unit.id)?.submerged).map((unit) => unit.id));
+    if (newlySubmerged.size) for (const army of fourArmyParticipants(before)) revealed[army] = revealed[army].filter((id) => !newlySubmerged.has(id));
+  }
   // Legacy victory/scores are intentionally discarded; only the four-army adjudicator decides results.
   return clean({
     ...before,
@@ -235,6 +271,7 @@ function restore(before: FourArmyState, next: GameState, actor: FourArmyId): Fou
       ? {
           extensions: {
             ...before.extensions,
+            ...(revealed ? { revealed } : {}),
             recon: { ...before.extensions.recon, [actor]: { remaining: next.recon!.remaining.red, centers: next.recon!.centers } },
             repairReserve: { ...before.extensions.repairReserve, [actor]: next.repairReserve?.red ?? 0 },
             fortifications: (next.fortifications ?? []).map((site) => ({
@@ -339,6 +376,7 @@ function startNext(state: FourArmyState): GameResult<FourArmyState> {
       }),
       players: { ...view.players, red: { gold: view.players.red.gold + income, income } },
     };
+    if (next.rules?.version === 2) view = tacticalTurnStart(view, 'red');
     view = applyModernUpkeep(view, 'red', start.value.consumeStandingFuel);
     const dead = new Set(view.units.filter((u) => u.owner === 'red' && u.position && unitStats[u.kind].fuelPerTurn > 0 && u.fuel === 0).map((u) => u.id));
     view = { ...view, units: view.units.filter((u) => !dead.has(u.id) && (!u.embarkedIn || !dead.has(u.embarkedIn))) };
@@ -559,6 +597,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
             'supplyStock',
             'experience',
             ...(value.engineVersion === 3 || ((value.engineVersion === 4 || Number(value.engineVersion) >= 5) && value.rules) ? ['ambush', 'logistics'] : []),
+            ...(s.rules?.version === 2 ? ['submerged', 'diveTurns'] : []),
           ],
         ) &&
         id(u.id) &&
@@ -649,6 +688,9 @@ export function isFourArmyCommand(v: unknown): v is FourArmyCommand {
     produce: ['factory', 'kind'],
     embark: ['unitId', 'transportId'],
     disembark: ['transportId', 'destination'],
+    embarkCargo: ['transportId', 'unitIds'],
+    deployCargo: ['transportId', 'deployments'],
+    dive: ['unitId'],
     endTurn: [],
     resume: [],
     fortify: ['unitId'],
@@ -705,7 +747,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
     ...(isExpandedBattle(map.match) ? { bridges: map.bridges ?? [] } : {}),
     engineVersion: isExpandedBattle(map.match) ? map.match.version + 3 : map.match ? 4 : map.rules ? 3 : Object.hasOwn(input, 'setup') ? 2 : 1,
     ...(map.match?.version === 4 ? { mobilization: { arrived: {}, cancelled: [], surrender: [] } } : {}),
-    ...(map.rules ? { rules: map.rules, extensions: initialFourArmyExtensions(map.seed, participants) } : {}),
+    ...(map.rules ? { rules: map.rules, extensions: initialFourArmyExtensions(map.seed, participants, map.rules) } : {}),
     ...(Object.hasOwn(input, 'setup') ? { setup: map.setup } : {}),
     board: materialized.board,
     capitals: map.capitals,
@@ -742,6 +784,8 @@ export function applyFourArmyCommandWithCombat(input: unknown, command: unknown)
 }
 function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat: boolean): GameResult<FourArmyState> & { combat?: CombatSummary<FourArmyId> } {
   if (!isFourArmyState(input) || !isFourArmyCommand(command)) return fail('4軍の状態または命令が不正です。');
+  if (input.rules?.version !== 2 && (command.type === 'dive' || command.type === 'embarkCargo' || command.type === 'deployCargo'))
+    return fail('この対局では海空戦の命令を使えません。');
   if (!input.rules && ['fortify', 'recon', 'ambush', 'logistics', 'repairReserve'].includes(command.type)) return fail('この対局の規則では使えない命令です。');
   if (['bridge', 'destroyBridge'].includes(command.type) && input.engineVersion < 5) return fail('この対局では架橋操作を使えません。');
   if (input.outcome.type !== 'ongoing') return fail('対局は終了しています。');
@@ -767,7 +811,7 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
       (input.units.length >= 128 ||
         (input.setup &&
           input.units.filter((u) => u.owner === command.actor).length >= fourArmyUnitLimit(input.match, input.setup.unitLimitPerArmy, command.actor, input.setup.version)) ||
-        !canProduceUnit(input.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', input.rules ? 14 : 12))
+        !canProduceUnit(input.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', fourArmyRuleVersion(input.rules)))
     )
       return fail('対応する生産施設または部隊枠が必要です。');
     const { actor, ...legacy } = command;
@@ -778,6 +822,10 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
       }
       if (command.type === 'produce' && input.board.terrain[command.factory.y]?.[command.factory.x]?.owner !== actor) return fail('自軍の施設を指定してください。');
     }
+    if (command.type === 'embarkCargo' && command.unitIds.some((id) => !input.units.some((unit) => unit.id === id && unit.owner === actor)))
+      return fail('自軍の部隊を指定してください。');
+    if (command.type === 'deployCargo' && command.deployments.some((order) => !input.units.some((unit) => unit.id === order.unitId && unit.owner === actor)))
+      return fail('自軍の部隊を指定してください。');
     const view = project(input, actor, input.engineVersion >= 5 && command.type !== 'produce' && command.type !== 'fortify');
     const changed =
       command.type === 'move' && input.pathVersion !== undefined
@@ -847,6 +895,13 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
                 : input.extensions.fortifications.filter((site) => alliedArmies(input.match, viewer, site.owner) || seen.has(positionKey(site.position))),
               repairReserve: input.extensions.repairReserve[viewer],
               weatherSeed: input.extensions.weatherSeed,
+              ...(input.rules.version === 2
+                ? {
+                    revealed: input.units
+                      .filter((unit) => contacts.has(unit.id) && (unit.submerged || input.extensions?.revealed?.[viewer]?.includes(unit.id)))
+                      .map((unit) => unit.id),
+                  }
+                : {}),
             },
           }
         : {}),
@@ -870,9 +925,23 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
 }
 
 function validFourArmyExtensions(s: FourArmyState): boolean {
-  if (!isFourArmyRules(s.rules) || !record(s.extensions) || !keys(s.extensions, ['recon', 'fortifications', 'repairReserve', 'weatherSeed'])) return false;
+  if (
+    !isFourArmyRules(s.rules) ||
+    !record(s.extensions) ||
+    !keys(s.extensions, ['recon', 'fortifications', 'repairReserve', 'weatherSeed', ...(s.rules.version === 2 ? ['revealed'] : [])])
+  )
+    return false;
   const e = s.extensions;
   const participants = fourArmyParticipants(s);
+  if (
+    s.rules.version === 2 &&
+    (!record(e.revealed) ||
+      !keys(e.revealed, [...participants]) ||
+      !participants.every(
+        (army) => Array.isArray(e.revealed?.[army]) && e.revealed[army].length <= 4096 && e.revealed[army].every(id) && new Set(e.revealed[army]).size === e.revealed[army].length,
+      ))
+  )
+    return false;
   if (
     !integer(e.weatherSeed, 0, 0xffffffff) ||
     !record(e.recon) ||

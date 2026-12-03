@@ -3,7 +3,8 @@ import { isGameOver, TACTICAL_RULE_VERSION } from './types';
 import { removeEnteredFortifications } from './engineering';
 import { unitMovementCost, positionKey, samePosition, terrainAt } from './terrain';
 import { incomePropertyCount, unitAt } from './state';
-import { isEmbarkableUnit, isMergeableUnit, remainingAmmo, transportCapacity, unitStats } from './units';
+import { isEmbarkableUnit, isMergeableUnit, remainingAmmo, transportCapacity, unitCost, unitStats } from './units';
+import { isSeaAirTransport } from './seaAirTransport';
 import { applyDamageVariance, forecastCombat } from './combat';
 import { consumeWeaponAmmo, rearmUnit, weaponAmmo, weaponsForUnit } from './weapons';
 import type { WeaponSlot } from './units';
@@ -235,10 +236,11 @@ export function produceUnit(state: GameState, facility: Position, kind: UnitKind
   if (usesDecisionRules(state) && state.units.filter(unit => unit.owner === state.activePlayer).length >= unitLimit(state.board, state.ruleVersion))
     return fail('Unit limit reached');
   const stats = unitStats[kind];
-  if (state.players[state.activePlayer].gold < stats.cost) return fail('Insufficient funds');
+  const cost = unitCost(kind, state.ruleVersion);
+  if (state.players[state.activePlayer].gold < cost) return fail('Insufficient funds');
   const id = `u${state.nextUnitId}`;
   return succeed({ ...state, nextUnitId: state.nextUnitId + 1,
-    players: { ...state.players, [state.activePlayer]: { ...state.players[state.activePlayer], gold: state.players[state.activePlayer].gold - stats.cost } },
+    players: { ...state.players, [state.activePlayer]: { ...state.players[state.activePlayer], gold: state.players[state.activePlayer].gold - cost } },
     units: [...state.units, { id, kind, owner: state.activePlayer, position: { ...facility }, hp: 100, fuel: stats.fuel, ammo: stats.ammo, hasMoved: true, hasActed: true }],
   });
 }
@@ -365,6 +367,7 @@ export function embarkUnit(state: GameState, unitId: string, transportId: string
   const unit = state.units.find(candidate => candidate.id === unitId);
   const transport = state.units.find(candidate => candidate.id === transportId);
   if (!unit || !transport || !isDeployedUnit(unit) || !isDeployedUnit(transport)) return fail('A deployed embarkable unit and transport are required');
+  if (isSeaAirTransport(state, transport)) return fail('Select the passengers for this transport');
   if (unit.owner !== state.activePlayer || transport.owner !== unit.owner) return fail('An active player transport is required');
   if (!isEmbarkableUnit(unit.kind)) return fail('This unit cannot embark');
   if (transportCapacity(transport.kind) === 0) return fail('A transport unit is required');
@@ -381,6 +384,7 @@ export function disembarkUnit(state: GameState, transportId: string, destination
   if (isGameOver(state)) return fail('Game has finished');
   const transport = state.units.find(candidate => candidate.id === transportId);
   if (!transport || !isDeployedUnit(transport) || transportCapacity(transport.kind) === 0) return fail('A deployed transport unit is required');
+  if (isSeaAirTransport(state, transport)) return fail('Select the cargo and its destination');
   if (transport.owner !== state.activePlayer) return fail('Unit belongs to the other player');
   if (transport.hasActed || transport.hasMoved && (state.ruleVersion ?? 0) < TACTICAL_RULE_VERSION) return fail('Transport has already acted');
   const cargo = state.units.find(candidate => candidate.embarkedIn === transport.id);

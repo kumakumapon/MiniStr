@@ -19,7 +19,10 @@ import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerNa
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
 import { BoardInput } from './ui/boardInput';
-import { LOGISTICS_RULE_VERSION } from './game/logisticsOrders';
+import { SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesSeaAirRules } from './game/types';
+import { isSeaAirTransport } from './game/seaAirTransport';
+import { unitCost } from './game/units';
+import { readSeaAirCargo, renderSeaAirCargo } from './ui/seaAirCargo';
 import { renderLogisticsRoster, bindLogisticsRoster } from './ui/logisticsRoster';
 import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles, unitMovementCost } from './game/classic';
 import { DEFAULT_TACTICAL_PRESET, renderTacticalControls } from './ui/tactics';
@@ -678,12 +681,12 @@ function canPositionDeployment(): boolean { return !!deploymentBase && !campaign
 
 function plannedDeployment(): GameResult<ScenarioDefinition> {
   if (!deploymentBase || deploymentBase.id === 'training') return { ok: true, value: selectedMap };
-  if (canPositionDeployment()) return createPositionedDeploymentScenario(deploymentBase, deploymentChoices, deploymentPlacements, positionDeploymentPlayers());
+  if (canPositionDeployment()) return createPositionedDeploymentScenario(deploymentBase, deploymentChoices, deploymentPlacements, positionDeploymentPlayers(), game.ruleVersion);
   const veterans = campaignRun?.attemptId ? campaignDeployment(campaignProgress, campaignRun.scenarioId).veterans : undefined;
-  if (matchMode === 'cpu') return createDeploymentScenario(deploymentBase, deploymentChoices[humanPlayer], humanPlayer, veterans);
-  const red = createDeploymentScenario(deploymentBase, deploymentChoices.red, 'red', veterans);
+  if (matchMode === 'cpu') return createDeploymentScenario(deploymentBase, deploymentChoices[humanPlayer], humanPlayer, veterans, game.ruleVersion);
+  const red = createDeploymentScenario(deploymentBase, deploymentChoices.red, 'red', veterans, game.ruleVersion);
   if (!red.ok) return red;
-  return createDeploymentScenario(red.value, deploymentChoices.blue, 'blue');
+  return createDeploymentScenario(red.value, deploymentChoices.blue, 'blue', undefined, game.ruleVersion);
 }
 
 function confirmReplaceMatch(): boolean {
@@ -714,8 +717,8 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   pendingHandoffActionScene = undefined;
   game = start(mapId, operation, !recordedRules);
   if (game.tactics) finiteSupplies = true;
-  if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: LOGISTICS_RULE_VERSION };
-  if (!campaignRun && !finiteSupplies && !game.tactics) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
+  if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
+  if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
   if (recordedRules) {
     game = { ...game, ruleVersion: recordedRules.ruleVersion };
     finiteSupplies = usesFiniteSupplyRules(game);
@@ -1429,8 +1432,8 @@ function render(): void {
   }
   if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
   if (fourArmyScreen?.active) { fourArmyScreen.refreshStorage(); return; }
-  if (screens.briefingOpen && !finiteSupplies && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
-    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : LOGISTICS_RULE_VERSION }; initialState = structuredClone(game);
+  if (screens.briefingOpen && !finiteSupplies && !usesSeaAirRules(game) && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
+    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : SEA_AIR_RULE_VERSION }; initialState = structuredClone(game);
   }
 
   syncOperationOutcome();
@@ -1600,7 +1603,7 @@ function render(): void {
     // idle facility of the right type may take the order.
     const facility = targetFacility ?? idleFacilities.find(candidate => candidate.kinds.includes(kind));
     const buildable = facility !== undefined && facility.kinds.includes(kind);
-    const cost = unitStats[kind].cost;
+    const cost = unitCost(kind, renderedGame.ruleVersion);
     const affordable = renderedGame.players[me].gold >= cost;
     const missing = Math.max(0, cost - renderedGame.players[me].gold);
     const productionTerrain = (['port', 'airport', 'factory'] as const).find(terrain => productionKindsForRule(productionRule, renderedGame.ruleVersion)[terrain]?.includes(kind));
@@ -1635,11 +1638,11 @@ function render(): void {
     : '';
   const selectedUnitActions = renderUnitActionCluster([captureAction, waitAction, mergeAction]);
   const embarkTargets = selectedUnit?.owner === renderedGame.activePlayer && isDeployedUnit(selectedUnit) && isEmbarkableUnit(selectedUnit.kind) && !selectedUnit.hasActed
-    ? renderedGame.units.filter((unit) => isDeployedUnit(unit) && transportCapacity(unit.kind) > 0 && unit.owner === selectedUnit.owner
+    ? renderedGame.units.filter((unit) => isDeployedUnit(unit) && !isSeaAirTransport(renderedGame, unit) && transportCapacity(unit.kind) > 0 && unit.owner === selectedUnit.owner
       && !unit.hasMoved && !unit.hasActed && adjacent(selectedUnit.position, unit.position)
       && !renderedGame.units.some(candidate => candidate.embarkedIn === unit.id))
     : [];
-  const cargo = selectedUnit && isDeployedUnit(selectedUnit) && transportCapacity(selectedUnit.kind) > 0 ? renderedGame.units.find(unit => unit.embarkedIn === selectedUnit.id) : undefined;
+  const cargo = selectedUnit && isDeployedUnit(selectedUnit) && !isSeaAirTransport(renderedGame, selectedUnit) && transportCapacity(selectedUnit.kind) > 0 ? renderedGame.units.find(unit => unit.embarkedIn === selectedUnit.id) : undefined;
   const landingTargets = selectedUnit?.owner === renderedGame.activePlayer && isDeployedUnit(selectedUnit) && transportCapacity(selectedUnit.kind) > 0
     && (!selectedUnit.hasMoved || (renderedGame.ruleVersion ?? 0) >= TACTICAL_RULE_VERSION) && !selectedUnit.hasActed && cargo
     ? [{ x: selectedUnit.position.x + 1, y: selectedUnit.position.y }, { x: selectedUnit.position.x - 1, y: selectedUnit.position.y }, { x: selectedUnit.position.x, y: selectedUnit.position.y + 1 }, { x: selectedUnit.position.x, y: selectedUnit.position.y - 1 }]
@@ -1651,6 +1654,7 @@ function render(): void {
   const transportAction = !replayMode && (embarkTargets.length || cargo)
     ? `<section class="transport-card"><p class="card-kicker">TRANSPORT OPERATION</p><strong>${cargo ? `${escapeHtml(unitNames[cargo.kind])}を搭載中` : '輸送部隊への搭載'}</strong><span>${cargo ? '隣接する空の陸地を選んで降車させます。' : '隣接する空の輸送部隊を選んで搭載します。'}</span>${embarkTargets.map(unit => `<button class="transport-action embark" data-transport-id="${escapeHtml(unit.id)}">${escapeHtml(unitNames[unit.kind])}に搭載</button>`).join('')}${landingTargets.map(position => `<button class="transport-action disembark" data-x="${Number(position.x)}" data-y="${Number(position.y)}">(${Number(position.x) + 1}, ${Number(position.y) + 1}) に降車</button>`).join('')}${cargo && landingTargets.length === 0 ? '<em class="transport-note">降車できる隣接陸地がありません。</em>' : ''}</section>`
     : '';
+  const seaAirCargo = !boardCovered && selectedUnit?.owner === me ? renderSeaAirCargo(renderedGame, selectedUnit, canAct && !replayMode) : '';
   const evacuationAction = !replayMode && selectedUnit?.owner === me && isEvacuationTarget(renderedGame, selectedUnit.id, me)
     ? `<section class="transport-card evacuation-card"><p class="card-kicker">撤退操作</p><strong>作戦対象 ${escapeHtml(unitNames[selectedUnit.kind])}</strong><p>脱出地点「脱」へ移動し、未行動の状態で撤退してください。搭載部隊は先に降車させます。</p><button id="evacuate-unit" class="end-turn" ${canAct && canEvacuateUnit(renderedGame, selectedUnit.id) ? '' : 'disabled'}>脱出地点から撤退</button></section>` : '';
   const indirectFireBlocked = !replayMode && selectedUnit?.owner === renderedGame.activePlayer
@@ -1825,12 +1829,13 @@ function render(): void {
     notice: showBriefing && message === featureLoadError() ? message : undefined,
     backToTitle: true,
     finiteSupplies,
-    requiresStrategy: game.units.some(unit => unit.callsign !== undefined),
+    seaAirSupplies: usesSeaAirRules(game),
+    requiresStrategy: !usesSeaAirRules(game) && game.units.some(unit => unit.callsign !== undefined),
     requiresTactics: !!game.tactics,
-    requiresAirlift: [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'),
+    requiresAirlift: !usesSeaAirRules(game) && [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'),
     fixedConditions: dailyLocked(),
     mapName: scenarioDisplayName(renderedMap),
-    deployment: ((game.ruleVersion ?? 0) >= 12 && !dailyLocked() && matchMode !== 'hotseat' ? renderArmyPolicies(cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '') + (deploymentBase && deploymentBase.id !== 'training' && screens.briefingOpen ? renderDeployment(deploymentBase, deploymentChoices, matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue'], deploymentOpen, deploymentNotice, { catalog: presetCatalog, notice: presetNotice, draftNames: presetDraftNames }, canPositionDeployment() ? { placements: deploymentPlacements } : undefined) + renderOperationChallenges(renderedMap.id) : ''),
+    deployment: ((game.ruleVersion ?? 0) >= 12 && !dailyLocked() && matchMode !== 'hotseat' ? renderArmyPolicies(cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '') + (deploymentBase && deploymentBase.id !== 'training' && screens.briefingOpen ? renderDeployment(deploymentBase, deploymentChoices, matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue'], deploymentOpen, deploymentNotice, { catalog: presetCatalog, notice: presetNotice, draftNames: presetDraftNames }, canPositionDeployment() ? { placements: deploymentPlacements } : undefined, game.ruleVersion) + renderOperationChallenges(renderedMap.id) : ''),
     dailyNote: (dailyLocked() && screens.briefingOpen ? renderDailyBriefingNote({ conditions: dailyBriefingConditions(), standard: !!deployment?.ok && isStandardDailyDefinition(deployment.value) }) : ''),
     beginDisabled: deployment !== undefined && !deployment.ok,
     briefing: scenarioDisplayBriefing(renderedMap),
@@ -1860,7 +1865,7 @@ function render(): void {
 
   const hudState = readContextPanel(app, boardCovered);
   const hudPanel = concealed ? '' : renderContextPanel('classic',
-    `${unitBriefPanel}${selectedUnitActions}${transportAction}${forecastCard}${evacuationAction}${tileInspectorPanel}`,
+    `${unitBriefPanel}${selectedUnitActions}${transportAction}${seaAirCargo}${forecastCard}${evacuationAction}${tileInspectorPanel}`,
     {
       objectives: `${objectivePanel}${renderControlObjective(renderedGame, renderedMap)}${armyPolicySummary}`,
       units: `${unitQueuePanel}${renderLogisticsRoster(renderedGame, me, canAct && !replayMode, selected)}${reconControl}${battlefieldTools}`,
@@ -2750,6 +2755,14 @@ function render(): void {
       }
       render();
     })));
+    app.querySelectorAll<HTMLFormElement>('[data-cargo-action]').forEach(form => form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!canCommand()) return;
+      const command = readSeaAirCargo(form);
+      if (!command || command.transportId !== selected) return;
+      dispatch(command, true);
+      render();
+    }));
     app.querySelectorAll<HTMLButtonElement>('.disembark').forEach(button => button.addEventListener('click', guardCommand(() => {
       if (selected && dispatch({ type: 'disembark', transportId: selected, destination: { x: Number(button.dataset.x), y: Number(button.dataset.y) } }, true)) {
         message = game.units.some(u => u.embarkedIn === selected) ? (getLocale() === 'en' ? 'A hidden contact blocked unloading. The passenger remains aboard; the action is spent.' : '降車先で未発見の敵に接触しました。搭載を維持し、行動を終了します。') : '搭載ユニットを降車させました。'; selected = undefined;
@@ -2877,7 +2890,12 @@ function render(): void {
     const value = (event.currentTarget as HTMLSelectElement).value;
     if (!screens.briefingOpen || commandHistory.length > 0 || campaignRun || dailyLocked() || game.tactics || (value !== 'finite' && value !== 'unlimited')) return;
     finiteSupplies = value === 'finite';
-    game = { ...game, ruleVersion: finiteSupplies ? LOGISTICS_RULE_VERSION : BRIDGE_RULE_VERSION };
+    game = {
+      ...game,
+      ruleVersion: selectedMap.id === 'training'
+        ? finiteSupplies ? CURRENT_RULE_VERSION : BRIDGE_RULE_VERSION
+        : finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION,
+    };
     initialState = structuredClone(game);
     focusSelector = '#briefing-supply-mode';
     render();
@@ -2888,7 +2906,7 @@ function render(): void {
     if ((player !== 'red' && player !== 'blue') || !positionDeploymentPlayers().includes(player)) return;
     const slot = Number(control.dataset.deploymentSlot);
     if (!deploymentBase || !Number.isInteger(slot) || slot < 0 || slot >= deploymentChoices[player].length) return;
-    const definition = deploymentSlots(deploymentBase, player)[slot];
+    const definition = deploymentSlots(deploymentBase, player, game.ruleVersion)[slot];
     if (!definition?.choices.includes(control.value as UnitKind)) return;
     deploymentChoices[player][slot] = control.value as UnitKind;
     deploymentNotice = ''; deploymentOpen = true; focusSelector = `#${control.id}`; render();
@@ -2922,8 +2940,8 @@ function render(): void {
     if (!planned.ok) { deploymentNotice = planned.error; deploymentOpen = true; render(); return; }
     selectedMap = planned.value;
     game = createScenarioInitialState(selectedMap);
-    if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: LOGISTICS_RULE_VERSION };
-    if (!campaignRun && !finiteSupplies && !game.tactics) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
+    if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
+    if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
     initialState = structuredClone(game);
     screens.briefingOpen = false;
     message = matchMode === 'hotseat' ? `2人対戦を開始しました。${sideName('hotseat', game.activePlayer)}から操作してください。`

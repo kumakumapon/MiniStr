@@ -1,5 +1,5 @@
 import { logisticsOrder } from './logisticsOrders';
-import { usesFiniteSupplyRules, type GameState, type Unit } from './types';
+import { usesFiniteSupplyRules, usesSeaAirRules, type GameState, type Unit } from './types';
 import { unitStats, type WeaponSlot } from './units';
 import { weaponAmmo, weaponsForUnit } from './weapons';
 
@@ -10,7 +10,13 @@ export const supplyStock = (unit: Pick<Unit, 'supplyStock'>): number => unit.sup
 
 export function isValidSupplyStock(kind: string, value: unknown, state: Pick<GameState, 'ruleVersion'>): boolean {
   return (
-    value === undefined || (usesFiniteSupplyRules(state) && kind === 'apc' && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= SUPPLY_CAPACITY)
+    value === undefined ||
+    (usesFiniteSupplyRules(state) &&
+      (kind === 'apc' || (kind === 'carrier' && usesSeaAirRules(state))) &&
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0 &&
+      value <= SUPPLY_CAPACITY)
   );
 }
 

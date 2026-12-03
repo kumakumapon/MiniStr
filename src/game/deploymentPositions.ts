@@ -2,7 +2,7 @@ import { createDeploymentScenario } from './deployment';
 import { isEvacuationCondition, loadScenarioDefinitions, maps, scenarioDefinitionToData, type ScenarioDefinition } from './maps';
 import { tacticalScenario } from './tacticalMaps';
 import { movementCost, positionKey, samePosition } from './terrain';
-import type { GameResult, PlayerId, Position, UnitKind } from './types';
+import type { GameResult, PlayerId, Position, RuleVersion, UnitKind } from './types';
 import { unitCategory } from './units';
 
 export type DeploymentPlacements = Record<PlayerId, Position[]>;
@@ -51,6 +51,7 @@ export function createPositionedDeploymentScenario(
   choices: Readonly<Record<PlayerId, readonly UnitKind[]>>,
   placements: ReadonlyDeploymentPlacements,
   editablePlayers: readonly PlayerId[],
+  ruleVersion?: RuleVersion,
 ): GameResult<ScenarioDefinition> {
   if (
     !choices ||
@@ -63,7 +64,7 @@ export function createPositionedDeploymentScenario(
     return { ok: false, error: 'この作戦・モードでは出撃位置を変更できません。' };
   let planned = base;
   for (const player of editablePlayers) {
-    const selected = createDeploymentScenario(planned, choices[player], player);
+    const selected = createDeploymentScenario(planned, choices[player], player, undefined, ruleVersion);
     if (!selected.ok) return selected;
     planned = selected.value;
   }

@@ -62,7 +62,9 @@ import type { WeaponSlot } from '../game/units';
 import { renderUnitBrief } from './unitBrief';
 import { renderProductionCard, renderUnitActionCluster } from './overlays';
 import { fourArmyHumanChoices, type FourArmyHumanChoice, type FourArmyHumanAction } from './fourArmyHuman';
-import { unitStats } from '../game/units';
+import { unitCost, unitStats } from '../game/units';
+import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { readSeaAirCargo, renderSeaAirCargo } from './seaAirCargo';
 import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuCompatible, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
 import type { FourArmyCheckpoint } from '../game/fourArmyArchive';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
@@ -322,6 +324,12 @@ export class FourArmyScreen {
     });
     this.root.addEventListener('change', (e) => {
       void this.change(e.target as HTMLInputElement);
+    });
+    this.root.addEventListener('submit', (event) => {
+      if (!(event.target instanceof HTMLFormElement) || !event.target.matches('[data-cargo-action]')) return;
+      event.preventDefault();
+      const order = readSeaAirCargo(event.target);
+      if (order && this.humanArmy) void this.applyHuman({ action: order.type, command: { ...order, actor: this.humanArmy } });
     });
     this.root.addEventListener('input', (e) => {
       const v = e.target as HTMLInputElement;
@@ -669,7 +677,7 @@ export class FourArmyScreen {
       this.rejectSetup(text('参加軍を2組以上のチームに分けてください。', 'Assign participating armies to at least two teams.'));
       return;
     }
-    const rules = this.expandedRules ? { version: 1 as const, tactics: this.tacticalRules } : undefined;
+    const rules = this.expandedRules ? { version: 2 as const, tactics: this.tacticalRules } : undefined;
     const reservations: FourArmyReservation[] | undefined = this.setupReservations
       ? this.setupArmies.flatMap((army) => (this.setupReservations![army] === undefined ? [] : [{ army, round: this.setupReservations![army]! }]))
       : undefined;
@@ -2516,6 +2524,9 @@ export class FourArmyScreen {
       merge: ['合流', 'Merge'],
       embark: ['搭載', 'Embark'],
       disembark: ['降車', 'Disembark'],
+      embarkCargo: ['搭載', 'Load cargo'],
+      deployCargo: ['展開', 'Deploy cargo'],
+      dive: ['潜航・浮上', 'Dive / surface'],
       wait: ['待機', 'Wait'],
       capture: ['占領', 'Capture'],
       produce: ['生産', 'Produce'],
@@ -2527,7 +2538,7 @@ export class FourArmyScreen {
     const command = choice.command;
     return (
       this.actionName(choice.action) +
-      (command.type === 'produce' ? ' ' + unitNames[command.kind] + ' · ' + unitStats[command.kind].cost.toLocaleString() + ' G' : '') +
+      (command.type === 'produce' ? ' ' + unitNames[command.kind] + ' · ' + unitCost(command.kind, fourArmyRuleVersion(this.session?.state.rules)).toLocaleString() + ' G' : '') +
       (choice.counterDamage ? ' · ' + text('予測反撃 ', 'Estimated counter ') + choice.counterDamage.min + '–' + choice.counterDamage.max : '') +
       (choice.damage ? ' · ' + text('予測ダメージ ', 'Estimated damage ') + choice.damage.min + '–' + choice.damage.max : '')
     );
@@ -2632,6 +2643,10 @@ export class FourArmyScreen {
         return `<button class="capture" data-human-choice="${i}" data-human-action="${choice.action}">${escapeHtml(this.actionName(choice.action))}</button>`;
       });
       html += renderUnitActionCluster(actions);
+      if (unit && observed.value.units.some((candidate) => candidate.id === unit.id && candidate.owner === this.humanArmy)) {
+        const ownIds = new Set(observed.value.units.filter((candidate) => candidate.owner === this.humanArmy).map((candidate) => candidate.id));
+        html += renderSeaAirCargo(projection, unit, canAct, ownIds);
+      }
       if (source) html += `<button id="four-human-cancel" class="save-action">${text('選択解除', 'Clear selection')} <kbd>Esc</kbd></button>`;
       const preview = this.humanAction
         ? this.actionName(this.humanAction) + ' · ' + text('枠で示した対象を選択', 'Choose an outlined target')

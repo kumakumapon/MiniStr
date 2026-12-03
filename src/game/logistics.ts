@@ -2,9 +2,9 @@ import { logisticsOrder, usesLogisticsOrders } from './logisticsOrders';
 import { rearmUnit } from './weapons';
 import { isPropertyTerrainKind } from './facilities';
 import { manhattanDistance, terrainAt } from './terrain';
-import { isDeployedUnit, usesFiniteSupplyRules, usesFrontlineRules, usesModernRules, type GameState, type PlayerId, type Position, type TerrainKind, type Unit, type UnitKind } from './types';
+import { isDeployedUnit, usesFiniteSupplyRules, usesFrontlineRules, usesModernRules, usesSeaAirRules, type GameState, type PlayerId, type Position, type RuleVersion, type TerrainKind, type Unit, type UnitKind } from './types';
 import { SUPPLY_CAPACITY, supplyFromStock, supplyStock } from './supplyStock';
-import { isSupplyUnit, unitDefinitions, unitStats, type MovementProfile } from './units';
+import { isSupplyUnit, unitCost, unitDefinitions, unitStats, type MovementProfile } from './units';
 
 /** HP a unit on a compatible owned facility recovers at the start of its turn. */
 export const REPAIR_HP_PER_TURN = 20;
@@ -65,15 +65,15 @@ export function isServiceTile(state: GameState, position: Position, kind: UnitKi
 }
 
 /** Funds needed to restore `hp` hit points: 1% of the unit's price per HP. */
-export function repairCost(kind: UnitKind, hp: number): number {
-  return unitStats[kind].cost / 100 * hp;
+export function repairCost(kind: UnitKind, hp: number, ruleVersion?: RuleVersion): number {
+  return unitCost(kind, ruleVersion) / 100 * hp;
 }
 
 /** HP actually repaired given available funds, rounded down to whole repair steps when short. */
-export function affordableRepair(kind: UnitKind, missingHp: number, gold: number): number {
+export function affordableRepair(kind: UnitKind, missingHp: number, gold: number, ruleVersion?: RuleVersion): number {
   const wanted = Math.min(REPAIR_HP_PER_TURN, Math.max(0, missingHp));
-  if (repairCost(kind, wanted) <= gold) return wanted;
-  const perStep = repairCost(kind, REPAIR_HP_STEP);
+  if (repairCost(kind, wanted, ruleVersion) <= gold) return wanted;
+  const perStep = repairCost(kind, REPAIR_HP_STEP, ruleVersion);
   return Math.min(wanted, Math.floor(gold / perStep) * REPAIR_HP_STEP);
 }
 
@@ -84,6 +84,28 @@ export function adjacentToSupplyUnit(state: GameState, position: Position, owner
 }
 
 const withFullSupplies = (unit: Unit, state: GameState): Unit => ({ ...rearmUnit(unit, state), fuel: unitStats[unit.kind].fuel });
+const compareIds = (left: Unit, right: Unit): number => left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+
+function supplyCarrierAircraft(state: GameState, player: PlayerId, units: Unit[]): Unit[] {
+  const supplied = new Map<string, Unit>();
+  for (const carrier of units) {
+    if (carrier.kind !== 'carrier' || carrier.owner !== player || !isDeployedUnit(carrier)) continue;
+    const cargo = units.filter(unit => unit.embarkedIn === carrier.id)
+      .sort((a, b) => Number(logisticsOrder(state, b).priority) - Number(logisticsOrder(state, a).priority) || compareIds(a, b));
+    if (!usesFiniteSupplyRules(state)) {
+      for (const plane of cargo) supplied.set(plane.id, withFullSupplies(plane, state));
+      continue;
+    }
+    let stock = isServiceTile(state, carrier.position, carrier.kind, player) ? SUPPLY_CAPACITY : supplyStock(carrier);
+    for (const plane of cargo) {
+      const result = supplyFromStock(state, plane, stock);
+      stock -= result.spent;
+      supplied.set(plane.id, result.unit);
+    }
+    supplied.set(carrier.id, { ...carrier, supplyStock: stock });
+  }
+  return units.map(unit => supplied.get(unit.id) ?? unit);
+}
 
 function finiteResupply(state: GameState, player: PlayerId, consumed: Unit[]): Unit[] {
   const fixed = (unit: Unit): boolean => {
@@ -96,7 +118,6 @@ function finiteResupply(state: GameState, player: PlayerId, consumed: Unit[]): U
     if (!fixed(unit)) return unit;
     return { ...withFullSupplies(unit, state), ...(unit.kind === 'apc' ? { supplyStock: SUPPLY_CAPACITY } : {}) };
   });
-  const compareIds = (left: Unit, right: Unit): number => left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   const providers = supplied.filter(unit => unit.owner === player && isDeployedUnit(unit) && isSupplyUnit(unit.kind)).sort(compareIds);
   const stocks = new Map(providers.map(unit => [unit.id, supplyStock(unit)]));
   const received = new Map<string, Unit>();
@@ -140,10 +161,11 @@ export function applyModernUpkeep(state: GameState, player: PlayerId, consumeFue
   });
   let gold = state.players[player].gold;
   const reserve = usesLogisticsOrders(state) ? state.repairReserve?.[player] ?? 0 : 0;
-  const repaired = supplied.map(unit => {
+  const serviced = usesSeaAirRules(state) ? supplyCarrierAircraft(state, player, supplied) : supplied;
+  const repaired = serviced.map(unit => {
     if (unit.owner !== player || !isDeployedUnit(unit) || !isServiceTile(state, unit.position, unit.kind, player)) return unit;
-    const hp = logisticsOrder(state, unit).repair ? affordableRepair(unit.kind, 100 - unit.hp, Math.max(0, gold - reserve)) : 0;
-    gold -= repairCost(unit.kind, hp);
+    const hp = logisticsOrder(state, unit).repair ? affordableRepair(unit.kind, 100 - unit.hp, Math.max(0, gold - reserve), state.ruleVersion) : 0;
+    gold -= repairCost(unit.kind, hp, state.ruleVersion);
     return { ...withFullSupplies(unit, state), hp: unit.hp + hp };
   });
   return { ...state, units: repaired, players: { ...state.players, [player]: { ...state.players[player], gold } } };
@@ -161,7 +183,7 @@ export function summarizeRepairs(before: GameState, after: GameState, player: Pl
     const hp = unit.hp - previous.hp;
     summary.units += 1;
     summary.hp += hp;
-    if (usesModernRules(after)) summary.cost += repairCost(unit.kind, hp);
+    if (usesModernRules(after)) summary.cost += repairCost(unit.kind, hp, after.ruleVersion);
   }
   return summary;
 }

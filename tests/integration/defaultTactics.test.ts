@@ -52,7 +52,7 @@ it.each(['cpu', 'hotseat', 'spectate'])('starts a fresh %s match with default ta
         })()
       : snapshot();
   expect(saved.mode ?? 'cpu').toBe(mode);
-  expect(saved.initialState.ruleVersion).toBe(14);
+  expect(saved.initialState.ruleVersion).toBe(15);
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toEqual(combinedTactics);
   const authored = scenarioDefinitionToData(maps[0]!);
   expect(saved.initialState.scenarioSnapshot.name).toBe(authored.name);
@@ -71,7 +71,7 @@ it('offers original rules and unlimited supplies when explicitly switched OFF', 
   supply.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   click('#begin-operation');
   const saved = snapshot();
-  expect(saved.initialState.ruleVersion).toBe(9);
+  expect(saved.initialState.ruleVersion).toBe(16);
   expect(saved.initialState.tactics).toBeUndefined();
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toBeUndefined();
 });

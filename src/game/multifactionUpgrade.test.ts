@@ -122,8 +122,10 @@ describe('v1.5.25 explicit CPU and layout compatibility', () => {
     for (const command of [
       { actor: 'army1', type: 'joinArmy', army: 'army4' },
       { actor: 'army1', type: 'alliance', target: 'army2' },
-      { actor: 'army1', type: 'dive', unitId: 'u1' },
     ])
       expect(isFourArmyCommand(command)).toBe(false);
+    const dive = { actor: 'army1', type: 'dive', unitId: 'u1' };
+    expect(isFourArmyCommand(dive)).toBe(true);
+    expect(applyFourArmyCommand(saved.archive.payload.state, dive).ok).toBe(false);
   });
 });

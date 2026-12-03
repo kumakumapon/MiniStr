@@ -57,7 +57,8 @@ export function renderUnitBrief(
     [uiText.ammo, weapons.length > 1 && own ? weapons.map((weapon, slot) => `${weaponAmmo(unit, slot as WeaponSlot)} / ${Number(weapon.ammo)}`).join(' + ') : ammo],
     [uiText.unitBriefFuel, fuel],
   ];
-  if (usesFiniteSupplyRules(state) && unit.kind === 'apc') rows.push([uiText.supplyStock, own ? `${supplyStock(unit)} / ${Number(SUPPLY_CAPACITY)}` : uiText.unitBriefUnknown]);
+  if (usesFiniteSupplyRules(state) && (unit.kind === 'apc' || unit.kind === 'carrier'))
+    rows.push([uiText.supplyStock, own ? `${supplyStock(unit)} / ${Number(SUPPLY_CAPACITY)}` : uiText.unitBriefUnknown]);
   return `<section id="unit-brief" class="unit-brief unit-brief-${escapeHtml(unit.owner)}" aria-label="${uiText.unitBriefTitle}" data-unit-id="${escapeHtml(unit.id)}">
     <div class="unit-brief-heading"><div>${title}<h3>${escapeHtml(heading)}${own && unit.callsign ? ` <span data-user-content>${escapeHtml(unit.callsign)}</span>` : ''}</h3></div>${positionAndStatus ? `<span class="unit-brief-position">${escapeHtml(positionAndStatus)}</span>` : ''}</div>
     ${unit.kind === 'submarine' ? `<p>${unit.submerged ? (english ? 'Submerged contact' : '潜航中（探知済み）') : english ? 'Surfaced' : '浮上中'}</p>` : ''}<p class="unit-brief-weapon">${escapeHtml(unitWeaponName(unit.kind, state))} · ${uiText.unitBriefRange} ${range} · ${uiText.unitBriefMovement} ${stats.movement}${empty ? ` <strong class="unit-brief-warning">${uiText.ammoEmpty}</strong>` : ''}</p>

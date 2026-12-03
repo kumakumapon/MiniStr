@@ -4,6 +4,7 @@ import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { forecastCombat } from '../game/combat';
 import { productionKindsForRule } from '../game/facilities';
+import { isSeaAirTransport } from '../game/seaAirTransport';
 import type { FourArmyCommand, FourArmyObservation } from '../game/fourArmyEngine';
 import type { Position } from '../game/types';
 
@@ -14,6 +15,9 @@ export type FourArmyHumanAction =
   | 'merge'
   | 'embark'
   | 'disembark'
+  | 'embarkCargo'
+  | 'deployCargo'
+  | 'dive'
   | 'wait'
   | 'capture'
   | 'produce'
@@ -48,6 +52,7 @@ export function fourArmyHumanChoices(o: FourArmyObservation, selected: Position)
     for (const destination of reachablePositionsForPlayer(view, unit.id, 'red')) add('move', { actor, type: 'move', unitId: unit.id, destination }, destination);
     add('wait', { actor, type: 'wait', unitId: unit.id });
     add('capture', { actor, type: 'capture', unitId: unit.id });
+    if (o.rules?.version === 2 && unit.kind === 'submarine') add('dive', { actor, type: 'dive', unitId: unit.id });
     if (o.rules) {
       add('fortify', { actor, type: 'fortify', unitId: unit.id });
       for (const weaponSlot of [0, 1] as const) add(weaponSlot === 0 ? 'ambush-primary' : 'ambush-secondary', { actor, type: 'ambush', unitId: unit.id, weaponSlot });
@@ -68,7 +73,8 @@ export function fourArmyHumanChoices(o: FourArmyObservation, selected: Position)
         }
       } else {
         add('merge', { actor, type: 'merge', unitId: unit.id, targetId: target.id }, target.position);
-        add('embark', { actor, type: 'embark', unitId: unit.id, transportId: target.id }, target.position);
+        if (isSeaAirTransport(view, target)) add('embarkCargo', { actor, type: 'embarkCargo', transportId: target.id, unitIds: [unit.id] }, target.position);
+        else add('embark', { actor, type: 'embark', unitId: unit.id, transportId: target.id }, target.position);
       }
     }
     for (const [dx, dy] of [
@@ -82,10 +88,10 @@ export function fourArmyHumanChoices(o: FourArmyObservation, selected: Position)
         add('bridge', { actor, type: 'bridge', unitId: unit.id, destination }, destination);
         add('destroyBridge', { actor, type: 'destroyBridge', unitId: unit.id, destination }, destination);
       }
-      add('disembark', { actor, type: 'disembark', transportId: unit.id, destination }, destination);
+      if (!isSeaAirTransport(view, unit)) add('disembark', { actor, type: 'disembark', transportId: unit.id, destination }, destination);
     }
   }
   const tile = view.board.terrain[selected.y]?.[selected.x];
-  for (const kind of productionKindsForRule('facility-v2', o.rules ? 14 : 12)[tile?.kind ?? 'plain'] ?? []) add('produce', { actor, type: 'produce', factory: selected, kind });
+  for (const kind of productionKindsForRule('facility-v2', view.ruleVersion)[tile?.kind ?? 'plain'] ?? []) add('produce', { actor, type: 'produce', factory: selected, kind });
   return choices;
 }

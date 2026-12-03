@@ -61,5 +61,13 @@ export function decodeCpuResponse(value: unknown, state: GameState): GameCommand
       return { type: 'embark', unitId: id(value.unitId), transportId: id(value.transportId) };
     case 'disembark':
       return { type: 'disembark', transportId: id(value.transportId), destination: position(value.destination) };
+    case 'embarkCargo':
+      return { type: 'embarkCargo', transportId: id(value.transportId), unitIds: value.unitIds.map(id) };
+    case 'deployCargo':
+      return {
+        type: 'deployCargo',
+        transportId: id(value.transportId),
+        deployments: value.deployments.map(({ unitId, destination }) => ({ unitId: id(unitId), destination: position(destination) })),
+      };
   }
 }
