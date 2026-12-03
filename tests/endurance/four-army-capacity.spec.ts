@@ -12,7 +12,10 @@ interface TurnTiming {
 // Compare the two frontier setups when roster fixtures are supplied, or open the historical capacity records.
 const rosterDirectory = process.env.MINISTR_ROSTER_DIR;
 const directory = rosterDirectory ?? process.env.MINISTR_CAPACITY_DIR;
-const sources = rosterDirectory ? ['frontier-24-mixed', 'frontier-28-mixed', 'frontier-24-hard', 'frontier-28-hard'] : ['frontier', 'strait-revised', 'ocean-alliance', 'strait'];
+const rosterCaps = process.env.MINISTR_ROSTER_CAPS === '28,32' ? [28, 32] : [24, 28];
+const sources = rosterDirectory
+  ? ['mixed', 'hard'].flatMap((mode) => rosterCaps.map((cap) => `frontier-${cap}-${mode}`))
+  : ['frontier', 'strait-revised', 'ocean-alliance', 'strait'];
 if (directory) {
   for (const source of sources) {
     for (const width of [390, 1280]) {

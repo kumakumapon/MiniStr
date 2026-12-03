@@ -31,8 +31,8 @@ export interface ExpandedBattle {
   participants: FourArmyId[];
   initialOrder: FourArmyId[];
   initiative: 'fixed' | 'rotating';
-  ending: 'short' | 'unlimited';
-  roundLimit?: 15 | 20 | 21;
+  ending: 'short' | 'standard' | 'unlimited';
+  roundLimit?: 15 | 20 | 21 | 30 | 32;
   teams: Record<FourArmyId, FourArmyId>;
   sharedVision: boolean;
 }
@@ -51,6 +51,16 @@ function defenseSite(source: unknown, layoutVersion?: number): number | undefine
 export const hasDefenseDeadline = (source: unknown): boolean => defenseSite(source) !== undefined;
 export function expandedBattleRoundLimit(source: unknown, count: number): 15 | 20 | 21 {
   return source === 'tundra' ? 15 : count === 3 && !hasDefenseDeadline(source) ? 21 : 20;
+}
+export function supportsStandardEnding(source: unknown, count: number): boolean {
+  if (count < 3 || hasDefenseDeadline(source)) return false;
+  if (!isAuthoredFourSource(source)) return true;
+  const battlefield = authoredBattlefield(source);
+  return !battlefield.objective && !battlefield.arrival;
+}
+export function expandedBattleDeadline(source: unknown, count: number, ending: ExpandedBattle['ending']): ExpandedBattle['roundLimit'] {
+  if (ending === 'short') return expandedBattleRoundLimit(source, count);
+  if (ending === 'standard' && supportsStandardEnding(source, count)) return count === 3 ? 30 : 32;
 }
 export function defendingFourArmy(match?: SmallBattle): FourArmyId | undefined {
   if (!isExpandedBattle(match)) return undefined;
@@ -100,7 +110,7 @@ function exactHoldObjective(value: unknown, expected: FourArmyHoldObjective): bo
 export function isSmallBattle(v: unknown): v is SmallBattle {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>,
-    expected = ['version', 'sourceMapId', 'layoutVersion', 'participants', 'ending', ...(m.ending === 'short' ? ['roundLimit'] : [])];
+    expected = ['version', 'sourceMapId', 'layoutVersion', 'participants', 'ending', ...(m.ending === 'short' || m.ending === 'standard' ? ['roundLimit'] : [])];
   if (m.version === 2 || m.version === 3 || m.version === 4) {
     const editable = m.version === 4;
     const authored = isAsymmetricSource(m.sourceMapId);
@@ -169,10 +179,12 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       return false;
     if (!ids.every((a) => Object.hasOwn(teams, a) && FOUR_ARMY_IDS.includes(teams[a] as FourArmyId)) || new Set(Object.values(teams)).size < 2) return false;
     if (new Set(Object.values(teams)).size < ids.length && !m.sharedVision) return false;
-    return (
-      (m.ending === 'unlimited' || (m.ending === 'short' && m.roundLimit === expandedBattleRoundLimit(m.sourceMapId, ids.length))) &&
-      (!editable || validFourArmyReservations(m as unknown as ExpandedBattle))
-    );
+    if (m.ending !== 'unlimited') {
+      if (m.ending !== 'short' && m.ending !== 'standard') return false;
+      const deadline = expandedBattleDeadline(m.sourceMapId, ids.length, m.ending);
+      if (deadline === undefined || m.roundLimit !== deadline) return false;
+    }
+    return !editable || validFourArmyReservations(m as unknown as ExpandedBattle);
   }
   return (
     Object.keys(m).length === expected.length &&

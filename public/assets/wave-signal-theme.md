@@ -1,8 +1,7 @@
-# Wave Signal
+# Wave Signal（波間の通信）
 
-`wave-signal-theme.ogg` は MiniStr 用のオリジナル音源です。外部の楽曲や録音サンプルは使用していません。リポジトリと同じ MIT ライセンスで配布します。
+MiniStr用のオリジナル曲。外部の楽曲・録音は使用せず、MiniStrと同じMITライセンスで配布する。
 
-- 付点四分音符＝108 BPM、6/8拍子、16小節（約17.78秒）のループ
-- 小節前半の木琴の短い旋律に後半の低音が応えます。残響はループ境界を越えて折り返します。
-- 生成は出力先で `node /path/to/scripts/generate-music.mjs wave-signal` を実行します。
-- 書き出しは `ffmpeg -i wave-signal.wav -af volume=-7dB -c:a libvorbis -q:a 3 wave-signal-theme.ogg` を実行します。
+- 6/8拍子、付点四分音符＝108 BPM。従来の旋律を金管の掛け合いに移し、低音とスネアで2拍の行進を支える。
+- 出力先で `node /path/to/scripts/generate-music.mjs wave-signal` を実行すると、16小節のループを生成する。
+- `ffmpeg -i wave-signal.wav -af volume=-2.6dB -c:a libvorbis -q:a 3 wave-signal-theme.ogg` で書き出す。統合ラウドネスの計測値は −16.7 LUFS。

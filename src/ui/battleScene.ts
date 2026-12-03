@@ -74,13 +74,14 @@ export function renderBattleScene(scene: BattleScene, spectating = false): strin
     const damageText = incomingDamage > 0 ? `−${Number(incomingDamage)} HP` : labels.noDamage;
     const result = after === 0 ? `<span class="battle-destroyed">${labels.destroyed}</span>` : '';
     const hitClass = incomingDamage > 0 ? ' battle-hit' : '';
-    const fireClass = role === 'attacker' || scene.counterFired || scene.attacker.hpAfter < scene.attacker.hpBefore ? ' battle-firing' : '';
+    const fires = role === 'attacker' || scene.counterFired || scene.attacker.hpAfter < scene.attacker.hpBefore;
+    const fireClass = fires ? ' battle-firing' : '';
     return `<article class="battle-combatant battle-${role} battle-team-${escapeHtml(unit.owner)}${hitClass}${fireClass}${after === 0 ? ' battle-destroyed-unit' : ''}">
       <span class="battle-team-badge battle-team-badge-${escapeHtml(unit.owner)}">${marker} ${armyLabel}</span>
       <span class="battle-side-label">${sideLabel}</span>
       <div class="battle-unit-stage" aria-hidden="true">
         <span class="battle-target-lock"></span>
-        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}"><span class="unit-art"></span></span>
+        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}"><span class="unit-art"></span>${fires ? `<span class="battle-projectile battle-weapon-${escapeHtml(unit.weapon ?? 'cannon')}"></span>` : ''}</span>
         <span class="battle-impact-ring"></span>
       </div>
       <h3>${escapeHtml(name)}</h3>${unit.weapon ? `<p class="battle-weapon">${escapeHtml(weaponNames[unit.weapon])}</p>` : ''}
@@ -125,8 +126,6 @@ export function renderBattleScene(scene: BattleScene, spectating = false): strin
         ${combatant(scene.attacker, 'attacker', scene.attacker.hpBefore - scene.attacker.hpAfter)}
         <span class="battle-scene-versus" aria-hidden="true">VS</span>
         ${combatant(scene.defender, 'defender', scene.defender.hpBefore - scene.defender.hpAfter)}
-        <span class="battle-projectile battle-projectile-attack battle-weapon-${scene.attacker.weapon ?? 'cannon'}" aria-hidden="true"></span>
-        ${hasCounter ? `<span class="battle-projectile battle-projectile-counter battle-weapon-${scene.defender.weapon ?? 'cannon'}" aria-hidden="true"></span>` : ''}
       </div>
       ${hasCounter ? `<p class="battle-counter-note">${english ? 'Counterattack' : '反撃'} · −${scene.attacker.hpBefore - scene.attacker.hpAfter} HP</p>` : ''}
       <p class="battle-result"><span>${labels.result}</span><strong>${escapeHtml(summary)}</strong></p>

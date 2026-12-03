@@ -1,7 +1,7 @@
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap } from './fourArmyEngine';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
-import { fourArmyRoster, type SmallBattle } from './smallBattle';
+import { fourArmyRoster, type LegacySmallBattle, type SmallBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
@@ -11,7 +11,7 @@ export function createSmallBattleMap(
   count: 3 | 4 = 4,
   seed = 1521,
   order?: readonly FourArmyId[],
-  ending: SmallBattle['ending'] = 'short',
+  ending: LegacySmallBattle['ending'] = 'short',
   rules?: FourArmyRules,
 ): GameResult<FourArmyMap> {
   if ((count !== 3 && count !== 4) || !['short', 'unlimited'].includes(ending)) return { ok: false, error: '小型対局の設定が不正です。' };

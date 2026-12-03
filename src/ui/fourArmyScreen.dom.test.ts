@@ -117,22 +117,22 @@ describe('four-army spectator controller', () => {
     click(`#four-variants-${count}`);
     change('#four-mode', 'human');
     expect(query('#briefing-title').textContent).toBe('Green Border');
-    expect(query('#four-unit-limit').textContent).toBe('Up to 12 units per army including cargo');
+    expect(query('#four-unit-limit').textContent).toBe('Up to 16 units per army including cargo');
     expect(query('#four-start-summary').textContent).toContain(`${count}-army match setup`);
     expect(query<HTMLInputElement>('#four-variants input:checked').value).toBe(String(count));
     start();
     expect(query('#four-board').children).toHaveLength(252);
-    expect(query('#four-turn').textContent).toContain(count === 3 ? '/21' : '/20');
+    expect(query('#four-turn').textContent).toContain(count === 3 ? '/30' : '/32');
     expect(query('#four-heading').textContent).toBe(`${count}-army match`);
     expect(query('#four-army-info').children).toHaveLength(count);
-    expect(query('#four-army-info').textContent).toContain('6/12');
+    expect(query('#four-army-info').textContent).toContain('6/16');
     if (count === 3) expect(query('#four-army-info').textContent).not.toContain('Army 4');
     await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
     const raw = JSON.parse(values.get(FOUR_ARMY_AUTO_SAVE_KEY)!);
     expect(raw).toMatchObject({
       schemaVersion: 6,
       cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
-      archive: { payload: { map: { match: { ending: 'short' }, setup: { version: 3, unitLimitPerArmy: 12 } } } },
+      archive: { payload: { map: { match: { ending: 'standard' }, setup: { version: 5, unitLimitPerArmy: 16 } } } },
     });
     click(count === 3 ? '#four-board > [data-x="7"][data-y="2"]' : '#four-board > [data-x="2"][data-y="4"]');
     click('[data-human-action="wait"]');
@@ -306,7 +306,7 @@ describe('four-army spectator controller', () => {
   it('switches between map variants and returns to the standard briefing', () => {
     screen.open({ map: 'outpost', count: 3, mode: 'cpu' });
     expect(query('#briefing-title').textContent).toBe('Outpost Assault');
-    expect(query('#four-start-summary').textContent).toContain('21-round decision');
+    expect(query('#four-start-summary').textContent).toContain('30-round decision');
     click('#four-variants-2');
     expect(query('#four-start-summary').textContent).toContain('20-round decision');
     click('#four-variants-standard');

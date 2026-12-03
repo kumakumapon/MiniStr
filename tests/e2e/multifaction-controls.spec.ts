@@ -86,7 +86,7 @@ for (const { width, locale } of [
     await page.locator('#four-team-mode').check();
     await page.locator('[data-team="army2"]').selectOption('army1');
     await page.locator('#four-mode').selectOption('spectator');
-    await expect(summary).toContainText(locale === 'ja' ? 'CPU 3軍で観戦 · 固定チーム · 21ラウンド判定' : 'Watch 3 CPUs · Fixed teams · 21-round decision');
+    await expect(summary).toContainText(locale === 'ja' ? 'CPU 3軍で観戦 · 固定チーム · 30ラウンド判定' : 'Watch 3 CPUs · Fixed teams · 30-round decision');
     await page.locator('#four-setup-confirm').click();
     await expect(details).toHaveJSProperty('open', false);
     await expect(start).toBeFocused();
@@ -206,7 +206,7 @@ test('one map card opens standard and multiplayer variants without replacing the
   await expect(page.locator('#briefing-match-variants input[value="standard"]')).toBeChecked();
   await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
   await expect(page.locator('#briefing-title')).toContainText('前哨基地強襲');
-  await expect(page.locator('#four-start-summary')).toContainText('21ラウンド判定');
+  await expect(page.locator('#four-start-summary')).toContainText('30ラウンド判定');
   await page.locator('#four-variants label:has(input[value="standard"])').click();
   await expect(page.locator('#briefing-match-variants input:checked')).toBeFocused();
   await page.locator('#begin-operation').click();
@@ -329,7 +329,7 @@ test('starts the wide homelands with the southern desert on the board', async ({
   await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
   await page.locator('#four-setup-summary').click();
   await page.locator('#four-map').selectOption('wide-homelands');
-  await expect(page.locator('#four-start-summary')).toContainText('決着まで');
+  await expect(page.locator('#four-start-summary')).toContainText('32ラウンド判定');
   await expect(page.locator('#four-unit-limit')).toHaveText('各軍24部隊まで（搭載込み）');
   await page.locator('#four-setup-confirm').click();
   await page.locator('#four-start').click();
