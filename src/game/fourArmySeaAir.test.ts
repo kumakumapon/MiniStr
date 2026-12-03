@@ -2,8 +2,19 @@ import { expect, it } from 'vitest';
 import { isFourArmyObservation } from '../ai/fourArmyObservation';
 import { chooseFourArmyCpuCommand, isObservedFourArmyCommand } from '../ai/fourArmyCpu';
 import { FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
+import { fourArmyBoardCells } from '../ui/fourArmyBattleView';
+import { fourArmyDisplay } from '../ui/fourArmyBoard';
+import { fourArmyBattleIsVisible } from '../ui/fourArmyBattleScene';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from './expandedBattleMap';
-import { applyFourArmyCommand, createFourArmyState, isFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyUnit } from './fourArmyEngine';
+import {
+  applyFourArmyCommand,
+  applyFourArmyCommandWithCombat,
+  createFourArmyState,
+  isFourArmyState,
+  observeFourArmy,
+  type FourArmyCommand,
+  type FourArmyUnit,
+} from './fourArmyEngine';
 import { FOUR_ARMY_IDS } from './fourArmyFoundation';
 import { packFourArmyCommands, unpackFourArmyCommands } from './fourArmyCommandLog';
 import { parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
@@ -58,7 +69,16 @@ it('does not give opposing armies or their CPU a submerged contact detected by s
   expect(isFourArmyObservation(third)).toBe(true);
   const command = { actor: 'army1', type: 'attack', unitId: 'escort', targetId: 'sub', weaponSlot: 1 } as const;
   expect(isObservedFourArmyCommand(escort, command)).toBe(true);
-  expect(applyFourArmyCommand(state, command).ok).toBe(true);
+  const combat = applyFourArmyCommandWithCombat(state, command);
+  expect(combat.ok).toBe(true);
+  const after = value(combat);
+  expect(fourArmyBattleIsVisible(combat.combat!, state, after, 'army1')).toBe(true);
+  expect(fourArmyBattleIsVisible(combat.combat!, state, after, 'army3')).toBe(false);
+  const position = { x: 8, y: 6 };
+  const cells = (viewer: 'army1' | 'army3' | 'all') => fourArmyBoardCells(fourArmyDisplay(state, viewer), position, undefined, []).join('');
+  expect(cells('army1')).toContain('unit-submarine army2 unit-submerged');
+  expect(cells('army3')).not.toContain('unit-submarine');
+  expect(cells('all')).toContain('unit-submarine army2 unit-submerged');
   const thirdTurn = value(applyFourArmyCommand(value(applyFourArmyCommand(state, { type: 'endTurn', actor: 'army1' })), { type: 'endTurn', actor: 'army2' }));
   const cpu = chooseFourArmyCpuCommand(value(observeFourArmy(thirdTurn, 'army3')), { difficulty: 'hard', policy: 'balanced' }, FOUR_ARMY_LATEST_CPU_VERSION);
   expect(cpu).not.toMatchObject({ targetId: 'sub' });

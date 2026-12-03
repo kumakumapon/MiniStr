@@ -17,8 +17,8 @@ import type { GameResult } from '../src/game/types';
 const [capText, scenario, output, seedText = '37904'] = process.argv.slice(2);
 const seed = Number(seedText);
 const cap = Number(capText);
-if ((cap !== 24 && cap !== 28) || (scenario !== 'mixed' && scenario !== 'hard') || !output || !Number.isSafeInteger(seed) || seed < 0)
-  throw Error('Expected 24/28, mixed/hard, output directory and seed');
+if ((cap !== 24 && cap !== 28 && cap !== 32) || (scenario !== 'mixed' && scenario !== 'hard') || !output || !Number.isSafeInteger(seed) || seed < 0)
+  throw Error('Expected 24/28/32, mixed/hard, output directory and seed');
 const take = <T>(v: GameResult<T>) => {
   if (!v.ok) throw Error(v.error);
   return v.value;
@@ -28,7 +28,7 @@ const map = take(
     sourceMapId: 'frontier',
     seed,
     layoutVersion: latestExpandedBattleLayout('frontier', 4),
-    setupVersion: cap === 28 ? 4 : 3,
+    setupVersion: cap === 32 ? 6 : cap === 28 ? 4 : 3,
     ending: 'unlimited',
     rules: { version: 2, tactics: true },
   }),

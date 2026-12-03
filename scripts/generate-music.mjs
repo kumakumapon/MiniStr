@@ -1405,19 +1405,21 @@ function rock(blue = false) {
   finish(song, blue ? 'rock-blue.wav' : 'rock-red.wav', 1.45);
 }
 
-// Four milliseconds at each edge remove an abrupt sample step.
-function fadeLoopEdge(song) {
+// A short fade and optional silence guard against clicks after Vorbis decoding.
+function fadeLoopEdge(song, silence = 0) {
+  const guard = Math.round(silence * SR);
   for (let i = 0; i < song.N; i++) {
-    const gain = Math.sin((Math.PI / 2) * Math.min(1, i / (SR * 0.004), (song.N - 1 - i) / (SR * 0.004)));
+    const edge = Math.min(i, song.N - 1 - i) - guard;
+    const gain = Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, edge / (SR * 0.004))));
     song.L[i] *= gain;
     song.R[i] *= gain;
   }
 }
 
-// Night Patrol: sparse 4/4, low woodwind phrases and pizzicato bass.
+// Night Patrol: 132 BPM rock, with the original D-minor motif on low guitar.
 function nightPatrol() {
   seed = 37184;
-  const beat = 60 / 84;
+  const beat = 60 / 132;
   const phrases = [
     [
       [0.5, 50, 0.65],
@@ -1450,49 +1452,39 @@ function nightPatrol() {
     ],
   ];
   const roots = [38, 36, 34, 33, 38, 36, 34, 33];
-  const song = new Song(phrases.length * 4 * beat);
-  for (const [bar, phrase] of phrases.entries()) {
+  const song = new Song(phrases.length * 8 * beat);
+  for (let bar = 0; bar < phrases.length * 2; bar++) {
     const time = bar * 4 * beat;
-    for (const [step, note, duration] of phrase) {
-      tone(song, {
-        t: time + step * beat,
-        dur: duration * beat,
-        freq: mtof(note),
-        wave: 'tri',
-        voices: 1,
-        vol: 0.17,
-        pan: -0.18,
-        attack: 0.09,
-        release: 0.28,
-        cutoff: 900,
-        vib: 0.006,
-      });
+    const index = bar % phrases.length;
+    const root = roots[index];
+    const open = bar >= phrases.length;
+    for (const [step, note, duration] of phrases[index]) {
+      guitar(song, time + step * beat, duration * beat, note, 0.34, -0.12);
+      if (open) guitar(song, time + step * beat + 0.012, duration * beat, note + 12, 0.16, 0.22);
     }
-    for (const [step, interval] of [
-      [0, 0],
-      [bar % 2 === 0 ? 2.75 : 2, 7],
-    ]) {
-      tone(song, {
-        t: time + step * beat,
-        dur: 0.075,
-        freq: mtof(roots[bar] + interval),
-        wave: 'tri',
-        voices: 1,
-        vol: 0.16,
-        pan: 0.28,
-        attack: 0.006,
-        release: 0.16,
-        cutoff: 485,
-        peak: 950,
-      });
+    for (let step = 0; step < 8; step++) {
+      const t = time + (step * beat) / 2;
+      const bass = step === 5 ? root + 7 : root;
+      tone(song, { t, dur: 0.37 * beat, freq: mtof(bass), wave: 'tri', voices: 1, vol: 0.29, attack: 0.006, release: 0.06, cutoff: 750 });
+      hat(song, t, step % 2 ? 0.09 : 0.055, 0.24);
     }
+    for (const step of open ? [0, 2] : [0, 0.75, 2, 3.25]) {
+      for (const interval of [0, 7, 12]) {
+        guitar(song, time + step * beat, beat * (open ? 1.65 : 0.23), root + 12 + interval, 0.14, -0.68, !open);
+        guitar(song, time + step * beat + 0.009, beat * (open ? 1.6 : 0.22), root + 12 + interval, 0.14, 0.68, !open);
+      }
+    }
+    for (const step of [0, 1.75, 2.5]) kick(song, time + step * beat, 0.55);
+    for (const step of [1, 3]) snare(song, time + step * beat, 0.42);
+    if (bar === 8) crash(song, time, 0.18);
+    if (index === phrases.length - 1) for (const step of [3.25, 3.5, 3.75]) snare(song, time + step * beat, 0.18);
   }
-  reverb(song, 0.14, 0.65);
-  fadeLoopEdge(song);
+  reverb(song, 0.13, 0.62);
+  fadeLoopEdge(song, 0.006);
   finish(song, 'night-patrol.wav', 1.15);
 }
 
-// Wave Signal: 6/8, with a low response on the second dotted quarter.
+// Wave Signal: a 6/8 brass march at 108 dotted-quarter notes per minute.
 function waveSignal() {
   seed = 371108;
   const eighth = 60 / 108 / 3;
@@ -1516,19 +1508,39 @@ function waveSignal() {
   ];
   const roots = [43, 47, 48, 38, 43, 52, 48, 38];
   const song = new Song(phrases.length * 6 * eighth);
-  const mallet = (time, midi, vol, pan) => {
-    const freq = mtof(midi);
-    tone(song, { t: time, dur: 0.025, freq, wave: 'sine', voices: 1, vol, pan, attack: 0.004, release: 0.25, cutoff: 1400 });
-    tone(song, { t: time, dur: 0.012, freq: freq * 4, wave: 'sine', voices: 1, vol: vol * 0.32, pan, attack: 0.003, release: 0.045, cutoff: 3800 });
-  };
   for (const [bar, phrase] of phrases.entries()) {
     const time = bar * 6 * eighth;
-    phrase.forEach((note, step) => mallet(time + step * eighth, note, step === 0 ? 0.24 : 0.17, -0.26));
-    mallet(time + 3 * eighth, roots[bar % roots.length], 0.2, 0.24);
-    if (bar % 2 === 0) mallet(time + 5 * eighth, phrase[1] - 24, 0.09, 0.36);
+    const root = roots[bar % roots.length];
+    const call = phrase.map((note, step) => [step, 0.86, note]);
+    campaignBrass(song, time, eighth, call, bar >= 8 ? 0.16 : 0.13);
+    const response = [
+      [3, 1.75, phrase.at(-1) - 12],
+      [5, 0.75, phrase[0] - 12],
+    ];
+    campaignBrass(song, time, eighth, response, 0.095);
+    for (const step of [0, 2, 3, 5]) {
+      const midi = step < 3 ? root - 12 : root - 5;
+      tone(song, {
+        t: time + step * eighth,
+        dur: eighth * (step % 3 === 0 ? 1.5 : 0.62),
+        freq: mtof(midi),
+        wave: 'tri',
+        voices: 2,
+        vol: 0.23,
+        attack: 0.012,
+        release: 0.045,
+        cutoff: 850,
+        peak: 1000,
+      });
+    }
+    kick(song, time, 0.33);
+    snare(song, time + 2 * eighth, 0.12);
+    snare(song, time + 3 * eighth, 0.31);
+    snare(song, time + 5 * eighth, 0.16);
+    if (bar % 4 === 3) snare(song, time + 5.5 * eighth, 0.19);
   }
-  reverb(song, 0.17, 0.55);
-  fadeLoopEdge(song);
+  reverb(song, 0.18, 0.7);
+  fadeLoopEdge(song, 0.006);
   finish(song, 'wave-signal.wav', 1.12);
 }
 

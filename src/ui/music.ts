@@ -24,8 +24,8 @@ export const FIELD_TRACK_LABELS: Record<FieldTrack, string> = {
   drive: '疾走（突撃・156 BPM）',
   wasteland: '荒野（進軍・144 BPM）',
   mist: '霧（決意・132 BPM）',
-  'night-patrol': '夜間偵察（木管・84 BPM）',
-  'wave-signal': '波間の通信（木琴・6/8拍子・付点四分音符＝108 BPM）',
+  'night-patrol': '夜間偵察（ロック・132 BPM）',
+  'wave-signal': '波間の通信（行進曲・6/8拍子・付点四分音符＝108 BPM）',
 };
 
 export interface LoopingAudio {
@@ -55,7 +55,15 @@ interface MusicBackend {
 function trackUrl(track: MusicTrack): string {
   const file = track === 'battle' ? 'battle-theme' : FIELD_TRACK_FILES[track];
   const revision =
-    track === 'rock-red' || track === 'rock-blue' ? 'rock-20261024' : track === 'battle' ? 'legato-20261017' : track === 'march' ? 'brave-20261015' : 'campaign-20261015';
+    track === 'night-patrol' || track === 'wave-signal'
+      ? 'arranged-20261203'
+      : track === 'rock-red' || track === 'rock-blue'
+        ? 'rock-20261024'
+        : track === 'battle'
+          ? 'legato-20261017'
+          : track === 'march'
+            ? 'brave-20261015'
+            : 'campaign-20261015';
   return `${import.meta.env.BASE_URL}assets/${file}.ogg?v=${revision}`;
 }
 

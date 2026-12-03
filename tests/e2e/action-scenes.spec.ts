@@ -236,7 +236,7 @@ test('two-army hotseat supply uses the same independent action setting', async (
   await expect(page.locator('#battle-scenes-twoArmy')).toBeChecked();
 });
 
-test('every scene reuses the same isolated unit artwork as the board', async ({ page }) => {
+test('scenes use isolated artwork with the dedicated infantry combat frame', async ({ page }) => {
   const owners = ['red', 'blue', ...FOUR_ARMY_IDS] as const;
   const position = { x: 0, y: 0 };
   const samples = owners.flatMap((owner, index) => {
@@ -267,7 +267,7 @@ test('every scene reuses the same isolated unit artwork as the board', async ({ 
       }),
     );
     const combat = unitKinds.map((kind) => {
-      const attacker = { owner, kind, position, hpBefore: 100, hpAfter: 90 };
+      const attacker = { owner, kind, position, hpBefore: 100, hpAfter: 90, weapon: kind === 'submarine' ? ('torpedo' as const) : ('rifle' as const) };
       const defender = { ...attacker, owner: opponent, hpAfter: 60 };
       return renderBattleScene({ attacker, defender, terrain: 'plain', counterFired: true });
     });
@@ -281,7 +281,8 @@ test('every scene reuses the same isolated unit artwork as the board', async ({ 
   await page.goto('/');
   const { scenes, frameProblems } = await page.evaluate(async (html) => {
     const probe = document.createElement('div');
-    probe.hidden = true;
+    probe.inert = true;
+    probe.style.cssText = 'position: fixed; inset: 0; visibility: hidden; pointer-events: none';
     probe.innerHTML = html;
     document.body.append(probe);
     const artwork = (el: Element) => {
@@ -301,9 +302,27 @@ test('every scene reuses the same isolated unit artwork as the board', async ({ 
       const actual = artwork(el);
       // Classic combat adds a red or blue glow to identify the two sides.
       const classicBattle = el.closest('.battle-team-red, .battle-team-blue');
-      const sameFrame =
-        actual.backgroundImage === reference.backgroundImage && actual.backgroundPosition === reference.backgroundPosition && actual.backgroundSize === reference.backgroundSize;
+      const combatant = el.closest('.battle-combatant');
+      const infantryInBattle = !!combatant && unit.endsWith('unit-infantry');
+      const sameSource = infantryInBattle
+        ? actual.backgroundImage !== reference.backgroundImage && actual.backgroundImage.startsWith('url(')
+        : actual.backgroundImage === reference.backgroundImage;
+      const sameFrame = sameSource && actual.backgroundPosition === reference.backgroundPosition && actual.backgroundSize === reference.backgroundSize;
       const matches = sameFrame && actual.backgroundColor === reference.backgroundColor && (classicBattle || actual.filter === reference.filter);
+      const facing = getComputedStyle(el).transform;
+      if (combatant && (infantryInBattle || unit.endsWith('unit-submarine'))) {
+        const attacker = combatant.classList.contains('battle-attacker');
+        const projectile = el.parentElement!.querySelector<HTMLElement>('.battle-projectile');
+        const expectedX = infantryInBattle ? 82 : 92;
+        const offset = projectile ? getComputedStyle(projectile)[attacker ? 'left' : 'right'] : '';
+        const ratio = offset.endsWith('%') ? parseFloat(offset) : (parseFloat(offset) / (el.parentElement as HTMLElement).clientWidth) * 100;
+        const aim = Math.abs(ratio - expectedX) < 1;
+        const correctFacing = infantryInBattle ? (attacker ? facing === 'none' : new DOMMatrix(facing).a < -0.9) : Math.abs(new DOMMatrix(facing).b - (attacker ? 1 : -1)) < 0.01;
+        if (!aim || !correctFacing)
+          return [
+            `${unit} ${attacker ? 'attacker' : 'defender'} facing ${facing}, projectile ${projectile ? getComputedStyle(projectile)[attacker ? 'left' : 'right'] : 'missing'}`,
+          ];
+      }
       return matches ? [] : [unit + ' ' + el.closest('section')!.className];
     });
     const frames = [...board.entries()].filter(([unit, art]) => unit.startsWith('army1 ') && art.backgroundImage.includes('unit-sprites-'));

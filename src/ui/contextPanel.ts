@@ -29,7 +29,13 @@ export function readContextPanel(root: ParentNode, reset = false) {
   const section = panel?.querySelector<HTMLElement>('.hud-page[aria-current="true"]');
   const focused = panel?.ownerDocument.activeElement;
   const pageButton = focused instanceof HTMLButtonElement && panel?.contains(focused) ? focused.dataset.hudPage : undefined;
-  return { section: (section?.dataset.hudSection ?? 'objectives') as Section, top: section?.scrollTop ?? 0, sheet: panel?.dataset.sheet === 'open', pageButton };
+  return {
+    section: (section?.dataset.hudSection ?? 'objectives') as Section,
+    top: section?.scrollTop ?? 0,
+    sheet: panel?.dataset.sheet === 'open',
+    trigger: panel?.dataset.hudTrigger,
+    pageButton,
+  };
 }
 
 export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof readContextPanel>): void {
@@ -44,6 +50,7 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
     sheetTrigger?.setAttribute('aria-expanded', String(open));
   };
   const mark = (section: string) => {
+    panel.dataset.hudActive = section;
     for (const region of regions) region.setAttribute('aria-current', String(region.dataset.hudSection === section));
     for (const button of buttons) button.setAttribute('aria-current', String(button.dataset.hudPage === section));
   };
@@ -54,6 +61,7 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
     mark(section);
     if (focus) (regions[index]!.querySelector<HTMLElement>('#match-options') ?? regions[index])?.focus({ preventScroll: true });
   };
+  if (state.trigger) panel.dataset.hudTrigger = state.trigger;
   sheet(state.sheet);
   activate(state.section);
   const active = regions.find((region) => region.dataset.hudSection === state.section);
@@ -85,12 +93,14 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
   const showInfo = root.querySelector<HTMLButtonElement>('[data-hud-open]');
   if (showInfo)
     showInfo.onclick = () => {
+      panel.dataset.hudTrigger = 'info';
       sheet(true);
       activate('objectives', true);
     };
   const menu = root.querySelector<HTMLButtonElement>('[data-hud-menu]');
   if (menu)
     menu.onclick = () => {
+      panel.dataset.hudTrigger = 'menu';
       sheet(true);
       activate('menu', true);
     };
@@ -98,7 +108,9 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
   const dismiss = () => {
     sheet(false);
     if (regions.some((region) => region.dataset.hudSection === 'menu' && region.getAttribute('aria-current') === 'true')) activate('objectives');
-    (root.querySelector<HTMLElement>('#mobile-panel, #four-mobile-panel') ?? showInfo ?? menu)?.focus({ preventScroll: true });
+    const trigger = panel.dataset.hudTrigger === 'menu' ? menu : panel.dataset.hudTrigger === 'info' ? showInfo : sheetTrigger;
+    (trigger ?? sheetTrigger ?? showInfo ?? menu)?.focus({ preventScroll: true });
+    delete panel.dataset.hudTrigger;
   };
   if (close) close.onclick = dismiss;
   panel.onkeydown = (event) => {
@@ -112,6 +124,7 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
 export function openContextSheet(panel: HTMLElement | null): void {
   if (!panel) return;
   panel.dataset.sheet = 'open';
+  panel.dataset.hudTrigger = 'mobile';
   panel.focus({ preventScroll: true });
   document.querySelector<HTMLElement>(panel.id.startsWith('four-') ? '#four-mobile-panel' : '#mobile-panel')?.setAttribute('aria-expanded', 'true');
 }

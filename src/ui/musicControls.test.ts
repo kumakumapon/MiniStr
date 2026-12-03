@@ -15,8 +15,12 @@ it.each(['ja', 'en'] as const)('renders both army choices and preview controls i
   expect(document.querySelectorAll('#title-music-blue-track option')).toHaveLength(9);
   expect(document.querySelector('#title-music-preview-blue')).not.toBeNull();
   expect(document.body.textContent).toContain(locale === 'en' ? 'Blaze (Rock' : '烈火（ロック');
-  expect(document.body.textContent).toContain(locale === 'en' ? 'Night Patrol (Woodwind' : '夜間偵察（木管');
-  expect(document.body.textContent).toContain(locale === 'en' ? 'Wave Signal (Marimba' : '波間の通信（木琴');
+  expect(document.querySelector('#title-music-track option[value="night-patrol"]')?.textContent).toBe(
+    locale === 'en' ? 'Night Patrol (Rock · 132 BPM)' : '夜間偵察（ロック・132 BPM）',
+  );
+  expect(document.querySelector('#title-music-blue-track option[value="wave-signal"]')?.textContent).toBe(
+    locale === 'en' ? 'Wave Signal (March · 6/8 · dotted quarter = 108 BPM)' : '波間の通信（行進曲・6/8拍子・付点四分音符＝108 BPM）',
+  );
 });
 
 it('synchronizes both surfaces without replacing a focused control', () => {

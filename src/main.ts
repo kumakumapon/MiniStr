@@ -1568,7 +1568,7 @@ function render(): void {
       const rank = unit ? experienceRank(unit.experience) : 0;
       const unitLabel = escapeHtml(translateGameText(unit && !hidden ? `${sideName(matchMode, unit.owner, displayedHuman)}の${unitNames[unit.kind]}${rank ? `（${rankNames[rank]}）` : ''}、耐久 ${Number(unit.hp)}${cargo ? `、搭載 ${unitNames[cargo.kind]}` : ''}${fuelWarning}${ammoWarning}` : ''));
       const label = unit && !hidden
-        ? `<span class="unit ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}" aria-hidden="true"><span class="unit-art"></span><small>${Number(unit.hp)}</small><em>${escapeHtml(unitNames[unit.kind])}${cargo ? `・${escapeHtml(unitNames[cargo.kind])}搭載` : ''}</em><i class="unit-owner-marker">${unit.owner === me ? '自' : '敵'}</i>${cargo ? '<i class="cargo-marker">積</i>' : ''}${rank ? `<i class="rank-marker">${rankStars(rank)}</i>` : ''}${fuelWarning ? `<i class="fuel-warning">燃${fuelTurns}</i>` : ''}${ammoEmpty ? `<i class="ammo-warning">${uiText.ammo}0</i>` : ''}</span>`
+        ? `<span class="unit ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}${unit.submerged ? ' unit-submerged' : ''}" aria-hidden="true"><span class="unit-art"></span><small>${Number(unit.hp)}</small><em>${escapeHtml(unitNames[unit.kind])}${cargo ? `・${escapeHtml(unitNames[cargo.kind])}搭載` : ''}</em><i class="unit-owner-marker">${unit.owner === me ? '自' : '敵'}</i>${cargo ? '<i class="cargo-marker">積</i>' : ''}${rank ? `<i class="rank-marker">${rankStars(rank)}</i>` : ''}${fuelWarning ? `<i class="fuel-warning">燃${fuelTurns}</i>` : ''}${ammoEmpty ? `<i class="ammo-warning">${uiText.ammo}0</i>` : ''}</span>`
         : contact ? renderReconMarker(contact) : '';
       const mask = !hidden && terrain.kind === 'road' ? roadMask(renderedGame.board, x, y, crossings) : undefined;
       const artworkKey = mask ?? terrain.kind;
@@ -1582,6 +1582,7 @@ function render(): void {
       const statuses = [
         exitPositions.has(positionKey) ? '脱出地点' : objectivePositions.has(positionKey) ? '作戦目標地点' : '',
         unit && !hidden && missionTargets.has(unit.id) ? `作戦対象 ${unitNames[unit.kind]}` : '',
+        unit?.submerged && !hidden ? (getLocale() === 'en' ? 'Submerged contact' : '潜航中（探知済み）') : '',
         isSelected ? '選択中' : '',
         isReachable ? '移動可能' : '',
         enemyMovement ? '選択中の敵ユニットの移動範囲' : '',

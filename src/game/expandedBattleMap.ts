@@ -4,9 +4,9 @@ import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, su
 import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
-import { fourArmySetupLimit, openingReinforcements, type FourArmySetup } from './fourArmySetup';
+import { fourArmySetupLimit, openingReinforcements, setupSupportsArmyCount, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
-import { expandedBattleDimensions, expandedBattleRoundLimit, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
+import { expandedBattleDimensions, expandedBattleDeadline, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
@@ -56,18 +56,15 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     seed = options.seed ?? 1522,
     objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || sourceMapId === 'wide-homelands' || objective ? 'unlimited' : 'short');
-  const reinforcements = setupVersion === 3 || setupVersion === 4 ? openingReinforcements(sourceMapId) : undefined;
-  if (
-    (setupVersion === 4 && (sourceMapId !== 'frontier' || participants.length !== 4)) ||
-    (setupVersion !== 1 && participants.length < 3) ||
-    (setupVersion !== 1 && setupVersion !== 2 && !reinforcements)
-  )
+  if (!validFourArmySetupVersion(setupVersion) || !setupSupportsArmyCount(sourceMapId, participants.length, setupVersion))
     return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
+  const reinforcements = setupVersion >= 3 ? openingReinforcements(sourceMapId) : undefined;
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
   const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
   const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
   const team = (a: FourArmyId) => options.teams?.[a] ?? siteTeam(sourceMapId, sites, a);
   const initialOrder = [...(options.order ?? participants)];
+  const roundLimit = expandedBattleDeadline(sourceMapId, participants.length, ending);
   const match: ExpandedBattle = {
     version: options.reservations !== undefined ? 4 : arrival ? 3 : 2,
     ...(arrival ? { arrival } : {}),
@@ -86,7 +83,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     initialOrder,
     initiative: participants.length === 2 ? 'fixed' : 'rotating',
     ending,
-    ...(ending === 'short' ? { roundLimit: expandedBattleRoundLimit(sourceMapId, participants.length) } : {}),
+    ...(roundLimit === undefined ? {} : { roundLimit }),
     teams: fourArmyRoster(participants, team),
     sharedVision: options.sharedVision ?? new Set(participants.map(team)).size < participants.length,
   };

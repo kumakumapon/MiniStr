@@ -159,24 +159,26 @@ async function expectSingleAudio(page: Page) {
   await expect.poll(() => playing(page).then((tracks) => tracks.split(',').filter(Boolean).length)).toBe(1);
 }
 
-test('previews the quieter themes and restores the selected field music after battle', async ({ page }) => {
+test('previews the rearranged themes and restores the selected field music after battle', async ({ page }) => {
   await prepareMusic(page, 1280);
   await openTitlePanel(page, 'settings');
   await page.locator('#title-music-settings > summary').click();
+  await expect(page.locator('#title-music-track option[value="night-patrol"]')).toHaveText(/Rock · 132 BPM/);
+  await expect(page.locator('#title-music-blue-track option[value="wave-signal"]')).toHaveText(/March · 6\/8/);
   await page.locator('#title-music-track').selectOption('night-patrol');
   await page.locator('#title-music-blue-track').selectOption('wave-signal');
   await page.locator('#title-music-preview-blue').click();
-  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=arranged-20261203');
   await page.locator('#title-music-preview-red').click();
-  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=arranged-20261203');
   await startHotseat(page);
   await page.locator('.tile[data-x="1"][data-y="1"]').click();
   await page.locator('.tile[data-x="2"][data-y="1"]').click();
   await expect.poll(() => playing(page)).toContain('battle-theme.ogg');
   await page.locator('#battle-scene-skip').press('Enter');
-  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=arranged-20261203');
   await page.locator('#end').click();
-  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=arranged-20261203');
   expect(
     await page.evaluate(() => {
       const { active, elements } = (window as unknown as { musicProbe: Probe }).musicProbe;

@@ -47,7 +47,7 @@ import { moveUnit } from './commands';
 import { homePositionRank } from './homePositionRank';
 import { movementCost, unitMovementCost, positionKey } from './terrain';
 import { unitStats } from './units';
-import { inFourArmyStartZone, isFourArmySetup, type FourArmySetup } from './fourArmySetup';
+import { inFourArmyStartZone, isFourArmySetup, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
 import {
   FOUR_ARMY_IDS,
   createFourArmyRound,
@@ -82,7 +82,7 @@ export interface FourArmyState {
   mobilization?: FourArmyMobilization;
   objectiveHold?: FourArmyHoldProgress;
   match?: SmallBattle;
-  decision?: { round: 15 | 20 | 21 };
+  decision?: { round: NonNullable<SmallBattle['roundLimit']> };
   /** Omission preserves the absolute-coordinate path rule of existing recordings. */
   pathVersion?: 1 | 2 | 3;
   bridges?: { owner: FourArmyId; position: Position }[];
@@ -108,7 +108,7 @@ export interface FourArmyObservation {
   mobilization?: FourArmyMobilization;
   objectiveHold?: FourArmyHoldProgress;
   match?: SmallBattle;
-  decision?: { round: 15 | 20 | 21 };
+  decision?: { round: NonNullable<SmallBattle['roundLimit']> };
   bridges?: { owner: FourArmyId; position: Position }[];
   rules?: FourArmyRules;
   extensions?: FourArmyRuleObservation;
@@ -410,8 +410,8 @@ function advance(state: FourArmyState): GameResult<FourArmyState> {
     boundary = updateFourArmyHold(boundary, true);
     const winner = heldObjectiveOutcome(boundary);
     if (winner) return { ok: true, value: { ...boundary, outcome: winner } };
-    if (match.ending === 'short' && finished.value.completedRound === match.roundLimit) {
-      return { ok: true, value: { ...boundary, decision: { round: match.roundLimit! }, outcome: smallBattleDecision(boundary) } };
+    if (match.roundLimit !== undefined && finished.value.completedRound === match.roundLimit) {
+      return { ok: true, value: { ...boundary, decision: { round: match.roundLimit }, outcome: smallBattleDecision(boundary) } };
     }
     const due = dueFourArmyReservations(boundary, nextRound);
     if (due.length && isAsymmetricSource(match.sourceMapId)) {
@@ -421,7 +421,7 @@ function advance(state: FourArmyState): GameResult<FourArmyState> {
     return { ok: true, value: { ...ordered(boundary), paused: finished.value.completedRound % 100 === 0 } };
   }
   if (isExpandedBattle(state.match) && finished.value.completedRound !== undefined) {
-    const adjudication = state.match.ending === 'short' && finished.value.completedRound === state.match.roundLimit;
+    const adjudication = state.match.roundLimit !== undefined && finished.value.completedRound === state.match.roundLimit;
     const arrived = adjudication ? state : enterReservedArmy(state, finished.value.round.round);
     const order = battleOrder(state.match, finished.value.round.round, arrived.arrivedAt);
     state = arrived;
@@ -433,8 +433,8 @@ function advance(state: FourArmyState): GameResult<FourArmyState> {
     if (won) return { ok: true, value: { ...atBoundary, outcome: won, paused: false } };
     state = atBoundary;
   }
-  if (state.match?.ending === 'short' && finished.value.completedRound === state.match.roundLimit) {
-    const decided = { ...state, round: finished.value.round, paused: false, decision: { round: state.match.roundLimit! } };
+  if (state.match?.roundLimit !== undefined && finished.value.completedRound === state.match.roundLimit) {
+    const decided = { ...state, round: finished.value.round, paused: false, decision: { round: state.match.roundLimit } };
     return { ok: true, value: { ...decided, outcome: smallBattleDecision(decided) } };
   }
   return { ok: true, value: { ...state, round: finished.value.round, paused: finished.value.completedRound !== undefined && finished.value.completedRound % 100 === 0 } };
@@ -641,13 +641,14 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     participants,
     matchTeams(s.match),
   );
+  const roundLimit = s.match?.roundLimit;
   const deadline =
-    s.match?.ending === 'short' &&
-    s.round.round === s.match.roundLimit! + 1 &&
+    roundLimit !== undefined &&
+    s.round.round === roundLimit + 1 &&
     s.round.phase === 'pending' &&
     !s.paused &&
     s.alive.length >= 2 &&
-    s.decision?.round === s.match.roundLimit &&
+    s.decision?.round === roundLimit &&
     Object.keys(s.decision!).join() === 'round';
   if (!isFourArmyHoldProgress(s) || (s.decision && !deadline)) return false;
   const held = heldObjectiveOutcome(s);
@@ -655,8 +656,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   if (deadline && defendingFourArmy(s.match) && (!resolved.ok || resolved.value.outcome.type !== 'ongoing')) return false;
   const surrenderEnding =
     s.engineVersion === 7 && s.outcome?.type !== 'ongoing' && s.round.phase === 'pending' && s.eliminations.some((e) => e.reason === 'surrender' && e.round === s.round.round);
-  if (s.match?.ending === 'short' && (s.round.round > s.match.roundLimit! + 1 || (s.round.round === s.match.roundLimit! + 1 && !deadline && !held && !surrenderEnding)))
-    return false;
+  if (roundLimit !== undefined && (s.round.round > roundLimit + 1 || (s.round.round === roundLimit + 1 && !deadline && !held && !surrenderEnding))) return false;
   const expectedOutcome = held ?? (deadline ? smallBattleDecision(s) : resolved.ok ? resolved.value.outcome : undefined);
   if (
     !resolved.ok ||
@@ -713,15 +713,14 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   if (!record(input) || !keys(input, ['id', 'board', 'capitals', 'units', 'players', 'order', 'seed'], ['setup', 'pathVersion', 'rules', 'match', 'bridges']) || !id(input.id))
     return fail('4軍マップが不正です。');
   if (Object.hasOwn(input, 'rules') && (!isFourArmyRules(input.rules) || !Object.hasOwn(input, 'setup'))) return fail('4軍の規則が不正です。');
-  if (Object.hasOwn(input, 'setup') && (!record(input.setup) || (input.setup.version !== 1 && input.setup.version !== 2 && input.setup.version !== 3 && input.setup.version !== 4)))
-    return fail('未対応の部隊上限です。');
+  if (Object.hasOwn(input, 'setup') && (!record(input.setup) || !validFourArmySetupVersion(input.setup.version))) return fail('未対応の部隊上限です。');
   const map = input as unknown as FourArmyMap;
   if (!Array.isArray(map.units) || map.units.length > 128) return fail('4軍の部隊数が不正です。');
   if (Object.hasOwn(input, 'match') && !smallBattleMapShape(map)) return fail('小型マップの契約が不正です。');
   if (Object.hasOwn(input, 'bridges') && !isExpandedBattle(map.match)) return fail('従来の対局に橋は追加できません。');
   const participants = fourArmyParticipants(map);
   if (
-    (map.setup?.version === 3 || map.setup?.version === 4) &&
+    (map.setup?.version ?? 1) >= 3 &&
     (!isExpandedBattle(map.match) ||
       participants.some((army) => map.units.filter((unit) => unit?.owner === army).length !== (map.match?.version === 2 && map.match.sourceMapId === 'frontier' ? 10 : 6)))
   )

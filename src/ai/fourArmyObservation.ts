@@ -1,7 +1,7 @@
 import { validArrivalProgress, fourArmyArrival } from '../game/fourArmyArrival';
 import { validFourArmyMobilization } from '../game/fourArmyMobilization';
 import { heldObjectiveOutcome, isFourArmyHoldProgress } from '../game/fourArmyObjective';
-import { validExpandedUnitLimit } from '../game/fourArmySetup';
+import { validExpandedUnitLimit, validFourArmySetupVersion } from '../game/fourArmySetup';
 import { alliedArmies, battleOrder, expandedBattleDimensions, fourArmyUnitLimit, isExpandedBattle, isSmallBattle } from '../game/smallBattle';
 import { fourArmyRuleProjection, isFourArmyRules } from '../game/fourArmyRules';
 import { isGameState } from '../game/session';
@@ -58,13 +58,12 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
   const participants = match?.participants ?? FOUR_ARMY_IDS;
   if (!participants.includes(v.viewer) || (!v.match && Object.hasOwn(v, 'decision'))) return false;
   const deadline =
-    isSmallBattle(v.match) &&
-    v.match.ending === 'short' &&
+    match?.roundLimit !== undefined &&
     record(v.decision) &&
     exactKeys(v.decision, ['round']) &&
-    v.decision.round === v.match.roundLimit &&
+    v.decision.round === match.roundLimit &&
     record(v.round) &&
-    v.round.round === v.match.roundLimit! + 1 &&
+    v.round.round === match.roundLimit! + 1 &&
     v.round.phase === 'pending';
   if (Object.hasOwn(v, 'decision') && !deadline) return false;
   if (Object.hasOwn(v, 'rules') !== Object.hasOwn(v, 'extensions') || (Object.hasOwn(v, 'rules') && !isFourArmyRules(v.rules))) return false;
@@ -84,7 +83,8 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     return false;
   if (
     Object.hasOwn(v, 'setupVersion') &&
-    ((v.setupVersion !== 2 && v.setupVersion !== 3 && v.setupVersion !== 4) ||
+    (!validFourArmySetupVersion(v.setupVersion) ||
+      v.setupVersion === 1 ||
       !validExpandedUnitLimit(
         v.unitLimitPerArmy,
         { width: b.width, height: b.height },

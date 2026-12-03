@@ -111,7 +111,8 @@ describe('distributed recon, control and operation records', () => {
     expect(dom.window.localStorage.getItem(OPERATION_RECORDS_KEY)).toBe(first);
     click('#view-replay');
     expect(dom.window.localStorage.getItem(OPERATION_RECORDS_KEY)).toBe(first);
-    dom.window.close();
+  });
+  it('leaves operation records empty when loading a completed spectator match', () => {
     launch({ [MANUAL_SAVE_KEY]: finishedDefense('spectate').serialized });
     openTitlePanel(dom.window.document, 'records');
     click('.load-save-slot[data-save-slot="manual"]');
