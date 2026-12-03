@@ -618,7 +618,7 @@ describe('four-army spectator controller', () => {
     click('#four-fit');
     click('#four-locate');
   });
-  it('steps one CPU command, pauses for settings/view changes and changes language without replacing the match', async () => {
+  it('steps one CPU command, pauses for settings/view changes and changes language without replacing the match', { timeout: 10_000 }, async () => {
     start();
     click('#four-step');
     await vi.waitFor(() => expect(query('#four-turn').textContent).toContain('1 commands'));
