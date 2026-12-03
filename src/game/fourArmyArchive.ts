@@ -1,8 +1,7 @@
-import { waitUnitInRoster } from './commands';
 import { isExpandedBattle } from './smallBattle';
 import { createAsymmetricLayout, isFixedFourArmySource } from './asymmetricBattlefield';
 import { FOUR_ARMY_ARCHIVES } from './fourArmyFoundation';
-import { applyFourArmyCommand, createFourArmyState, isFourArmyCommand, isFourArmyState, type FourArmyCommand, type FourArmyMap, type FourArmyState } from './fourArmyEngine';
+import { createFourArmyState, isFourArmyCommand, isFourArmyState, replayFourArmyCommands, type FourArmyCommand, type FourArmyMap, type FourArmyState } from './fourArmyEngine';
 import { parseBoundedJson } from './jsonBoundary';
 import type { GameResult } from './types';
 
@@ -62,14 +61,6 @@ export interface FourArmyCheckpoint {
   position: number;
   state: FourArmyState;
 }
-/** The map and the preceding transitions established this state. A wait cannot affect the board, fog, economy or outcome. */
-function replayCommand(state: FourArmyState, command: FourArmyCommand): GameResult<FourArmyState> {
-  if (command.type !== 'wait') return applyFourArmyCommand(state, command);
-  if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('待機できる手番ではありません。');
-  const units = waitUnitInRoster(state.units, command.unitId, command.actor);
-  return units.ok ? { ok: true, value: { ...state, units: units.value } } : units;
-}
-
 /** Checkpoints are derived from legal commands, never accepted as authority from a file. */
 export function* verifyFourArmyArchive(
   v: unknown,
@@ -96,8 +87,8 @@ export function* verifyFourArmyArchive(
   const p = v.payload;
   if (!Array.isArray(p.commands) || p.commands.length > limit || !p.commands.every(isFourArmyCommand) || !isFourArmyState(p.state) || p.state.engineVersion !== v.schemaVersion)
     return fail('4軍保存の内容が不正です。');
-  let replayed = createFourArmyState(p.map);
-  if (!replayed.ok) return replayed;
+  const initial = createFourArmyState(p.map);
+  if (!initial.ok) return initial;
   const map = p.map as FourArmyMap;
   if (
     isExpandedBattle(map.match) &&
@@ -106,15 +97,18 @@ export function* verifyFourArmyArchive(
   ) {
     return fail('保存された初期配置が戦域の定義と一致しません。');
   }
-  visit?.(replayed.value, 0);
-  yield { position: 0, state: replayed.value };
-  for (let i = 0; i < p.commands.length; i++) {
-    const command = p.commands[i]!;
-    replayed = replayCommand(replayed.value, command);
-    if (!replayed.ok) return fail('4軍保存の命令履歴を再現できません。');
-    visit?.(replayed.value, i + 1);
-    if ((i + 1) % 32 === 0) yield { position: i + 1, state: replayed.value };
+  visit?.(initial.value, 0);
+  yield { position: 0, state: initial.value };
+  const replay = replayFourArmyCommands(initial.value, p.commands);
+  let position = 0;
+  let step = replay.next();
+  while (!step.done) {
+    position++;
+    visit?.(step.value, position);
+    if (position % 32 === 0) yield { position, state: step.value };
+    step = replay.next();
   }
-  if (canonical(replayed.value) !== canonical(p.state)) return fail('4軍保存の状態と命令履歴が一致しません。');
+  if (!step.value.ok) return fail('4軍保存の命令履歴を再現できません。');
+  if (canonical(step.value.value) !== canonical(p.state)) return fail('4軍保存の状態と命令履歴が一致しません。');
   return { ok: true, value: v as unknown as FourArmyArchive };
 }

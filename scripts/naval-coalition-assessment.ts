@@ -8,13 +8,23 @@ import { alliedArmies } from '../src/game/smallBattle';
 import { manhattanDistance } from '../src/game/terrain';
 import type { GameResult } from '../src/game/types';
 
-const [source = 'ocean-alliance', seedText = '37301', cpu = 'four-army-cpu-v12', rulesText = '2', size = '4', horizonText = '68', trial = 'baseline'] = process.argv.slice(2);
+const [
+  source = 'ocean-alliance',
+  seedText = '37301',
+  cpu = 'four-army-cpu-v12',
+  rulesText = '2',
+  size = '4',
+  horizonText = '68',
+  trial = 'baseline',
+  ending = source === 'strait' ? 'short' : 'unlimited',
+  difficulty = 'normal',
+] = process.argv.slice(2);
 const seed = Number(seedText),
   version = Number(rulesText),
   count = Number(size),
   horizon = Number(horizonText);
 if (
-  (source !== 'ocean-alliance' && source !== 'strait') ||
+  (source !== 'ocean-alliance' && source !== 'strait' && source !== 'frontier') ||
   !isFourArmyCpuVersion(cpu) ||
   !Number.isSafeInteger(seed) ||
   seed < 0 ||
@@ -23,9 +33,11 @@ if (
   !Number.isSafeInteger(horizon) ||
   horizon < 34 ||
   horizon > 200 ||
-  (trial !== 'baseline' && trial !== 'escort')
+  (trial !== 'baseline' && trial !== 'escort') ||
+  (ending !== 'short' && ending !== 'standard' && ending !== 'unlimited') ||
+  (difficulty !== 'normal' && difficulty !== 'hard')
 )
-  throw Error('Expected battlefield, seed, CPU version, rules (1/2), army count and round limit (34–200), baseline/escort');
+  throw Error('Expected battlefield, seed, CPU version, rules (1/2), army count, horizon (34–200), baseline/escort, ending and difficulty');
 const value = <T>(v: GameResult<T>): T => {
   if (!v.ok) throw Error(v.error);
   return v.value;
@@ -40,9 +52,9 @@ const map = value(
     order,
     participants,
     layoutVersion: latestExpandedBattleLayout(source, count),
-    setupVersion: 2,
+    setupVersion: source === 'frontier' ? 4 : 2,
     rules: { version, tactics: true },
-    ending: source === 'strait' ? 'short' : 'unlimited',
+    ending,
   }),
 );
 let state = value(createFourArmyState(map));
@@ -57,6 +69,13 @@ const tally = {
   capturingLandings: 0,
   captures: 0,
   capitalCaptures: 0,
+  attacksOnCapital: 0,
+  capitalCaptureOrders: 0,
+  airlifts: 0,
+  airliftProduction: 0,
+  airliftEmbarks: 0,
+  airliftedCapitalCaptures: 0,
+  fallbackOrders: 0,
   submarinesBuilt: 0,
   destroyersBuilt: 0,
   dives: 0,
@@ -67,9 +86,10 @@ const tally = {
   subAttacksOnLoadedTransports: 0,
 };
 const ashore = new Map<string, { supplied: boolean; captured: boolean }>();
+const airlifted = new Set<string>();
 function report(current: FourArmyState) {
   return {
-    round: current.round.round,
+    round: current.decision?.round ?? current.round.round,
     ending: current.decision ? 'deadline' : current.outcome.type === 'ongoing' ? 'horizon' : 'natural',
     outcome: current.outcome,
     eliminations: current.eliminations,
@@ -81,19 +101,28 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
   if (tally.commands >= 65536) throw Error('command ceiling');
   const actor = state.round.order[state.round.index]!;
   const observed = value(observeFourArmy(state, actor));
-  const chosen = chooseFourArmyCpuCommand(observed, { difficulty: 'normal', policy: 'balanced' }, cpu)!;
-  const action = trial === 'escort' ? convoyEscortTrial(observed, chosen) : chosen;
+  const chosen = chooseFourArmyCpuCommand(observed, { difficulty, policy: 'balanced' }, cpu)!;
+  let action = trial === 'escort' ? convoyEscortTrial(observed, chosen) : chosen;
   if (action !== chosen) tally.escortSubstitutions++;
-  // A rejected choice is a failed assessment, never an implicit end turn.
-  const after = value(applyFourArmyCommand(state, action));
+  let applied = applyFourArmyCommand(state, action);
+  // A hidden unit can block a factory. Record the fallback instead of treating it as a CPU rule change.
+  if (!applied.ok && source === 'frontier' && applied.error === 'Production facility is occupied') {
+    tally.fallbackOrders++;
+    action = { actor, type: 'endTurn' };
+    applied = applyFourArmyCommand(state, action);
+  }
+  const after = value(applied);
   if (action.type === 'produce') {
     if (action.kind === 'submarine') tally.submarinesBuilt++;
     if (action.kind === 'destroyer') tally.destroyersBuilt++;
+    if (action.kind === 'transportHelicopter') tally.airliftProduction++;
   }
+  if ((action.type === 'embark' || action.type === 'embarkCargo') && state.units.find((u) => u.id === action.transportId)?.kind === 'transportHelicopter') tally.airliftEmbarks++;
   if (action.type === 'dive') tally.dives++;
   if (action.type === 'attack') {
     const target = state.units.find((u) => u.id === action.targetId)!,
       attacker = state.units.find((u) => u.id === action.unitId)!;
+    if (target.position && state.board.terrain[target.position.y]![target.position.x]!.kind === 'capital') tally.attacksOnCapital++;
     if (target.kind === 'submarine') {
       if (target.submerged) tally.shotsAtDivedSubs++;
       else tally.shotsAtSurfacedSubs++;
@@ -106,10 +135,16 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
       }
     }
   }
-  if ((action.type === 'deployCargo' || action.type === 'disembark') && state.units.find((u) => u.id === action.transportId)?.kind === 'landingShip') {
+  if (action.type === 'deployCargo' || action.type === 'disembark') {
+    const carrier = state.units.find((u) => u.id === action.transportId);
     for (const old of state.units.filter((u) => u.embarkedIn === action.transportId)) {
       const landed = after.units.find((u) => u.id === old.id);
       if (!landed?.position) continue;
+      if (carrier?.kind === 'transportHelicopter') {
+        airlifted.add(landed.id);
+        tally.airlifts++;
+      }
+      if (carrier?.kind !== 'landingShip') continue;
       const beach = landed.position;
       // Only troops from earlier deliveries count as reinforcements for this measurement.
       if (state.units.some((u) => ashore.has(u.id) && u.position && alliedArmies(map.match, u.owner, actor) && manhattanDistance(u.position, beach) <= 3)) tally.reinforced++;
@@ -120,8 +155,12 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
   if (action.type === 'capture') {
     const p = state.units.find((u) => u.id === action.unitId)!.position!;
     const tile = after.board.terrain[p.y]![p.x]!;
+    if (tile.kind === 'capital') tally.capitalCaptureOrders++;
     if (tile.owner === actor && state.board.terrain[p.y]![p.x]!.owner !== actor) {
-      if (tile.kind === 'capital') tally.capitalCaptures++;
+      if (tile.kind === 'capital') {
+        tally.capitalCaptures++;
+        if (airlifted.has(action.unitId)) tally.airliftedCapitalCaptures++;
+      }
       const landing = ashore.get(action.unitId);
       if (landing) {
         tally.captures++;
@@ -151,4 +190,4 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
   tally.commands++;
   if (!firstWindow && state.round.round > 34) firstWindow = report(state);
 }
-console.log(JSON.stringify({ source, seed, cpu, version, order, horizon, trial, at34: firstWindow ?? report(state), final: report(state) }));
+console.log(JSON.stringify({ source, seed, cpu, version, order, horizon, trial, ending, difficulty, at34: firstWindow ?? report(state), final: report(state) }));

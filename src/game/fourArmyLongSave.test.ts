@@ -72,6 +72,20 @@ describe('long four-army save policy', () => {
     const p = await handleFourArmyFileRequestAsync({ id: 7, action: 'decode', text: value(encodeFourArmySpectatorSave({ ...fourArmySpectatorFixture(64), schemaVersion: 2 })) });
     expect(p?.result.ok).toBe(true);
   }, 10000);
+  it('reapplies and rejects an illegal command beyond the last replay checkpoint', () => {
+    const source = long();
+    const lateCommand = source.archive.payload.commands[2048]!;
+    source.archive.payload.commands[2048] = { ...lateCommand, actor: lateCommand.actor === 'army1' ? 'army2' : 'army1' };
+    const verifier = verifyFourArmySpectatorSave(value(encodeFourArmySpectatorSave(source)));
+    let step = verifier.next();
+    let last = -1;
+    while (!step.done) {
+      last = step.value.position;
+      step = verifier.next();
+    }
+    expect(last).toBe(2048);
+    expect(step.value).toEqual({ ok: false, error: '4軍保存の命令履歴を再現できません。' });
+  }, 10000);
   it('verifies all long backup entries before writes and keeps the preview authority private', async () => {
     const data = new Map<string, string>([['ministr.locale', 'en']]);
     const storage = {
