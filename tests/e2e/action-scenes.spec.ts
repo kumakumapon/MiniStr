@@ -2,6 +2,10 @@ import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/engineTest';
 import { fourArmyActionFixture } from './helpers/fourArmyActionFixture';
+import { FOUR_ARMY_IDS } from '../../src/game/fourArmyFoundation';
+import { unitKinds, unitStats } from '../../src/game/units';
+import { renderActionScene } from '../../src/ui/actionScene';
+import { renderBattleScene } from '../../src/ui/battleScene';
 import { operation, valueOf } from '../../src/game/operations.fixture';
 import { applyGameCommand, createScenarioInitialState, saveGame, type GameCommand } from '../../src/game';
 
@@ -230,4 +234,131 @@ test('two-army hotseat supply uses the same independent action setting', async (
   await page.locator('#action-scenes-twoArmy-overlay').press('Space');
   await expect(page.locator('.action-scene')).toHaveCount(0);
   await expect(page.locator('#battle-scenes-twoArmy')).toBeChecked();
+});
+
+test('every scene reuses the same isolated unit artwork as the board', async ({ page }) => {
+  const owners = ['red', 'blue', ...FOUR_ARMY_IDS] as const;
+  const position = { x: 0, y: 0 };
+  const samples = owners.flatMap((owner, index) => {
+    const opponent = owners[index ^ 1]!;
+    const multi = index >= 2;
+    const captures = unitKinds
+      .filter((kind) => unitStats[kind].capturePower > 0)
+      .flatMap((kind) =>
+        [false, true].map((captured) =>
+          renderActionScene({
+            kind: 'capture',
+            unitKind: kind,
+            owner,
+            terrain: 'city',
+            position,
+            propertyOwner: captured ? owner : opponent,
+            progressBefore: captured ? 50 : 0,
+            progressAfter: captured ? 100 : 50,
+            captured,
+          }),
+        ),
+      );
+    const supply = unitKinds.map((kind) =>
+      renderActionScene({
+        kind: 'logistics',
+        owner,
+        changes: [{ kind, owner, position, source: { type: 'field' }, resources: [{ resource: 'fuel', before: 40, after: 50 }] }],
+      }),
+    );
+    const combat = unitKinds.map((kind) => {
+      const attacker = { owner, kind, position, hpBefore: 100, hpAfter: 90 };
+      const defender = { ...attacker, owner: opponent, hpAfter: 60 };
+      return renderBattleScene({ attacker, defender, terrain: 'plain', counterFired: true });
+    });
+    const board = unitKinds.map((kind) => `<span class="unit ${owner} unit-${kind}"><span class="unit-art"></span></span>`).join('');
+    return [
+      `<div class="art-on-board ${multi ? 'four-screen' : ''}">${board}</div>`,
+      `<div class="${multi ? 'four-action-scene' : ''}">${captures.join('')}${supply.join('')}</div>`,
+      `<div class="${multi ? 'four-battle-scene' : ''}">${combat.join('')}</div>`,
+    ];
+  });
+  await page.goto('/');
+  const { scenes, frameProblems } = await page.evaluate(async (html) => {
+    const probe = document.createElement('div');
+    probe.hidden = true;
+    probe.innerHTML = html;
+    document.body.append(probe);
+    const artwork = (el: Element) => {
+      const { backgroundImage, backgroundPosition, backgroundSize, filter, backgroundColor } = getComputedStyle(el);
+      return { backgroundImage, backgroundPosition, backgroundSize, filter, backgroundColor };
+    };
+    const key = (el: Element) =>
+      [...el.parentElement!.classList]
+        .filter((name) => /^(red|blue|army[1-4]|unit-.+)$/.test(name))
+        .sort()
+        .join(' ');
+    const board = new Map([...probe.querySelectorAll('.art-on-board .unit-art')].map((el) => [key(el), artwork(el)]));
+    const sceneArt = [...probe.querySelectorAll('.battle-sprite .unit-art')];
+    const mismatches = sceneArt.flatMap((el) => {
+      const unit = key(el);
+      const reference = board.get(unit)!;
+      const actual = artwork(el);
+      // Classic combat adds a red or blue glow to identify the two sides.
+      const classicBattle = el.closest('.battle-team-red, .battle-team-blue');
+      const sameFrame =
+        actual.backgroundImage === reference.backgroundImage && actual.backgroundPosition === reference.backgroundPosition && actual.backgroundSize === reference.backgroundSize;
+      const matches = sameFrame && actual.backgroundColor === reference.backgroundColor && (classicBattle || actual.filter === reference.filter);
+      return matches ? [] : [unit + ' ' + el.closest('section')!.className];
+    });
+    const frames = [...board.entries()].filter(([unit, art]) => unit.startsWith('army1 ') && art.backgroundImage.includes('unit-sprites-'));
+    const frameProblems: string[] = [];
+    const positions = new Set(frames.map(([, art]) => art.backgroundSize + '/' + art.backgroundPosition));
+    if (frames.length !== 13 || positions.size !== frames.length) frameProblems.push('Expected 13 distinct atlas frames');
+    if (frames[0]) {
+      const source = new Image();
+      source.src = frames[0][1].backgroundImage.slice(5, -2);
+      await source.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = source.width;
+      canvas.height = source.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(source, 0, 0);
+      for (const [unit, art] of frames) {
+        // Resolve the CSS percentages back to the source rectangle before checking its opaque pixels.
+        const [sx, sy] = art.backgroundSize.split(' ').map(parseFloat);
+        const [px, py] = art.backgroundPosition.split(' ').map(parseFloat);
+        const width = Math.round((source.width * 100) / sx!);
+        const height = Math.round((source.height * 100) / sy!);
+        const x = Math.round(((source.width - width) * px!) / 100);
+        const y = Math.round(((source.height - height) * py!) / 100);
+        const { data } = context.getImageData(x, y, width, height);
+        const opaque = new Uint8Array(width * height);
+        let total = 0;
+        for (let i = 0; i < opaque.length; i++) {
+          if (data[i * 4 + 3]! < 128) continue;
+          opaque[i] = 1;
+          total++;
+        }
+        let largest = 0;
+        for (let i = 0; i < opaque.length; i++) {
+          if (!opaque[i]) continue;
+          const pending = [i];
+          opaque[i] = 0;
+          for (let j = 0; j < pending.length; j++) {
+            const pixel = pending[j]!;
+            const neighbors = [pixel - width, pixel + width];
+            if (pixel % width > 0) neighbors.push(pixel - 1);
+            if (pixel % width < width - 1) neighbors.push(pixel + 1);
+            for (const next of neighbors) {
+              if (!opaque[next]) continue;
+              opaque[next] = 0;
+              pending.push(next);
+            }
+          }
+          largest = Math.max(largest, pending.length);
+        }
+        if (largest < 1000 || total - largest > 20) frameProblems.push(`${unit} has ${largest} main and ${total - largest} detached opaque pixels`);
+      }
+    }
+    probe.remove();
+    return { scenes: mismatches, frameProblems };
+  }, samples.join(''));
+  expect(scenes).toEqual([]);
+  expect(frameProblems).toEqual([]);
 });

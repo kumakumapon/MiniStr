@@ -588,15 +588,6 @@ strong.four-army-label {
   width: 14px;
   height: 14px;
 }
-.four-screen .unit.army2 .unit-art {
-  filter: hue-rotate(175deg) drop-shadow(0 1px 1px #16251dcc);
-}
-.four-screen .unit.army3 .unit-art {
-  filter: hue-rotate(95deg) drop-shadow(0 1px 1px #16251dcc);
-}
-.four-screen .unit.army4 .unit-art {
-  filter: hue-rotate(35deg) drop-shadow(0 1px 1px #16251dcc);
-}
 .four-screen .four-unit-done {
   opacity: 0.6;
 }
