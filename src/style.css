@@ -477,7 +477,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   .save-slot-manager li { flex-wrap: wrap; }
 }
 
-/* Pixel-art battlefield sprites. SVG viewBoxes keep each asset sharp at every board zoom. */
+/* Shared terrain and unit artwork for the board and scenes. */
 .tile { isolation: isolate; background-image: none; }
 .tile::before { display: none; }
 .terrain-art { position: absolute; z-index: 0; inset: 0; display: block; pointer-events: none; }
@@ -491,7 +491,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .facility.red { background: #923d35ed; }.facility.blue { background: #2f6392ed; }.facility.neutral { background: #62583fed; }
 .unit { display: grid; place-items: center; overflow: visible; border: 0; border-radius: 0; background: transparent !important; box-shadow: none; color: #ed7160; text-shadow: none; }
 .unit.blue { color: #83c1fa; }
-.unit-art { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 1px #16251dcc); }
+.unit-art { display: block; width: 100%; height: 100%; overflow: visible; }
 .unit-art use { fill: currentColor; }
 .unit b { display: none; }
 .unit small { z-index: 2; right: -3px; bottom: -4px; min-width: 14px; padding: 1px 3px; font-size: .5rem; }
@@ -509,37 +509,45 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .map-preview-terrain, .map-preview-terrain image { image-rendering: pixelated; }
 
 .unit { overflow: visible; clip-path: none; }
+/* The board and every tactical scene use the same artwork and source frame. */
 .unit-art {
-  background-image: url('./assets/unit-sprites.webp');
   background-repeat: no-repeat;
-  background-size: 400% 400%;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-.unit-infantry .unit-art, .unit-engineer .unit-art, .unit-helicopter .unit-art, .unit-transportHelicopter .unit-art {
   background-size: 100% 100%;
   background-position: center;
+  image-rendering: pixelated;
+  pointer-events: none;
+  filter: hue-rotate(var(--unit-hue, 0deg)) drop-shadow(0 1px 1px #16251dcc);
 }
+.unit.army2 { --unit-hue: 175deg; }
+.unit.army3 { --unit-hue: 95deg; }
+.unit.army4 { --unit-hue: 35deg; }
 .unit-infantry .unit-art { background-image: url('./assets/infantry.webp'); }
 .unit-engineer .unit-art { background-image: url('./assets/engineer.webp'); }
 .unit-helicopter .unit-art { background-image: url('./assets/attack-helicopter.webp'); }
 .unit-transportHelicopter .unit-art { background-image: url('./assets/transport-helicopter.webp'); }
-.unit-mech .unit-art { background-position: 33.3333% 0; }
-.unit-tank .unit-art { background-position: 66.6667% 0; }
-.unit-heavyTank .unit-art { background-position: 100% 0; }
-.unit-artillery .unit-art { background-position: 0 33.3333%; }
-.unit-rocket .unit-art { background-position: 33.3333% 33.3333%; }
-.unit-antiAir .unit-art { background-position: 66.6667% 33.3333%; }
-.unit-recon .unit-art { background-position: 100% 33.3333%; }
-.unit-apc .unit-art { background-position: 0 66.6667%; }
-.unit-fighter .unit-art { background-position: 33.3333% 66.6667%; }
-.unit-bomber .unit-art { background-position: 66.6667% 66.6667%; }
-.unit-destroyer .unit-art { background-position: 0 100%; }
-.unit-landingShip .unit-art { background-position: 33.3333% 100%; }
-.unit-battleship .unit-art { background-position: 66.6667% 100%; }
-.unit-carrier .unit-art, .unit-longRangeAntiAir .unit-art { background-size: 100% 100%; background-position: center; }
 .unit-carrier .unit-art { background-image: url('./assets/carrier.webp'); }
 .unit-longRangeAntiAir .unit-art { background-image: url('./assets/long-range-anti-air.webp'); }
+
+/* Frames are pixel rectangles in the 1254×1254 sheet. Wings cross the nominal grid
+   and ship bows start above its last row. Keep each frame clear of adjacent artwork. */
+:is(.unit-mech, .unit-tank, .unit-heavyTank, .unit-artillery, .unit-rocket, .unit-antiAir, .unit-recon, .unit-apc, .unit-fighter, .unit-bomber, .unit-destroyer, .unit-landingShip, .unit-battleship) .unit-art {
+  --sheet-size: 1254;
+  --frame-width: var(--sprite-width, 314);
+  --frame-height: var(--sprite-height, 314);
+  width: min(100%, calc(100% * var(--frame-width) / var(--frame-height)));
+  height: min(100%, calc(100% * var(--frame-height) / var(--frame-width)));
+  background-image: url('./assets/unit-sprites.webp');
+  background-size: calc(100% * var(--sheet-size) / var(--frame-width)) calc(100% * var(--sheet-size) / var(--frame-height));
+  background-position: calc(100% * var(--sprite-x, 0) / (var(--sheet-size) - var(--frame-width))) calc(100% * var(--sprite-y, 0) / (var(--sheet-size) - var(--frame-height)));
+}
+:is(.unit-artillery, .unit-rocket, .unit-antiAir, .unit-recon) { --sprite-y: 314; --sprite-height: 300; }
+:is(.unit-apc, .unit-fighter, .unit-bomber) { --sprite-y: 616; --sprite-height: 294; }
+:is(.unit-destroyer, .unit-landingShip, .unit-battleship) { --sprite-y: 910; --sprite-height: 344; }
+:is(.unit-mech, .unit-rocket, .unit-fighter, .unit-landingShip) { --sprite-x: 314; }
+:is(.unit-tank, .unit-antiAir, .unit-battleship) { --sprite-x: 627; }
+:is(.unit-heavyTank, .unit-recon) { --sprite-x: 940; }
+.unit-fighter { --sprite-width: 300; }
+.unit-bomber { --sprite-x: 612; --sprite-width: 354; }
 .unit-carrier::after, .unit-longRangeAntiAir::after {
   content: 'CV'; position: absolute; bottom: 0; left: 0; color: white; background: #19323b; padding: 0 2px; font: bold 0.55rem sans-serif;
 }
@@ -600,7 +608,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .battle-attacker .battle-target-lock { display: none; }
 .has-counter .battle-attacker .battle-target-lock { display: block; animation-delay: calc(var(--battle-counterFire) - 700ms); }
 .battle-sprite.unit { position: relative; inset: auto; width: clamp(94px, 17vw, 156px); height: clamp(94px, 17vw, 156px); margin: 0; border: 0; background: transparent; box-shadow: none; }
-.battle-sprite .unit-art { display: block; width: 100%; height: 100%; background-image: url('./assets/unit-sprites.webp'); background-repeat: no-repeat; background-size: 400% 400%; image-rendering: pixelated; }
 .battle-firing .battle-sprite { animation: battle-unit-fire .3s var(--fire-delay) ease-out both; }
 .battle-hit .battle-unit-stage { animation: battle-unit-recoil .32s var(--hit-delay) ease-out both; }
 .battle-firing .battle-sprite::before {
@@ -678,46 +685,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 }
 
 
-/* Turn the top-down map art toward the opposing unit in the battle tableau. */
-.battle-sprite .unit-art { transform-origin: center; }
-.battle-attacker .battle-sprite.unit-infantry .unit-art,
-.battle-attacker .battle-sprite.unit-mech .unit-art,
-.battle-attacker .battle-sprite.unit-recon .unit-art,
-.battle-attacker .battle-sprite.unit-apc .unit-art { transform: rotate(-90deg); }
-.battle-defender .battle-sprite.unit-infantry .unit-art,
-.battle-defender .battle-sprite.unit-mech .unit-art,
-.battle-defender .battle-sprite.unit-recon .unit-art,
-.battle-defender .battle-sprite.unit-apc .unit-art { transform: rotate(90deg); }
-.battle-attacker .battle-sprite.unit-tank .unit-art,
-.battle-attacker .battle-sprite.unit-heavyTank .unit-art,
-.battle-attacker .battle-sprite.unit-artillery .unit-art,
-.battle-attacker .battle-sprite.unit-rocket .unit-art,
-.battle-attacker .battle-sprite.unit-antiAir .unit-art,
-.battle-attacker .battle-sprite.unit-fighter .unit-art,
-.battle-attacker .battle-sprite.unit-bomber .unit-art,
-.battle-attacker .battle-sprite.unit-helicopter .unit-art,
-.battle-attacker .battle-sprite.unit-destroyer .unit-art,
-.battle-attacker .battle-sprite.unit-landingShip .unit-art,
-.battle-attacker .battle-sprite.unit-battleship .unit-art { transform: rotate(90deg); }
-.battle-defender .battle-sprite.unit-tank .unit-art,
-.battle-defender .battle-sprite.unit-heavyTank .unit-art,
-.battle-defender .battle-sprite.unit-artillery .unit-art,
-.battle-defender .battle-sprite.unit-rocket .unit-art,
-.battle-defender .battle-sprite.unit-antiAir .unit-art,
-.battle-defender .battle-sprite.unit-fighter .unit-art,
-.battle-defender .battle-sprite.unit-bomber .unit-art,
-.battle-defender .battle-sprite.unit-helicopter .unit-art,
-.battle-defender .battle-sprite.unit-destroyer .unit-art,
-.battle-defender .battle-sprite.unit-landingShip .unit-art,
-.battle-defender .battle-sprite.unit-battleship .unit-art { transform: rotate(-90deg); }
-.battle-scene .battle-sprite.unit-infantry,
-.battle-scene .battle-sprite.unit-mech,
-.battle-scene .battle-sprite.unit-rocket,
-.battle-scene .battle-sprite.unit-fighter,
-.battle-scene .battle-sprite.unit-bomber,
-.battle-scene .battle-sprite.unit-destroyer,
-.battle-scene .battle-sprite.unit-battleship { clip-path: none; }
-
+/* Point top-down vehicles toward the opposing unit. Keep upright figures upright. */
+.battle-attacker { --battle-facing: 90deg; }
+.battle-defender { --battle-facing: -90deg; }
+.battle-combatant .battle-sprite .unit-art { transform: rotate(var(--battle-facing)); }
+.battle-combatant .battle-sprite:is(.unit-infantry, .unit-engineer, .unit-mech, .unit-submarine) .unit-art { transform: none; }
+.battle-defender .battle-sprite:is(.unit-infantry, .unit-engineer) .unit-art { transform: scaleX(-1); }
+.battle-sprite:is(.unit-infantry, .unit-engineer) .unit-art { scale: 1.5; }
+:is(.four-action-scene, .four-battle-scene) .battle-sprite.unit { color: var(--army); }
 
 /* Capture, resupply, and repair scenes use the same skippable command overlay. */
 .tactical-scene-backdrop {
@@ -770,15 +745,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   border: 0;
   background: transparent;
   box-shadow: none;
-}
-.action-scene .action-scene-sprite .unit-art {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-image: url('./assets/unit-sprites.webp');
-  background-repeat: no-repeat;
-  background-size: 400% 400%;
-  image-rendering: pixelated;
 }
 .action-capture-stage {
   min-height: 142px;
@@ -834,10 +800,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .action-capture-progress-fill.blue, .action-capture-progress-fill.army2 { background: linear-gradient(90deg, #3977ae, #9ecbff); }
 .action-capture-progress-fill.army3 { background: linear-gradient(90deg, #24683e, #83d6ad); }
 .action-capture-progress-fill.army4 { background: linear-gradient(90deg, #806724, #f0cf79); }
-.four-action-scene .unit.army1 .unit-art { filter: drop-shadow(0 1px 1px #251916cc); }
-.four-action-scene .unit.army2 .unit-art { filter: hue-rotate(195deg) drop-shadow(0 1px 1px #162125cc); }
-.four-action-scene .unit.army3 .unit-art { filter: hue-rotate(95deg) drop-shadow(0 1px 1px #16251dcc); }
-.four-action-scene .unit.army4 .unit-art { filter: hue-rotate(35deg) drop-shadow(0 1px 1px #16251dcc); }
 .four-action-scene .battle-team-badge-army1 { background: #a4473d; }
 .four-action-scene .battle-team-badge-army2 { background: #3977ae; }
 .four-action-scene .battle-team-badge-army3 { background: #24683e; }
@@ -928,14 +890,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   .action-logistics-card { animation-duration: .36s !important; }
 }
 
-.action-scene .action-scene-sprite.unit-infantry,
-.action-scene .action-scene-sprite.unit-mech,
-.action-scene .action-scene-sprite.unit-rocket,
-.action-scene .action-scene-sprite.unit-fighter,
-.action-scene .action-scene-sprite.unit-bomber,
-.action-scene .action-scene-sprite.unit-destroyer,
-.action-scene .action-scene-sprite.unit-battleship { clip-path: none; }
-
 body.production-menu-open { overflow: hidden; }
 
 /* Contextual production stays in the viewport instead of below the battlefield. */
@@ -984,9 +938,6 @@ body.production-menu-open { overflow: hidden; }
 .four-battle-scene .battle-team-badge-army2 { background: #285d9e; }
 .four-battle-scene .battle-team-badge-army3 { background: #24683e; }
 .four-battle-scene .battle-team-badge-army4 { color: #171c17; background: #d1a83e; }
-.four-battle-scene .unit.army2 .unit-art { filter: hue-rotate(175deg) drop-shadow(0 1px 1px #16251dcc); }
-.four-battle-scene .unit.army3 .unit-art { filter: hue-rotate(95deg) drop-shadow(0 1px 1px #16251dcc); }
-.four-battle-scene .unit.army4 .unit-art { filter: hue-rotate(35deg) drop-shadow(0 1px 1px #16251dcc); }
 .battle-team-red .battle-sprite.unit .unit-art { filter: drop-shadow(0 0 6px #ff5a4a) drop-shadow(0 0 2px #ff5a4a); }
 .battle-team-blue .battle-sprite.unit .unit-art { filter: drop-shadow(0 0 6px #4aa0ff) drop-shadow(0 0 2px #4aa0ff); }
 
@@ -1164,7 +1115,7 @@ body.production-menu-open { overflow: hidden; }
 .tactics-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .tactics-status details { flex-basis: 100%; }
 .tactics-status button { min-height: 44px; }
-.unit-submarine .unit-art { background: currentColor; width: 86%; height: 30%; border-radius: 60%; position: relative; }
+.unit-submarine .unit-art { --unit-hue: 0deg; background: currentColor; width: 86%; height: 30%; border-radius: 60%; position: relative; }
 .unit-submarine .unit-art::after { content: ''; position: absolute; width: 20%; height: 70%; left: 48%; bottom: 70%; border: 2px solid currentColor; border-bottom: 0; }
 
 .tile[data-zoc="true"] { outline: 2px dashed #f3a15d; outline-offset: -3px; }
