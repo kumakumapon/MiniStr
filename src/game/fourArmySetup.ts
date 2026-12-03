@@ -6,7 +6,7 @@ export interface FourArmyStartZone extends Position {
   height: number;
 }
 export interface FourArmySetup {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   unitLimitPerArmy: number;
   startZones: Record<FourArmyId, FourArmyStartZone>;
 }
@@ -14,6 +14,7 @@ export const FOUR_ARMY_SETUP_LIMITS = {
   1: { compact: 8, wide: 16, hegemon: 10, alliance: 6 },
   2: { compact: 12, wide: 24, hegemon: 15, alliance: 9 },
   3: { compact: 12, wide: 24, hegemon: 15, alliance: 9 },
+  4: { compact: 12, wide: 28, hegemon: 15, alliance: 9 },
 } as const;
 
 export function openingReinforcements(source: string | undefined): readonly [UnitKind, UnitKind] | undefined {
@@ -23,6 +24,7 @@ export function openingReinforcements(source: string | undefined): readonly [Uni
 
 export function latestFourArmySetup(source: string, armyCount: number): FourArmySetup['version'] {
   if (armyCount < 3) return 1;
+  if (source === 'frontier' && armyCount === 4) return 4;
   return openingReinforcements(source) ? 3 : 2;
 }
 
@@ -31,8 +33,15 @@ export function fourArmySetupLimit(version: FourArmySetup['version'], width: num
   return source === 'encirclement' ? limits.hegemon : width === 32 ? limits.wide : limits.compact;
 }
 
-/** Setup 3 adds opening units on the two tested maps. Each setup carries its own production limits. */
-export function validExpandedUnitLimit(limit: unknown, board: { width: number; height: number }, armyCount: number, source?: string, version: 2 | 3 = 2): boolean {
+/** Setup 3 adds opening units. Setup 4 retains that opening and raises the four-player frontier limit. */
+export function validExpandedUnitLimit(
+  limit: unknown,
+  board: { width: number; height: number },
+  armyCount: number,
+  source?: string,
+  version: Exclude<FourArmySetup['version'], 1> = 2,
+): boolean {
+  if (version === 4) return source === 'frontier' && armyCount === 4 && board.width === 32 && board.height === 32 && limit === FOUR_ARMY_SETUP_LIMITS[4].wide;
   if (armyCount < 3 || (version === 3 ? !openingReinforcements(source) : source === undefined && (board.width !== 32 || board.height !== 32))) return false;
   return limit === fourArmySetupLimit(version, board.width, source);
 }
@@ -54,7 +63,7 @@ export function isFourArmySetup(
   if (
     v.version === 1
       ? !integer(v.unitLimitPerArmy, 4, 32)
-      : (v.version !== 2 && v.version !== 3) || !validExpandedUnitLimit(v.unitLimitPerArmy, board, participants.length, source, v.version)
+      : (v.version !== 2 && v.version !== 3 && v.version !== 4) || !validExpandedUnitLimit(v.unitLimitPerArmy, board, participants.length, source, v.version)
   )
     return false;
   const zones = v.startZones;

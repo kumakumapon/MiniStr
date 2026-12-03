@@ -84,7 +84,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     return false;
   if (
     Object.hasOwn(v, 'setupVersion') &&
-    ((v.setupVersion !== 2 && v.setupVersion !== 3) ||
+    ((v.setupVersion !== 2 && v.setupVersion !== 3 && v.setupVersion !== 4) ||
       !validExpandedUnitLimit(
         v.unitLimitPerArmy,
         { width: b.width, height: b.height },

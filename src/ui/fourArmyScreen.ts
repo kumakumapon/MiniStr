@@ -2045,7 +2045,7 @@ export class FourArmyScreen {
     const mapName = this.mapName(this.setupMap);
     const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[this.setupVersion];
     const limit = fourArmySetupLimit(this.setupVersion, width, this.setupMap);
-    const startingUnits = (width === 32 ? 8 : 4) + (this.setupVersion === 3 ? 2 : 0);
+    const startingUnits = (width === 32 ? 8 : 4) + (this.setupVersion >= 3 ? 2 : 0);
     const capacity =
       this.setupMap === 'encirclement'
         ? text(`部隊上限 覇権国${hegemon}・同盟各${alliance}（搭載込み）`, `Unit limit including cargo: hegemon ${hegemon}, each ally ${alliance}`)

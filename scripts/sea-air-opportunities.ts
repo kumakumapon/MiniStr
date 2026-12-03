@@ -4,7 +4,6 @@ import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
 import { hasDefenseDeadline } from '../src/game/smallBattle';
 import { positionKey } from '../src/game/terrain';
-import { latestFourArmySetup } from '../src/game/fourArmySetup';
 import type { GameResult } from '../src/game/types';
 import { specialists, specialistOpportunity } from './specialistOpportunities';
 
@@ -38,7 +37,8 @@ const map = take(
     seed,
     order,
     layoutVersion: latestExpandedBattleLayout(sourceMapId, 4),
-    setupVersion: latestFourArmySetup(sourceMapId, 4),
+    // Pin the rosters used by the published specialist comparison.
+    setupVersion: sourceMapId === 'frontier' ? 3 : 2,
     ending: sourceMapId === 'strait' || hasDefenseDeadline(sourceMapId) ? 'short' : 'unlimited',
     rules: { version: 2, tactics: true },
   }),

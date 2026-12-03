@@ -1,0 +1,319 @@
+{
+  "map": "frontier",
+  "seed": 37904,
+  "browser": "Chromium 151.0.7922.173 (Linux x86_64)",
+  "viewportHeight": 844,
+  "cpu": "four-army-cpu-v12",
+  "difficulty": "hard",
+  "speed": 4,
+  "measurements": [
+    {
+      "cap": 24,
+      "mode": "mixed",
+      "peakUnits": 96,
+      "round": 89,
+      "unitsByArmy": [
+        24,
+        23,
+        24,
+        24
+      ],
+      "commands": 8853,
+      "fileBytes": 151749,
+      "sha256": "55223c4cc88ed6d6c66c20a2827c90cc763f1395da88d4add73aa02444c61c0e",
+      "runs": [
+        {
+          "width": 390,
+          "turnFrameMs": 96.1,
+          "firstCpuCommandMs": 340.1,
+          "slotSaveMs": 287.27,
+          "importMs": 4064.64,
+          "slotResumeMs": 3981.58,
+          "replaySeekMs": 178.02,
+          "pauseMs": 161.88
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 142.8,
+          "firstCpuCommandMs": 400.6,
+          "slotSaveMs": 287.19,
+          "importMs": 4076.34,
+          "slotResumeMs": 3973.79,
+          "replaySeekMs": 232.74,
+          "pauseMs": 144.99
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 135.2,
+          "firstCpuCommandMs": 379.9,
+          "slotSaveMs": 301.64,
+          "importMs": 4082.31,
+          "slotResumeMs": 3607.93,
+          "replaySeekMs": 164.78,
+          "pauseMs": 185.29
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 95.1,
+          "firstCpuCommandMs": 404.1,
+          "slotSaveMs": 257.64,
+          "importMs": 3782.63,
+          "slotResumeMs": 3675.79,
+          "replaySeekMs": 195.7,
+          "pauseMs": 141.39
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 97.1,
+          "firstCpuCommandMs": 347.3,
+          "slotSaveMs": 258.71,
+          "importMs": 4018.76,
+          "slotResumeMs": 4017.59,
+          "replaySeekMs": 159.21,
+          "pauseMs": 237.85
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 89.4,
+          "firstCpuCommandMs": 342.3,
+          "slotSaveMs": 240.19,
+          "importMs": 3937.57,
+          "slotResumeMs": 4018.68,
+          "replaySeekMs": 232.69,
+          "pauseMs": 146.52
+        }
+      ]
+    },
+    {
+      "cap": 28,
+      "mode": "mixed",
+      "peakUnits": 112,
+      "round": 89,
+      "unitsByArmy": [
+        28,
+        27,
+        28,
+        28
+      ],
+      "commands": 10096,
+      "fileBytes": 167089,
+      "sha256": "384769f2d0d477a7dbf7963dffb28931c95bf960921b4c081d40091f426422a4",
+      "runs": [
+        {
+          "width": 390,
+          "turnFrameMs": 110.1,
+          "firstCpuCommandMs": 356.9,
+          "slotSaveMs": 244.81,
+          "importMs": 4140.72,
+          "slotResumeMs": 3960.4,
+          "replaySeekMs": 175.22,
+          "pauseMs": 128.53
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 110.1,
+          "firstCpuCommandMs": 407.6,
+          "slotSaveMs": 255.65,
+          "importMs": 4168.27,
+          "slotResumeMs": 4235.98,
+          "replaySeekMs": 262.62,
+          "pauseMs": 152.09
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 94.2,
+          "firstCpuCommandMs": 392.4,
+          "slotSaveMs": 263.54,
+          "importMs": 4011.69,
+          "slotResumeMs": 3958.9,
+          "replaySeekMs": 173.4,
+          "pauseMs": 137.32
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 103.8,
+          "firstCpuCommandMs": 358.9,
+          "slotSaveMs": 233.45,
+          "importMs": 4187.3,
+          "slotResumeMs": 3988.55,
+          "replaySeekMs": 195.09,
+          "pauseMs": 157.21
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 98.6,
+          "firstCpuCommandMs": 363.1,
+          "slotSaveMs": 248.86,
+          "importMs": 4024.01,
+          "slotResumeMs": 4070.63,
+          "replaySeekMs": 237.77,
+          "pauseMs": 235.72
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 92.6,
+          "firstCpuCommandMs": 383.1,
+          "slotSaveMs": 248.92,
+          "importMs": 4598.88,
+          "slotResumeMs": 4000.3,
+          "replaySeekMs": 203.83,
+          "pauseMs": 139.9
+        }
+      ]
+    },
+    {
+      "cap": 24,
+      "mode": "hard",
+      "peakUnits": 95,
+      "round": 45,
+      "unitsByArmy": [
+        23,
+        24,
+        24,
+        23
+      ],
+      "commands": 6832,
+      "fileBytes": 163001,
+      "sha256": "e773ee84783dea7a47742b3e61db703ff6c5c0047187e4b9447226615252b0b1",
+      "runs": [
+        {
+          "width": 390,
+          "turnFrameMs": 101.7,
+          "firstCpuCommandMs": 340.2,
+          "slotSaveMs": 258.95,
+          "importMs": 10283.45,
+          "slotResumeMs": 9617.79,
+          "replaySeekMs": 167.23,
+          "pauseMs": 134.72
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 120.7,
+          "firstCpuCommandMs": 352.5,
+          "slotSaveMs": 237.76,
+          "importMs": 10044.56,
+          "slotResumeMs": 9582.2,
+          "replaySeekMs": 243.24,
+          "pauseMs": 138.7
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 121.6,
+          "firstCpuCommandMs": 350.8,
+          "slotSaveMs": 236.57,
+          "importMs": 10171.03,
+          "slotResumeMs": 9719.16,
+          "replaySeekMs": 248.93,
+          "pauseMs": 181.68
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 114.4,
+          "firstCpuCommandMs": 369,
+          "slotSaveMs": 261.56,
+          "importMs": 10168.55,
+          "slotResumeMs": 10086.91,
+          "replaySeekMs": 189.51,
+          "pauseMs": 202.45
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 125.1,
+          "firstCpuCommandMs": 353,
+          "slotSaveMs": 251.79,
+          "importMs": 9804.58,
+          "slotResumeMs": 10011.18,
+          "replaySeekMs": 178.95,
+          "pauseMs": 154.38
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 104.1,
+          "firstCpuCommandMs": 349,
+          "slotSaveMs": 243.65,
+          "importMs": 9623.05,
+          "slotResumeMs": 9713.3,
+          "replaySeekMs": 196.4,
+          "pauseMs": 166.59
+        }
+      ]
+    },
+    {
+      "cap": 28,
+      "mode": "hard",
+      "peakUnits": 104,
+      "round": 62,
+      "unitsByArmy": [
+        28,
+        28,
+        22,
+        20
+      ],
+      "commands": 10335,
+      "fileBytes": 216930,
+      "sha256": "f341cfb2afa7d8daa4ff6364cc430d8823690b44846f04a4dfd94354dff29f5a",
+      "runs": [
+        {
+          "width": 390,
+          "turnFrameMs": 104.5,
+          "firstCpuCommandMs": 595.6,
+          "slotSaveMs": 266.59,
+          "importMs": 14842.75,
+          "slotResumeMs": 15744.56,
+          "replaySeekMs": 178.27,
+          "pauseMs": 171.05
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 121.1,
+          "firstCpuCommandMs": 374.5,
+          "slotSaveMs": 247.96,
+          "importMs": 15722.49,
+          "slotResumeMs": 14692.77,
+          "replaySeekMs": 208.4,
+          "pauseMs": 138.09
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 104.1,
+          "firstCpuCommandMs": 343.7,
+          "slotSaveMs": 271.4,
+          "importMs": 14602.08,
+          "slotResumeMs": 14048.81,
+          "replaySeekMs": 144.71,
+          "pauseMs": 156.64
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 103.9,
+          "firstCpuCommandMs": 352.3,
+          "slotSaveMs": 277.31,
+          "importMs": 14614.37,
+          "slotResumeMs": 14569.63,
+          "replaySeekMs": 213.46,
+          "pauseMs": 185.83
+        },
+        {
+          "width": 390,
+          "turnFrameMs": 116.2,
+          "firstCpuCommandMs": 382.1,
+          "slotSaveMs": 250.87,
+          "importMs": 15326.47,
+          "slotResumeMs": 14351.46,
+          "replaySeekMs": 167.59,
+          "pauseMs": 173.12
+        },
+        {
+          "width": 1280,
+          "turnFrameMs": 119.3,
+          "firstCpuCommandMs": 382.2,
+          "slotSaveMs": 265.82,
+          "importMs": 14635.09,
+          "slotResumeMs": 14169.59,
+          "replaySeekMs": 202.31,
+          "pauseMs": 164.26
+        }
+      ]
+    }
+  ]
+}

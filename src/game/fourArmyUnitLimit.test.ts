@@ -77,14 +77,15 @@ it.each([
   ['skirmish', 3, 'recon', 6, 12],
   ['skirmish', 4, 'recon', 6, 12],
   ['frontier', 3, 'apc', 10, 24],
-  ['frontier', 4, 'apc', 10, 24],
+  ['frontier', 4, 'apc', 10, 28],
 ] as const)('restores both variants of %s with %i armies through saves and replay', async (sourceMapId, count, vehicle, startingUnits, limit) => {
   const participants = FOUR_ARMY_IDS.slice(-count);
   const order = [participants.at(-1)!, ...participants.slice(0, -1)];
   const options = { sourceMapId, participants, order, layoutVersion: latestExpandedBattleLayout(sourceMapId, count), seed: 37201 };
   const historical = value(createExpandedBattleMap({ ...options, setupVersion: 2 }));
   const map = value(createExpandedBattleMap({ ...options, setupVersion: latestFourArmySetup(sourceMapId, count) }));
-  expect(map.setup).toEqual({ ...historical.setup, version: 3, unitLimitPerArmy: limit });
+  const version = sourceMapId === 'frontier' && count === 4 ? 4 : 3;
+  expect(map.setup).toEqual({ ...historical.setup, version, unitLimitPerArmy: limit });
   expect(map.board).toEqual(historical.board);
   expect(map.players).toEqual(historical.players);
   expect(map.units.slice(0, historical.units.length)).toEqual(historical.units);
@@ -100,19 +101,25 @@ it.each([
     expect(map.units.filter((u) => u.owner === army)).toHaveLength(startingUnits);
   }
   const commands = order.map((actor) => ({ type: 'endTurn', actor }) as const);
-  for (const opening of [historical, map]) {
+  const previous = value(createExpandedBattleMap({ ...options, setupVersion: 3 }));
+  expect(previous.units).toEqual(map.units);
+  expect(previous.setup!.unitLimitPerArmy).toBe(sourceMapId === 'frontier' ? 24 : 12);
+  for (const opening of version === 4 ? [historical, previous, map] : [historical, map]) {
     const { archive } = openSave(opening, commands);
     expect(archive.payload.map).toEqual(opening);
     expect(await new FourArmyReplay(archive.payload.map, archive.payload.commands).seek(commands.length)).toEqual(archive.payload.state);
     expect(value(createFourArmyState(archive.payload.map))).toEqual(value(createFourArmyState(opening)));
     const view = value(observeFourArmy(value(createFourArmyState(opening)), order[0]!));
     expect(view.setupVersion).toBe(opening.setup!.version);
-    expect(view.unitLimitPerArmy).toBe(limit);
+    expect(view.unitLimitPerArmy).toBe(opening.setup!.unitLimitPerArmy);
     expect(isFourArmyObservation(view)).toBe(true);
   }
 });
 
 it('restricts reinforcement setups to the two adopted maps with three or four armies', () => {
+  expect(createExpandedBattleMap({ sourceMapId: 'frontier', participants: FOUR_ARMY_IDS.slice(0, 3), setupVersion: 4 }).ok).toBe(false);
+  expect(createExpandedBattleMap({ sourceMapId: 'wide-homelands', setupVersion: 4 }).ok).toBe(false);
+  expect(createExpandedBattleMap({ sourceMapId: 'skirmish', setupVersion: 4 }).ok).toBe(false);
   expect(latestFourArmySetup('skirmish', 2)).toBe(1);
   expect(latestFourArmySetup('frontier', 2)).toBe(1);
   expect(latestFourArmySetup('strait', 4)).toBe(2);
@@ -264,7 +271,7 @@ it('rejects setup 2 on two-army play and on malformed states or archive starting
   const participants = FOUR_ARMY_IDS.slice(0, 2);
   expect(value(createExpandedBattleMap({ participants })).setup?.unitLimitPerArmy).toBe(8);
   expect(createExpandedBattleMap({ participants, setupVersion: 2 }).ok).toBe(false);
-  expect(createFourArmyMap32(42, undefined, 1, undefined, 3 as never).ok).toBe(false);
+  for (const version of [3, 4] as const) expect(createFourArmyMap32(42, undefined, 1, undefined, version).ok).toBe(false);
   const map = value(createExpandedBattleMap({ setupVersion: 2 }));
   const old = value(createExpandedBattleMap({}));
   const state = value(createFourArmyState(old));
@@ -272,4 +279,45 @@ it('rejects setup 2 on two-army play and on malformed states or archive starting
   const forged = JSON.parse(value(serializeFourArmyArchive(old, [], state)));
   forged.payload.map.setup = map.setup;
   expect(parseFourArmyArchive(JSON.stringify(forged)).ok).toBe(false);
+});
+
+it.each([
+  [3, 28],
+  [4, 24],
+] as const)('rejects a frontier archive that pairs setup %i with limit %i', (version, limit) => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'frontier', setupVersion: version }));
+  const encoded = value(serializeFourArmyArchive(map, [], value(createFourArmyState(map))));
+  const tampered = JSON.parse(encoded);
+  tampered.payload.map.setup.unitLimitPerArmy = limit;
+  expect(parseFourArmyArchive(JSON.stringify(tampered)).ok).toBe(false);
+});
+
+it('allows the 28th unit and rejects the next purchase in both the engine and the human production menu', () => {
+  const map = value(
+    createExpandedBattleMap({ sourceMapId: 'frontier', setupVersion: 4, rules: { version: 2, tactics: true }, layoutVersion: latestExpandedBattleLayout('frontier', 4) }),
+  );
+  const opening = value(createFourArmyState(map));
+  const actor = 'army1';
+  const initial = opening.units.filter((unit) => unit.owner === actor);
+  const infantry = initial.find((unit) => unit.kind === 'infantry')!;
+  const occupied = new Set(opening.units.flatMap((unit) => (unit.position ? [positionKey(unit.position)] : [])));
+  const plain = opening.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'plain' && !occupied.has(positionKey({ x, y })) ? [{ x, y }] : [])));
+  const extra = plain.slice(0, 27 - initial.length);
+  let state = { ...opening, units: [...opening.units, ...extra.map((position, index) => ({ ...infantry, id: `reserve-${index}`, position }))] };
+  const site = (kind: 'factory' | 'airport') =>
+    opening.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === kind && tile.owner === actor ? [{ x, y }] : [])))[0]!;
+  const order = { type: 'produce', actor, kind: 'infantry', factory: site('factory') } as const;
+  const airlift = { type: 'produce', actor, kind: 'transportHelicopter', factory: site('airport') } as const;
+  const before = value(observeFourArmy(state, actor));
+  expect(isObservedFourArmyCommand(before, order)).toBe(true);
+  expect(isObservedFourArmyCommand(before, airlift)).toBe(true);
+  expect(fourArmyProductionOptions(before, order.factory).find((option) => option.kind === 'infantry')).toMatchObject({ reason: undefined });
+  state = value(applyFourArmyCommand(state, airlift));
+  const full = value(observeFourArmy(state, actor));
+  expect(full.units.filter((unit) => unit.owner === actor)).toHaveLength(28);
+  expect(isObservedFourArmyCommand(full, order)).toBe(false);
+  expect(applyFourArmyCommand(state, order).ok).toBe(false);
+  expect(fourArmyProductionOptions(full, order.factory).every((option) => option.reason === 'limit')).toBe(true);
+  expect(isFourArmyObservation({ ...full, unitLimitPerArmy: 24 })).toBe(false);
+  expect(isFourArmyObservation({ ...full, setupVersion: 3 })).toBe(false);
 });
