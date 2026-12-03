@@ -9,10 +9,12 @@ interface TurnTiming {
   firstCpuCommandMs?: number;
 }
 
-// Run with the playable exports produced by the capacity continuation report.
-const directory = process.env.MINISTR_CAPACITY_DIR;
+// Compare the two frontier setups when roster fixtures are supplied, or open the historical capacity records.
+const rosterDirectory = process.env.MINISTR_ROSTER_DIR;
+const directory = rosterDirectory ?? process.env.MINISTR_CAPACITY_DIR;
+const sources = rosterDirectory ? ['frontier-24-mixed', 'frontier-28-mixed', 'frontier-24-hard', 'frontier-28-hard'] : ['frontier', 'strait-revised', 'ocean-alliance', 'strait'];
 if (directory) {
-  for (const source of ['frontier', 'strait-revised', 'ocean-alliance', 'strait']) {
+  for (const source of sources) {
     for (const width of [390, 1280]) {
       test(`high-capacity match ${source} at ${width}px`, async ({ page, browserName }, info) => {
         const path = join(directory, `${source}.playable.json`);
@@ -75,8 +77,22 @@ if (directory) {
         await page.locator('[data-save-slot="0"]').click();
         await expect(notice).toHaveText('Saved to the four-army slot.', expectLong);
         const slotSaveMs = performance.now() - started;
-        const savedBytes = await page.evaluate((key) => new TextEncoder().encode(localStorage.getItem(key) ?? '').byteLength, FOUR_ARMY_SAVE_KEYS[0]);
+        const stored = await page.evaluate((key) => localStorage.getItem(key) ?? '', FOUR_ARMY_SAVE_KEYS[0]);
+        const savedBytes = Buffer.byteLength(stored);
         expect(savedBytes).toBeGreaterThan(0);
+        if (rosterDirectory) expect(JSON.parse(stored).archive).toEqual(archive);
+
+        // Reload the page before measuring the slot to discard the verified in-memory record.
+        await page.reload();
+        await page.locator('.title-map-card[data-map-id="skirmish"]').click();
+        await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+        await page.locator('.four-tools').evaluate((details) => ((details as HTMLDetailsElement).open = true));
+        started = performance.now();
+        await page.locator('[data-load-slot="0"]').click();
+        await expect(notice).toHaveText('Loaded and paused.', expectLong);
+        const slotResumeMs = performance.now() - started;
+        await expect(root).toHaveAttribute('data-record-count', String(commands));
+        await expect(page.locator(endSelector)).toBeEnabled();
 
         await showTools();
         await page.locator('#four-replay').click();
@@ -126,7 +142,7 @@ if (directory) {
           .then((handle) => handle.jsonValue());
         expect(timing).toBeTruthy();
         let pauseMs: number | undefined;
-        if (source === 'frontier') {
+        if (source.startsWith('frontier')) {
           const pause = page.locator(mobile ? '#four-mobile-toggle' : '#four-toggle');
           await expect(pause).toHaveText('Pause');
           started = performance.now();
@@ -148,6 +164,7 @@ if (directory) {
           savedBytes,
           importMs,
           slotSaveMs,
+          slotResumeMs,
           replaySeekMs,
           ...timing,
           pauseMs,

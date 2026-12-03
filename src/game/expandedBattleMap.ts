@@ -56,8 +56,12 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     seed = options.seed ?? 1522,
     objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || sourceMapId === 'wide-homelands' || objective ? 'unlimited' : 'short');
-  const reinforcements = setupVersion === 3 ? openingReinforcements(sourceMapId) : undefined;
-  if ((setupVersion !== 1 && participants.length < 3) || (setupVersion !== 1 && setupVersion !== 2 && !reinforcements))
+  const reinforcements = setupVersion === 3 || setupVersion === 4 ? openingReinforcements(sourceMapId) : undefined;
+  if (
+    (setupVersion === 4 && (sourceMapId !== 'frontier' || participants.length !== 4)) ||
+    (setupVersion !== 1 && participants.length < 3) ||
+    (setupVersion !== 1 && setupVersion !== 2 && !reinforcements)
+  )
     return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
   const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);

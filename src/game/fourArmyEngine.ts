@@ -113,7 +113,7 @@ export interface FourArmyObservation {
   rules?: FourArmyRules;
   extensions?: FourArmyRuleObservation;
   unitLimitPerArmy?: number;
-  setupVersion?: 2 | 3;
+  setupVersion?: Exclude<FourArmySetup['version'], 1>;
   viewer: FourArmyId;
   board: FourArmyMap['board'];
   capitals: FourArmyMap['capitals'];
@@ -713,7 +713,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   if (!record(input) || !keys(input, ['id', 'board', 'capitals', 'units', 'players', 'order', 'seed'], ['setup', 'pathVersion', 'rules', 'match', 'bridges']) || !id(input.id))
     return fail('4軍マップが不正です。');
   if (Object.hasOwn(input, 'rules') && (!isFourArmyRules(input.rules) || !Object.hasOwn(input, 'setup'))) return fail('4軍の規則が不正です。');
-  if (Object.hasOwn(input, 'setup') && (!record(input.setup) || (input.setup.version !== 1 && input.setup.version !== 2 && input.setup.version !== 3)))
+  if (Object.hasOwn(input, 'setup') && (!record(input.setup) || (input.setup.version !== 1 && input.setup.version !== 2 && input.setup.version !== 3 && input.setup.version !== 4)))
     return fail('未対応の部隊上限です。');
   const map = input as unknown as FourArmyMap;
   if (!Array.isArray(map.units) || map.units.length > 128) return fail('4軍の部隊数が不正です。');
@@ -721,7 +721,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   if (Object.hasOwn(input, 'bridges') && !isExpandedBattle(map.match)) return fail('従来の対局に橋は追加できません。');
   const participants = fourArmyParticipants(map);
   if (
-    map.setup?.version === 3 &&
+    (map.setup?.version === 3 || map.setup?.version === 4) &&
     (!isExpandedBattle(map.match) ||
       participants.some((army) => map.units.filter((unit) => unit?.owner === army).length !== (map.match?.version === 2 && map.match.sourceMapId === 'frontier' ? 10 : 6)))
   )

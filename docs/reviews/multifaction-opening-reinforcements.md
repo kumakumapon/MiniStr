@@ -20,3 +20,5 @@
 - 今回は初期増員を採用し、生産枠は緑の国境12、新・四方の前線24とする。4軍の上限候補では増産可能な手番が増え、命令も増えた。次回は難しいCPUで上限に達した4軍戦と、人間が複数施設から生産する長期戦で再評価する。112部隊の実対局と人間の対局実時間は今回の計測範囲外。
 
 関連 [#372](https://github.com/kumakumapon/MiniStr/issues/372) · [#335](https://github.com/kumakumapon/MiniStr/issues/335) · [#341](https://github.com/kumakumapon/MiniStr/issues/341)
+
+各軍28部隊案を112部隊まで追試した結果と、4軍版「新・四方の前線」での採用条件を記録した。[長期戦の操作・保存・再生の計測](./wide-roster-capacity.md)

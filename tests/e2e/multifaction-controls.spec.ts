@@ -243,7 +243,12 @@ test('the common list keeps the three multiplayer cards and starts the river ter
   await page.locator('.title-map-card[data-map-id="multiplayer:frontier"]').click();
   await expect(page.locator('#four-variants input')).toHaveCount(3);
   await expect(page.locator('#four-start-summary')).toContainText('32 × 32');
+  await page.locator('#four-setup-summary').click();
+  await page.locator('#four-variants label:has(input[value="4"])').click();
+  await expect(page.locator('#four-unit-limit')).toHaveText('Up to 28 units per army including cargo');
+  await page.locator('#four-setup-confirm').click();
   await page.locator('#four-start').click();
+  await expect(page.locator('#four-army-info')).toContainText('10/28');
   await expect(page.locator('#four-board > button')).toHaveCount(1024);
   await expect(page.locator('#four-board > .tile[data-x="20"][data-y="7"]')).toHaveClass(/\bsea\b/);
   await expect(page.locator('#four-board > .tile[data-x="20"][data-y="8"]')).toHaveClass(/\broad\b/);

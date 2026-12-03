@@ -2,21 +2,18 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
-import { reachablePositions } from '../src/game/commands';
+import { productionExercise } from './fourArmyProductionExercise';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
 import { createFourArmyState, applyFourArmyCommand, observeFourArmy, type FourArmyState, type FourArmyCommand } from '../src/game/fourArmyEngine';
 import { fourArmyArchiveRuleset } from '../src/game/fourArmyArchive';
 import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../src/ai/fourArmyCpu';
-import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
-import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
+import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { fourArmyControllers } from '../src/game/fourArmyControl';
 import type { FourArmyControlHistory } from '../src/game/fourArmyControlHistory';
 import { initialFourArmyExperience, advanceFourArmyExperience, fourArmyExperienceManifest } from '../src/game/fourArmyExperience';
 import { encodeFourArmySpectatorSave, verifyFourArmySpectatorSave, type FourArmySpectatorSave } from '../src/game/fourArmySpectatorSave';
 import { FourArmyReplay } from '../src/ui/fourArmyReplay';
-import { manhattanDistance, samePosition } from '../src/game/terrain';
-import { unitStats } from '../src/game/units';
 import type { GameResult } from '../src/game/types';
 const value = <T>(r: GameResult<T>): T => {
   if (!r.ok) throw Error(r.error);
@@ -100,20 +97,6 @@ const report = {
   sourceHashes: Object.fromEntries(sources.map((p) => [p, hash(readFileSync(p, 'utf8'))])),
   rows: [] as unknown[],
 };
-/** Fill a real opening using normal move and production commands, keeping new units near their own factory. */
-function productionExercise(state: FourArmyState, actor: FourArmyId): FourArmyCommand | undefined {
-  if (state.units.filter((unit) => unit.owner === actor).length >= state.setup!.unitLimitPerArmy) return undefined;
-  const factory = state.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'factory' && tile.owner === actor ? [{ x, y }] : [])))[0];
-  if (!factory) throw Error('Production exercise requires a starting factory');
-  const occupant = state.units.find((unit) => unit.position && samePosition(unit.position, factory));
-  if (!occupant && state.players[actor].gold >= unitStats.infantry.cost) return { actor, type: 'produce', kind: 'infantry', factory };
-  if (!occupant || occupant.hasActed || occupant.hasMoved) return undefined;
-  const view = fourArmyPlanningView(value(observeFourArmy(state, actor)));
-  const destination = reachablePositions(view, occupant.id)
-    .filter((point) => !samePosition(point, factory))
-    .sort((a, b) => manhattanDistance(b, factory) - manhattanDistance(a, factory))[0];
-  return destination ? { actor, type: 'move', unitId: occupant.id, destination } : undefined;
-}
 function step(state: FourArmyState, exercise: boolean) {
   const actor = state.round.order[state.round.index]!;
   const ready = state.units.find((u) => u.owner === actor && u.position && !u.hasActed);
