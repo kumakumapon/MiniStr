@@ -64,7 +64,8 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
   const team = (a: FourArmyId) => options.teams?.[a] ?? siteTeam(sourceMapId, sites, a);
   const initialOrder = [...(options.order ?? participants)];
-  const roundLimit = expandedBattleDeadline(sourceMapId, participants.length, ending);
+  const teams = new Set(participants.map(team)).size < participants.length;
+  const roundLimit = expandedBattleDeadline(sourceMapId, participants.length, ending, teams);
   const match: ExpandedBattle = {
     version: options.reservations !== undefined ? 4 : arrival ? 3 : 2,
     ...(arrival ? { arrival } : {}),
@@ -85,7 +86,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     ending,
     ...(roundLimit === undefined ? {} : { roundLimit }),
     teams: fourArmyRoster(participants, team),
-    sharedVision: options.sharedVision ?? new Set(participants.map(team)).size < participants.length,
+    sharedVision: options.sharedVision ?? teams,
   };
   if (!isSmallBattle(match) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff || (options.rules !== undefined && !isFourArmyRules(options.rules)))
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };

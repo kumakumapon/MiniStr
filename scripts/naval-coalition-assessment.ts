@@ -18,13 +18,14 @@ const [
   trial = 'baseline',
   ending = source === 'strait' ? 'short' : 'unlimited',
   difficulty = 'normal',
+  format = 'default',
 ] = process.argv.slice(2);
 const seed = Number(seedText),
   version = Number(rulesText),
   count = Number(size),
   horizon = Number(horizonText);
 if (
-  (source !== 'ocean-alliance' && source !== 'strait' && source !== 'frontier') ||
+  (source !== 'ocean-alliance' && source !== 'strait' && source !== 'frontier' && source !== 'delayed-power') ||
   !isFourArmyCpuVersion(cpu) ||
   !Number.isSafeInteger(seed) ||
   seed < 0 ||
@@ -34,10 +35,11 @@ if (
   horizon < 34 ||
   horizon > 200 ||
   (trial !== 'baseline' && trial !== 'escort') ||
-  (ending !== 'short' && ending !== 'standard' && ending !== 'unlimited') ||
-  (difficulty !== 'normal' && difficulty !== 'hard')
+  (ending !== 'short' && ending !== 'standard' && ending !== 'extended' && ending !== 'unlimited') ||
+  (difficulty !== 'normal' && difficulty !== 'hard') ||
+  (format !== 'default' && (format !== 'teams' || source !== 'strait' || count !== 4))
 )
-  throw Error('Expected battlefield, seed, CPU version, rules (1/2), army count, horizon (34–200), baseline/escort, ending and difficulty');
+  throw Error('Expected battlefield, seed, CPU version, rules (1/2), army count, horizon (34–200), baseline/escort, ending, difficulty and optional strait teams');
 const value = <T>(v: GameResult<T>): T => {
   if (!v.ok) throw Error(v.error);
   return v.value;
@@ -55,6 +57,7 @@ const map = value(
     setupVersion: source === 'frontier' ? 4 : 2,
     rules: { version, tactics: true },
     ending,
+    ...(format === 'teams' ? { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' } } : {}),
   }),
 );
 let state = value(createFourArmyState(map));
@@ -92,6 +95,7 @@ function report(current: FourArmyState) {
     round: current.decision?.round ?? current.round.round,
     ending: current.decision ? 'deadline' : current.outcome.type === 'ongoing' ? 'horizon' : 'natural',
     outcome: current.outcome,
+    ...(source === 'delayed-power' ? { arrivedAt: current.arrivedAt ?? null } : {}),
     eliminations: current.eliminations,
     ...tally,
   };
@@ -106,7 +110,7 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
   if (action !== chosen) tally.escortSubstitutions++;
   let applied = applyFourArmyCommand(state, action);
   // A hidden unit can block a factory. Record the fallback instead of treating it as a CPU rule change.
-  if (!applied.ok && source === 'frontier' && applied.error === 'Production facility is occupied') {
+  if (!applied.ok && applied.error === 'Production facility is occupied') {
     tally.fallbackOrders++;
     action = { actor, type: 'endTurn' };
     applied = applyFourArmyCommand(state, action);
@@ -190,4 +194,19 @@ while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
   tally.commands++;
   if (!firstWindow && state.round.round > 34) firstWindow = report(state);
 }
-console.log(JSON.stringify({ source, seed, cpu, version, order, horizon, trial, ending, difficulty, at34: firstWindow ?? report(state), final: report(state) }));
+console.log(
+  JSON.stringify({
+    source,
+    seed,
+    cpu,
+    version,
+    order,
+    horizon,
+    trial,
+    ending,
+    difficulty,
+    ...(format === 'teams' ? { format } : {}),
+    at34: firstWindow ?? report(state),
+    final: report(state),
+  }),
+);

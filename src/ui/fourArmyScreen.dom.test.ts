@@ -180,7 +180,7 @@ describe('four-army spectator controller', () => {
     change('#four-map', 'compact');
     click('#four-variants-3');
     change('#four-ending', 'unlimited');
-    expect(query('.four-brief').textContent).toContain('No round-limit decision');
+    expect(query('#four-ending-hint').textContent).toContain('No round-limit decision');
     start();
     expect(query('#four-turn').textContent).not.toContain('/20');
     click('#four-menu');
@@ -189,6 +189,56 @@ describe('four-army spectator controller', () => {
     expect(query<HTMLInputElement>('#four-variants input:checked').value).toBe('4');
     start();
     expect(query('#four-board').children).toHaveLength(1024);
+  });
+  it('uses the opening roster and the chosen rules for naval, river, air and reserve summaries', () => {
+    const domain = (kind: string) => query(`.briefing-preview [data-unit-domain="${kind}"] dd`).textContent;
+    screen.open({ map: 'river', count: 3 });
+    expect(query('.briefing-map-legend').textContent).toContain('Water');
+    expect(domain('sea')).toBe('Unavailable');
+
+    screen.open({ map: 'strait', count: 4 });
+    expect(domain('sea')).toBe('Deployed at start · Can produce');
+    expect(domain('air')).toBe('Unavailable');
+    expect(query('.briefing-preview .briefing-availability details').textContent).toContain('Submarine');
+    query<HTMLInputElement>('#four-tactics').click();
+    expect(query('.briefing-preview .briefing-availability details').textContent).not.toContain('Submarine');
+    expect(domain('sea')).toBe('Deployed at start · Can produce');
+    expect(query('#four-ending option[value="extended"]')).toBeNull();
+    query<HTMLInputElement>('#four-team-mode').click();
+    expect(query('#four-ending option[value="extended"]').textContent).toContain('48 rounds');
+
+    screen.open({ map: 'frontier', count: 4 });
+    expect(domain('sea')).toBe('Unavailable');
+    expect(domain('air')).toBe('Can produce');
+
+    screen.open({ map: 'delayed-power', count: 4 });
+    expect(query<HTMLSelectElement>('#four-ending').value).toBe('short');
+    expect(query('#four-ending option[value="standard"]').textContent).toBe('Extended · 32 rounds');
+    expect(domain('land')).toContain('Deployed on arrival');
+    change('#four-human-army', 'army4');
+    expect(query('.four-start-sites li.army4 .four-site-resources').textContent).toContain('Units on arrival');
+    expect(query('.four-start-sites li.army4 .four-site-resources').textContent).toContain('Factory');
+    change('#four-ending', 'standard');
+    start();
+    expect(query('#four-turn').textContent).toContain('/32');
+  });
+  it('shows spectator settings once every controller is CPU and uses the speed on the first scheduled action', () => {
+    screen.open({ map: 'compact', count: 3, mode: 'hotseat' });
+    expect(query('#four-setup-board-zoom')).toBeNull();
+    change('#four-controller-army1', 'cpu');
+    expect(query('#four-setup-board-zoom')).toBeNull();
+    change('#four-controller-army2', 'cpu');
+    change('#four-setup-board-zoom', '75');
+    change('#four-setup-cpu-speed', '2');
+    click('#four-variants-4');
+    expect(query<HTMLSelectElement>('#four-setup-board-zoom').value).toBe('75');
+    start();
+    expect(query('#four-zoom-label').textContent).toBe('75%');
+    expect(query<HTMLSelectElement>('#four-speed').value).toBe('2');
+    const scheduled = vi.spyOn(globalThis, 'setTimeout');
+    click('#four-toggle');
+    expect(scheduled).toHaveBeenCalledWith(expect.any(Function), 225);
+    click('#four-toggle');
   });
   it('starts arbitrary two-army identities and retains controller changes across verified reload', async () => {
     change('#four-map', 'outpost');
@@ -310,7 +360,7 @@ describe('four-army spectator controller', () => {
     click('#four-variants-2');
     expect(query('#four-start-summary').textContent).toContain('20-round decision');
     click('#four-variants-standard');
-    expect(closed).toHaveBeenCalledWith('outpost');
+    expect(closed).toHaveBeenCalledWith('outpost', expect.objectContaining({ mode: 'cpu' }));
     expect(screen.active).toBe(false);
     expect(screen.canReturnFromTitle).toBe(false);
   });
