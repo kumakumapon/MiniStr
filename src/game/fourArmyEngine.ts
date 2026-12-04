@@ -43,7 +43,7 @@ import { applyModernUpkeep } from './logistics';
 import { canProduceUnit, isPropertyTerrainKind } from './facilities';
 import { visibleEnemies, visiblePositions, observedEnemy } from './fog';
 import { incomePropertyCount } from './state';
-import { moveUnit } from './commands';
+import { moveUnit, waitUnitInRoster } from './commands';
 import { homePositionRank } from './homePositionRank';
 import { movementCost, unitMovementCost, positionKey } from './terrain';
 import { unitStats } from './units';
@@ -190,7 +190,7 @@ function project(state: FourArmyState, actor: FourArmyId, coalition = false): Ga
   const view: GameState = {
     board: {
       ...state.board,
-      terrain: state.board.terrain.map((row) => row.map((tile) => ({ ...tile, owner: tile.owner === undefined ? undefined : friendly(tile.owner) ? 'red' : 'blue' }))),
+      terrain: state.board.terrain.map((row) => row.map((tile) => (tile.owner === undefined ? (tile as Terrain) : { ...tile, owner: friendly(tile.owner) ? 'red' : 'blue' }))),
     },
     units: state.units.map((u) => ({ ...u, owner: friendly(u.owner) ? 'red' : 'blue' })),
     ...(state.bridges ? { bridges: state.bridges.map((b) => ({ ...b, owner: b.owner === actor ? ('red' as const) : ('blue' as const) })) } : {}),
@@ -233,7 +233,7 @@ function project(state: FourArmyState, actor: FourArmyId, coalition = false): Ga
   });
 }
 
-function restore(before: FourArmyState, next: GameState, actor: FourArmyId): FourArmyState {
+function restore(before: FourArmyState, projected: GameState, next: GameState, actor: FourArmyId): FourArmyState {
   const owners = new Map(before.units.map((u) => [u.id, u.owner]));
   const revealed = before.extensions?.revealed && { ...before.extensions.revealed };
   if (revealed && next.tactics) {
@@ -243,81 +243,84 @@ function restore(before: FourArmyState, next: GameState, actor: FourArmyId): Fou
     const newlySubmerged = new Set(next.units.filter((unit) => unit.submerged && !before.units.find((old) => old.id === unit.id)?.submerged).map((unit) => unit.id));
     if (newlySubmerged.size) for (const army of fourArmyParticipants(before)) revealed[army] = revealed[army].filter((id) => !newlySubmerged.has(id));
   }
-  // Legacy victory/scores are intentionally discarded; only the four-army adjudicator decides results.
-  return clean({
+  // Preserve the validated terrain when the projected command leaves it unchanged.
+  const board =
+    next.board.terrain === projected.board.terrain
+      ? before.board
+      : {
+          ...before.board,
+          terrain: next.board.terrain.map((row, y) =>
+            row.map((tile, x) => {
+              const original = before.board.terrain[y]![x]!;
+              if (tile === projected.board.terrain[y]![x]) return original;
+              const { owner, ...cell } = tile;
+              const restored =
+                owner === 'red'
+                  ? isExpandedBattle(before.match) && original.owner && alliedArmies(before.match, actor, original.owner)
+                    ? original.owner
+                    : actor
+                  : owner === 'blue'
+                    ? original.owner
+                    : undefined;
+              return restored === undefined ? cell : { ...cell, owner: restored };
+            }),
+          ),
+        };
+  // Legacy victory/scores are discarded; only the four-army adjudicator decides results.
+  return {
     ...before,
-    board: {
-      ...next.board,
-      terrain: next.board.terrain.map((row, y) =>
-        row.map((tile, x) => ({
-          ...tile,
-          owner:
-            tile.owner === 'red'
-              ? isExpandedBattle(before.match) && before.board.terrain[y]![x]!.owner && alliedArmies(before.match, actor, before.board.terrain[y]![x]!.owner!)
-                ? before.board.terrain[y]![x]!.owner
-                : actor
-              : tile.owner === 'blue'
-                ? before.board.terrain[y]![x]!.owner
-                : undefined,
-        })),
-      ),
-    },
-    units: next.units.map((u) => ({ ...u, owner: owners.get(u.id) ?? actor })),
-    ...(before.bridges
-      ? { bridges: (next.bridges ?? []).map((b) => ({ ...b, owner: before.bridges!.find((old) => positionKey(old.position) === positionKey(b.position))?.owner ?? actor })) }
-      : {}),
-    players: { ...before.players, [actor]: next.players.red },
-    ...(before.extensions
-      ? {
-          extensions: {
-            ...before.extensions,
-            ...(revealed ? { revealed } : {}),
-            recon: { ...before.extensions.recon, [actor]: { remaining: next.recon!.remaining.red, centers: next.recon!.centers } },
-            repairReserve: { ...before.extensions.repairReserve, [actor]: next.repairReserve?.red ?? 0 },
-            fortifications: (next.fortifications ?? []).map((site) => ({
-              ...site,
-              owner: before.extensions!.fortifications.find((old) => positionKey(old.position) === positionKey(site.position))?.owner ?? actor,
-            })),
-          },
-        }
-      : {}),
-    rngSeed: next.rngSeed,
-    nextUnitId: next.nextUnitId,
-  });
+    board,
+    ...clean({
+      units: next.units.map((u) => ({ ...u, owner: owners.get(u.id) ?? actor })),
+      ...(before.bridges
+        ? { bridges: (next.bridges ?? []).map((b) => ({ ...b, owner: before.bridges!.find((old) => positionKey(old.position) === positionKey(b.position))?.owner ?? actor })) }
+        : {}),
+      players: { ...before.players, [actor]: next.players.red },
+      ...(before.extensions
+        ? {
+            extensions: {
+              ...before.extensions,
+              ...(revealed ? { revealed } : {}),
+              recon: { ...before.extensions.recon, [actor]: { remaining: next.recon!.remaining.red, centers: next.recon!.centers } },
+              repairReserve: { ...before.extensions.repairReserve, [actor]: next.repairReserve?.red ?? 0 },
+              fortifications: (next.fortifications ?? []).map((site) => ({
+                ...site,
+                owner: before.extensions!.fortifications.find((old) => positionKey(old.position) === positionKey(site.position))?.owner ?? actor,
+              })),
+            },
+          }
+        : {}),
+      rngSeed: next.rngSeed,
+      nextUnitId: next.nextUnitId,
+    }),
+  };
 }
 
-function settle(state: FourArmyState, surrendered: readonly FourArmyId[] = []): FourArmyState {
-  const result = resolveFourArmyEliminations(
+function resolveAtCapitals(state: FourArmyState, surrendered: readonly FourArmyId[] = []) {
+  const participants = fourArmyParticipants(state);
+  return resolveFourArmyEliminations(
     {
       alive: state.alive,
       units: state.units.map((u) => ({ id: u.id, army: u.owner, ...(u.embarkedIn ? { carrierId: u.embarkedIn } : {}) })),
-      facilities: state.board.terrain.flatMap((row, y) =>
-        row.flatMap((tile, x) =>
-          isPropertyTerrainKind(tile.kind)
-            ? [
-                {
-                  id: `p${x}_${y}`,
-                  ...(tile.owner ? { owner: tile.owner } : {}),
-                  ...Object.fromEntries(
-                    fourArmyParticipants(state)
-                      .filter((a) => positionKey(state.capitals[a]) === `${x},${y}`)
-                      .map((a) => ['capitalOf', a]),
-                  ),
-                },
-              ]
-            : [],
-        ),
-      ),
+      facilities: participants.map((army) => {
+        const position = state.capitals[army];
+        const owner = state.board.terrain[position.y]![position.x]!.owner;
+        return { id: army, capitalOf: army, ...(owner ? { owner } : {}) };
+      }),
     },
-    fourArmyParticipants(state),
+    participants,
     matchTeams(state.match),
     surrendered,
   );
+}
+
+function settle(state: FourArmyState, surrendered: readonly FourArmyId[] = []): FourArmyState {
+  const result = resolveAtCapitals(state, surrendered);
   if (!result.ok) throw new Error(result.error); // Internal invariant; public entrypoints validate first.
   const { battlefield, outcome } = result.value;
+  if (battlefield.alive.length === state.alive.length && outcome.type === 'ongoing') return updateFourArmyHold({ ...state, alive: battlefield.alive, outcome });
   const kept = new Set(battlefield.units.map((u) => u.id));
-  const removed = state.units.filter((u) => !kept.has(u.id) && u.position).map((u) => positionKey(u.position!));
-  const owners = new Map(battlefield.facilities.map((f) => [f.id, f.owner]));
+  const removed = new Set(state.units.filter((u) => !kept.has(u.id) && u.position).map((u) => positionKey(u.position!)));
   return clean(
     updateFourArmyHold({
       ...state,
@@ -345,9 +348,15 @@ function settle(state: FourArmyState, surrendered: readonly FourArmyId[] = []): 
       board: {
         ...state.board,
         terrain: state.board.terrain.map((row, y) =>
-          row.map((tile, x) =>
-            isPropertyTerrainKind(tile.kind) ? { ...tile, owner: owners.get(`p${x}_${y}`), ...(removed.includes(`${x},${y}`) ? { capturePoints: 20 } : {}) } : tile,
-          ),
+          row.map((tile, x) => {
+            if (!isPropertyTerrainKind(tile.kind)) return tile;
+            const { owner, ...cell } = tile;
+            return {
+              ...cell,
+              ...(owner && battlefield.alive.includes(owner) ? { owner } : {}),
+              ...(removed.has(`${x},${y}`) ? { capturePoints: 20 } : {}),
+            };
+          }),
         ),
       },
     }),
@@ -364,7 +373,8 @@ function startNext(state: FourArmyState): GameResult<FourArmyState> {
     if (!start.value.applyStart) return { ok: true, value: next };
     const actor = start.value.army;
     next = { ...next, round: start.value.round };
-    let view = project(next, actor);
+    const projected = project(next, actor);
+    let view = projected;
     const income = incomePropertyCount(view, 'red') * 1000;
     view = {
       ...view,
@@ -380,7 +390,7 @@ function startNext(state: FourArmyState): GameResult<FourArmyState> {
     view = applyModernUpkeep(view, 'red', start.value.consumeStandingFuel);
     const dead = new Set(view.units.filter((u) => u.owner === 'red' && u.position && unitStats[u.kind].fuelPerTurn > 0 && u.fuel === 0).map((u) => u.id));
     view = { ...view, units: view.units.filter((u) => !dead.has(u.id) && (!u.embarkedIn || !dead.has(u.embarkedIn))) };
-    next = settle(restore(next, view, actor));
+    next = settle(restore(next, projected, view, actor));
     if (next.outcome.type !== 'ongoing' || next.alive.includes(actor)) return { ok: true, value: next };
     const advanced = advance(next);
     if (!advanced.ok || advanced.value.paused) return advanced;
@@ -628,19 +638,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     )
   )
     return false;
-  const resolved = resolveFourArmyEliminations(
-    {
-      alive: s.alive,
-      units: s.units.map((u) => ({ id: u.id, army: u.owner, ...(u.embarkedIn ? { carrierId: u.embarkedIn } : {}) })),
-      facilities: participants.map((a) => ({
-        id: a,
-        capitalOf: a,
-        ...(s.board.terrain[s.capitals[a].y]![s.capitals[a].x]!.owner ? { owner: s.board.terrain[s.capitals[a].y]![s.capitals[a].x]!.owner } : {}),
-      })),
-    },
-    participants,
-    matchTeams(s.match),
-  );
+  const resolved = resolveAtCapitals(s);
   const roundLimit = s.match?.roundLimit;
   const deadline =
     roundLimit !== undefined &&
@@ -775,14 +773,38 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
 
 /** Runtime boundary for actor-tagged commands. Failed commands leave the original state untouched. */
 export function applyFourArmyCommand(input: unknown, command: unknown): GameResult<FourArmyState> {
+  if (!isFourArmyState(input) || !isFourArmyCommand(command)) return fail('4軍の状態または命令が不正です。');
   return resolveFourArmyCommand(input, command, false);
 }
 /** Transient resolved combat for presentation; never part of a state, save or observation. */
 export function applyFourArmyCommandWithCombat(input: unknown, command: unknown): GameResult<FourArmyState> & { combat?: CombatSummary<FourArmyId> } {
+  if (!isFourArmyState(input) || !isFourArmyCommand(command)) return fail('4軍の状態または命令が不正です。');
   return resolveFourArmyCommand(input, command, true);
 }
-function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat: boolean): GameResult<FourArmyState> & { combat?: CombatSummary<FourArmyId> } {
-  if (!isFourArmyState(input) || !isFourArmyCommand(command)) return fail('4軍の状態または命令が不正です。');
+
+/** Validate each command and its transition. The previous output has already passed the state checks. */
+export function* replayFourArmyCommands(initial: unknown, commands: readonly unknown[]): Generator<FourArmyState, GameResult<FourArmyState>> {
+  if (!isFourArmyState(initial)) return fail('4軍の状態が不正です。');
+  let state = initial;
+  for (const command of commands) {
+    if (!isFourArmyCommand(command)) return fail('4軍の命令が不正です。');
+    if (command.type === 'wait') {
+      // Waiting changes only the action flags of a legal unit on the active turn.
+      if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('待機できる手番ではありません。');
+      const units = waitUnitInRoster(state.units, command.unitId, command.actor);
+      if (!units.ok) return units;
+      state = { ...state, units: units.value };
+    } else {
+      const next = resolveFourArmyCommand(state, command, false);
+      if (!next.ok) return next;
+      state = next.value;
+    }
+    yield state;
+  }
+  return { ok: true, value: state };
+}
+
+function resolveFourArmyCommand(input: FourArmyState, command: FourArmyCommand, includeCombat: boolean): GameResult<FourArmyState> & { combat?: CombatSummary<FourArmyId> } {
   if (input.rules?.version !== 2 && (command.type === 'dive' || command.type === 'embarkCargo' || command.type === 'deployCargo'))
     return fail('この対局では海空戦の命令を使えません。');
   if (!input.rules && ['fortify', 'recon', 'ambush', 'logistics', 'repairReserve'].includes(command.type)) return fail('この対局の規則では使えない命令です。');
@@ -793,7 +815,11 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
     return { ok: true, value: { ...input, mobilization: { ...input.mobilization, cancelled: [...input.mobilization.cancelled, command.actor] } } };
   }
   if (command.actor !== input.round.order[input.round.index]) return fail('行動中の軍ではありません。');
-  if (command.type === 'resume') return input.paused ? startNext({ ...structuredClone(input), paused: false }) : fail('一時停止していません。');
+  if (command.type === 'resume') {
+    if (!input.paused) return fail('一時停止していません。');
+    const resumed = startNext({ ...structuredClone(input), paused: false });
+    return resumed.ok && !isFourArmyState(resumed.value) ? fail('4軍の状態上限を超えました。') : resumed;
+  }
   if (input.paused) return fail('観戦を再開してください。');
   if (command.type === 'surrender') {
     if (!input.mobilization || input.mobilization.surrender.includes(command.actor)) return fail('降伏を予約できません。');
@@ -850,7 +876,7 @@ function resolveFourArmyCommand(input: unknown, command: unknown, includeCombat:
           defender: { ...summary.defender, unitId: defender.id, owner: defender.owner },
         };
     }
-    const settled = settle(restore(input, changed.value, actor));
+    const settled = settle(restore(input, view, changed.value, actor));
     next =
       settled.outcome.type === 'ongoing' && !settled.alive.includes(actor)
         ? (() => {

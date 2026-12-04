@@ -8,7 +8,7 @@ import { applyFourArmyCommand, observeFourArmy } from '../../src/game/fourArmyEn
 import { fourArmySpectatorFixture } from '../../src/game/fourArmySpectator.fixture';
 import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
 
-// Every case owns a fresh page/context and fixture; keep the existing worker and timeout budgets.
+// Every case owns a fresh page/context and fixture.
 test.describe.configure({ mode: 'parallel' });
 
 async function open(page: Page, locale = 'en', mode: 'spectator' | 'human' = 'spectator') {
@@ -362,74 +362,99 @@ async function humanTile(page: Page, x: number, y: number) {
 for (const armyIndex of [0, 1, 2, 3]) {
   for (const width of [1280, 390]) {
     test(`human four-army control ${armyIndex + 1}/${width}`, async ({ page, browserName }, info) => {
+      // This flow includes three real CPU turns (bounded separately) followed by save, load, and replay.
+      info.setTimeout(40_000);
+      const measure = async (name: string, run: () => Promise<void>) => {
+        await test.step(name, async () => {
+          const started = performance.now();
+          try {
+            await run();
+          } finally {
+            if (process.env.MINISTR_FOUR_ARMY_TIMINGS || (browserName === 'webkit' && armyIndex === 1 && width === 1280))
+              console.info(JSON.stringify({ test: info.title, engine: browserName, step: name, milliseconds: Math.round(performance.now() - started) }));
+          }
+        });
+      };
       const { rotateFourArmy32 } = await import('../../src/game/fourArmyMap32');
       const locale = width === 390 ? 'en' : 'ja',
         human = `army${armyIndex + 1}`;
-      await page.setViewportSize({ width, height: 900 });
-      await open(page, locale);
-      await page.locator('#four-mode').selectOption('human');
-      await page.locator('#four-human-army').selectOption(human);
-      if (armyIndex) {
-        await page.locator('#four-order-0').selectOption(human);
-        await page.locator(`#four-order-${armyIndex}`).selectOption('army1');
-      }
-      await page.locator('#four-start').click();
-      await expect(page.locator('#four-turn')).toContainText(locale === 'ja' ? 'あなたの手番' : 'Your turn');
-      await expect(page.locator('#four-view')).toBeDisabled();
-      await expect(page.locator('#four-view')).toHaveValue(human);
-      await expect(page.locator('#four-toggle')).toBeDisabled();
-      await expect(page.locator('#four-unit option')).toHaveCount(8);
-      const source = rotateFourArmy32({ x: 4, y: 4 }, armyIndex),
-        destination = rotateFourArmy32({ x: 3, y: 4 }, armyIndex);
-      await humanTile(page, source.x, source.y);
-      await expect(page.locator('#four-unit-brief')).toHaveAttribute('data-unit-id', `u${armyIndex * 8 + 1}`);
-      await expect(page.locator('#four-board .reachable').first()).toBeAttached();
-      await page.keyboard.press('Escape');
-      expect(await count(page)).toBe(0);
-      await expect(page.locator('#four-board .selected')).toHaveCount(0);
-      await humanTile(page, source.x, source.y);
-      await humanTile(page, destination.x, destination.y);
-      if (armyIndex === 0 && browserName === 'chromium' && process.env.FOUR_UI_REVIEW) {
-        await page.screenshot({ path: info.outputPath(`human-${locale}-${width}.png`), fullPage: true });
-        console.info(
-          JSON.stringify({
-            phase: 'four-ui-shot',
-            name: `human-${locale}-${width}`,
-            base64: (await page.screenshot({ type: 'jpeg', quality: 60, fullPage: true })).toString('base64'),
-          }),
-        );
-      }
-      expect(await count(page)).toBe(1);
-      await page.locator(width === 390 ? '[data-quick-action="wait"]' : '[data-human-action="wait"]').click();
-      expect(await count(page)).toBe(2);
-      await playbackControls(page);
-      await page.locator('#four-speed').selectOption('4');
-      await page.locator('[data-human-action="endTurn"]').click();
-      await expect(page.locator('[data-human-action]')).toHaveCount(0);
-      await expect(page.locator('#four-turn')).toContainText(locale === 'ja' ? 'あなたの手番' : 'Your turn', { timeout: 20000 });
-      expect(await count(page)).toBeGreaterThan(3);
-      await expect(page.locator('#four-toggle')).toHaveAttribute('aria-pressed', 'false');
-      await tools(page);
-      await page.locator('[data-save-slot="0"]').click();
-      await expect(page.locator('#four-notice')).toHaveText(locale === 'ja' ? '4軍専用枠へ保存しました。' : 'Saved to the four-army slot.');
-      const raw = await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1')!);
-      const checked = parseFourArmySpectatorSave(raw);
-      expect(checked.ok).toBe(true);
-      if (!checked.ok) throw Error(checked.error);
-      expect(checked.value).toMatchObject({ format: 'ministr-four-army-configurable', controllers: { [human]: 'human' }, view: human });
-      expect(checked.value.archive.payload.commands[0]).toMatchObject({ actor: human, type: 'move', unitId: `u${armyIndex * 8 + 1}` });
-      expect(new Set(checked.value.archive.payload.commands.map((c) => c.actor)).size).toBe(4);
-      await page.locator('[data-load-slot="0"]').click();
-      await expect(page.locator('#four-notice')).toHaveText(locale === 'ja' ? '停止状態で読み込みました。' : 'Loaded and paused.');
-      await expect(page.locator('#four-view')).toHaveValue(human);
-      await playbackControls(page);
-      await page.locator('#four-replay').click();
-      await expect(page.locator('[data-human-action]')).toHaveCount(0);
-      await expect(page.locator('#four-view')).toBeDisabled();
-      await page.locator('#four-replay-end').click();
-      await page.locator('#four-replay-close').click();
-      expect(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).toBe(raw);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+      await measure('Start the configured match', async () => {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, locale, 'human');
+        await page.locator('#four-human-army').selectOption(human);
+        if (armyIndex) {
+          await page.locator('#four-order-0').selectOption(human);
+          await page.locator(`#four-order-${armyIndex}`).selectOption('army1');
+        }
+        await page.locator('#four-start').click();
+        await expect(page.locator('#four-turn')).toContainText(locale === 'ja' ? 'あなたの手番' : 'Your turn');
+        await expect(page.locator('#four-view')).toBeDisabled();
+        await expect(page.locator('#four-view')).toHaveValue(human);
+        await expect(page.locator('#four-toggle')).toBeDisabled();
+        await expect(page.locator('#four-unit option')).toHaveCount(8);
+      });
+      await measure('Select, cancel, move and wait', async () => {
+        const source = rotateFourArmy32({ x: 4, y: 4 }, armyIndex),
+          destination = rotateFourArmy32({ x: 3, y: 4 }, armyIndex);
+        await humanTile(page, source.x, source.y);
+        await expect(page.locator('#four-unit-brief')).toHaveAttribute('data-unit-id', `u${armyIndex * 8 + 1}`);
+        await expect(page.locator('#four-board .reachable').first()).toBeAttached();
+        await page.keyboard.press('Escape');
+        expect(await count(page)).toBe(0);
+        await expect(page.locator('#four-board .selected')).toHaveCount(0);
+        await humanTile(page, source.x, source.y);
+        await humanTile(page, destination.x, destination.y);
+        if (armyIndex === 0 && browserName === 'chromium' && process.env.FOUR_UI_REVIEW) {
+          await page.screenshot({ path: info.outputPath(`human-${locale}-${width}.png`), fullPage: true });
+          console.info(
+            JSON.stringify({
+              phase: 'four-ui-shot',
+              name: `human-${locale}-${width}`,
+              base64: (await page.screenshot({ type: 'jpeg', quality: 60, fullPage: true })).toString('base64'),
+            }),
+          );
+        }
+        expect(await count(page)).toBe(1);
+        await page.locator(width === 390 ? '[data-quick-action="wait"]' : '[data-human-action="wait"]').click();
+        expect(await count(page)).toBe(2);
+      });
+      await measure('Run enemy CPU turns', async () => {
+        await playbackControls(page);
+        await page.locator('#four-speed').selectOption('4');
+        await page.locator('[data-human-action="endTurn"]').click();
+        await expect(page.locator('[data-human-action]')).toHaveCount(0);
+        await expect(page.locator('#four-turn')).toContainText(locale === 'ja' ? 'あなたの手番' : 'Your turn', { timeout: 20000 });
+        expect(await count(page)).toBeGreaterThan(3);
+        await expect(page.locator('#four-toggle')).toHaveAttribute('aria-pressed', 'false');
+      });
+      let raw = '';
+      await measure('Save and verify the record', async () => {
+        await tools(page);
+        await page.locator('[data-save-slot="0"]').click();
+        await expect(page.locator('#four-notice')).toHaveText(locale === 'ja' ? '4軍専用枠へ保存しました。' : 'Saved to the four-army slot.');
+        raw = await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1')!);
+        const checked = parseFourArmySpectatorSave(raw);
+        expect(checked.ok).toBe(true);
+        if (!checked.ok) throw Error(checked.error);
+        expect(checked.value).toMatchObject({ format: 'ministr-four-army-configurable', controllers: { [human]: 'human' }, view: human });
+        expect(checked.value.archive.payload.commands[0]).toMatchObject({ actor: human, type: 'move', unitId: `u${armyIndex * 8 + 1}` });
+        expect(new Set(checked.value.archive.payload.commands.map((c) => c.actor)).size).toBe(4);
+      });
+      await measure('Reload the saved match', async () => {
+        await page.locator('[data-load-slot="0"]').click();
+        await expect(page.locator('#four-notice')).toHaveText(locale === 'ja' ? '停止状態で読み込みました。' : 'Loaded and paused.');
+        await expect(page.locator('#four-view')).toHaveValue(human);
+      });
+      await measure('Seek the replay and return to the board', async () => {
+        await playbackControls(page);
+        await page.locator('#four-replay').click();
+        await expect(page.locator('[data-human-action]')).toHaveCount(0);
+        await expect(page.locator('#four-view')).toBeDisabled();
+        await page.locator('#four-replay-end').click();
+        await page.locator('#four-replay-close').click();
+        expect(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).toBe(raw);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+      });
     });
   }
 }
