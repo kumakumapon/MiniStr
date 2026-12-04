@@ -135,6 +135,19 @@ test('both complete quality shards are required by the stable test-and-build gat
   assert.doesNotMatch(gate + quality, /permissions:|secrets:|continue-on-error:|--retries|--workers|--grep-invert/);
 });
 
+test('Pages deployment uses the artifact name from the successful uploader across reruns', () => {
+  const gate = ci.split('  test-and-build:\n')[1]?.split('  quality-shard:\n')[0];
+  const quality = ci.split('  quality-shard:\n')[1]?.split('  runtime-compatibility:\n')[0];
+  const upload = quality.split('      - name: Upload the verified Pages build\n')[1];
+  const deploy = ci.split('  deploy:\n')[1];
+  assert.match(quality, /PAGES_ARTIFACT: github-pages-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(quality, /pages_artifact: \$\{\{ steps\.upload_pages\.outputs\.artifact_id && env\.PAGES_ARTIFACT \|\| '' \}\}/);
+  assert.ok(upload.includes(`id: upload_pages\n        if: ${publicationCondition} && matrix.browser-shard == 1`));
+  assert.match(upload, /name: \$\{\{ env\.PAGES_ARTIFACT \}\}/);
+  assert.match(gate, /pages_artifact: \$\{\{ needs\.quality-shard\.outputs\.pages_artifact \}\}/);
+  assert.match(deploy, /artifact_name: \$\{\{ needs\.test-and-build\.outputs\.pages_artifact \}\}/);
+});
+
 test('complete Node 24 suites stay mandatory on the first required shard while browsers run on both', () => {
   const quality = ci.split('  quality-shard:\n')[1]?.split('  runtime-compatibility:\n')[0];
   const steps = quality.split(/^ {6}- /m).slice(1);
@@ -162,6 +175,9 @@ test('WebKit pause regressions run before, and remain in, the complete browser s
   assert.ok(pause < full);
   const complete = ci.slice(full).split('\n')[0];
   assert.equal(complete, 'run: npm run test:e2e -- --shard=${{ matrix.browser-shard }}/2');
+  const stopAudio = ci.indexOf('- name: Stop the virtual audio output');
+  assert.ok(stopAudio > full && stopAudio < ci.indexOf('- name: Upload the verified Pages build'));
+  assert.match(ci.slice(stopAudio), /if: always\(\)[\s\S]*?timeout --kill-after=2s 5s pulseaudio --kill/);
 });
 
 test('terrain stability is an additional parallel gate with the same read-only policy', () => {
