@@ -86,7 +86,7 @@ export function renderBriefingAvailability<Army extends string>(opening: Opening
       `<div data-unit-domain="${domain}"><dt>${name}</dt><dd>${statuses.length ? statuses.map(({ status, label }) => `<span data-availability="${status}">${label}</span>`).join(' · ') : unavailable}</dd></div>`,
   );
   const details = categories.flatMap(({ name, statuses }) =>
-    statuses.map(({ label, kinds }) => `<li><strong>${name} · ${label}</strong> ${kinds.map((kind) => escapeHtml(unitNames[kind])).join(en ? ', ' : '、')}</li>`),
+    statuses.map(({ label, kinds }) => `<div><dt>${name} · ${label}</dt><dd>${kinds.map((kind) => escapeHtml(unitNames[kind])).join(en ? ', ' : '、')}</dd></div>`),
   );
-  return `<section class="briefing-availability" aria-label="${label}"><dl>${summary.join('')}</dl>${details.length ? `<details><summary>${en ? 'Unit types' : '兵種の内訳'}</summary><ul>${details.join('')}</ul></details>` : ''}</section>`;
+  return `<section class="briefing-availability" aria-label="${label}"><dl>${summary.join('')}</dl>${details.length ? `<details><summary>${en ? 'Unit types' : '兵種の内訳'}</summary><dl class="briefing-availability-details">${details.join('')}</dl></details>` : ''}</section>`;
 }

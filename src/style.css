@@ -1289,7 +1289,7 @@ body.production-menu-open { overflow: hidden; }
 .briefing-availability > dl div { padding: 6px; border: 1px solid #40594f; border-radius: 5px; background: #15231e; }
 .briefing-availability dt { color: #f0dfad; font-weight: 700; }
 .briefing-availability dd { margin: 2px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
-.briefing-availability ul { margin-block: 0 6px; padding-inline-start: 20px; line-height: 1.55; }
+.briefing-availability-details { display: grid; gap: 6px; margin: 0 0 6px; }
 .briefing-availability summary, .briefing-loadout summary { padding-block: 8px; color: #e7eee4; cursor: pointer; }
 .briefing-spectator { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .briefing-spectator label { display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; min-width: 0; margin: 0; font-size: .85rem; letter-spacing: normal; }
