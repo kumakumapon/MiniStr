@@ -85,7 +85,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const catalogStrategy = cpuVersion === 'four-army-cpu-v8' || coastalCampaign,
     improved = cpuVersion === 'four-army-cpu-v7' || catalogStrategy,
     modernSix = cpuVersion === 'four-army-cpu-v6' || improved;
-  const lateRound = o.match?.ending === 'standard' ? o.match.roundLimit! - 4 : 16;
+  const lateRound = o.match?.ending === 'standard' || o.match?.ending === 'extended' ? o.match.roundLimit! - 4 : 16;
   const late = (cpuVersion === 'four-army-cpu-v5' || modernSix) && o.match?.roundLimit !== undefined && o.round.round >= lateRound;
   if (o.outcome.type !== 'ongoing' || o.round.phase !== 'active' || o.round.order[o.round.index] !== o.viewer || !o.alive.includes(o.viewer)) return undefined;
   const view = fourArmyPlanningView(o),
@@ -126,7 +126,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const coastal = source === 'ocean-alliance' || source === 'four-homelands';
   const continental = source === 'ocean-alliance' && isExpandedBattle(o.match) && o.match.siteArmies!.indexOf(actor) >= 2;
   const continentalDefense = continental && modernCoast;
-  const coalitionAssault = decisive && source === 'ocean-alliance' && timedMatch?.ending === 'standard' && o.rules?.version === 2 && !continental;
+  const coalitionAssault =
+    decisive && source === 'ocean-alliance' && (timedMatch?.ending === 'standard' || timedMatch?.ending === 'extended') && o.rules?.version === 2 && !continental;
   const coastalStart = continental ? (continentalDefense ? 5 : 3) : source === 'ocean-alliance' ? 10 : 6;
   const straitCampaign = straitStrategy && (source === 'strait-revised' || (source === 'strait' && o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION));
   const islandLanding = revisedLandings && source === 'strait-revised';

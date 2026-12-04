@@ -11,7 +11,7 @@ import type { MusicSettings } from './music';
 import { SUPPLY_CAPACITY } from '../game/supplyStock';
 import { getLocale, renderLocalePicker } from './locale';
 import { renderCpuSpeedControl } from './cpuSpeed';
-import { BOARD_ZOOM_LEVELS, boardZoomPercent } from './boardZoom';
+import { renderBriefingPresentation, renderMatchZoomControl, type MatchPresentation } from './briefingPresentation';
 import type { CommandSpeed } from './commandScheduler';
 import type { MatchMode } from './matchControl';
 import { escapeHtml, uiText } from './strings';
@@ -85,6 +85,7 @@ export function renderBriefingOverlay(options: {
   conditionHeadings?: { victory: string; defeat: string };
   /** Spectating: each side's CPU difficulty, chosen before the CPUs start. */
   spectateDifficulties?: SpectateDifficultyChoice;
+  spectatorPresentation?: MatchPresentation;
   /** Offers a way back to the title's map list (skirmishes only). */
   backToTitle?: boolean;
   variants?: string;
@@ -105,6 +106,7 @@ export function renderBriefingOverlay(options: {
     defeat: uiText.defeatConditions,
   };
   const modeChoice = options.campaignRun || options.matchMode === undefined ? '' : renderMatchModeChoice(options.matchMode, options.fixedConditions);
+  const spectator = options.matchMode === 'spectate' && options.spectatorPresentation ? renderBriefingPresentation(options.spectatorPresentation, 'briefing') : '';
   const difficultyChoice =
     options.campaignRun || options.matchMode !== 'spectate' || !options.spectateDifficulties ? '' : renderSpectateDifficultyChoice(options.spectateDifficulties);
   const english = getLocale() === 'en';
@@ -137,7 +139,7 @@ export function renderBriefingOverlay(options: {
     variants: options.variants,
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
-    overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p><div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span></div>${preparation}${modeChoice}${humanChoice}${difficultyChoice}${options.dailyNote ?? ''}`,
+    overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span></div>${preparation}${options.dailyNote ?? ''}`,
     settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
   });
@@ -215,9 +217,7 @@ export function renderTitleOverlay(options: {
   multiMusicOpen?: boolean;
 }): string {
   if (!options.visible) return '';
-  const automatic = options.boardZoom?.automatic ?? true;
-  const zoomLabel = getLocale() === 'en' ? 'Map display size' : 'マップ表示サイズ';
-  const zoomControl = `<label class="map-picker board-zoom-control">${zoomLabel}<select id="title-board-zoom" aria-label="${zoomLabel}"><option value="auto" ${automatic ? 'selected' : ''}>${getLocale() === 'en' ? 'Auto' : '自動'}</option>${BOARD_ZOOM_LEVELS.map((_, index) => `<option value="${boardZoomPercent(index)}" ${!automatic && options.boardZoom?.index === index ? 'selected' : ''}>${boardZoomPercent(index)}%</option>`).join('')}</select></label>`;
+  const zoomControl = renderMatchZoomControl(options.boardZoom && !options.boardZoom.automatic ? options.boardZoom.index : 'auto', 'title-board-zoom');
   const en = getLocale() === 'en';
   const panel = options.panel ?? 'home';
   const labels = {

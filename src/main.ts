@@ -128,7 +128,9 @@ import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScena
 import { type CpuDifficulty } from './ai';
 import { nextBoardPosition } from './ui/boardNavigation';
 import { renderCpuSpeedControl } from './ui/cpuSpeed';
-import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, defaultBoardZoomIndex, parseBoardZoomIndex } from './ui/boardZoom';
+import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, defaultBoardZoomIndex } from './ui/boardZoom';
+import { parseMatchZoom, type MatchPresentation } from './ui/briefingPresentation';
+import type { ExpandedBattle } from './game/smallBattle';
 import { rankNames, rankStars, terrainNames, unitNames, unitTokens, unitWeaponName } from './ui/labels';
 import { describeTileInspection, inspectTile, type InspectorRow } from './ui/tileInspector';
 import { fortificationAt, renderFrontlineControls, supplyRange } from './ui/frontline';
@@ -266,6 +268,9 @@ let humanPlayer: PlayerId = 'red';
 /** Hotseat: the next side has not taken the device yet, so nothing with match data is drawn. */
 let handoffPending = false;
 let cpuSpeed: CommandSpeed = 1;
+const titlePresentation: MatchPresentation = { speed: 1, zoom: 'auto' };
+let briefingPresentation: MatchPresentation | undefined;
+let briefingEnding: ExpandedBattle['ending'] | undefined;
 let skipCpuImmediately: (() => void) | undefined;
 /** Re-queues the next CPU step; used when a battle scene is closed before its timed wait ends. */
 let resumeCpuStep: (() => void) | undefined;
@@ -351,7 +356,7 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
   writerState: () => storageWriter.state,
   retrySaving: () => storageWriter.acquire(storageWriterChanged),
   preferences: multiplayerPreferences,
-  titlePresentation: () => ({ speed: cpuSpeed, zoomIndex: boardZoomIndex, automatic: boardZoomAuto }),
+  titlePresentation: () => titlePresentation,
   onMusic: settings => musicPlayer.setSettings(settings),
   onOpen: () => {
     commandScheduler.cancel(); cpuRunGeneration += 1; cpuInProgress = false; fileReadGate.invalidate();
@@ -361,13 +366,18 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
     app.hidden = true; app.inert = true;
   },
   allowClassicMap: map => screens.briefingOpen && selectedMap.id === map || confirmReplaceMatch(),
-  onClose: classicMap => {
+  onClose: (classicMap, setup) => {
     showNormalScreen();
     if (classicMap) {
       titleState.leaveTitle();
       if (!screens.briefingOpen || selectedMap.id !== classicMap) {
         campaignRun = undefined; campaignOutcome = undefined;
         resetGame(classicMap);
+      }
+      if (setup) {
+        matchMode = setup.mode;
+        briefingPresentation = setup.presentation;
+        briefingEnding = setup.ending;
       }
       focusSelector = '#briefing-match-variants input:checked';
     } else {
@@ -673,6 +683,12 @@ function syncBoardZoom(boardWidth: number): void {
   if (boardZoomAuto) boardZoomIndex = defaultBoardZoomIndex(boardAreaWidth(window.innerWidth), boardWidth);
 }
 
+function setMatchZoom(zoom: MatchPresentation['zoom']): void {
+  boardZoomAuto = zoom === 'auto';
+  if (zoom === 'auto') syncBoardZoom(game.board.width);
+  else boardZoomIndex = zoom;
+}
+
 function canChooseHumanPlayer(): boolean {
   return !campaignRun && !research && supportsDuelSideChoice(selectedMap.id);
 }
@@ -703,6 +719,8 @@ function deleteCustomMapWithConfirmation(id: string): GameResult<void> | undefin
 function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion'>): void {
   humanPlayer = side;
   research = undefined;
+  briefingPresentation = undefined;
+  briefingEnding = undefined;
   applyDailyStartPolicy(operation?.id ?? mapId);
   weaponSelection = undefined;
   productionMenuOpen = false;
@@ -745,6 +763,13 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   cpuActivity = [];
   turnStartNotice = '';
   syncBoardZoom(game.board.width);
+}
+
+function createOperationOpening(map: ScenarioDefinition): GameState {
+  const state = createScenarioInitialState(map);
+  if (!campaignRun && !dailyLocked() && map.id !== 'training') return { ...state, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
+  if (map.id === 'training' && !finiteSupplies) return { ...state, ruleVersion: BRIDGE_RULE_VERSION };
+  return state;
 }
 function finishCampaignBattle(): void {
   if (replay || research || !campaignRun?.attemptId || game.winner !== 'red' || campaignOutcome || !isNorthCorridorDeployment(selectedMap)) return;
@@ -1808,8 +1833,8 @@ function render(): void {
     operationCatalog, operationNotice,
     dailyCatalog, dailyNotice, dailyClock,
     savePicker: () => `<section aria-labelledby="title-saves-heading"><h2 id="title-saves-heading" tabindex="-1">${getLocale() === 'en' ? 'Saved matches' : '保存した対局'}</h2>` + renderPendingRecord() + (localStorage.conflicted ? `<p role="alert">${getLocale() === 'en' ? 'Another tab changed the data. Export your match before reloading.' : '別タブで変更されました。現在の対局を書き出してから再読み込みしてください。'}<button id="storage-session-export">${getLocale() === 'en' ? 'Export current match' : '現在の対局を書き出す'}</button><button id="storage-reload">${getLocale() === 'en' ? 'Reload' : '再読み込み'}</button></p>` : '') + renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), false, matchMode === 'spectate') + renderMultiplayerSaves() + renderResearchSaves(localStorage) + '</section>',
-    cpuSpeed,
-    boardZoom: { index: boardZoomIndex, automatic: boardZoomAuto },
+    cpuSpeed: titlePresentation.speed,
+    boardZoom: { index: titlePresentation.zoom === 'auto' ? boardZoomIndex : titlePresentation.zoom, automatic: titlePresentation.zoom === 'auto' },
     musicSettings, multiplayerPreferences, battleScenesEnabled: battleSceneSettings.twoArmy, actionScenesEnabled: actionSceneSettings.twoArmy,
     canContinue: hasSave() || screens.titleOpen && hasOtherMatchSaves(),
     storagePersistent: localStorage.persistent,
@@ -1822,8 +1847,10 @@ function render(): void {
   const briefingScroll = briefingContent?.scrollTop ?? 0;
   const briefingSide = matchMode === 'cpu' ? humanPlayer : 'red';
   const briefingFoe = otherPlayer(briefingSide);
+  const briefingMap = deployment?.ok ? deployment.value : renderedMap;
+  const opening = showBriefing ? createOperationOpening(briefingMap) : undefined;
   const briefing = renderBriefingOverlay({
-    preview: showBriefing ? renderScenarioBriefingMap(deployment?.ok ? deployment.value : renderedMap, matchMode === 'cpu', briefingContent?.querySelector('.briefing-preview')?.getAttribute('data-zoomed') === 'true', humanPlayer) : undefined,
+    preview: opening ? renderScenarioBriefingMap(briefingMap, matchMode === 'cpu', briefingContent?.querySelector('.briefing-preview')?.getAttribute('data-zoomed') === 'true', humanPlayer, opening) : undefined,
     advancedOpen: !!briefingContent?.querySelector('#briefing-advanced[open]') || !!deployment && !deployment.ok,
     variants: briefingVariant ? renderMatchVariants(briefingVariant, 'standard', 'briefing-match-variants') : undefined,
     visible: showBriefing,
@@ -1846,8 +1873,9 @@ function render(): void {
     conditionHeadings: campaignRun ? { victory: '勝利条件（いずれか達成）', defeat: '敗北条件（いずれか成立）' }
       : matchMode === 'cpu' ? undefined : { victory: '赤軍の勝利条件', defeat: '青軍の勝利条件' },
     spectateDifficulties: { red: redDifficulty, blue: difficulty, levels: cpuDifficulties.map(level => ({ value: level, label: difficultyNames[level] })) },
+    spectatorPresentation: briefingPresentation ?? titlePresentation,
     defeatConditions: (briefingFoe === 'blue' ? renderedMap.defeatConditions : renderedMap.victoryConditions).map(condition => scenarioConditionDescription(renderedMap, condition, briefingFoe, matchMode === 'cpu' ? briefingSide : briefingFoe)),
-    startingGold: (deployment?.ok ? createScenarioInitialState(deployment.value) : initialState).players[briefingSide].gold,
+    startingGold: (opening ?? initialState).players[briefingSide].gold,
     timing: campaignRun ? campaignTimingSummary((campaignRun.attemptId ? northCorridorStages : campaignStages).find(stage => stage.scenarioId === campaignRun?.scenarioId)?.recommendedTurns ?? 0, renderedTiming) : timingSummary(renderedTiming),
     difficultyName: matchDifficultyName(),
     campaignRun: campaignRun !== undefined,
@@ -2368,6 +2396,7 @@ function render(): void {
     if (next < 0 || next >= BOARD_ZOOM_LEVELS.length) return;
     boardZoomIndex = next;
     boardZoomAuto = false;
+    titlePresentation.zoom = next;
     const state = replay?.state ?? game;
     if (!updateBoardZoomView(app, state.board.width, state.board.height, boardZoomIndex)) {
       focusSelector = boardTileSelector(focusedPosition);
@@ -2392,16 +2421,10 @@ function render(): void {
   app.querySelector<HTMLButtonElement>('#board-zoom-in')?.addEventListener('click', changeBoardZoom(1));
   app.querySelector<HTMLSelectElement>('#title-board-zoom')?.addEventListener('change', event => {
     if (!screens.titleOpen || replayMode) return;
-    const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value === 'auto') {
-      boardZoomAuto = true;
-      syncBoardZoom(game.board.width);
-    } else {
-      const next = parseBoardZoomIndex(value);
-      if (next !== undefined) {
-        boardZoomIndex = next;
-        boardZoomAuto = false;
-      }
+    const zoom = parseMatchZoom((event.currentTarget as HTMLSelectElement).value);
+    if (zoom !== undefined) {
+      titlePresentation.zoom = zoom;
+      setMatchZoom(zoom);
     }
     focusSelector = '#title-board-zoom';
     render();
@@ -2432,12 +2455,25 @@ function render(): void {
       const next = parseCommandSpeed((event.currentTarget as HTMLSelectElement).value);
       if (next !== undefined) {
         cpuSpeed = next;
+        titlePresentation.speed = next;
         message = `CPUの行動速度を ${cpuSpeed}x にしました。`;
       }
       focusSelector = selector;
       render();
     });
   }
+  app.querySelector<HTMLSelectElement>('#briefing-board-zoom')?.addEventListener('change', event => {
+    if (!screens.briefingOpen || matchMode !== 'spectate') return;
+    const zoom = parseMatchZoom((event.currentTarget as HTMLSelectElement).value);
+    if (zoom === undefined) { render(); return; }
+    briefingPresentation = { ...(briefingPresentation ?? titlePresentation), zoom };
+  });
+  app.querySelector<HTMLSelectElement>('#briefing-cpu-speed')?.addEventListener('change', event => {
+    if (!screens.briefingOpen || matchMode !== 'spectate') return;
+    const speed = parseCommandSpeed((event.currentTarget as HTMLSelectElement).value);
+    if (speed === undefined) { render(); return; }
+    briefingPresentation = { ...(briefingPresentation ?? titlePresentation), speed };
+  });
   document.querySelector<HTMLButtonElement>('#end')!.onclick = guardCommand(endPlayerTurn);
   app.querySelector<HTMLButtonElement>('#continue')?.addEventListener('click', guardMenu(() => { continueSavedGame(); render(); }));
   app.querySelector<HTMLButtonElement>('#save')?.addEventListener('click', guardMenu(() => {
@@ -2478,7 +2514,7 @@ function render(): void {
     if (!map || !count) return;
     const mode = matchMode;
     void showMultiplayer(screen => {
-      screen.open({ map, count, mode });
+      screen.open({ map, count, mode, presentation: briefingPresentation, ending: briefingEnding });
       screen.root.querySelector<HTMLElement>('#four-variants input:checked')?.focus({ preventScroll: true });
     }, '#briefing-match-variants input:checked');
   }));
@@ -2940,16 +2976,21 @@ function render(): void {
     const planned = plannedDeployment();
     if (!planned.ok) { deploymentNotice = planned.error; deploymentOpen = true; render(); return; }
     selectedMap = planned.value;
-    game = createScenarioInitialState(selectedMap);
-    if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
-    if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
+    game = createOperationOpening(selectedMap);
+    const presentation = matchMode === 'spectate' ? (briefingPresentation ?? titlePresentation) : titlePresentation;
+    cpuSpeed = presentation.speed;
+    setMatchZoom(presentation.zoom);
     initialState = structuredClone(game);
     screens.briefingOpen = false;
     message = matchMode === 'hotseat' ? `2人対戦を開始しました。${sideName('hotseat', game.activePlayer)}から操作してください。`
       : matchMode === 'spectate' ? uiText.spectateStarted : game.activePlayer !== humanPlayer ? uiText.enemyTurnTitle : '作戦を開始しました。ユニットを選択してください。';
     const playerMatch = matchMode !== 'spectate';
     if (playerMatch) focusSelector = '#board-viewport';
-    if (cpuShouldRun(matchContext())) runCpu();
+    else {
+      spectatePaused = false;
+      spectatePauseAtTurn = SPECTATE_TURN_LIMIT;
+    }
+    if (cpuShouldRun(matchContext())) runCpu(matchMode === 'spectate' ? CPU_STEP_DELAY_MS / cpuSpeed : 0);
     render();
     if (matchMode === 'cpu' && humanPlayer === 'blue') {
       const ownUnit = game.units.find(unit => unit.owner === humanPlayer && isDeployedUnit(unit));

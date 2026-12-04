@@ -1283,6 +1283,19 @@ body.production-menu-open { overflow: hidden; }
 .briefing-objective { color: #ffec76; font-size: clamp(15px, 2.3vw, 26px); text-shadow: 0 1px 3px #102017, 1px -1px #102017; }
 .briefing-map-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; color: #d6e2da; font-size: .8rem; }
 .briefing-map-legend b { color: #ffe396; }
+.briefing-water-key { display: inline-block; width: .8em; height: .8em; margin-inline-end: .35em; border: 1px solid #acd6e4; border-radius: 2px; background: #347898; }
+.briefing-availability { margin-block: 8px; min-width: 0; color: #d6e2da; font-size: .82rem; }
+.briefing-availability > dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.briefing-availability > dl div { padding: 6px; border: 1px solid #40594f; border-radius: 5px; background: #15231e; }
+.briefing-availability dt { color: #f0dfad; font-weight: 700; }
+.briefing-availability dd { margin: 2px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.briefing-availability ul { margin-block: 0 6px; padding-inline-start: 20px; line-height: 1.55; }
+.briefing-availability summary, .briefing-loadout summary { padding-block: 8px; color: #e7eee4; cursor: pointer; }
+.briefing-spectator { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.briefing-spectator label { display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; min-width: 0; margin: 0; font-size: .85rem; letter-spacing: normal; }
+.briefing-spectator .map-picker select, .briefing-round-limit select { width: 100%; min-width: 0; min-height: 44px; }
+.briefing-round-limit { margin-block: 10px; min-width: 0; }
+.briefing-round-limit p { margin: 5px 0 0; }
 .briefing-advanced { margin-top: 18px; padding: 10px 14px; color: #dbe6da; border: 1px solid #506b5d; border-radius: 6px; }
 .briefing-advanced > summary { padding: 9px 0; font-weight: 700; cursor: pointer; }
 .briefing-card > .briefing-actions {
@@ -1307,6 +1320,9 @@ body.production-menu-open { overflow: hidden; }
   .briefing-card > .briefing-actions { padding: 8px 10px max(8px, env(safe-area-inset-bottom)); gap: 5px; }
   .briefing-actions > .save-action { flex: 1; padding: 6px; }
   .briefing-card .briefing-actions .briefing-start { flex: 2; width: auto; min-width: min(7rem, 100%); }
+}
+@media (max-width: 360px) {
+  .briefing-spectator { grid-template-columns: minmax(0, 1fr); }
 }
 .briefing-advanced .army-policies {
   display: grid;

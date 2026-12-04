@@ -6,10 +6,17 @@ import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
 import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
+import type { FourArmyMap } from '../game/fourArmyEngine';
+import { fourArmyArrival, withoutReserve } from '../game/fourArmyArrival';
+import { fourArmyUnentered } from '../game/fourArmyMobilization';
+import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { alliedArmies } from '../game/smallBattle';
 import { authoredTeamLabel, encirclementTeamName, type MultiplayerMap } from './matchVariants';
 import { terrainNames, unitNames } from './labels';
 import { getLocale } from './locale';
 import { renderMapPreview } from './mapPreview';
+import { briefingWaterLegend } from './briefingShell';
+import { countedNames, renderBriefingAvailability, renderBriefingLoadout } from './briefingAvailability';
 const copy = {
   encirclement: [
     ['北・3つの峠を守る山脈の奥', 'North · holds the ridge behind three mountain passes'],
@@ -84,19 +91,20 @@ function previewLayout(source: MultiplayerMap, armies: readonly FourArmyId[]) {
   if (made.ok) return { board: made.value.board, homes: made.value.capitals, bridges: made.value.bridges ?? [] };
 }
 
-function countedNames(names: readonly string[]): string {
-  const counts = new Map<string, number>();
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return [...counts].map(([name, count]) => `${name} ×${count}`).join(' · ');
+function siteFunds(gold: number, en: boolean): string {
+  return `<dt>${en ? 'Starting funds' : '初期資金'}</dt><dd>${gold.toLocaleString(en ? 'en-US' : 'ja-JP')}G</dd>`;
+}
+
+function siteCapacity(source: MultiplayerMap, site: number, en: boolean, setupVersion: FourArmySetup['version']): string {
+  const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[setupVersion];
+  return source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? hegemon : alliance}</dd>` : '';
 }
 
 function siteResources(source: AsymmetricSource, site: number, en: boolean, setupVersion: FourArmySetup['version']): string {
   const { gold, units, facilities } = startingSiteResources(source, site);
   const initialUnits = countedNames(units.map(([kind]) => unitNames[kind]));
   const buildings = countedNames([terrainNames.capital, ...facilities.map(([kind]) => terrainNames[kind])]);
-  const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[setupVersion];
-  const cap = source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? hegemon : alliance}</dd>` : '';
-  return `<dl class="four-site-resources"><dt>${en ? 'Starting funds' : '初期資金'}</dt><dd>${gold.toLocaleString(en ? 'en-US' : 'ja-JP')}G</dd><dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${cap}</dl>`;
+  return `<dl class="four-site-resources">${siteFunds(gold, en)}<dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${siteCapacity(source, site, en, setupVersion)}</dl>`;
 }
 
 export function renderStartingSites(
@@ -108,10 +116,26 @@ export function renderStartingSites(
   setupVersion: FourArmySetup['version'],
   teams?: Readonly<Record<FourArmyId, FourArmyId>>,
   participation?: { armies: readonly FourArmyId[]; reservations: Partial<Record<FourArmyId, number>> },
+  opening?: FourArmyMap,
 ): { diagram: string; roster: string } {
-  const layout = previewLayout(source, armies);
+  const layout =
+    opening && armies.every((army) => opening.capitals[army]) ? { board: opening.board, homes: opening.capitals, bridges: opening.bridges ?? [] } : previewLayout(source, armies);
   if (!layout) return { diagram: '', roster: '' };
-  const { board, homes, bridges } = layout;
+  const { homes } = layout;
+  const board = opening ? withoutReserve(opening).board : layout.board;
+  const bridges = opening?.bridges ?? layout.bridges;
+  const reserve = fourArmyArrival(opening?.match);
+  const forces = opening
+    ? {
+        board: opening.board,
+        units: opening.units,
+        productionRule: 'facility-v2' as const,
+        ruleVersion: fourArmyRuleVersion(opening.rules),
+        submarines: opening.rules?.version === 2 && opening.rules.tactics,
+        reserves: fourArmyUnentered(opening),
+        allied: (army: FourArmyId, owner: FourArmyId) => alliedArmies(opening.match, army, owner),
+      }
+    : undefined;
   const en = getLocale() === 'en';
   const loc = en ? 1 : 0;
   const armyName = (army: FourArmyId) => (en ? `Army ${army.slice(-1)}` : `第${army.slice(-1)}軍`);
@@ -134,7 +158,7 @@ export function renderStartingSites(
   };
   const isActive = (army: FourArmyId) => !participation || participation.armies.includes(army);
   const role = (army: FourArmyId, i: number) => {
-    const round = participation?.reservations[army];
+    const round = participation?.reservations[army] ?? (reserve?.army === army ? reserve.round : undefined);
     return [
       armyName(army),
       isActive(army) ? (controllers[army] === 'human' ? (en ? 'Human' : '人間') : 'CPU') : en ? 'Inactive' : '不参加',
@@ -165,7 +189,16 @@ export function renderStartingSites(
         mode === 'custom' && isActive(army)
           ? `<label>${en ? 'Controller' : '操作担当'}<select id="four-controller-${army}" data-controller="${army}"><option value="human" ${controllers[army] === 'human' ? 'selected' : ''}>${en ? 'Human' : '人間'}</option><option value="cpu" ${controllers[army] === 'cpu' ? 'selected' : ''}>CPU</option></select></label>`
           : '';
-      return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${isFixedFourArmySource(source) ? siteResources(source, i, en, setupVersion) : ''}${controller}</li>`;
+      const fixed = isFixedFourArmySource(source);
+      const assets = !isActive(army)
+        ? ''
+        : forces && opening && army === selectedArmy
+          ? renderBriefingLoadout(forces, army, fixed ? siteFunds(opening.players[army].gold, en) + siteCapacity(source, i, en, setupVersion) : '') +
+            renderBriefingAvailability(forces, army)
+          : fixed
+            ? siteResources(source, i, en, setupVersion)
+            : '';
+      return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${assets}${controller}</li>`;
     })
     .join('');
   const hint = authored
@@ -179,8 +212,9 @@ export function renderStartingSites(
       : en
         ? 'Select a headquarters to inspect its army.'
         : '地図上の司令部を押して、担当する軍を確認できます。';
+  const legend = briefingWaterLegend(board.terrain, bridges.length);
   return {
-    diagram: `<div class="briefing-map-viewport"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, [], battlefieldTheme(source), false, bridges)}${markers}</div></div>`,
+    diagram: `<div class="briefing-map-viewport" tabindex="0" role="region" aria-label="${en ? 'Battlefield map' : '戦域図'}"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, [], battlefieldTheme(source), false, bridges)}${markers}</div></div>${legend ? `<div class="briefing-map-legend">${legend}</div>` : ''}${forces ? renderBriefingAvailability(forces) : ''}`,
     roster: `<fieldset class="four-start-sites"><legend>${en ? 'Starting headquarters' : '出発地点・司令部'}</legend><p class="four-hint">${hint}</p>${picker}<ul>${rows}</ul></fieldset>`,
   };
 }

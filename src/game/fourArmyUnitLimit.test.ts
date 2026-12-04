@@ -351,10 +351,43 @@ it.each([3, 4] as const)('settles the standard %i-army match only after its fina
 
 it('preserves defense, hold and delayed arrival rules and keeps standard off two-army play', () => {
   expect(createExpandedBattleMap({ participants: FOUR_ARMY_IDS.slice(0, 2), ending: 'standard' }).ok).toBe(false);
-  for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'delayed-power'] as const) expect(createExpandedBattleMap({ sourceMapId, ending: 'standard' }).ok).toBe(false);
+  for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'tundra'] as const) expect(createExpandedBattleMap({ sourceMapId, ending: 'standard' }).ok).toBe(false);
+  for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'delayed-power', 'frontier', 'strait'] as const) {
+    expect(createExpandedBattleMap({ sourceMapId, ending: 'extended' }).ok).toBe(false);
+  }
   expect(value(createExpandedBattleMap({ sourceMapId: 'outpost-assault' })).match?.roundLimit).toBe(20);
   expect(value(createExpandedBattleMap({ sourceMapId: 'canal-crossroads' })).match?.roundLimit).toBeUndefined();
-  expect(value(createExpandedBattleMap({ sourceMapId: 'delayed-power' })).match?.version).toBe(3);
+  expect(value(createExpandedBattleMap({ sourceMapId: 'delayed-power' })).match).toMatchObject({ version: 3, ending: 'short', roundLimit: 20 });
+});
+
+it.each([
+  ['delayed-power', 'short', 20],
+  ['delayed-power', 'standard', 32],
+  ['ocean-alliance', 'extended', 48],
+] as const)('round-trips and replays %s with %s ending at round %i', async (sourceMapId, ending, roundLimit) => {
+  const map = value(createExpandedBattleMap({ sourceMapId, ending, setupVersion: 2, rules: { version: 2, tactics: true } }));
+  const commands: FourArmyCommand[] = [];
+  let state = value(createFourArmyState(map));
+  while (state.outcome.type === 'ongoing' && state.round.round <= roundLimit) {
+    const actor = state.round.order[state.round.index]!;
+    const command = { type: 'endTurn', actor } as const;
+    const next = value(applyFourArmyCommand(state, command));
+    if (state.round.round < roundLimit || state.round.order.slice(state.round.index + 1).some((army) => state.alive.includes(army))) {
+      expect(next.decision).toBeUndefined();
+      expect(next.outcome.type).toBe('ongoing');
+    }
+    commands.push(command);
+    state = next;
+  }
+  expect(state.decision).toEqual({ round: roundLimit });
+  expect(state.round.round).toBe(roundLimit + 1);
+  if (sourceMapId === 'delayed-power') expect(state.arrivedAt).toBe(8);
+  const { archive } = openSave(map, commands);
+  expect(archive.payload.map.match).toMatchObject({ ending, roundLimit });
+  expect(archive.payload.state).toEqual(state);
+  expect(await new FourArmyReplay(archive.payload.map, archive.payload.commands).seek(commands.length)).toEqual(state);
+  expect(value(createFourArmyState(archive.payload.map)).match?.roundLimit).toBe(roundLimit);
+  expect(createFourArmyState({ ...map, match: { ...map.match, roundLimit: roundLimit + 1 } }).ok).toBe(false);
 });
 
 it('counts carried infantry across the 127-to-128 candidate production boundary', () => {

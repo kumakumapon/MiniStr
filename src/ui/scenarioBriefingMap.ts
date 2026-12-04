@@ -1,10 +1,18 @@
-import type { PlayerId } from '../game/types';
+import type { GameState, PlayerId } from '../game/types';
 import type { ScenarioDefinition } from '../game/maps';
+import { tacticalEnabled } from '../game/tactics';
 import { getLocale } from './locale';
 import { renderMapPreview } from './mapPreview';
-import { renderBriefingPreview } from './briefingShell';
+import { briefingWaterLegend, renderBriefingPreview } from './briefingShell';
+import { renderBriefingAvailability, renderBriefingLoadout } from './briefingAvailability';
 
-export function renderScenarioBriefingMap(map: ScenarioDefinition, showPlayerDeployment: boolean, zoomed: boolean, humanPlayer: PlayerId = 'red'): string {
+export function renderScenarioBriefingMap(
+  map: ScenarioDefinition,
+  showPlayerDeployment: boolean,
+  zoomed: boolean,
+  humanPlayer: PlayerId = 'red',
+  opening?: Pick<GameState, 'ruleVersion' | 'tactics'>,
+): string {
   const { board } = map;
   // The shared device can be seen by both players. Show planned units only to a solo commander.
   const units = showPlayerDeployment ? map.initialUnits.filter((unit) => unit.owner === humanPlayer) : [];
@@ -19,11 +27,26 @@ export function renderScenarioBriefingMap(map: ScenarioDefinition, showPlayerDep
     ...(capitals.length ? [`<span><b>⚑</b> ${english ? 'Headquarters' : '司令部'}</span>`] : []),
     ...(units.length ? [`<span><b>●</b> ${english ? 'Your starting units' : '自軍の初期部隊'}</span>`] : []),
     ...(targets.length ? [`<span><b>◇</b> ${english ? 'Objective' : '目標地点'}</span>`] : []),
+    briefingWaterLegend(board.terrain),
   ].join('');
+  const forces = opening
+    ? {
+        units: map.initialUnits,
+        board,
+        productionRule: map.productionRules,
+        ruleVersion: opening.ruleVersion,
+        submarines: tacticalEnabled(opening, 'submarines'),
+      }
+    : undefined;
+  const availability = forces ? renderBriefingAvailability(forces) : '';
+  const loadout =
+    forces && showPlayerDeployment
+      ? `<details class="briefing-loadout"><summary>${english ? 'Your starting units and properties' : '自軍の初期部隊と保有施設'}</summary>${renderBriefingLoadout(forces, humanPlayer)}</details>`
+      : '';
   return renderBriefingPreview(
     `<div class="briefing-map-viewport" tabindex="0" role="region" aria-label="${english ? 'Battlefield map' : '戦域図'}">
     <div class="briefing-map-surface">${renderMapPreview(board, units, map.theme)}${capitals.join('')}${targets.join('')}</div></div>
-    <div class="briefing-map-legend">${legend}</div>`,
+    <div class="briefing-map-legend">${legend}</div>${availability}${loadout}`,
     zoomed,
   );
 }

@@ -37,7 +37,7 @@ for (const count of [3, 4] as const)
       await ending.selectOption('short');
       await expect(page.locator('#four-start-summary')).toContainText(String(count === 3 ? 21 : 20));
       await ending.selectOption('unlimited');
-      await expect(page.locator('#four-start-summary')).toContainText(width === 390 ? 'Last army standing' : '決着まで');
+      await expect(page.locator('#four-start-summary')).toContainText(width === 390 ? 'No round limit' : '期限なし');
       await ending.selectOption('standard');
       await page.locator('#four-start').click();
       await expect(page.locator('#four-board > button')).toHaveCount(252);

@@ -1,5 +1,6 @@
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
+import type { TerrainKind } from '../game/types';
 
 interface BriefingShell {
   mapName: string;
@@ -34,6 +35,12 @@ export function renderBriefingPreview(content: string, zoomed: boolean): string 
     <div class="briefing-preview-heading"><h3>${getLocale() === 'en' ? 'Battlefield map' : '戦域図'}</h3>
       <button type="button" class="save-action" data-briefing-zoom aria-pressed="${zoomed}">${zoomLabel(zoomed)}</button></div>
     ${content}</section>`;
+}
+
+export function briefingWaterLegend(terrain: readonly (readonly { kind: TerrainKind }[])[], bridges = 0): string {
+  const en = getLocale() === 'en';
+  const water = terrain.some((row) => row.some((tile) => tile.kind === 'sea'));
+  return `${water ? `<span><i class="briefing-water-key" aria-hidden="true"></i>${en ? 'Water' : '水域'}</span>` : ''}${bridges ? `<span>${en ? `Bridges ×${bridges}` : `橋 ×${bridges}`}</span>` : ''}`;
 }
 
 export function toggleBriefingPreview(button: HTMLButtonElement): void {
