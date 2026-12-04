@@ -1,0 +1,122 @@
+name: Publish v1.8.0
+
+on:
+  push:
+    branches: [release/v1.8.0-publish]
+    paths: [.github/workflows/publish-v1.8.0.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release-v1.8.0
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'kumakumapon/MiniStr' && github.event_name == 'push' && github.ref == 'refs/heads/release/v1.8.0-publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Publish the verified main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          const target = '9088984704c1650ed33f68ac7865f31e8809fa00';
+          const source = '9555b47c91d74d4e6f3e9500f03f7da572d7b225';
+          const tree = 'd92173096c4eeca501fb6203f7da3296d965fe0a';
+          const tag = 'v1.8.0';
+          const ci = 47366311180;
+          const codeql = 47366310738;
+          const deploy = 145173618697;
+          const artifactId = 15857773510;
+          const artifactName = 'github-pages-1';
+          const artifactDigest = 'sha256:58a0d46aaa492874b414eb0555d128e9679ee3ae85fcd9f7dcf690002c89c294';
+          const repo = 'kumakumapon/MiniStr';
+          const publicRepo = 'https://github.com/' + repo;
+
+          function requireMatch(condition, message) {
+            if (!condition) throw new Error(message);
+          }
+
+          async function api(path, { method = 'GET', body, optional = false } = {}) {
+            const response = await fetch('https://api.github.com/repos/' + repo + path, {
+              method,
+              headers: {
+                Authorization: 'Bearer ' + process.env.GH_TOKEN,
+                Accept: 'application/vnd.github+json',
+                'Content-Type': 'application/json',
+                'X-GitHub-Api-Version': '2022-11-28',
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            if (optional && response.status === 404) return undefined;
+            if (!response.ok) throw new Error(method + ' ' + path + ' returned ' + response.status);
+            return response.json();
+          }
+
+          async function file(path) {
+            const metadata = await api('/contents/' + path + '?ref=' + target);
+            requireMatch(metadata.encoding === 'base64', 'Missing versioned contents at ' + path);
+            return Buffer.from(metadata.content, 'base64').toString('utf8');
+          }
+
+          async function currentMain() {
+            requireMatch((await api('/git/ref/heads/main')).object.sha === target, 'Main changed after verification.');
+          }
+
+          await currentMain();
+          const commit = await api('/git/commits/' + target);
+          requireMatch(commit.tree.sha === tree && commit.parents.some(parent => parent.sha === source), 'Main differs from the exact PR tree.');
+          const pack = JSON.parse(await file('package.json'));
+          const lock = JSON.parse(await file('package-lock.json'));
+          requireMatch('v' + pack.version === tag && lock.version === pack.version && lock.packages[''].version === pack.version, 'Version metadata differs.');
+
+          for (const id of [ci, codeql]) {
+            const run = await api('/actions/runs/' + id);
+            requireMatch(run.head_sha === target && run.head_branch === 'main' && run.status === 'completed' && run.conclusion === 'success', 'Verification run did not pass for the target.');
+          }
+          const publishedArtifact = await api('/actions/artifacts/' + artifactId);
+          requireMatch(publishedArtifact.name === artifactName && publishedArtifact.digest === artifactDigest && !publishedArtifact.expired
+            && publishedArtifact.workflow_run.id === ci && publishedArtifact.workflow_run.head_sha === target, 'The Pages build does not match the verified workflow.');
+          const deployment = await api('/actions/jobs/' + deploy);
+          requireMatch(deployment.run_id === ci && deployment.status === 'completed' && deployment.conclusion === 'success'
+            && deployment.steps.some(step => step.name === 'Confirm this build is still current main' && step.conclusion === 'success')
+            && deployment.steps.some(step => step.name.startsWith('Run actions/deploy-pages@') && step.conclusion === 'success'), 'Pages deployment did not pass.');
+
+          const tagPath = '/git/ref/tags/' + tag;
+          const existingRef = await api(tagPath, { optional: true });
+          requireMatch(!existingRef || (existingRef.object.type === 'commit' && existingRef.object.sha === target), 'The existing tag points to another revision.');
+          const releasePath = '/releases/tags/' + tag;
+          const existingRelease = await api(releasePath, { optional: true });
+          const verifyRelease = (release) => requireMatch(release.tag_name === tag && release.draft === false && release.prerelease === false && release.html_url === publicRepo + '/releases/tag/' + tag, 'Published release metadata differs.');
+          if (existingRelease) {
+            requireMatch(existingRef, 'Existing release has no verified tag.');
+            verifyRelease(existingRelease);
+          } else {
+            const latest = await api('/releases/latest');
+            requireMatch(latest.tag_name === 'v1.7.0', 'The latest release changed during this task.');
+            const notes = await file('docs/releases/' + tag + '.md');
+            requireMatch(notes.startsWith('# ' + tag + '\n'), 'Release notes version differs.');
+            const body = notes.replaceAll('](../', '](' + publicRepo + '/blob/' + target + '/docs/')
+              + '\n## 検証と公開\n\n'
+              + 'PR #387 をマージしたコミット ' + target + ' を公開しました。'
+              + ' [CI・Pages](' + publicRepo + '/actions/runs/' + ci + ') · [CodeQL](' + publicRepo + '/actions/runs/' + codeql + ')\n';
+
+            await currentMain();
+            if (!existingRef) await api('/git/refs', { method: 'POST', body: { ref: 'refs/tags/' + tag, sha: target } });
+            requireMatch((await api(tagPath)).object.sha === target, 'The release tag does not match the verified commit.');
+            verifyRelease(await api('/releases', { method: 'POST', body: { tag_name: tag, target_commitish: target,
+              name: tag, body, draft: false, prerelease: false, make_latest: 'true' } }));
+          }
+          verifyRelease(await api('/releases/latest'));
+          console.log('Published ' + publicRepo + '/releases/tag/' + tag + ' at ' + target);
+          NODE
