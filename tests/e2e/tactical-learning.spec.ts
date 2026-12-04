@@ -8,7 +8,11 @@ for (const width of [1280, 390])
         await page.setViewportSize({ width, height: 844 });
         await page.addInitScript((locale) => localStorage.setItem('ministr.locale', locale), locale);
         await page.goto('/');
-        const card = page.locator(`.title-map-card[data-map-id="${id}"]`);
+        const title = page.locator('.title-overlay');
+        await expect(title).toBeVisible();
+        // Acquiring the save lock redraws the title, including the lazy previews.
+        await expect(title.locator('.storage-write-notice')).toHaveCount(0);
+        const card = title.locator(`.title-map-card[data-map-id="${id}"]`);
         await card.scrollIntoViewIfNeeded();
         await expect(card.locator('.map-preview')).toBeVisible();
         await card.click();
