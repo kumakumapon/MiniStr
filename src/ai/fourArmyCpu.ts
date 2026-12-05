@@ -93,7 +93,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (o.outcome.type !== 'ongoing' || o.round.phase !== 'active' || o.round.order[o.round.index] !== o.viewer || !o.alive.includes(o.viewer)) return undefined;
   const view = fourArmyPlanningView(o),
     own = view.units.filter((u) => o.units.some((original) => original.id === u.id && original.owner === o.viewer)),
-    enemies = view.units.filter((u) => u.owner === 'blue' && isDeployedUnit(u));
+    enemies = view.units.filter(isDeployedUnit).filter((u) => u.owner === 'blue');
   const serviceView =
     isExpandedBattle(o.match) && o.alive.some((a) => a !== o.viewer && alliedArmies(o.match, a, o.viewer))
       ? {
@@ -503,7 +503,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         const blocksLane = alliancePlan.occupiedLane(u, p);
         if (blocksLane) score -= captureUnit && d === 0 ? 15 : 115;
         else if (clearingLane && !retreating && threats < 25 && d <= currentDistance + 2) score += 95;
-        if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, p);
+        if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, u.position, p);
       }
       add({ actor, type: 'move', unitId: u.id, destination: p }, score);
     }

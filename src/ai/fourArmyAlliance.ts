@@ -4,7 +4,7 @@ import type { FourArmyObservation, FourArmyUnit } from '../game/fourArmyEngine';
 import { isGroundUnit } from '../game/logistics';
 import { alliedArmies, isExpandedBattle, smallBattlePositionRank } from '../game/smallBattle';
 import { manhattanDistance, positionKey, samePosition, terrainAt, unitMovementCost } from '../game/terrain';
-import type { GameState, Position, Unit } from '../game/types';
+import type { DeployedUnit, GameState, Position, Unit } from '../game/types';
 import { unitCategory, unitStats } from '../game/units';
 import { weaponAmmo, weaponsForUnit } from '../game/weapons';
 import { crossingDistances } from './crossing';
@@ -36,12 +36,12 @@ interface Claim {
 }
 
 /** Infer roles from public terrain and deployed allied units. Routes ignore hidden occupancy. */
-export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, properties: readonly Position[], enemies: readonly Unit[]) {
+export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, properties: readonly Position[], enemies: readonly DeployedUnit[]) {
   if (!isExpandedBattle(o.match) || o.match.allianceRules !== 1) return;
   const allies = o.alive.filter((army) => army !== o.viewer && alliedArmies(o.match, o.viewer, army));
   if (!allies.length) return;
   const friendly = o.units.filter((unit) => unit.owner === o.viewer || allies.includes(unit.owner)),
-    alliedUnits = friendly.filter((unit) => unit.owner !== o.viewer && unit.position),
+    alliedUnits = friendly.filter((unit): unit is FourArmyUnit & { position: Position } => unit.owner !== o.viewer && unit.position !== undefined),
     convoys = alliedUnits.filter((unit) => troopTransport(unit) && friendly.some((cargo) => cargo.embarkedIn === unit.id)),
     unitsById = new Map(view.units.map((unit) => [unit.id, unit]));
   const choices = new Map<string, Claim[]>();
@@ -73,19 +73,18 @@ export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, pr
 
   const hazards = new Map<string, number>();
   for (const enemy of enemies) {
-    if (!enemy.position) continue;
     const ready = { ...enemy, hasMoved: false };
     const towardHome = (army: FourArmyUnit['owner']) =>
       isGroundUnit(enemy.kind) &&
       (unitStats[enemy.kind].capturePower > 0 || weaponsForUnit(enemy.kind, view).some((_, slot) => weaponAmmo(enemy, slot as 0 | 1) > 0)) &&
-      manhattanDistance(enemy.position!, o.capitals[army]) <= 3;
+      manhattanDistance(enemy.position, o.capitals[army]) <= 3;
     const threatensConvoy = convoys.some((convoy) => {
-      if (manhattanDistance(enemy.position!, convoy.position!) > 6) return false;
+      if (manhattanDistance(enemy.position, convoy.position) > 6) return false;
       const forecast = forecastCombat(view, ready, unitsById.get(convoy.id)!);
       return forecast.ok && forecast.value.damageToDefender > 0;
     });
     const guardsCapital = [...claims.values()].some(
-      (claim) => claim.army !== o.viewer && claim.cost <= 5 && terrainAt(view.board, claim.position)?.kind === 'capital' && manhattanDistance(enemy.position!, claim.position) <= 2,
+      (claim) => claim.army !== o.viewer && claim.cost <= 5 && terrainAt(view.board, claim.position)?.kind === 'capital' && manhattanDistance(enemy.position, claim.position) <= 2,
     );
     if (towardHome(o.viewer)) hazards.set(enemy.id, 850);
     else if (allies.some(towardHome)) hazards.set(enemy.id, 430);
@@ -94,8 +93,8 @@ export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, pr
 
   const occupiedLane = (u: Unit, p: Position): boolean =>
     unitCategory[u.kind] !== 'air' &&
-    ((alliedUnits.some((ally) => isGroundUnit(ally.kind) && ally.position && manhattanDistance(ally.position, p) <= 2) && fourArmyChokePoint(view, p, false)) ||
-      (terrainAt(view.board, p)?.kind === 'port' && convoys.some((convoy) => manhattanDistance(convoy.position!, p) <= 3)));
+    ((alliedUnits.some((ally) => isGroundUnit(ally.kind) && manhattanDistance(ally.position, p) <= 2) && fourArmyChokePoint(view, p, false)) ||
+      (terrainAt(view.board, p)?.kind === 'port' && convoys.some((convoy) => manhattanDistance(convoy.position, p) <= 3)));
 
   return {
     friends: alliedUnits.map((unit) => unitsById.get(unit.id)!),
@@ -121,14 +120,13 @@ export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, pr
       const claim = claims.get(positionKey(p));
       return claim !== undefined && claim.army !== o.viewer;
     },
-    supportMove(u: Unit, p: Position): number {
-      if (!u.position) return 0;
+    supportMove(u: Unit, origin: Position, destination: Position): number {
       let value = 0;
       for (const enemy of enemies) {
         const bonus = hazards.get(enemy.id);
-        if (!bonus || !enemy.position) continue;
-        const before = manhattanDistance(u.position, enemy.position),
-          after = manhattanDistance(p, enemy.position);
+        if (!bonus) continue;
+        const before = manhattanDistance(origin, enemy.position),
+          after = manhattanDistance(destination, enemy.position);
         if (before > 7 || after >= before) continue;
         const canFight = weaponsForUnit(u.kind, view).some((weapon, slot) => weapon.effectiveness[unitCategory[enemy.kind]] > 0 && weaponAmmo(u, slot as 0 | 1) > 0);
         if (canFight) value = Math.max(value, Math.min(3, before - after) * (bonus / 12));
