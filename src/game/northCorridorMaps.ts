@@ -382,3 +382,34 @@ export const northCorridorChapters = [
     ),
   },
 ] as const;
+
+const originalConvoy = northCorridorChapters.find((chapter) => chapter.data.id === 'north-corridor-convoy')!.data;
+const convoyAirfields = [
+  [0, 9, 'airport', 'red'],
+  [16, 0, 'airport', 'blue'],
+] as const;
+
+/** Optional deployment of the same chapter. The escort ships and their exits retain their IDs and conditions. */
+export const northCorridorSeaAirConvoy = {
+  english: [
+    'Convoy of the Lighthouse Isles · Sea and air',
+    'Escort two of the three transports to the eastern exits. Use the carrier and airfields to protect the convoy. The island port can resupply your ships.',
+  ],
+  data: {
+    ...originalConvoy,
+    name: '灯台列島の護送・海空編成',
+    briefing: '空の輸送艦3隻のうち2隻を東の出口から撤退させる。空母と飛行場を使って護衛し、中央島の港で艦船を補給できる。',
+    board: {
+      ...originalConvoy.board,
+      cells: [...originalConvoy.board.cells.filter(([x, y]) => !convoyAirfields.some(([ax, ay]) => x === ax && y === ay)), ...convoyAirfields],
+    },
+    initialUnits: [
+      ...originalConvoy.initialUnits,
+      ...stationedUnits('red', [
+        ['carrier', 5, 6],
+        ['fighter', 5, 5],
+      ]),
+      ...stationedUnits('blue', [['bomber', 15, 2]]),
+    ],
+  } satisfies ScenarioData,
+} as const;

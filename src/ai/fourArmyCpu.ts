@@ -127,10 +127,15 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const timedMatch = improved && isExpandedBattle(o.match) && o.match.roundLimit !== undefined ? o.match : undefined;
   const source = catalogStrategy && isExpandedBattle(o.match) ? o.match.sourceMapId : undefined;
   const coastal = source === 'ocean-alliance' || source === 'four-homelands';
-  const continental = source === 'ocean-alliance' && isExpandedBattle(o.match) && o.match.siteArmies!.indexOf(actor) >= 2;
+  const continental = source === 'ocean-alliance' && isExpandedBattle(o.match) && o.match.variant !== 'open' && o.match.siteArmies!.indexOf(actor) >= 2;
   const continentalDefense = continental && modernCoast;
   const coalitionAssault =
-    decisive && source === 'ocean-alliance' && (timedMatch?.ending === 'standard' || timedMatch?.ending === 'extended') && o.rules?.version === 2 && !continental;
+    decisive &&
+    source === 'ocean-alliance' &&
+    (timedMatch?.ending === 'standard' || timedMatch?.ending === 'extended') &&
+    timedMatch.variant !== 'open' &&
+    o.rules?.version === 2 &&
+    !continental;
   const coastalStart = continental ? (continentalDefense ? 5 : 3) : source === 'ocean-alliance' ? 10 : 6;
   const straitCampaign = straitStrategy && (source === 'strait-revised' || (source === 'strait' && o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION));
   const islandLanding = revisedLandings && source === 'strait-revised';
@@ -138,12 +143,17 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const openingLanding = revisedLandings && straitCampaign && source === 'strait' && o.match?.participants.length === 3 && o.round.round <= 3;
   const coastalOffensive = (coastal && coastalCampaign && o.round.round >= coastalStart) || straitCampaign;
   const frontierAssault =
-    decisive && timedMatch?.sourceMapId === 'frontier' && timedMatch.ending === 'standard' && timedMatch.participants.length === 4 && o.rules?.version === 2 && o.round.round >= 3;
+    decisive &&
+    timedMatch?.sourceMapId === 'frontier' &&
+    (timedMatch.ending === 'standard' || timedMatch.ending === 'extended') &&
+    timedMatch.participants.length === 4 &&
+    o.rules?.version === 2 &&
+    o.round.round >= 3;
   const secureLanding = islandLanding || openingLanding;
   const homelandCampaign = modernCoast && source === 'four-homelands' && coastalOffensive;
   const capitalPush = source !== 'four-homelands' || o.round.round >= 11;
   const canal = source === 'canal-crossroads';
-  const lateArrival = source === 'delayed-power';
+  const lateArrival = source === 'delayed-power' && !(isExpandedBattle(o.match) && o.match.variant === 'open');
   const homePressure = coastalCampaign && continental && enemies.some((e) => manhattanDistance(e.position!, o.capitals[actor]) <= 5);
   const encirclement = timedMatch?.sourceMapId === 'encirclement';
   const centralPower = timedMatch?.sourceMapId === 'crown' && timedMatch.layoutVersion === 6;
@@ -153,7 +163,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   // Each site has one pursuer while all participants are alive, including the exposed central site.
   const openingOrder = passMatch && (threeWay || centralPower) && o.alive.length === passMatch.participants.length ? passMatch.initialOrder : undefined;
   const orderedRival = openingOrder ? openingOrder[(openingOrder.indexOf(actor) + 1) % openingOrder.length] : undefined;
-  const newAlliance = coordination && isExpandedBattle(o.match) && o.match.allianceRules === 1 && o.alive.some((a) => a !== actor && alliedArmies(o.match, a, actor));
+  const alliesCoordinate = coordination && isExpandedBattle(o.match) && o.match.allianceRules !== undefined && o.alive.some((a) => a !== actor && alliedArmies(o.match, a, actor));
+  const newAlliance = alliesCoordinate && isExpandedBattle(o.match) && o.match.allianceRules === 1;
   const assignedRival = newAlliance && orderedRival && alliedArmies(o.match, orderedRival, actor) ? undefined : orderedRival;
   const cyclic = cpuVersion === 'four-army-cpu-v5' || modernSix ? smallBattleFocus(o) : undefined;
   const ownership = (a: string) => o.board.terrain.flat().filter((t) => t.owner === a).length;
@@ -174,8 +185,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         : [],
     ),
   );
-  const alliancePlan = newAlliance ? fourArmyAlliancePlan(o, view, properties, enemies) : undefined;
-  const supportRoster = alliancePlan ? [...own, ...alliancePlan.friends] : own;
+  const alliancePlan = alliesCoordinate ? fourArmyAlliancePlan(o, view, properties, enemies) : undefined;
+  const supportRoster = newAlliance && alliancePlan ? [...own, ...alliancePlan.friends] : own;
   const reserve = lateArrival ? fourArmyArrival(o.match)?.army : undefined;
   const mobilization = o.mobilization;
   const recentArrival =
@@ -410,7 +421,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
             .flatMap((unit) => neighbours(unit.position!).filter((p) => manhattanDistance(p, u.position!) === 0 || !occupied?.has(positionKey(p))))
         : [];
     if (supplyTargets.some((p) => manhattanDistance(p, u.position!) === 0)) add({ actor, type: 'wait', unitId: u.id }, 700);
-    const redirected = captureUnit && !cargo && !embarkTargets.length && !preparingBeachhead ? alliancePlan?.captureTargets(u, rawTargets) : undefined;
+    const redirected = newAlliance && captureUnit && !cargo && !embarkTargets.length && !preparingBeachhead ? alliancePlan?.captureTargets(u, rawTargets) : undefined;
     const targets = supplyTargets.length
       ? supplyTargets
       : redirected

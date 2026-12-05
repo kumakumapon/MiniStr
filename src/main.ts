@@ -40,7 +40,8 @@ import { StateMemo } from './ui/stateMemo';
 import { updateBoardZoomView } from './ui/boardZoomView';
 import { renderCampaignRoster } from './ui/campaignRoster';
 import { CAMPAIGN_STORAGE_KEY, campaignGraph, NORTH_CORRIDOR_ID, northCorridorStages, recordNorthCorridorResult, renameCampaignVeteran } from './game/campaign';
-import { northCorridorScenarioById } from './game/maps';
+import { northCorridorScenarioById, northCorridorSeaAirScenario, seaAirTrainingScenario } from './game/maps';
+import { SEA_AIR_TRAINING_ID } from './game/training';
 import { defaultArmyPolicies, isArmyPolicy } from './game/armyPolicy';
 import { renderArmyPolicies, renderArmyPolicySummary } from './ui/armyPolicy';
 import { renderTerrainArt } from './ui/terrainAppearance';
@@ -590,7 +591,7 @@ function applyDailyStartPolicy(targetId: string): void {
 const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
 /** A rematch keeps the recorded board revision. Daily matches retain their generated conditions. */
 function restartDefinition(): ScenarioDefinition | undefined {
-  if (selectedMap.id === wideFrontId || campaignStages.some(stage => stage.scenarioId === selectedMap.id)) return selectedMap;
+  if (selectedMap.id === wideFrontId || selectedMap.id === SEA_AIR_TRAINING_ID || campaignRun || campaignStages.some(stage => stage.scenarioId === selectedMap.id)) return selectedMap;
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
   const canonical = daily && dailyScenario(daily.date, daily.generation);
   return canonical?.ok ? canonical.value : undefined;
@@ -598,7 +599,7 @@ function restartDefinition(): ScenarioDefinition | undefined {
 
 function start(id: string, operation?: ScenarioDefinition, useSettings = true): GameState {
   selectedMap = operation ?? scenarioById(id) ?? maps[0]!;
-  if (useSettings && tacticalPreset && !campaignRun && !isDailyScenarioId(selectedMap.id) && selectedMap.id !== 'training') selectedMap = tacticalScenario(selectedMap);
+  if (useSettings && tacticalPreset && !campaignRun && !isDailyScenarioId(selectedMap.id) && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID) selectedMap = tacticalScenario(selectedMap);
   return createScenarioInitialState(selectedMap);
 }
 
@@ -780,6 +781,7 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
 
 function createOperationOpening(map: ScenarioDefinition): GameState {
   const state = createScenarioInitialState(map);
+  if (map.id === SEA_AIR_TRAINING_ID) return state;
   if (!campaignRun && !dailyLocked() && map.id !== 'training') return { ...state, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
   if (map.id === 'training' && !finiteSupplies) return { ...state, ruleVersion: BRIDGE_RULE_VERSION };
   return state;
@@ -992,8 +994,8 @@ function openCampaignMenu(): void {
   screens.campaignMenuOpen = true;
   render();
 }
-function startCampaignScenario(scenarioId: string, retry?: ScenarioDefinition): void {
-  const operation = retry ? { ok: true as const, value: retry } : createCampaignScenario(campaignProgress, scenarioId);
+function startCampaignScenario(scenarioId: string, retry?: ScenarioDefinition, seaAir = false): void {
+  const operation = retry ? { ok: true as const, value: retry } : createCampaignScenario(campaignProgress, scenarioId, seaAir);
   if (!operation.ok) {
     campaignNotice = operation.error;
     render();
@@ -1352,7 +1354,7 @@ function startDaily(displayedCode?: string): void {
   };
   if (!stillCurrent() || !confirmReplaceMatch() || !stillCurrent()) return;
   dailyNotice = '';
-  if (day.generation === 'd3') {
+  if ('count' in day) {
     void showMultiplayer(screen => { if (stillCurrent()) screen.openDaily(day, stillCurrent); }, '#daily-start');
     return;
   }
@@ -1784,7 +1786,8 @@ function render(): void {
       ${renderCampaignRoster(stage.scenarioId, campaignProgress.veteransByScenario?.[stage.scenarioId] ?? [])}
       ${unlocked ? `<p class="campaign-deployment">${english ? 'Support' : '出撃支援'} +${deployment.support}G · ${english ? 'Veteran candidates' : '引継候補'} ${deployment.veterans.length}</p>` : ''}</div>
       ${grade ? `<strong class="campaign-grade grade-${grade.toLowerCase()}">${grade}</strong>` : ''}
-      <button class="save-action campaign-start" data-campaign-id="${stage.scenarioId}" ${unlocked ? '' : 'disabled'}>${grade ? (english ? 'Deploy again' : '再出撃') : (english ? 'Prepare operation' : '作戦準備')}</button></article>`;
+      <button class="save-action campaign-start" data-campaign-id="${stage.scenarioId}" ${unlocked ? '' : 'disabled'}>${grade ? (english ? 'Deploy again' : '再出撃') : (english ? 'Prepare operation' : '作戦準備')}</button>
+      ${stage.scenarioId === northCorridorSeaAirScenario.id ? `<button class="save-action" data-campaign-id="${stage.scenarioId}" data-campaign-sea-air ${unlocked ? '' : 'disabled'}>${english ? 'Sea and air deployment' : '海空編成で準備'}</button>` : ''}</article>`;
   }).join('') : '';
   const legacy = screens.campaignMenuOpen && legacyCampaign.ok && localStorage.getItem(CAMPAIGN_STORAGE_KEY) ? legacyCampaign.value : undefined;
   const archive = legacy ? `<details class="campaign-orders"><summary>${english ? 'Border Campaign archive' : '旧「国境戦役」の記録'}</summary><ul>${campaignStages.map(({ scenarioId }) => {
@@ -2137,6 +2140,13 @@ function render(): void {
     if (!confirmReplaceMatch()) return;
     titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined; restoreUserSettings(); matchMode = 'cpu'; difficulty = 'easy'; learningOpen = true;
     resetGame('training'); render();
+  });
+  app.querySelector('#title-sea-air-training')?.addEventListener('click', () => {
+    if (!confirmReplaceMatch()) return;
+    titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined; restoreUserSettings();
+    matchMode = 'cpu'; difficulty = 'easy';
+    resetGame(SEA_AIR_TRAINING_ID, seaAirTrainingScenario, 'red', { ruleVersion: SEA_AIR_RULE_VERSION });
+    render();
   });
   app.querySelector('#research-fork')?.addEventListener('click', () => { void startResearchFromReplay(); });
   app.querySelector<HTMLSelectElement>('#research-policy')?.addEventListener('change', event => {
@@ -2818,7 +2828,7 @@ function render(): void {
   document.querySelector<HTMLButtonElement>('#restart')?.addEventListener('click', guardMenu(() => {
     if (research) { retryCurrentResearch(); return; }
     if (!confirmReplaceMatch()) return;
-    const keepRules = selectedMap.id === wideFrontId || campaignStages.some(stage => stage.scenarioId === selectedMap.id);
+    const keepRules = selectedMap.id === wideFrontId || selectedMap.id === SEA_AIR_TRAINING_ID || campaignRun || campaignStages.some(stage => stage.scenarioId === selectedMap.id);
     resetGame(selectedMap.id, restartDefinition(), humanPlayer, keepRules ? initialState : undefined); message = 'ユニットを選択して行動してください。'; render();
   }));
   document.querySelector<HTMLButtonElement>('#open-campaign')?.addEventListener('click', guardMenu(openCampaignMenu));
@@ -2840,8 +2850,8 @@ function render(): void {
     titleState.backToTitleIfOpenedThere();
     render();
   });
-  app.querySelectorAll<HTMLButtonElement>('.campaign-start').forEach(button => {
-    button.addEventListener('click', () => startCampaignScenario(button.dataset.campaignId ?? ''));
+  app.querySelectorAll<HTMLButtonElement>('.campaign-start, [data-campaign-sea-air]').forEach(button => {
+    button.addEventListener('click', () => startCampaignScenario(button.dataset.campaignId ?? '', undefined, button.hasAttribute('data-campaign-sea-air')));
   });
   document.querySelector<HTMLButtonElement>('#campaign-retry')?.addEventListener('click', () => {
     if (campaignRun?.attemptId) startCampaignScenario(campaignRun.scenarioId, selectedMap);

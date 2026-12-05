@@ -24,8 +24,10 @@ export interface ExpandedBattle {
   version: 2 | 3 | 4;
   arrival?: FourArmyArrival;
   reservations?: FourArmyReservation[];
-  sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | AsymmetricSource;
+  sourceMapId: 'skirmish' | 'outpost' | 'strait' | 'frontier' | 'wide' | AsymmetricSource;
   layoutVersion: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | typeof EXPANDED_TERRAIN_LAYOUT_VERSION;
+  /** Same battlefield and sites, with ordinary team elimination and property scoring. */
+  variant?: 'open';
   objective?: FourArmyHoldObjective;
   /** Army assigned to each ordered authored site in authored layouts. */
   siteArmies?: FourArmyId[];
@@ -36,18 +38,23 @@ export interface ExpandedBattle {
   roundLimit?: 15 | 20 | 21 | 30 | 32 | 48;
   teams: Record<FourArmyId, FourArmyId>;
   sharedVision: boolean;
-  /** Free alliances use fixed assignments and protect friendly bridges. Absent on older records. */
-  allianceRules?: 1;
+  /** 1 assigns free alliances. 2 adds limited coordination to the authored teams. */
+  allianceRules?: 1 | 2;
 }
 export type SmallBattle = LegacySmallBattle | ExpandedBattle;
 export const isExpandedBattle = (match?: SmallBattle): match is ExpandedBattle => match?.version === 2 || match?.version === 3 || match?.version === 4;
-export const supportsAllianceSetup = (source: unknown): boolean => ['skirmish', 'outpost', 'strait', 'frontier', 'canyon', 'marsh', 'river'].some((id) => id === source);
+export const hasFixedAlliance = (source: unknown): boolean =>
+  source === 'encirclement' || source === 'tundra' || (isAuthoredFourSource(source) && authoredBattlefield(source).teams !== undefined);
+export const supportsOpenBattle = (source: unknown): boolean =>
+  source === 'wide' || hasFixedAlliance(source) || (isAuthoredFourSource(source) && !!(authoredBattlefield(source).objective || authoredBattlefield(source).arrival));
+export const supportsAllianceSetup = (source: unknown, open = false): boolean =>
+  supportsOpenBattle(source) ? open : isAsymmetricSource(source) || ['skirmish', 'outpost', 'strait', 'frontier'].some((id) => id === source);
 export function expandedBattleDimensions(source: ExpandedBattle['sourceMapId']) {
   if (isAuthoredFourSource(source)) {
     const terrain = authoredBattlefield(source).terrain;
     return { width: terrain[0]!.length, height: terrain.length };
   }
-  return source === 'frontier' ? { width: 32, height: 32 } : source === 'strait' ? { width: 17, height: 15 } : { width: 18, height: 14 };
+  return source === 'frontier' || source === 'wide' ? { width: 32, height: 32 } : source === 'strait' ? { width: 17, height: 15 } : { width: 18, height: 14 };
 }
 function defenseSite(source: unknown, layoutVersion?: number): number | undefined {
   return source === 'tundra' ? 0 : isAuthoredFourSource(source) ? authoredBattlefield(source, layoutVersion).defenseSite : undefined;
@@ -63,13 +70,13 @@ export function supportsStandardEnding(source: unknown, count: number): boolean 
   const battlefield = authoredBattlefield(source);
   return !battlefield.objective && !battlefield.arrival;
 }
-export function expandedBattleDeadline(source: unknown, count: number, ending: ExpandedBattle['ending'], teams = false): ExpandedBattle['roundLimit'] {
-  if (ending === 'short') return expandedBattleRoundLimit(source, count);
-  if (ending === 'standard' && supportsStandardEnding(source, count)) return count === 3 ? 30 : 32;
-  if (ending === 'extended' && count >= 3 && teams && (source === 'ocean-alliance' || source === 'strait')) return 48;
+export function expandedBattleDeadline(source: unknown, count: number, ending: ExpandedBattle['ending'], teams = false, open = false): ExpandedBattle['roundLimit'] {
+  if (ending === 'short') return open ? (count === 3 ? 21 : 20) : expandedBattleRoundLimit(source, count);
+  if (ending === 'standard' && (open ? count >= 3 : supportsStandardEnding(source, count))) return count === 3 ? 30 : 32;
+  if (ending === 'extended' && count >= 3 && (open || (source === 'ocean-alliance' && teams) || !supportsOpenBattle(source))) return 48;
 }
 export function defendingFourArmy(match?: SmallBattle): FourArmyId | undefined {
-  if (!isExpandedBattle(match)) return undefined;
+  if (!isExpandedBattle(match) || match.variant === 'open') return undefined;
   const site = defenseSite(match.sourceMapId, match.layoutVersion);
   return site === undefined ? undefined : match.siteArmies?.[site];
 }
@@ -78,7 +85,7 @@ export const alliedArmies = (match: SmallBattle | undefined, a: FourArmyId, b: F
 export function protectedFourArmyBridge(state: Pick<FourArmyState, 'match' | 'bridges'>, actor: FourArmyId, position: Position): boolean {
   return (
     isExpandedBattle(state.match) &&
-    state.match.allianceRules === 1 &&
+    state.match.allianceRules !== undefined &&
     !!state.bridges?.some((bridge) => samePosition(bridge.position, position) && alliedArmies(state.match, actor, bridge.owner))
   );
 }
@@ -134,13 +141,22 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
   if (m.version === 2 || m.version === 3 || m.version === 4) {
     const editable = m.version === 4;
     const authored = isAsymmetricSource(m.sourceMapId);
+    const open = m.variant === 'open';
+    if ((Object.hasOwn(m, 'variant') && (!open || m.version !== 2 || !supportsOpenBattle(m.sourceMapId))) || (m.sourceMapId === 'wide' && !open)) return false;
+    const freeAlliance = m.allianceRules === 1;
     const alliance = Object.hasOwn(m, 'allianceRules');
-    if (alliance && (m.allianceRules !== 1 || m.version !== 2 || !supportsAllianceSetup(m.sourceMapId))) return false;
-    const objective = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).objective : undefined;
-    const reserve = isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).arrival : undefined;
+    if (
+      alliance &&
+      (freeAlliance ? (m.version !== 2 && !editable) || !supportsAllianceSetup(m.sourceMapId, open) : m.allianceRules !== 2 || open || !hasFixedAlliance(m.sourceMapId))
+    )
+      return false;
+    const battlefield = !open && isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId) : undefined;
+    const objective = battlefield?.objective;
+    const reserve = battlefield?.arrival;
     if (editable ? !supportsAuthoredReservations(m.sourceMapId) : (m.version === 3) !== !!reserve) return false;
     const names = [
       ...expected,
+      ...(open ? ['variant'] : []),
       ...(authored ? ['siteArmies'] : []),
       ...(objective ? ['objective'] : []),
       ...(editable ? ['reservations'] : reserve ? ['arrival'] : []),
@@ -155,18 +171,20 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       Object.keys(m).length !== names.length ||
       !names.every((k) => Object.hasOwn(m, k)) ||
       (objective !== undefined && !exactHoldObjective(m.objective, objective)) ||
-      (isFixedFourArmySource(m.sourceMapId)
-        ? (isAuthoredFourSource(m.sourceMapId) ? !validAuthoredFourLayout(m.sourceMapId, m.layoutVersion) : m.layoutVersion !== (m.sourceMapId === 'encirclement' ? 7 : 6)) ||
-          !Array.isArray(ids) ||
-          (!editable && (isAuthoredFourSource(m.sourceMapId) ? !authoredArmyCounts(m.sourceMapId).some((n) => n === ids.length) : ids.length !== 4)) ||
-          m.initiative !== (ids.length === 2 ? 'fixed' : 'rotating') ||
-          m.sharedVision !== (isAuthoredFourSource(m.sourceMapId) ? authoredBattlefield(m.sourceMapId).teams !== undefined : m.sourceMapId === 'encirclement')
-        : authored
-          ? m.layoutVersion !== 5 && !(m.layoutVersion === 4 && (m.sourceMapId === 'canyon' || m.sourceMapId === 'marsh'))
-          : m.layoutVersion !== 2 &&
-            !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
-            !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId))) ||
-      (!authored && !['skirmish', 'outpost', 'strait', 'frontier'].includes(String(m.sourceMapId))) ||
+      (m.sourceMapId === 'wide'
+        ? m.layoutVersion !== EXPANDED_TERRAIN_LAYOUT_VERSION || !Array.isArray(ids) || ids.length !== 4
+        : isFixedFourArmySource(m.sourceMapId)
+          ? (isAuthoredFourSource(m.sourceMapId) ? !validAuthoredFourLayout(m.sourceMapId, m.layoutVersion) : m.layoutVersion !== (m.sourceMapId === 'encirclement' ? 7 : 6)) ||
+            !Array.isArray(ids) ||
+            (!editable && (isAuthoredFourSource(m.sourceMapId) ? !authoredArmyCounts(m.sourceMapId).some((n) => n === ids.length) : ids.length !== 4)) ||
+            m.initiative !== (ids.length === 2 ? 'fixed' : 'rotating') ||
+            (!open && !freeAlliance && m.sharedVision !== hasFixedAlliance(m.sourceMapId))
+          : authored
+            ? m.layoutVersion !== 5 && !(m.layoutVersion === 4 && (m.sourceMapId === 'canyon' || m.sourceMapId === 'marsh'))
+            : m.layoutVersion !== 2 &&
+              !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
+              !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId))) ||
+      (!authored && !['skirmish', 'outpost', 'strait', 'frontier', 'wide'].includes(String(m.sourceMapId))) ||
       !Array.isArray(ids) ||
       ids.length < 2 ||
       ids.length > 4 ||
@@ -196,17 +214,18 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
           reserve !== undefined &&
           !isCanonicalArrival(m.arrival, authoredArrival(m.sourceMapId, m.siteArmies, typeof m.layoutVersion === 'number' ? m.layoutVersion : undefined))) ||
         (m.sourceMapId === 'tundra' && ids.length !== 3) ||
-        (hasDefenseDeadline(m.sourceMapId) && m.ending !== 'short') ||
-        (!alliance && !m.siteArmies.every((army, _, sites) => !ids.includes(army) || teams[army] === siteTeam(m.sourceMapId as AsymmetricSource, sites, army))))
+        (!open && hasDefenseDeadline(m.sourceMapId) && m.ending !== 'short') ||
+        (!freeAlliance && !m.siteArmies.every((army, _, sites) => !ids.includes(army) || teams[army] === (open ? army : siteTeam(m.sourceMapId as AsymmetricSource, sites, army)))))
     )
       return false;
     const teamCount = new Set(Object.values(teams)).size;
     if (!ids.every((a) => Object.hasOwn(teams, a) && FOUR_ARMY_IDS.includes(teams[a] as FourArmyId)) || teamCount < 2) return false;
     if (alliance && (ids.length < 3 || !m.sharedVision)) return false;
+    if ((m.allianceRules === 2 && teamCount === ids.length) || (open && !freeAlliance && (teamCount !== ids.length || ids.some((a) => teams[a] !== a)))) return false;
     if (teamCount < ids.length && !m.sharedVision) return false;
     if (m.ending !== 'unlimited') {
       if (m.ending !== 'short' && m.ending !== 'standard' && m.ending !== 'extended') return false;
-      const deadline = expandedBattleDeadline(m.sourceMapId, ids.length, m.ending, teamCount < ids.length);
+      const deadline = expandedBattleDeadline(m.sourceMapId, ids.length, m.ending, teamCount < ids.length, open);
       if (deadline === undefined || m.roundLimit !== deadline) return false;
     }
     return !editable || validFourArmyReservations(m as unknown as ExpandedBattle);

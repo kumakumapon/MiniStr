@@ -37,7 +37,7 @@ interface Claim {
 
 /** Infer roles from public terrain and deployed allied units. Routes ignore hidden occupancy. */
 export function fourArmyAlliancePlan(o: FourArmyObservation, view: GameState, properties: readonly Position[], enemies: readonly DeployedUnit[]) {
-  if (!isExpandedBattle(o.match) || o.match.allianceRules !== 1) return;
+  if (!isExpandedBattle(o.match) || o.match.allianceRules === undefined) return;
   const allies = o.alive.filter((army) => army !== o.viewer && alliedArmies(o.match, o.viewer, army));
   if (!allies.length) return;
   const friendly = o.units.filter((unit) => unit.owner === o.viewer || allies.includes(unit.owner)),

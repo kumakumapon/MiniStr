@@ -1,4 +1,5 @@
-import { northCorridorChapters } from '../game/northCorridorMaps';
+import { northCorridorChapters, northCorridorSeaAirConvoy } from '../game/northCorridorMaps';
+import { seaAirTraining } from '../game/training';
 import { revisedClassicBriefing } from '../game/revisedClassicMaps';
 import { generatedHeight } from '../game/mapGenerator';
 import { campaignOperations } from '../game/campaignOperations';
@@ -7,6 +8,7 @@ import { describeVictoryCondition } from '../game/victory';
 import { getLocale, translateGameText } from './locale';
 
 const builtIns = [...maps, ...operationScenarios, trainingScenario, ...[...maps, ...operationScenarios].flatMap((scenario) => scenarioHistory(scenario.id))];
+const chapterCopy = [...northCorridorChapters, northCorridorSeaAirConvoy, seaAirTraining];
 
 function generatedMetadata(scenario: ScenarioDefinition) {
   const match = /^generated-v([123])-(frontline-)?(16|20|24|32)-(none|coast|ocean)-([A-Za-z0-9_-]{1,24})$/.exec(scenario.id);
@@ -31,8 +33,8 @@ function generatedMetadata(scenario: ScenarioDefinition) {
 /** Translate known app-provided metadata without modifying its saved definition. */
 export function scenarioDisplayName(scenario: ScenarioDefinition): string {
   const name = scenario.tacticalOptions ? scenario.name.replace(/ \/ Tactical v[12]$/, '') : scenario.name;
-  const chapter = northCorridorChapters.find(({ data }) => data.id === scenario.id);
-  if (getLocale() === 'en' && chapter?.data.name === name) return chapter.english[0];
+  const chapter = chapterCopy.find(({ data }) => data.id === scenario.id && data.name === name);
+  if (getLocale() === 'en' && chapter) return chapter.english[0];
   const canonical = builtIns.filter((entry) => entry.id === scenario.id);
   const operation = campaignOperations[scenario.id];
   return canonical.some((entry) => entry.name === name) || operation?.title === name || generatedMetadata(scenario)?.name === name ? translateGameText(name) : name;
@@ -40,8 +42,8 @@ export function scenarioDisplayName(scenario: ScenarioDefinition): string {
 
 export function scenarioDisplayBriefing(scenario: ScenarioDefinition): string {
   if (getLocale() === 'en') {
-    const chapter = northCorridorChapters.find(({ data }) => data.id === scenario.id);
-    if (chapter?.data.briefing === scenario.briefing) return chapter.english[1];
+    const chapter = chapterCopy.find(({ data }) => data.id === scenario.id && data.briefing === scenario.briefing);
+    if (chapter) return chapter.english[1];
     const revised = revisedClassicBriefing(scenario.id, scenario.briefing);
     if (revised) return revised;
   }

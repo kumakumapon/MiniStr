@@ -14,6 +14,11 @@ import { fourArmyActionFixture } from '../../tests/e2e/helpers/fourArmyActionFix
 import { type MusicSettings } from './music';
 import { FOUR_ARMY_MUSIC_KEY, loadFourArmyMusic } from '../game/musicSettings';
 import { ACTION_SCENE_SETTINGS_KEY } from '../game/actionSceneSettings';
+import { armyCountOptions, multiplayerMaps } from './matchVariants';
+import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { fourArmyUnitLimit } from '../game/smallBattle';
+
+const officialStarts = multiplayerMaps.flatMap((map) => armyCountOptions(map).map((count) => [map, count] as const));
 
 describe('four-army spectator controller', () => {
   it('disables an active capture independently of combat and preserves a single committed command', async () => {
@@ -203,7 +208,7 @@ describe('four-army spectator controller', () => {
     query<HTMLInputElement>('#four-tactics').click();
     expect(query('.briefing-preview .briefing-availability details').textContent).not.toContain('Submarine');
     expect(domain('sea')).toBe('Deployed at start · Can produce');
-    expect(query('#four-ending option[value="extended"]')).toBeNull();
+    expect(query('#four-ending option[value="extended"]').textContent).toContain('48 rounds');
     query<HTMLInputElement>('#four-team-mode').click();
     expect(query('#four-ending option[value="extended"]').textContent).toContain('48 rounds');
 
@@ -221,6 +226,34 @@ describe('four-army spectator controller', () => {
     change('#four-ending', 'standard');
     start();
     expect(query('#four-turn').textContent).toContain('/32');
+  });
+  it.each(officialStarts)('matches the %s %i-army briefing to the started match', async (map, count) => {
+    screen.open({ map, count, mode: 'cpu' });
+    const briefing = query('#four-start-summary').textContent ?? '';
+    const rules = query('#four-rule-summary').dataset.ruleVersion;
+    const roster = [...screen.root.querySelectorAll<HTMLElement>('[data-start-army]')].map((row) => ({
+      army: row.dataset.startArmy,
+      units: Number(row.dataset.startUnits),
+      limit: Number(row.dataset.unitLimit),
+    }));
+    expect(roster).toHaveLength(count);
+    start();
+    await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
+    const parsed = parseFourArmySpectatorSave(values.get(FOUR_ARMY_AUTO_SAVE_KEY)!);
+    if (!parsed.ok) throw Error(parsed.error);
+    const opening = parsed.value.archive.payload.map;
+    expect(rules).toBe(String(fourArmyRuleVersion(opening.rules)));
+    expect(briefing).toContain(opening.match?.roundLimit ? String(opening.match.roundLimit) : 'No round limit');
+    expect(roster).toEqual(
+      roster.map(({ army }) => {
+        const owner = opening.order.find((id) => id === army)!;
+        return {
+          army,
+          units: opening.units.filter((unit) => unit.owner === owner).length,
+          limit: fourArmyUnitLimit(opening.match, opening.setup!.unitLimitPerArmy, owner, opening.setup!.version),
+        };
+      }),
+    );
   });
   it('shows spectator settings once every controller is CPU and uses the speed on the first scheduled action', () => {
     screen.open({ map: 'compact', count: 3, mode: 'hotseat' });

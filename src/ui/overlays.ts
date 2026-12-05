@@ -235,7 +235,8 @@ export function renderTitleOverlay(options: {
     <button id="title-continue" class="save-action" ${options.canContinue ? '' : 'disabled'}>${uiText.titleContinue}</button>
     <button id="title-new-game" class="end-turn">${en ? 'New match' : '新しい対局'}</button>
     <button id="daily-start" class="save-action">${labels.daily}</button><button id="title-campaign" class="save-action">${uiText.titleCampaign}</button>
-    <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button></nav>
+    <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button>
+    <button id="title-sea-air-training" class="save-action">${en ? 'Practice sea and air' : '海空の練習'}</button></nav>
     ${renderTitleCatalog(options.maps, options.catalogFilters)}`;
   const multi = options.multiplayerPreferences;
   const settings =

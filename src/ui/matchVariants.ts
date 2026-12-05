@@ -84,6 +84,7 @@ export const teamLetterLabel = (team: FourArmyId): string => (displayLanguage() 
 export function fourArmyTeamLabel(match: SmallBattle | undefined, army: FourArmyId): string | undefined {
   if (!isExpandedBattle(match) || !match.participants.includes(army) || (match.allianceRules !== 1 && new Set(Object.values(match.teams)).size === match.participants.length))
     return;
+  if (match.allianceRules === 1 || match.variant === 'open') return teamLetterLabel(match.teams[army]);
   const site = match.siteArmies?.indexOf(army) ?? -1;
   if (match.sourceMapId === 'encirclement') return encirclementTeamName(site === 0);
   if (match.sourceMapId === 'tundra') return (site === 0 ? ['守備側', 'Defender'] : ['攻撃側', 'Attackers'])[displayLanguage()];

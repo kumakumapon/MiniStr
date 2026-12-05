@@ -7,6 +7,7 @@ import type { FourArmyRules } from './fourArmyRules';
 import type { Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
+import { applyOfficialBattlefieldSetup } from './officialBattlefieldSetup';
 
 export type AsymmetricSource = 'encirclement' | 'crown' | 'canyon' | 'marsh' | 'river' | 'tundra' | AuthoredFourSource;
 export function isAsymmetricSource(source: unknown): source is AsymmetricSource {
@@ -449,7 +450,7 @@ export function createAsymmetricLayout(
       });
     }
   });
-  return {
+  return applyOfficialBattlefieldSetup({
     id: `${source}-multi-${match.participants.join('-')}-v${match.layoutVersion}`,
     match,
     board,
@@ -462,5 +463,5 @@ export function createAsymmetricLayout(
     bridges: match.version === 4 ? bridges.filter((bridge) => match.participants.includes(bridge.owner)) : bridges,
     setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, board.width, source), startZones },
     ...(rules ? { rules: structuredClone(rules) } : {}),
-  };
+  });
 }
