@@ -85,7 +85,10 @@ for (const viewport of [
     await page.getByRole('button', { name: '基本操作を練習' }).click();
     await page.locator('#begin-operation').click();
     await page.locator('.tile[data-x="0"][data-y="1"]').click();
-    await page.locator('.tile[data-x="0"][data-y="2"]').click();
+    const destination = page.locator('.tile[data-x="0"][data-y="2"]');
+    await destination.click();
+    await page.locator('#unit-action-menu [data-unit-order="close"]').click();
+    await expect(destination).toBeFocused();
     await page.locator('#save').click();
     await expect(page.locator('.status-message')).toContainText('セーブしました');
     await page.locator('#open-title').click();
