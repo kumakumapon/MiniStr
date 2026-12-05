@@ -1,0 +1,104 @@
+.unit-action-menu {
+  position: fixed;
+  z-index: 24;
+  width: min(290px, calc(100vw - 16px));
+  max-height: min(70dvh, calc(100dvh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #a78e58;
+  border-radius: 6px;
+  color: #f6ecd7;
+  background: #17241f;
+  box-shadow: 0 8px 24px #0009;
+  font-size: 0.86rem;
+}
+.unit-action-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.unit-action-menu h2,
+.unit-action-menu p,
+.unit-menu-forecast {
+  margin: 0;
+}
+.unit-action-menu h2 {
+  color: #f5d582;
+  font-size: 1rem;
+}
+.unit-action-menu p,
+.unit-menu-forecast dt {
+  color: #c9d2c6;
+}
+.unit-action-menu button,
+.unit-action-menu select {
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid #64816f;
+  border-radius: 4px;
+  background: #22382c;
+  color: #f9f2df;
+  font-size: inherit;
+}
+.unit-action-menu button:hover,
+.unit-action-menu button:focus-visible,
+.unit-action-menu select:focus-visible {
+  border-color: #e4c983;
+}
+.unit-menu-primary,
+.unit-menu-other,
+.unit-menu-forecast {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(77px, 1fr));
+  gap: 5px;
+}
+.unit-menu-other {
+  margin-top: 5px;
+}
+.unit-menu-forecast div {
+  background: #101a17;
+  padding: 4px 7px;
+  border-radius: 3px;
+}
+.unit-menu-forecast dd {
+  margin: 0;
+  font-weight: 700;
+}
+.unit-action-menu .unit-menu-confirm {
+  color: #fff5ed;
+  background: #913a28;
+  border-color: #ca7858;
+}
+.unit-action-menu[data-placement='bottom'] {
+  inset-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  margin-inline: auto;
+  width: auto;
+  max-width: 440px;
+  max-height: min(55dvh, 240px);
+}
+.unit-action-menu[data-placement='bottom'] button,
+.unit-action-menu[data-placement='bottom'] select {
+  min-height: 42px;
+}
+.unit-action-menu[data-stage='target'] {
+  padding: 4px 7px;
+}
+.unit-action-menu[data-stage='target'] h2 {
+  font-size: 0.85rem;
+}
+.unit-action-menu[data-placement='bottom'][data-stage='target'] {
+  max-width: 280px;
+}
+button.tile.unit-menu-target::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: 1px;
+  border: 3px dashed #ffba7d;
+  box-shadow: inset 0 0 0 1px #392017;
+  pointer-events: none;
+}

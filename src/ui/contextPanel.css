@@ -308,7 +308,7 @@
   gap: 4px 8px;
 }
 .four-screen .hud-layout .four-map-heading > .four-buttons {
-  flex-wrap: nowrap;
+  max-width: 100%;
 }
 .hud-layout .four-action-feedback:empty {
   display: none;

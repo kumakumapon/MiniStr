@@ -193,6 +193,8 @@ for (const width of [1280, 390])
       expect(await originalBoard!.evaluate((board) => board.isConnected)).toBe(false);
       await expect(page.locator('.board .tile')).toHaveCount(1024);
       await first.click();
+      await expect(page.locator('#unit-action-menu')).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(first).toBeFocused();
       await expect(first.locator('.selected-marker')).toHaveCount(1);
       // Selection must keep the board's entire ancestor path connected.
@@ -244,6 +246,8 @@ for (const width of [1280, 390])
       await expect(target).toBeFocused();
       await expect(page.locator('.tile[tabindex="0"]')).toHaveCount(1);
       await target.press('Enter');
+      await expect(page.locator('[data-unit-order="wait"]')).toBeFocused();
+      await page.keyboard.press('Escape');
       await expect(target).toBeFocused();
       await expect(page.locator('.tile[tabindex="0"]')).toHaveCount(1);
       await expect(target.locator('.unit.red')).toHaveCount(1);

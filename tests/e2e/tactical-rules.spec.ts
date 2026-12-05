@@ -227,8 +227,12 @@ for (const width of [1280, 390])
       await tile(page, 0, 2).click();
       await tile(page, 5, 2).click();
       await expect(page.locator('#battle-scene-title')).toHaveText(locale === 'en' ? 'Ambush' : '待伏せ射撃');
+      await expect(page.locator('#unit-action-menu')).toHaveCount(0);
       await page.locator('#battle-scene-skip').press('Enter');
       await expect(page.locator('#battle-scene-title')).toHaveCount(0);
+      await expect(page.locator('#unit-action-menu')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(tile(page, 4, 2)).toBeFocused();
       await page.locator('#save').click();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
       expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r1')).toMatchObject({ ammo: 6, position: { x: 4, y: 2 } });
