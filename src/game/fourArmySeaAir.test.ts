@@ -26,7 +26,7 @@ const value = <T>(result: GameResult<T>) => {
   return result.value;
 };
 
-function flotilla(count: 3 | 4, shared = false) {
+function flotilla(count: 3 | 4, shared = false, allianceRules?: 1) {
   const teams = shared ? ({ army1: 'army1', army3: 'army1' } as const) : undefined;
   const map = value(
     createExpandedBattleMap({
@@ -36,6 +36,7 @@ function flotilla(count: 3 | 4, shared = false) {
       participants: FOUR_ARMY_IDS.slice(0, count),
       layoutVersion: latestExpandedBattleLayout('strait', count),
       ...(teams ? { teams } : {}),
+      allianceRules,
       rules: { version: 2, tactics: true },
     }),
   );
@@ -95,8 +96,8 @@ it('keeps the CPU observation valid when combat reveals a ship beyond optical si
   expect(isFourArmyObservation(view)).toBe(true);
 });
 
-it('shares sonar with a fixed ally and hides a submarine when it dives again outside detection', () => {
-  let state = flotilla(4, true);
+it.each([undefined, 1] as const)('shares sonar among allies and hides the next dive outside detection (allianceRules %s)', (allianceRules) => {
+  let state = flotilla(4, true, allianceRules);
   expect(value(observeFourArmy(state, 'army3')).extensions?.revealed).toContain('sub');
   expect(value(observeFourArmy(state, 'army4')).extensions?.revealed).not.toContain('sub');
   state = value(applyFourArmyCommand(state, { type: 'endTurn', actor: 'army1' }));

@@ -186,7 +186,7 @@ for (const count of [3, 4])
     await page.locator('#four-setup-summary').click();
     await page.locator('#four-map').selectOption('strait');
     await page.locator(`#four-variants label:has(input[value="${count}"])`).click();
-    await page.locator('#four-team-mode').check();
+    await page.locator('label:has(#four-team-mode)').click();
     await page.locator('#four-start').click();
     await expect(page.locator('#four-board > button')).toHaveCount(255);
     await expect(page.locator('#four-board > .tile[data-x="0"][data-y="0"]')).toHaveClass(count === 3 ? /\bsea\b/ : /\bforest\b/);

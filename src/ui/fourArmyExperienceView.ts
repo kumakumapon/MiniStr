@@ -8,6 +8,7 @@ import { fourArmyName } from './fourArmyBattleView';
 import { getLocale } from './locale';
 import { unitNames } from './labels';
 import { escapeHtml } from './strings';
+import { fourArmyTeamLabel } from './matchVariants';
 
 const text = (ja: string, en: string) => (getLocale() === 'en' ? en : ja);
 const point = (p: { x: number; y: number }) => `(${p.x + 1}, ${p.y + 1})`;
@@ -92,10 +93,15 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
   if (state.outcome.type === 'ongoing') return '';
   const humans = fourArmyHumanArmies(controllers);
   const unentered = state.match?.version === 4 ? fourArmyUnentered(state) : [];
-  const title = state.outcome.type === 'draw' ? text('引き分け', 'Draw') : battleWinners(state).map(fourArmyName).join(' / ') + text('の勝利', ' wins');
+  const winners = battleWinners(state);
+  const team = state.outcome.type === 'victory' ? fourArmyTeamLabel(state.match, state.outcome.winner) : undefined;
+  const title =
+    state.outcome.type === 'draw'
+      ? text('引き分け', 'Draw')
+      : (team ? `${team}（${winners.map(fourArmyName).join(' + ')}）` : winners.map(fourArmyName).join(' / ')) + text('の勝利', ' wins');
   const personal =
     humans.length === 1 && state.outcome.type === 'victory'
-      ? battleWinners(state).includes(humans[0]!)
+      ? winners.includes(humans[0]!)
         ? text('あなたの勝利です。', 'You win.')
         : text('あなたの軍は敗北しました。', 'Your army lost.')
       : '';
@@ -104,22 +110,24 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
   )
     .map((army) => {
       const eliminated = state.eliminations.find((e) => e.army === army);
-      const result =
-        state.outcome.type === 'victory' && battleWinners(state).includes(army)
-          ? text('勝利', 'Winner')
-          : eliminated
-            ? `R${eliminated.round} ${eliminated.reason === 'surrender' ? text('降伏', 'surrendered') : text('脱落', 'eliminated')}`
-            : unentered.includes(army)
-              ? state.mobilization?.cancelled.includes(army)
-                ? text('予約取消', 'Arrival cancelled')
-                : text('未参入', 'Did not enter')
-              : state.outcome.type === 'victory'
-                ? state.match?.sourceMapId === 'tundra'
-                  ? text('期限内に攻略できず', 'Defense held')
-                  : text('判定敗北', 'Lost on points')
-                : text('引分', 'Draw');
+      const result = winners.includes(army)
+        ? eliminated
+          ? text(`R${eliminated.round} 脱落・同盟勝利`, `R${eliminated.round} eliminated · team win`)
+          : text('勝利', 'Winner')
+        : eliminated
+          ? `R${eliminated.round} ${eliminated.reason === 'surrender' ? text('降伏', 'surrendered') : text('脱落', 'eliminated')}`
+          : unentered.includes(army)
+            ? state.mobilization?.cancelled.includes(army)
+              ? text('予約取消', 'Arrival cancelled')
+              : text('未参入', 'Did not enter')
+            : state.outcome.type === 'victory'
+              ? state.match?.sourceMapId === 'tundra'
+                ? text('期限内に攻略できず', 'Defense held')
+                : text('判定敗北', 'Lost on points')
+              : text('引分', 'Draw');
       const properties = state.board.terrain.flat().filter((tile) => tile.owner === army).length;
-      return `<tr><th>${escapeHtml(fourArmyName(army))}<small>${controllers[army] === 'human' ? text('人間', 'Human') : 'CPU'}</small></th><td>${result}</td><td>${state.units.filter((u) => u.owner === army).length}</td><td>${properties}</td><td>${state.units.filter((u) => u.owner === army).reduce((sum, u) => sum + u.hp, 0)}</td></tr>`;
+      const label = fourArmyTeamLabel(state.match, army);
+      return `<tr><th>${escapeHtml(fourArmyName(army))}<small>${controllers[army] === 'human' ? text('人間', 'Human') : 'CPU'}${label ? ' · ' + escapeHtml(label) : ''}</small></th><td>${result}</td><td>${state.units.filter((u) => u.owner === army).length}</td><td>${properties}</td><td>${state.units.filter((u) => u.owner === army).reduce((sum, u) => sum + u.hp, 0)}</td></tr>`;
     })
     .join(
       '',

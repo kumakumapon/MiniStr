@@ -26,6 +26,7 @@ export interface ExpandedBattleOptions {
   ending?: ExpandedBattle['ending'];
   teams?: Partial<Record<FourArmyId, FourArmyId>>;
   sharedVision?: boolean;
+  allianceRules?: ExpandedBattle['allianceRules'];
   rules?: FourArmyRules;
   setupVersion?: FourArmySetup['version'];
 }
@@ -86,7 +87,8 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     ending,
     ...(roundLimit === undefined ? {} : { roundLimit }),
     teams: fourArmyRoster(participants, team),
-    sharedVision: options.sharedVision ?? teams,
+    sharedVision: options.sharedVision ?? (options.allianceRules === 1 || teams),
+    ...(options.allianceRules !== undefined ? { allianceRules: options.allianceRules } : {}),
   };
   if (!isSmallBattle(match) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff || (options.rules !== undefined && !isFourArmyRules(options.rules)))
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };

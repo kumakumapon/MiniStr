@@ -18,6 +18,69 @@ async function title(page: Page, locale: 'ja' | 'en') {
 async function disclosures(page: Page, selector: string) {
   await page.locator(selector).evaluate((details) => ((details as HTMLDetailsElement).open = true));
 }
+
+test('sets a three-army alliance from the mobile Japanese canyon briefing', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await title(page, 'ja');
+  await page.locator('[data-map-id="canyon"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
+  await expect(page.locator('#four-free-for-all')).toBeChecked();
+  await page.locator('label:has(#four-team-mode)').click();
+  await expect(page.locator('#four-team-preset option:checked')).toHaveText('2対1');
+  await page.locator('#four-team-army3').selectOption('army4');
+  await expect(page.locator('#four-site-marker-2 .four-site-team')).toHaveText('D');
+  await page.locator('#four-team-preset').selectOption({ label: '2対1' });
+  await page.locator('#four-site-army1').selectOption('1');
+  await expect(page.locator('#four-site-marker-1 .four-site-team')).toHaveText('A');
+  await expect(page.locator('#four-site-marker-1')).toHaveAccessibleName(/第1軍.*チームA/);
+  await expect(page.locator('#four-team-groups')).toContainText('第1軍 + 第3軍');
+  await page.locator('label:has(#four-team-mode)').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('systems-alliance-canyon-ja.png') });
+  await expect(page.locator('#four-start')).toBeInViewport();
+  await page.locator('#four-start').click();
+  await expect(page.locator('#four-view')).toHaveValue('army1');
+  await expect(page.locator('#four-army-info > .army1')).toContainText('チームA');
+  await expect(page.locator('#four-army-info > .army3')).toContainText('チームA');
+});
+
+test('selects the four-army presets and reopens the Cross Strait alliance on desktop', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await title(page, 'en');
+  await page.locator('[data-map-id="multiplayer:strait"]').click();
+  await page.locator('#four-variants label:has(input[value="4"])').click();
+  await page.locator('#four-mode').selectOption('spectator');
+  await page.locator('label:has(#four-team-mode)').click();
+  const preset = page.locator('#four-team-preset');
+  for (const [label, letters] of [
+    ['2 vs 1 vs 1', ['A', 'B', 'A', 'C']],
+    ['3 vs 1', ['A', 'A', 'A', 'B']],
+    ['2 vs 2', ['A', 'B', 'A', 'B']],
+  ] as const) {
+    await preset.selectOption({ label });
+    await expect(page.locator('.four-site-team')).toHaveText([...letters]);
+  }
+  await expect(page.locator('#four-team-groups')).toContainText('Army 1 + Army 3');
+  await page.screenshot({ path: info.outputPath('systems-alliance-strait-en.png') });
+  await page.locator('#four-start').click();
+  await expect(page.locator('#four-view')).toHaveValue('all');
+  await page.locator('#four-step').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  await disclosures(page, '.four-tools');
+  await page.locator('[data-save-slot="0"]').click();
+  const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.save.1') ?? 'null'));
+  await expect.poll(record).toMatchObject({
+    cpuVersion: 'four-army-cpu-v14',
+    archive: { payload: { map: { match: { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' }, allianceRules: 1 } } } },
+  });
+  await page.locator('[data-load-slot="0"]').click();
+  await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.');
+  await expect(page.locator('#four-army-info > .army3')).toContainText('Team A');
+  await page.locator('#four-replay').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('0/1');
+  await page.locator('#four-replay-end').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('1/1');
+});
+
 for (const { width, locale } of [
   { width: 390, locale: 'ja' },
   { width: 1280, locale: 'en' },
@@ -83,18 +146,19 @@ for (const { width, locale } of [
     await expect(map).toBeFocused();
     await expect(details).toHaveJSProperty('open', true);
     await page.locator('#four-variants label:has(input[value="3"])').click();
-    await page.locator('#four-team-mode').check();
+    await page.locator('label:has(#four-team-mode)').click();
     await page.locator('[data-team="army2"]').selectOption('army1');
     await page.locator('#four-mode').selectOption('spectator');
-    await expect(summary).toContainText(locale === 'ja' ? 'CPU 3軍で観戦 · 固定チーム · 30ラウンド判定' : 'Watch 3 CPUs · Fixed teams · 30-round decision');
+    await expect(summary).toContainText(locale === 'ja' ? 'CPU 3軍で観戦 · 同盟戦 · 30ラウンド判定' : 'Watch 3 CPUs · Alliance match · 30-round decision');
     await page.locator('#four-setup-confirm').click();
     await expect(details).toHaveJSProperty('open', false);
     await expect(start).toBeFocused();
     await start.press('Enter');
-    await expect(page.locator('#four-notice')).toContainText(locale === 'ja' ? '2組以上' : 'at least two teams');
-    await expect(details).toHaveJSProperty('open', true);
+    await expect(page.locator('#four-alliance-error')).toContainText(locale === 'ja' ? '2組以上' : 'at least two teams');
+    await expect(page.locator('#four-team-army1')).toBeFocused();
+    await expect(details).toHaveJSProperty('open', false);
     await page.locator('[data-team="army3"]').selectOption('army2');
-    await page.locator('#four-setup-confirm').click();
+    await expect(page.locator('#four-alliance-error')).toHaveCount(0);
     await start.press('Enter');
     await expect(page.locator('#four-view')).toHaveValue('all');
     await expect(page.locator('.four-map-heading h2')).toHaveText(locale === 'ja' ? '前哨基地強襲' : 'Outpost Assault');
