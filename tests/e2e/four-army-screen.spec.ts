@@ -530,9 +530,11 @@ test('human visible combat previews and commits the explicitly chosen weapon', a
   // Clear the friendly infantry blocking the tank's only exit.
   await humanTile(page, 4, 5);
   await humanTile(page, 2, 5);
+  await page.keyboard.press('Escape');
   await humanTile(page, 5, 5);
   await page.locator('#four-attack-weapon').selectOption('1');
   await humanTile(page, 3, 4);
+  await page.keyboard.press('Escape');
   await expect(page.locator('#four-attack-weapon')).toHaveValue('1');
   await page.locator('#four-attack-weapon').selectOption('0');
   await page.locator('#four-board > [data-x="3"][data-y="3"]').focus();

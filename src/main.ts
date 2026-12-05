@@ -23,6 +23,10 @@ import { SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesSeaAirRules }
 import { isSeaAirTransport } from './game/seaAirTransport';
 import { unitCost } from './game/units';
 import { readSeaAirCargo, renderSeaAirCargo } from './ui/seaAirCargo';
+import { classicUnitAttacks } from './ui/classicUnitAttacks';
+import { captureActionCopy, captureResultCopy, UnitActionMenu, unitHudActions, unitTransportActions } from './ui/unitActionMenu';
+import './ui/unitActionMenu.css';
+import { propertyCaptureProgress } from './game/commands';
 import { renderLogisticsRoster, bindLogisticsRoster } from './ui/logisticsRoster';
 import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles, unitMovementCost } from './game/classic';
 import { DEFAULT_TACTICAL_PRESET, renderTacticalControls } from './ui/tactics';
@@ -97,7 +101,6 @@ import { downloadJson } from './ui/download';
 import { createBrowserStorage } from './ui/storage';
 import { createStorageWriter, renderStorageWriterNotice } from './ui/storageWriter';
 import { supportsDuelSideChoice } from './game/duelSide';
-import { observedEnemy } from './game/fog';
 import { scenarioForState, type ScenarioDefinition } from './game/maps';
 import { wideFrontId } from './game/wideOperations';
 import { campaignDeployment, campaignOperations, createCampaignScenario, isNorthCorridorDeployment } from './game/campaignOperations';
@@ -124,7 +127,7 @@ async function changeLocale(value: string | null, current = () => true): Promise
 }
 
 import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
-import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, damageRange, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, forecastCombat, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, usesFiniteSupplyRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
+import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, usesFiniteSupplyRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
 import { type CpuDifficulty } from './ai';
 import { nextBoardPosition } from './ui/boardNavigation';
 import { renderCpuSpeedControl } from './ui/cpuSpeed';
@@ -333,6 +336,13 @@ const loadedCampaign = loadCampaignProgress(localStorage, NORTH_CORRIDOR_ID);
 let campaignProgress = loadedCampaign.ok ? loadedCampaign.value : createCampaignProgress(undefined, NORTH_CORRIDOR_ID);
 let campaignNotice = loadedCampaign.ok ? '' : loadedCampaign.error;
 const app = document.querySelector<HTMLDivElement>('#app')!;
+const unitActionMenu = new UnitActionMenu(app, '#board-viewport', position => {
+  focusedPosition = position;
+  syncFocusedTile();
+  const tile = app.querySelector<HTMLElement>(boardTileSelector(position));
+  tile?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  focusIfChanged(tile, { preventScroll: true });
+});
 let titleRecordCodec: FourArmyFileCodec | undefined;
 let titleRecordRevision: number | undefined;
 let multiplayerTitleCard: string | undefined;
@@ -427,7 +437,10 @@ async function showMultiplayer(action: (screen: FourArmyScreen) => void, selecto
   const current = () => fileReadGate.isCurrent(request) && screens.revision === revision && titleState.panel === panel && !fourArmyScreen?.active;
   try {
     const screen = await loadMultiplayer();
-    if (current()) action(screen);
+    if (current()) {
+      unitActionMenu.close();
+      action(screen);
+    }
   } catch {
     if (!current()) return;
     message = featureLoadError();
@@ -1456,7 +1469,7 @@ function render(): void {
     titleRecordRevision = undefined;
   }
   if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
-  if (fourArmyScreen?.active) { fourArmyScreen.refreshStorage(); return; }
+  if (fourArmyScreen?.active) { unitActionMenu.close(); fourArmyScreen.refreshStorage(); return; }
   if (screens.briefingOpen && !finiteSupplies && !usesSeaAirRules(game) && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
     finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : SEA_AIR_RULE_VERSION }; initialState = structuredClone(game);
   }
@@ -1686,14 +1699,17 @@ function render(): void {
   const indirectFireBlocked = !replayMode && selectedUnit?.owner === renderedGame.activePlayer
     && unitStats[selectedUnit.kind].indirect && selectedUnit.hasMoved && !selectedUnit.hasActed
     && !hasUsableWeapon(renderedGame, selectedUnit);
-  const forecasts = !replayMode && selectedUnit && selectedUnit.owner === renderedGame.activePlayer && !indirectFireBlocked
-    ? visibleEnemies(renderedGame, selectedUnit.owner).map(enemy => ({ enemy, forecast: forecastCombat(renderedGame, selectedUnit, observedEnemy(enemy), selectedWeaponSlot()) })).filter((item): item is { enemy: typeof item.enemy; forecast: Extract<typeof item.forecast, { ok: true }> } => item.forecast.ok)
-    : [];
-  const forecastCard = forecasts.length > 0 || indirectFireBlocked ? `<section class="forecast-card"><p class="card-kicker">戦闘予測</p>${tacticalEnabled(renderedGame, 'simultaneous') ? `<p>${getLocale() === 'en' ? 'Adjacent direct fire: simultaneous damage' : '隣接直接射撃は同時損害'}</p>` : ''}${forecasts.map(({ enemy, forecast }) => {
-    const outgoing = damageRange(forecast.value.damageToDefender);
-    const incoming = forecast.value.possibleCounter ? { min: forecast.value.simultaneous ? forecast.value.incoming.min : 0, max: forecast.value.incoming.max } : undefined;
-    return `<div class="forecast-row"><span>${escapeHtml(unitNames[enemy.kind])}（耐久 ${Number(enemy.hp)}）<small>${weaponNames[weaponsForUnit(selectedUnit!.kind, renderedGame)[forecast.value.attackWeapon]!.kind]}</small></span><span class="forecast-damage">与 ${Number(outgoing.min)}〜${Number(outgoing.max)}</span><span class="forecast-counter">被 ${incoming ? `${Number(incoming.min)}〜${Number(incoming.max)}` : 'なし'}</span></div>`;
-  }).join('')}${indirectFireBlocked ? '<p class="forecast-note">間接砲は移動したターンに射撃できません。</p>' : selectedUnit!.hasActed ? '<p class="forecast-note">このユニットは行動済みです。</p>' : ''}</section>` : '';
+  const attacks = !replayMode && selectedUnit?.owner === me
+    ? renderMemo.get(renderedGame, `action-attacks:${selectedUnit.id}`, () => classicUnitAttacks(renderedGame, selectedUnit)) : [];
+  const weapon = selectedWeaponSlot();
+  const forecasts = attacks.flatMap(({ enemy, forecasts }) => {
+    const prediction = weapon === undefined ? forecasts[0] : forecasts.find(forecast => forecast.attackWeapon === weapon);
+    return prediction ? [{ enemy, prediction }] : [];
+  });
+  const forecastCard = forecasts.length > 0 || indirectFireBlocked ? `<section class="forecast-card"><p class="card-kicker">戦闘予測</p>${tacticalEnabled(renderedGame, 'simultaneous') ? `<p>${getLocale() === 'en' ? 'Adjacent direct fire: simultaneous damage' : '隣接直接射撃は同時損害'}</p>` : ''}${forecasts.map(({ enemy, prediction }) => {
+    const { outgoing, incoming, possibleCounter, attackWeapon } = prediction;
+    return `<div class="forecast-row"><span>${escapeHtml(unitNames[enemy.kind])}（耐久 ${Number(enemy.hp)}）<small>${weaponNames[weaponsForUnit(selectedUnit!.kind, renderedGame)[attackWeapon]!.kind]}</small></span><span class="forecast-damage">与 ${Number(outgoing.min)}〜${Number(outgoing.max)}</span><span class="forecast-counter">被 ${possibleCounter ? `${Number(incoming.min)}〜${Number(incoming.max)}` : 'なし'}</span></div>`;
+  }).join('')}${indirectFireBlocked ? '<p class="forecast-note">間接砲は移動したターンに射撃できません。</p>' : ''}</section>` : '';
   const summaryResult = !replayMode && (renderedGame.winner || renderedGame.draw) ? resultCache.summarize(renderedGame, initialState, commandHistory, renderedMap.id, difficulty) : undefined;
   const summary = summaryResult?.ok ? summaryResult.value : undefined;
   const campaignResult = campaignRun && campaignOutcome
@@ -1780,6 +1796,7 @@ function render(): void {
   const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, northCorridorStages.length, campaignNotice, campaignCards, archive);
   const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory) : "";
   const boardZoomControls = `<div class="board-zoom-controls" aria-label="盤面の拡大率"><button id="board-zoom-out" class="save-action" aria-label="盤面を縮小" title="盤面を縮小" ${boardZoomIndex === 0 ? 'disabled' : ''}>−</button><span aria-live="polite">${boardZoomPercent(boardZoomIndex)}%</span><button id="board-zoom-in" class="save-action" aria-label="盤面を拡大" title="盤面を拡大" ${boardZoomIndex === BOARD_ZOOM_LEVELS.length - 1 ? 'disabled' : ''}>＋</button></div>`;
+  const boardUnitActions = matchMode === 'spectate' || replayMode ? '' : `<button type="button" id="open-unit-actions" class="save-action" aria-haspopup="dialog" ${canAct && canWait ? '' : 'disabled'}>${getLocale() === 'en' ? 'Actions' : '行動'}</button>`;
   const spectateCameraControls = !replayMode && matchMode === 'spectate' && !screens.briefingOpen && !screens.titleOpen && !screens.campaignMenuOpen && !screens.editorOpen
     ? renderSpectatorCamera(renderedGame, visible, spectateFollow, spectateLocatedUnitId, wholeBoardShown) : '';
   // Spectating starts from the briefing and has nothing to pause once decided;
@@ -1912,7 +1929,7 @@ function render(): void {
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
     ${replay ? `<section class="replay-toolbar" aria-label="リプレイ再生コントロール"><div><p class="card-kicker">REPLAY</p><strong aria-live="polite">${Number(replay.index)} / ${replay.file.commands.length} 手</strong></div><button id="replay-toggle" class="end-turn" aria-label="${replay.playing ? 'リプレイを一時停止' : replay.index >= replay.file.commands.length ? 'リプレイを最初から再生' : 'リプレイを再生'}" ${replay.file.commands.length === 0 ? 'disabled' : ''}>${replay.playing ? '一時停止' : replay.index >= replay.file.commands.length ? 'もう一度再生' : '再生'}</button><button id="replay-step" class="save-action" ${replay.playing || replay.index >= replay.file.commands.length ? 'disabled' : ''}>1手送り</button><label class="replay-speed">速度<select id="replay-speed" aria-label="リプレイ再生速度">${COMMAND_SPEEDS.map(speed => `<option value="${speed}" ${speed === replay!.speed ? 'selected' : ''}>${speed}x</option>`).join('')}</select></label>${renderReplayNavigation(replay.index, replay.file.commands.length, replay.viewpoint, replay.timeline)}${renderResearchFork(replay, researchPolicy, researchForkPending)}<button id="replay-exit" class="save-action">リプレイを終了</button></section>` : ''}
-    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
+    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
   </section>${mobileActionBar}`}</main>`, !concealed);
   bindContextPanel(app, hudState);
   // Keep each complete overlay at its own HTML boundary instead of mixing
@@ -2013,7 +2030,7 @@ function render(): void {
     focusSelector = undefined;
     const focusTicket = focusRestoreGuard.capture(generation);
     window.requestAnimationFrame(() => {
-      if (!focusRestoreGuard.isCurrent(focusTicket, renderGeneration)) return;
+      if (!focusRestoreGuard.isCurrent(focusTicket, renderGeneration) || unitActionMenu.ownsFocus) return;
       const target = app.querySelector<HTMLElement>(previousSelector);
       const focusTarget = target && !('disabled' in target && target.disabled) ? target : app.querySelector<HTMLElement>('#command-panel');
       if (allowBoardFocusScroll && focusTarget?.matches('.tile')) focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -2681,7 +2698,7 @@ function render(): void {
       // board still uses the existing post-render fallback below.
       focusIfChanged(app.querySelector<HTMLElement>(boardTileSelector(position)), { preventScroll: true });
       act(position);
-      if (!bridgePending?.destination && !productionMenuOpen) {
+      if (!unitActionMenu.ownsFocus && !bridgePending?.destination && !productionMenuOpen) {
         focusIfChanged(app.querySelector<HTMLElement>(boardTileSelector(focusedPosition)), { preventScroll: true });
       }
     },
@@ -2746,19 +2763,9 @@ function render(): void {
       message = '生産先を自動選択に戻しました。';
       render();
     }));
-    const captureSelected = guardCommand(() => {
-      if (!selected) return;
-      if (dispatch({ type: 'capture', unitId: selected }, true)) message = '拠点の占領を進めました。';
-      render();
-    });
+    const captureSelected = guardCommand(captureClassicUnit);
     document.querySelector<HTMLButtonElement>('#capture')?.addEventListener('click', captureSelected);
-    const waitSelected = guardCommand(() => {
-      if (selected && dispatch({ type: 'wait', unitId: selected }, true)) {
-        message = 'ユニットの行動を終了しました。';
-        selected = undefined;
-      }
-      render();
-    });
+    const waitSelected = guardCommand(waitClassicUnit);
     document.querySelector<HTMLButtonElement>('#wait')?.addEventListener('click', waitSelected);
     document.querySelector<HTMLButtonElement>('#evacuate-unit')?.addEventListener('click', guardCommand(() => {
       if (selected && dispatch({ type: 'evacuate', unitId: selected }, true)) { message = '部隊が脱出地点から撤退しました。'; selected = undefined; }
@@ -2999,6 +3006,47 @@ function render(): void {
     if (playerMatch && window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
   });
   document.querySelector<HTMLButtonElement>('#handoff-start')?.addEventListener('click', beginHandoffTurn);
+  app.querySelector<HTMLButtonElement>('#open-unit-actions')?.addEventListener('click', guardCommand(() => {
+    if (!selectedUnit || !canWait) return;
+    unitActionMenu.open(selectedUnit.id);
+    render();
+  }));
+  if (unitActionMenu.unitId) {
+    if (!canAct || localStorage.conflicted || boardCovered || editorOverlay || shareDialog || productionMenuOpen || reconTargeting || bridgePending || fortifyPending
+      || !canWait || !selectedUnit || !isDeployedUnit(selectedUnit)) unitActionMenu.close();
+    else {
+      const view = renderedGame;
+      const capture = canCapture && selectedTerrain ? propertyCaptureProgress(selectedTerrain, selectedUnit) : undefined;
+      const loadout = weaponsForUnit(selectedUnit.kind, view);
+      unitActionMenu.update({
+        id: selectedUnit.id,
+        name: selectedUnit.callsign ?? unitNames[selectedUnit.kind],
+        position: selectedUnit.position,
+        wait: waitClassicUnit,
+        capture: capture && selectedTerrain ? {
+          ...captureActionCopy(terrainNames[selectedTerrain.kind], capture.before, Math.max(0, capture.remaining)), run: captureClassicUnit,
+        } : undefined,
+        targets: attacks.map(({ enemy, forecasts }) => ({
+          position: enemy.position,
+          label: `${unitNames[enemy.kind]} · HP ${enemy.hp}`,
+          weapons: [...forecasts].sort((a, b) => Number(b.attackWeapon === weapon) - Number(a.attackWeapon === weapon)).map(forecast => ({
+            weapon: weaponNames[loadout[forecast.attackWeapon]!.kind],
+            damage: forecast.outgoing,
+            counter: forecast.possibleCounter ? forecast.incoming : undefined,
+            run: () => { attackClassicUnit(enemy.id, forecast.attackWeapon); render(); },
+          })),
+        })),
+        other: [
+          ...unitHudActions(app, '.merge:enabled, #tactical-ambush:enabled, #tactical-dive:enabled, #bridge-unit:enabled, .bridge-destroy:enabled, #evacuate-unit:enabled'),
+          ...unitHudActions(app, '#fortify-unit:enabled', control => {
+            app.querySelector<HTMLButtonElement>('[data-hud-open]')?.click();
+            control.click();
+          }),
+          ...unitTransportActions(app),
+        ],
+      }, !!activeTacticalScene);
+    }
+  }
 }
 
 function focusBoardPosition(position: Position): void {
@@ -3106,14 +3154,11 @@ function act(position: Position): void {
   if (target?.owner === foe && (!visible.has(key(position)) || !detectedContact(game, me, target))) {
     if (!moveSelectedUnit(position)) message = 'その地点へは移動できません。';
   } else if (target?.owner === game.activePlayer) {
+    if (selected === target.id && !target.hasActed) unitActionMenu.open(target.id);
     selected = target.id;
     message = `${escapeHtml(unitNames[target.kind])}を選択しました。`;
   } else if (target?.owner === foe && selected && selectedUnitIsOwn()) {
-    if (dispatch({ type: 'attack', unitId: selected, targetId: target.id, ...(selectedWeaponSlot() === undefined ? {} : { weaponSlot: selectedWeaponSlot() }) }, true)) {
-      message = '攻撃しました。';
-      selected = undefined;
-      weaponSelection = undefined;
-    }
+    attackClassicUnit(target.id);
   } else if (target?.owner === foe) {
     selected = target.id;
     message = `${escapeHtml(unitNames[target.kind])}の移動範囲と攻撃危険域を表示しています。`;
@@ -3137,6 +3182,32 @@ function act(position: Position): void {
 function selectedUnitIsOwn(): boolean {
   return game.units.some(unit => unit.id === selected && unit.owner === viewer());
 }
+function attackClassicUnit(targetId: string, slot = selectedWeaponSlot()): void {
+  if (!selected || !canCommand() || activeTacticalScene) return;
+  if (dispatch({ type: 'attack', unitId: selected, targetId, ...(slot === undefined ? {} : { weaponSlot: slot }) }, true)) {
+    message = '攻撃しました。';
+    selected = undefined;
+    weaponSelection = undefined;
+  }
+}
+
+function captureClassicUnit(): void {
+  const unit = game.units.find(candidate => candidate.id === selected);
+  if (unit && isDeployedUnit(unit) && canCommand() && !activeTacticalScene && dispatch({ type: 'capture', unitId: unit.id }, true)) {
+    const tile = game.board.terrain[unit.position.y]![unit.position.x]!;
+    message = captureResultCopy(terrainNames[tile.kind], tile.owner === unit.owner, tile.capturePoints ?? 20);
+  }
+  render();
+}
+
+function waitClassicUnit(): void {
+  if (selected && canCommand() && !activeTacticalScene && dispatch({ type: 'wait', unitId: selected }, true)) {
+    message = 'ユニットの行動を終了しました。';
+    selected = undefined;
+  }
+  render();
+}
+
 function moveSelectedUnit(destination: Position): boolean {
   if (!selected || !selectedUnitIsOwn()) return false;
   const unitId = selected;
@@ -3146,6 +3217,11 @@ function moveSelectedUnit(destination: Position): boolean {
     && (finalPosition.position.x !== destination.x || finalPosition.position.y !== destination.y)
     ? '敵部隊を発見し、移動を中断しました。'
     : '移動しました。';
+  if (finalPosition && isDeployedUnit(finalPosition)) {
+    focusedPosition = finalPosition.position;
+    focusSelector = boardTileSelector(focusedPosition);
+    if (!finalPosition.hasActed) unitActionMenu.open(finalPosition.id);
+  }
   return true;
 }
 function finishCpuTurn(side: PlayerId, reachedLimit = false): void {

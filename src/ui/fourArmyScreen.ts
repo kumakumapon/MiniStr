@@ -97,7 +97,11 @@ import { escapeHtml, uiText } from './strings';
 import { renderBriefingShell, renderBriefingPreview, toggleBriefingPreview } from './briefingShell';
 import { parseMatchZoom, renderBriefingPresentation, type MatchPresentation } from './briefingPresentation';
 import type { MatchMode } from './matchControl';
-import { terrainNames, unitNames } from './labels';
+import { terrainNames, unitNames, weaponNames } from './labels';
+import { weaponsForUnit } from '../game/weapons';
+import { propertyCaptureProgress } from '../game/commands';
+import { isDeployedUnit } from '../game/types';
+import { captureActionCopy, captureResultCopy, UnitActionMenu, unitTransportActions, type UnitMenuTarget } from './unitActionMenu';
 import { downloadJson } from './download';
 import { renderStorageWriterNotice, type StorageWriterState } from './storageWriter';
 import {
@@ -212,6 +216,11 @@ export class FourArmyScreen {
   private boardModelKey = '';
   private boardView = new BoardView();
   private boardInput = new BoardInput();
+  private unitActionMenu = new UnitActionMenu(this.root, '.four-map-viewport', (position) => {
+    this.selected = { ...position };
+    this.paint();
+    this.focusTile();
+  });
   private humanChoices: FourArmyHumanChoice[] = [];
   private settings = defaultFourArmyCpuSettings();
   private cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION;
@@ -482,6 +491,7 @@ export class FourArmyScreen {
     return !!state && state.outcome.type === 'ongoing' && fourArmyHumanArmies(this.controllers).some((a) => state.alive.includes(a) || this.awaitingArrival(state, a));
   }
   private clearHuman(): void {
+    this.unitActionMenu.close();
     this.humanSource = undefined;
     this.humanAction = undefined;
     this.humanChoices = [];
@@ -1554,6 +1564,16 @@ export class FourArmyScreen {
       if (choice) await this.applyHuman(choice);
       return;
     }
+    if (id === 'four-unit-actions') {
+      const unit = this.session?.state.units.find(
+        (candidate) => candidate.owner === this.humanArmy && candidate.position?.x === this.humanSource?.x && candidate.position?.y === this.humanSource?.y,
+      );
+      if (this.humanTurn && unit && !unit.hasActed) {
+        this.unitActionMenu.open(unit.id);
+        this.paint();
+      }
+      return;
+    }
     if (id === 'four-human-cancel') {
       this.clearHuman();
       this.paint();
@@ -1570,10 +1590,7 @@ export class FourArmyScreen {
       if (!this.humanTurn || this.busy || this.deps.conflicted()) return;
       const choice = this.humanChoices[Number(button.dataset.humanChoice)];
       if (!choice) return;
-      if (choice.target) {
-        this.humanAction = choice.action;
-        this.paint();
-      } else await this.applyHuman(choice);
+      await this.selectHumanAction(choice);
       return;
     }
     if (id === 'four-title') {
@@ -2331,7 +2348,7 @@ export class FourArmyScreen {
           COMMAND_SPEEDS.map(String),
           String(this.speed),
           COMMAND_SPEEDS.map((s) => s + '×'),
-        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
+        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-unit-actions" aria-haspopup="dialog" hidden disabled>${text('行動', 'Actions')}</button><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
     if (this.phase === 'watch') {
       this.mobileMarkup = '';
       this.query('#four-command-panel')?.insertAdjacentHTML(
@@ -2598,6 +2615,7 @@ export class FourArmyScreen {
       this.query('#four-replay-count')!.textContent = `${this.replay.position}/${this.replay.commands.length}`;
     }
     this.paintSupport(state);
+    this.paintUnitMenu(names);
   }
   private attackChoice(): FourArmyHumanChoice | undefined {
     if (!this.session || !this.humanArmy || !this.humanSource) return;
@@ -2631,14 +2649,24 @@ export class FourArmyScreen {
     }
     if (this.humanAction) this.notice = text('枠で示した対象マスを選んでください。', 'Choose an outlined target tile.');
     else if (target) {
+      const openActions = at(this.humanSource) && !target.hasActed;
       this.clearHuman();
       this.humanSource = { ...this.selected };
+      if (openActions) this.unitActionMenu.open(target.id);
       this.notice = text('移動先または敵を選択してください。', 'Choose a destination or enemy.');
     } else if (!this.humanSource) {
       this.openProduction(this.selected);
     } else this.notice = text('このマスには命令できません。選択解除はEscです。', 'No action is available on this tile. Esc clears selection.');
     this.paint();
-    this.focusTile();
+    if (!this.unitActionMenu.ownsFocus) this.focusTile();
+  }
+
+  private async selectHumanAction(choice: FourArmyHumanChoice): Promise<void> {
+    if (choice.target) {
+      this.humanAction = choice.action;
+      this.paint();
+      this.focusTile();
+    } else await this.applyHuman(choice);
   }
   private actionName(action: FourArmyHumanAction): string {
     const names: Record<FourArmyHumanAction, [string, string]> = {
@@ -2674,6 +2702,99 @@ export class FourArmyScreen {
       (choice.counterDamage ? ' · ' + text('予測反撃 ', 'Estimated counter ') + choice.counterDamage.min + '–' + choice.counterDamage.max : '') +
       (choice.damage ? ' · ' + text('予測ダメージ ', 'Estimated damage ') + choice.damage.min + '–' + choice.damage.max : '')
     );
+  }
+
+  private paintUnitMenu(names: ReadonlyMap<string, string>): void {
+    const button = this.query<HTMLButtonElement>('#four-unit-actions')!;
+    const wait = this.humanChoices.find((choice) => choice.action === 'wait');
+    button.hidden = !this.humanArmy || !!this.replay;
+    button.disabled = !wait;
+    if (!this.unitActionMenu.unitId) return;
+    const observation = this.observationCache?.observation;
+    const view = this.observationCache?.projection;
+    const unit = view?.units.find((unit) => unit.id === this.unitActionMenu.unitId);
+    if (
+      !this.rawHumanTurn ||
+      this.handoff ||
+      !observation ||
+      !view ||
+      !unit ||
+      !isDeployedUnit(unit) ||
+      unit.hasActed ||
+      !observation.units.some((candidate) => candidate.id === unit.id && candidate.owner === this.humanArmy)
+    ) {
+      this.unitActionMenu.close();
+      return;
+    }
+    if (this.tacticalScene.active) {
+      this.unitActionMenu.suspend();
+      return;
+    }
+    if (!wait || this.humanSource?.x !== unit.position.x || this.humanSource.y !== unit.position.y) {
+      this.unitActionMenu.close();
+      return;
+    }
+    const capture = this.humanChoices.find((choice) => choice.action === 'capture');
+    const tile = observation.board.terrain[unit.position.y]![unit.position.x]!;
+    const { before, remaining } = propertyCaptureProgress(tile, unit);
+    const weapons = weaponsForUnit(unit.kind, view);
+    const targets = new Map<string, UnitMenuTarget & { weapons: UnitMenuTarget['weapons'][number][] }>();
+    for (const choice of this.humanChoices) {
+      if (choice.command.type !== 'attack' || !choice.target || !choice.damage) continue;
+      const { targetId, weaponSlot = 0 } = choice.command;
+      const target = observation.units.find((u) => u.id === targetId)!;
+      let record = targets.get(targetId);
+      if (!record) {
+        record = { position: choice.target, label: `${armyName(target.owner)} · ${names.get(target.id) ?? unitNames[target.kind]} · HP ${target.hp}`, weapons: [] };
+        targets.set(targetId, record);
+      }
+      const shot = {
+        weapon: weaponNames[weapons[weaponSlot]!.kind],
+        damage: choice.damage,
+        counter: choice.counterDamage?.max ? choice.counterDamage : undefined,
+        run: () => {
+          void this.applyHuman(choice);
+        },
+      };
+      const auto = forecastCombat(
+        view,
+        unit,
+        view.units.find((candidate) => candidate.id === targetId)!,
+      );
+      if (weaponSlot === (this.weaponSlot ?? (auto.ok ? auto.value.attackWeapon : undefined))) record.weapons.unshift(shot);
+      else record.weapons.push(shot);
+    }
+    const actions = new Map<FourArmyHumanAction, FourArmyHumanChoice>();
+    for (const choice of this.humanChoices) {
+      if (!['move', 'attack-primary', 'attack-secondary', 'produce', 'endTurn', 'wait', 'capture'].includes(choice.action) && !actions.has(choice.action))
+        actions.set(choice.action, choice);
+    }
+    this.unitActionMenu.update({
+      id: unit.id,
+      name: names.get(unit.id) ?? unitNames[unit.kind],
+      position: unit.position,
+      wait: () => {
+        void this.applyHuman(wait);
+      },
+      capture: capture
+        ? {
+            ...captureActionCopy(terrainNames[tile.kind], before, Math.max(0, remaining)),
+            run: () => {
+              void this.applyHuman(capture);
+            },
+          }
+        : undefined,
+      targets: [...targets.values()],
+      other: [
+        ...[...actions].map(([action, choice]) => ({
+          label: action === 'dive' ? (unit.submerged ? text('浮上', 'Surface') : text('潜航', 'Submerge')) : this.actionName(action),
+          run: () => {
+            void this.selectHumanAction(choice);
+          },
+        })),
+        ...unitTransportActions(this.root),
+      ],
+    });
   }
   private paintHuman(display: FourArmyDisplay, names: ReadonlyMap<string, string>): void {
     const panel = this.query<HTMLElement>('#four-human-panel');
@@ -2967,6 +3088,7 @@ export class FourArmyScreen {
         this.selected = { ...moved.position };
         this.humanSource = { ...moved.position };
         this.weaponSlot = weaponSlot;
+        if (command.type === 'move' && !moved.hasActed) this.unitActionMenu.open(moved.id);
       }
     }
     if (command.type === 'repairReserve') this.humanSource = selectedSource;
@@ -2976,6 +3098,14 @@ export class FourArmyScreen {
       command.type === 'move'
         ? text('移動しました。未知の敵への接触時は途中で停止します。', 'Moved. Contact with an unseen enemy can stop movement early.')
         : text('命令を実行しました。', 'Command applied.');
+    if (command.type === 'capture') {
+      const capturer = before.units.find((u) => u.id === command.unitId);
+      if (capturer?.position) {
+        const { x, y } = capturer.position;
+        const captured = this.session.state.board.terrain[y]![x]!;
+        this.notice = captureResultCopy(terrainNames[captured.kind], captured.owner === command.actor, captured.capturePoints ?? 20);
+      }
+    }
     this.paint();
     if (this.tacticalScene.active) {
       const generation = this.generation;

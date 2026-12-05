@@ -17,7 +17,7 @@ import { experienceAfterCombat } from './experience';
 import { applyModernUpkeep } from './logistics';
 import { canEvacuateUnit, isEvacuationTarget } from './evacuation';
 import { updateControlScores } from './control';
-import { BALANCED_RULE_VERSION, isDeployedUnit, otherPlayer, usesDecisionRules, usesModernRules, usesDualWeapons, type GameResult, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
+import { BALANCED_RULE_VERSION, isDeployedUnit, otherPlayer, usesDecisionRules, usesModernRules, usesDualWeapons, type GameResult, type GameState, type PlayerId, type Position, type Terrain, type Unit, type UnitKind } from './types';
 
 const fail = <T = GameState>(error: string): GameResult<T> => ({ ok: false, error });
 const succeed = <T>(value: T): GameResult<T> => ({ ok: true, value });
@@ -245,6 +245,12 @@ export function produceUnit(state: GameState, facility: Position, kind: UnitKind
   });
 }
 
+export function propertyCaptureProgress(terrain: Pick<Terrain, 'capturePoints'>, unit: Pick<Unit, 'kind' | 'hp'>) {
+  const before = terrain.capturePoints ?? 20;
+  const power = unitStats[unit.kind].capturePower * unit.hp / 100;
+  return { before, power, remaining: before - power };
+}
+
 export function captureProperty(state: GameState, unitId: string): GameResult {
   if (isGameOver(state)) return fail('Game has finished');
   const unit = state.units.find(candidate => candidate.id === unitId);
@@ -252,9 +258,8 @@ export function captureProperty(state: GameState, unitId: string): GameResult {
   if (unit.hasActed) return fail('Unit has already acted');
   const terrain = terrainAt(state.board, unit.position);
   if (!terrain || !isPropertyTerrainKind(terrain.kind) || terrain.owner === unit.owner) return fail('No enemy property to capture');
-  const power = unitStats[unit.kind].capturePower * unit.hp / 100;
+  const { power, remaining } = propertyCaptureProgress(terrain, unit);
   if (!power) return fail('Unit cannot capture');
-  const remaining = (terrain.capturePoints ?? 20) - power;
   const board = { ...state.board, terrain: state.board.terrain.map((row, y) => row.map((tile, x) => samePosition({ x, y }, unit.position) ? (remaining <= 0 ? { ...tile, owner: unit.owner, capturePoints: 20 } : { ...tile, capturePoints: remaining }) : tile)) };
   const next = updateScenarioScores(state, { ...state, board, units: state.units.map(candidate => candidate.id === unitId ? { ...candidate, hasActed: true } : candidate) });
   return succeed(withEvaluatedWinner(next, [{ type: 'captureCapital' }]));
