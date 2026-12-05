@@ -6,7 +6,7 @@ export interface FourArmyStartZone extends Position {
   height: number;
 }
 export interface FourArmySetup {
-  version: 1 | 2 | 3 | 4 | 5 | 6;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   unitLimitPerArmy: number;
   startZones: Record<FourArmyId, FourArmyStartZone>;
 }
@@ -17,7 +17,16 @@ export const FOUR_ARMY_SETUP_LIMITS = {
   4: { compact: 12, wide: 28, hegemon: 15, alliance: 9 },
   5: { compact: 16, wide: 28, hegemon: 15, alliance: 9 },
   6: { compact: 16, wide: 32, hegemon: 15, alliance: 9 },
+  7: { compact: 16, wide: 28, hegemon: 15, alliance: 9 },
+  8: { compact: 12, wide: 24, hegemon: 15, alliance: 9 },
 } as const;
+
+export const REINFORCED_SETUP = 7;
+export const COASTAL_AIR_SETUP = 8;
+
+export const supportsBattlefieldReinforcements = (source: string | undefined): boolean =>
+  ['outpost', 'canyon', 'marsh', 'river', 'strait', 'wide', 'wide-homelands'].some((candidate) => candidate === source);
+export const supportsCoastalAirSetup = (source: string | undefined): boolean => source === 'strait' || source === 'ocean-alliance';
 
 export function openingReinforcements(source: string | undefined): readonly [UnitKind, UnitKind] | undefined {
   if (source === 'skirmish') return ['recon', 'infantry'];
@@ -33,6 +42,8 @@ export function setupSupportsArmyCount(source: string | undefined, armyCount: nu
   if (version === 2) return armyCount >= 3;
   if (version === 3) return armyCount >= 3 && !!openingReinforcements(source);
   if (version === 5) return (source === 'skirmish' && armyCount >= 3) || (source === 'frontier' && armyCount === 3);
+  if (version === REINFORCED_SETUP) return armyCount >= 3 && supportsBattlefieldReinforcements(source);
+  if (version === COASTAL_AIR_SETUP) return armyCount >= 3 && supportsCoastalAirSetup(source);
   return source === 'frontier' && armyCount === 4;
 }
 

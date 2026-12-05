@@ -176,6 +176,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               seed: map.seed,
               order: map.order,
               ending: map.match.ending,
+              variant: map.match.variant,
               teams: map.match.teams,
               sharedVision: map.match.sharedVision,
               allianceRules: map.match.allianceRules,

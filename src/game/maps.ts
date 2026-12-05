@@ -1,4 +1,4 @@
-import { northCorridorChapters } from './northCorridorMaps';
+import { northCorridorChapters, northCorridorSeaAirConvoy } from './northCorridorMaps';
 import { reviseClassicMaps } from './revisedClassicMaps';
 import { initialTactics, validTacticalOptions, type TacticalOptions } from './tactics';
 import { firstAsymmetricWideFrontData, legacyWideFrontData, wideOperationData } from './wideOperations';
@@ -6,7 +6,7 @@ import { validCallsign } from './veteranIdentity';
 import { defaultProductionRule, isPropertyTerrainKind, productionRuleSet, type ProductionRule } from './facilities';
 import { MAX_EXPERIENCE } from './experience';
 import { hasSafeJsonStructure, parseBoundedJson } from './jsonBoundary';
-import { trainingData } from './training';
+import { seaAirTraining, trainingData } from './training';
 import { learningOperationData } from './learningOperations';
 import { highlandCrossingData } from './highlandCrossing';
 import { asymmetricDuelData } from './asymmetricDuels';
@@ -372,6 +372,11 @@ const campaignLoad = loadScenarioDefinitions(northCorridorChapters.map(chapter =
 if (!campaignLoad.ok) throw new Error(campaignLoad.error);
 const campaignScenarios = campaignLoad.value;
 export function northCorridorScenarioById(id: string): ScenarioDefinition | undefined { return campaignScenarios.find(map => map.id === id); }
+export const northCorridorSeaAirScenario = (() => {
+  const parsed = loadScenarioDefinitions([northCorridorSeaAirConvoy.data]);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value[0]!;
+})();
 export function legacyCampaignBase(id: string): ScenarioDefinition | undefined { return previousExpandedScenarios.find(map => map.id === id); }
 const revisedIds = new Set(builtInScenarioData.filter((map, index) => previousExpandedData[index] && previousExpandedData[index] !== map).map(map => map.id));
 const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value, ...previousExpandedScenarios.filter(map => revisedIds.has(map.id))];
@@ -419,6 +424,11 @@ export const trainingScenario = (() => {
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed.value[0]!;
 })();
+export const seaAirTrainingScenario = (() => {
+  const parsed = loadScenarioDefinitions([seaAirTraining.data]);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value[0]!;
+})();
 let archivedScenarios: ScenarioDefinition[] = [];
 let catalogRevision = 0;
 export interface CustomScenarioCatalogSnapshot {
@@ -436,7 +446,7 @@ export function restoreCustomScenarioCatalog(snapshot: CustomScenarioCatalogSnap
   replaceCustomScenarios(snapshot.scenarios);
 }
 export function scenarioById(id: string | undefined): ScenarioDefinition | undefined {
-  return id === undefined ? undefined : id === trainingScenario.id ? trainingScenario : maps.find(map => map.id === id) ?? operationScenarios.find(map => map.id === id) ?? customScenarios.get(id);
+  return id === undefined ? undefined : id === trainingScenario.id ? trainingScenario : id === seaAirTrainingScenario.id ? seaAirTrainingScenario : maps.find(map => map.id === id) ?? operationScenarios.find(map => map.id === id) ?? customScenarios.get(id);
 }
 
 const snapshotDefinitions = new WeakMap<object, ScenarioDefinition | undefined>();
@@ -514,7 +524,7 @@ function replaceCustomScenarios(scenarios: readonly ScenarioDefinition[]): void 
 }
 
 function reservedScenarioId(id: string): boolean {
-  return id === trainingScenario.id || northCorridorScenarioById(id) !== undefined || [...maps, ...operationScenarios].some(map => map.id === id);
+  return id === trainingScenario.id || id === seaAirTrainingScenario.id || northCorridorScenarioById(id) !== undefined || [...maps, ...operationScenarios].some(map => map.id === id);
 }
 
 function parseCustomScenarioData(value: unknown): GameResult<readonly ScenarioDefinition[]> {

@@ -352,9 +352,10 @@ it.each([3, 4] as const)('settles the standard %i-army match only after its fina
 it('preserves defense, hold and delayed arrival rules and keeps standard off two-army play', () => {
   expect(createExpandedBattleMap({ participants: FOUR_ARMY_IDS.slice(0, 2), ending: 'standard' }).ok).toBe(false);
   for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'tundra'] as const) expect(createExpandedBattleMap({ sourceMapId, ending: 'standard' }).ok).toBe(false);
-  for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'delayed-power', 'frontier', 'strait'] as const) {
+  for (const sourceMapId of ['outpost-assault', 'canal-crossroads', 'delayed-power'] as const) {
     expect(createExpandedBattleMap({ sourceMapId, ending: 'extended' }).ok).toBe(false);
   }
+  for (const sourceMapId of ['frontier', 'strait'] as const) expect(value(createExpandedBattleMap({ sourceMapId, ending: 'extended' })).match?.roundLimit).toBe(48);
   expect(value(createExpandedBattleMap({ sourceMapId: 'outpost-assault' })).match?.roundLimit).toBe(20);
   expect(value(createExpandedBattleMap({ sourceMapId: 'canal-crossroads' })).match?.roundLimit).toBeUndefined();
   expect(value(createExpandedBattleMap({ sourceMapId: 'delayed-power' })).match).toMatchObject({ version: 3, ending: 'short', roundLimit: 20 });

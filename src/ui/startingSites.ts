@@ -10,7 +10,7 @@ import type { FourArmyMap } from '../game/fourArmyEngine';
 import { fourArmyArrival, withoutReserve } from '../game/fourArmyArrival';
 import { fourArmyUnentered } from '../game/fourArmyMobilization';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { alliedArmies, isExpandedBattle } from '../game/smallBattle';
+import { alliedArmies, fourArmyUnitLimit, isExpandedBattle } from '../game/smallBattle';
 import { authoredTeamLabel, encirclementTeamName, fourArmyTeamLabel, teamLetterLabel, teamLetters, type MultiplayerMap } from './matchVariants';
 import { terrainNames, unitNames } from './labels';
 import { getLocale } from './locale';
@@ -100,11 +100,18 @@ function siteCapacity(source: MultiplayerMap, site: number, en: boolean, setupVe
   return source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? hegemon : alliance}</dd>` : '';
 }
 
-function siteResources(source: AsymmetricSource, site: number, en: boolean, setupVersion: FourArmySetup['version']): string {
+function siteResources(source: AsymmetricSource, site: number, en: boolean, setupVersion: FourArmySetup['version'], army: FourArmyId, opening?: FourArmyMap): string {
   const { gold, units, facilities } = startingSiteResources(source, site);
-  const initialUnits = countedNames(units.map(([kind]) => unitNames[kind]));
-  const buildings = countedNames([terrainNames.capital, ...facilities.map(([kind]) => terrainNames[kind])]);
-  return `<dl class="four-site-resources">${siteFunds(gold, en)}<dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${siteCapacity(source, site, en, setupVersion)}</dl>`;
+  const roster = opening ? opening.units.filter((unit) => unit.owner === army).map((unit) => unit.kind) : units.map(([kind]) => kind);
+  const properties = opening
+    ? opening.board.terrain
+        .flat()
+        .filter((tile) => tile.owner === army)
+        .map((tile) => tile.kind)
+    : ['capital' as const, ...facilities.map(([kind]) => kind)];
+  const initialUnits = countedNames(roster.map((kind) => unitNames[kind]));
+  const buildings = countedNames(properties.map((kind) => terrainNames[kind]));
+  return `<dl class="four-site-resources">${siteFunds(opening?.players[army]?.gold ?? gold, en)}<dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${siteCapacity(source, site, en, setupVersion)}</dl>`;
 }
 
 export function renderStartingSites(
@@ -140,7 +147,11 @@ export function renderStartingSites(
   const loc = en ? 1 : 0;
   const armyName = (army: FourArmyId) => (en ? `Army ${army.slice(-1)}` : `第${army.slice(-1)}軍`);
   const authored = isAsymmetricSource(source);
+  const match = opening?.match;
+  const open = isExpandedBattle(match) && match.variant === 'open';
   const names = armies.map((army, i) => {
+    if (open && source === 'tundra') return cardinalNames[i]![loc];
+    if (open && source === 'delayed-power' && i === 3) return en ? 'South · southern approach' : '南・南部の進路';
     if (isAuthoredFourSource(source)) return authoredBattlefield(source).regions[i]![loc];
     if (authored) return copy[source][i]![loc];
     if (armies.length === 3) return cardinalNames[i]![loc];
@@ -151,13 +162,13 @@ export function renderStartingSites(
     if (teams) return teamLetterLabel(teams[army]);
     const label = fourArmyTeamLabel(opening?.match, army);
     if (label) return label;
+    if (open) return en ? 'Free-for-all' : '個人戦';
     if (source === 'encirclement') return encirclementTeamName(i === 0);
     if (source === 'tundra') return i === 0 ? (en ? 'Defender' : '守備側') : en ? 'Attackers' : '攻撃側';
     const named = authoredTeamLabel(source, i);
     if (named) return named;
     return en ? 'Free-for-all' : '個人戦';
   };
-  const match = opening?.match;
   const diagramTeams = teams ?? (isExpandedBattle(match) && new Set(Object.values(match.teams)).size < match.participants.length ? match.teams : undefined);
   const isActive = (army: FourArmyId) => !participation || participation.armies.includes(army);
   const role = (army: FourArmyId, i: number) => {
@@ -200,9 +211,11 @@ export function renderStartingSites(
           ? renderBriefingLoadout(forces, army, fixed ? siteFunds(opening.players[army].gold, en) + siteCapacity(source, i, en, setupVersion) : '') +
             renderBriefingAvailability(forces, army)
           : fixed
-            ? siteResources(source, i, en, setupVersion)
+            ? siteResources(source, i, en, setupVersion, army, opening)
             : '';
-      return `<li class="four-army-label ${army}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${assets}${controller}</li>`;
+      const count = opening?.units.filter((unit) => unit.owner === army).length;
+      const limit = opening?.setup ? fourArmyUnitLimit(match, opening.setup.unitLimitPerArmy, army, opening.setup.version) : undefined;
+      return `<li class="four-army-label ${army}" data-start-army="${army}" data-start-units="${count ?? ''}" data-unit-limit="${limit ?? ''}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${assets}${controller}</li>`;
     })
     .join('');
   const hint = authored

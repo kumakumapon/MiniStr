@@ -48,7 +48,7 @@ import { moveUnit, waitUnitInRoster } from './commands';
 import { homePositionRank } from './homePositionRank';
 import { movementCost, unitMovementCost, positionKey } from './terrain';
 import { unitStats } from './units';
-import { inFourArmyStartZone, isFourArmySetup, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
+import { COASTAL_AIR_SETUP, inFourArmyStartZone, isFourArmySetup, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
 import {
   FOUR_ARMY_IDS,
   createFourArmyRound,
@@ -720,6 +720,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   const participants = fourArmyParticipants(map);
   if (
     (map.setup?.version ?? 1) >= 3 &&
+    (map.setup?.version ?? 1) <= 6 &&
     (!isExpandedBattle(map.match) ||
       participants.some((army) => map.units.filter((unit) => unit?.owner === army).length !== (map.match?.version === 2 && map.match.sourceMapId === 'frontier' ? 10 : 6)))
   )
@@ -762,6 +763,8 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   const prepared = updateFourArmyHold(initial as FourArmyState);
   if (
     !isFourArmyState(prepared) ||
+    (initial.setup?.version === COASTAL_AIR_SETUP &&
+      (initial.rules?.version !== 2 || !participants.every((owner) => map.board.terrain.some((row) => row.some((tile) => tile.kind === 'airport' && tile.owner === owner))))) ||
     initial.units.some((u) => u.hasMoved || u.hasActed) ||
     (initial.setup &&
       initial.units.some((u) => !inFourArmyStartZone((u.position ?? initial.units.find((c) => c.id === u.embarkedIn)!.position)!, initial.setup!.startZones[u.owner]))) ||

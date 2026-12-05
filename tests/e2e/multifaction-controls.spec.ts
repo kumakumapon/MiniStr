@@ -8,6 +8,7 @@ import { fourArmySpectatorFixture } from '../../src/game/fourArmySpectator.fixtu
 import { researchReplayFixture } from '../../src/game/research.fixture';
 import { forkResearch } from '../../src/game/research';
 import { valueOf } from '../../src/game/operations.fixture';
+import { parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
 
 test.describe.configure({ mode: 'parallel' });
 async function title(page: Page, locale: 'ja' | 'en') {
@@ -18,6 +19,64 @@ async function title(page: Page, locale: 'ja' | 'en') {
 async function disclosures(page: Page, selector: string) {
   await page.locator(selector).evaluate((details) => ((details as HTMLDetailsElement).open = true));
 }
+
+test('starts a fixed defense battlefield as an open 48-round alliance on a narrow screen', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await title(page, 'en');
+  await page.locator('.title-map-card[data-map-id="tundra"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
+  await expect(page.locator('#four-start-summary')).toContainText('Defend through round 15');
+  await expect(page.locator('#four-ending')).toHaveCount(0);
+  await page.locator('#four-battle-variant').selectOption('open');
+  await page.locator('label:has(#four-team-mode)').click();
+  await page.locator('#four-ending').selectOption('extended');
+  await expect(page.locator('#four-start-summary')).toContainText('Open match · Alliance · 48-round decision');
+  await expect(page.locator('.briefing-objectives')).toContainText('The last team standing wins.');
+  await page.screenshot({ path: info.outputPath('systems-open-defense-390.png') });
+  await page.locator('#four-start').click();
+  await expect(page.locator('#four-turn')).toContainText('/48');
+  await expect(page.locator('#four-army-info')).toContainText('Team A');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
+  const after = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
+  expect(after.archive.payload.map.match).toMatchObject({ variant: 'open', allianceRules: 1, roundLimit: 48, sourceMapId: 'tundra' });
+});
+
+test('shows coastal airfields and keeps the opening on save and reload', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await title(page, 'en');
+  await page.locator('[data-map-id="multiplayer:strait"]').click();
+  const aircraft = page.locator('.briefing-preview [data-unit-domain="air"] dd');
+  await expect(aircraft).toHaveText('Unavailable');
+  await page.locator('#four-setup-summary').click();
+  await page.locator('#four-setup-profile').selectOption({ label: 'Coastal airfields' });
+  await expect(aircraft).toHaveText('Can produce');
+  await expect(page.locator('#four-rule-summary')).toContainText('Sea and air rules');
+  await page.locator('#four-setup-confirm').click();
+  await page.screenshot({ path: info.outputPath('systems-coastal-airfields-1280.png') });
+  await page.locator('#four-start').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
+  const saved = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
+  expect(saved.archive.payload.map.setup?.version).toBe(8);
+  expect(saved.archive.payload.map.board.terrain.flat().filter((cell) => cell.kind === 'airport' && cell.owner)).toHaveLength(4);
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await expect(page.locator('#four-turn')).toContainText('Your turn');
+  await expect(page.locator('#four-board .airport')).not.toHaveCount(0);
+});
+
+test('opens the weekly coastal daily by its own recorded code', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-14T12:00:00Z'));
+  await title(page, 'en');
+  const code = 'D4-20261214-3-strait';
+  await openTitlePanel(page, 'records');
+  await expect(page.locator('.daily-facts .daily-code')).toHaveText(code);
+  await page.locator('#daily-start[data-daily-code]').click();
+  await expect(page.locator('.four-map-heading h2')).toContainText(code);
+  await expect(page.locator('#four-turn')).toContainText('Your turn');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
+  const saved = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
+  expect(saved.archive.payload.map).toMatchObject({ rules: { version: 2, tactics: true }, setup: { version: 8 }, match: { roundLimit: 21 } });
+});
 
 test('sets a three-army alliance from the mobile Japanese canyon briefing', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });

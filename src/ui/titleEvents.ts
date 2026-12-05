@@ -135,7 +135,7 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
   app.querySelectorAll<HTMLButtonElement>('[data-daily-delete]').forEach((button) =>
     button.addEventListener('click', () => {
       const generation = button.dataset.dailyGeneration;
-      if (generation === 'd1' || generation === 'd2' || generation === 'd3') deps.dailyRecords.delete(button.dataset.dailyDelete ?? '', generation);
+      if (generation === 'd1' || generation === 'd2' || generation === 'd3' || generation === 'd4') deps.dailyRecords.delete(button.dataset.dailyDelete ?? '', generation);
     }),
   );
   app.querySelector<HTMLDetailsElement>('#title-generator')?.addEventListener('toggle', (event) => {

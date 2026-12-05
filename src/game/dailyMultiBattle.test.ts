@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { dailyMultiConditions, scheduledDaily, parseDailyRecords } from './dailyChallenge';
-import { dailyMultiMap, dailyMultiOrigin, dailyMultiRecord } from './dailyMultiBattle';
+import { dailyCoastalConditions, dailyMultiConditions, scheduledDaily, parseDailyRecords } from './dailyChallenge';
+import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord } from './dailyMultiBattle';
 import { applyFourArmyCommand, createFourArmyState, type FourArmyCommand } from './fourArmyEngine';
 import { fourArmyControllers } from './fourArmyControl';
 import { emptyFourArmyExperience, fourArmyExperienceManifest } from './fourArmyExperience';
 import { defaultFourArmyCpuSettings } from '../ai/fourArmyCpu';
-import { serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
+import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
 import type { GameResult } from './types';
 
 function must<T>(result: GameResult<T>): T {
@@ -91,5 +91,43 @@ describe('UTC daily army rotation', () => {
     expect(parse(day.date).ok).toBe(true);
     expect(record.bestLosses).toBe(0);
     expect(parse('2026-12-01').ok).toBe(false);
+  });
+
+  it('reconstructs the weekly sea-and-air opening and keeps old daily codes on the same date valid', () => {
+    const date = '2026-12-14';
+    const day = dailyCoastalConditions(date)!;
+    expect(must(scheduledDaily(date))).toEqual(day);
+    expect(dailyCoastalConditions('2026-12-21')?.count).toBe(4);
+    expect(dailyCoastalConditions('2026-12-13')).toBeUndefined();
+    expect(dailyCoastalConditions('2026-12-15')).toBeUndefined();
+    const old = dailyMultiConditions(date)!;
+    expect(dailyMultiOrigin(must(dailyMultiMap(old)))).toEqual(old);
+    const map = must(dailyMultiMap(day));
+    expect(must(dailyMultiMap(day))).toEqual(map);
+    expect(dailyMultiOrigin(map)).toEqual(day);
+    expect(map.rules).toMatchObject({ version: 2, tactics: true });
+    expect(map.board.terrain.flat().filter((tile) => tile.kind === 'airport' && tile.owner)).toHaveLength(day.count);
+    const state = must(createFourArmyState(map));
+    const controllers = fourArmyControllers(['army1']);
+    const saved: FourArmySpectatorSave = {
+      format: 'ministr-four-army-configurable',
+      schemaVersion: 6,
+      controllers,
+      controlHistory: { initial: controllers, events: [] },
+      experience: fourArmyExperienceManifest(emptyFourArmyExperience()),
+      cpuVersion: dailyMultiCpu(day),
+      name: day.code,
+      savedAt: `${date}T14:00:00.000Z`,
+      settings: defaultFourArmyCpuSettings(),
+      view: 'army1',
+      speed: 1,
+      archive: { format: 'ministr-four-army-save', schemaVersion: 5, ruleset: 'four-army-v5', payload: { map, commands: [], state } },
+    };
+    expect(must(parseFourArmySpectatorSave(must(serializeFourArmySpectatorSave(saved)))).archive.payload.map).toEqual(map);
+    const record = dailyMultiRecord(day, map, { ...state, outcome: { type: 'victory', winner: 'army1' } }, [], new Date(`${date}T15:00:00Z`))!;
+    const parse = (value: typeof record) => parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [value] }));
+    expect(parse(record).ok).toBe(true);
+    expect(parse({ ...record, date: '2026-12-15' }).ok).toBe(false);
+    expect(parse({ ...record, ruleVersion: 14 }).ok).toBe(false);
   });
 });

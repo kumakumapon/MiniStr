@@ -4,7 +4,7 @@ import { generateSymmetricMap, type MapGenerationOptions } from './mapGenerator'
 import { loadScenarioDefinitions, scenarioDefinitionToData, scenarioForState, type ScenarioDefinition } from './maps';
 import { canonicalOperationValue, replayOperationOutcome } from './operationRecords';
 import { isGameState, matchesScenarioInitialState, withinReplayBudget, type GameCommand, type StorageLike } from './session';
-import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type GameResult, type GameState, type PlayerId } from './types';
+import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, SEA_AIR_RULE_VERSION, ruleVersions, type GameResult, type GameState, type PlayerId } from './types';
 
 /**
  * Daily challenge (#230). Today's battlefield is derived from the UTC date alone, with no
@@ -15,8 +15,9 @@ import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, ruleVersions, type Ga
 export const DAILY_RECORDS_KEY = 'ministr.daily.records';
 export const MAX_DAILY_RECORDS = 60;
 export const MAX_DAILY_RECORD_BYTES = 32_000;
-export const DAILY_GENERATIONS = ['d1', 'd2', 'd3'] as const;
+export const DAILY_GENERATIONS = ['d1', 'd2', 'd3', 'd4'] as const;
 export const DAILY_D2_START = '2026-12-01';
+export const DAILY_COASTAL_START = '2026-12-14';
 export type DailyGeneration = (typeof DAILY_GENERATIONS)[number];
 export type DailyPreset = 'standard' | 'frontline';
 
@@ -134,10 +135,19 @@ export function dailyMultiConditions(date: string) {
   const compact = date.replaceAll('-', '');
   return { generation: 'd3' as const, date, count, source, seed: Number(compact), code: `D3-${compact}-${count}-${source}` } as const;
 }
-export type DailyMultiConditions = NonNullable<ReturnType<typeof dailyMultiConditions>>;
+/** A weekly trial with the sea-and-air opening. The date and generation fix the entire start. */
+export function dailyCoastalConditions(date: string) {
+  if (!isDailyDate(date) || date < DAILY_COASTAL_START) return;
+  const days = (Date.parse(date) - Date.parse(DAILY_COASTAL_START)) / 86_400_000;
+  if (days % 7 !== 0) return;
+  const count = days % 14 === 0 ? 3 : 4;
+  const compact = date.replaceAll('-', '');
+  return { generation: 'd4' as const, date, count, source: 'strait' as const, seed: Number(compact), code: `D4-${compact}-${count}-strait` } as const;
+}
+export type DailyMultiConditions = NonNullable<ReturnType<typeof dailyMultiConditions> | ReturnType<typeof dailyCoastalConditions>>;
 
 export function scheduledDaily(date: string): GameResult<DailyConditions | DailyMultiConditions> {
-  const multi = dailyMultiConditions(date);
+  const multi = dailyCoastalConditions(date) ?? dailyMultiConditions(date);
   return multi ? { ok: true, value: multi } : dailyConditions(date);
 }
 
@@ -263,6 +273,7 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
     if (
       !isDailyDate(raw.date) ||
       (raw.generation === 'd3' && (!dailyMultiConditions(raw.date) || raw.ruleVersion !== 14)) ||
+      (raw.generation === 'd4' && (!dailyCoastalConditions(raw.date) || raw.ruleVersion !== SEA_AIR_RULE_VERSION)) ||
       !DAILY_GENERATIONS.includes(raw.generation as DailyGeneration) ||
       !ruleVersions.includes(raw.ruleVersion as never) ||
       !Number.isSafeInteger(raw.bestTurns) ||

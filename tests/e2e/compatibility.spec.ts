@@ -1,6 +1,8 @@
 import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { crossingScenarioData } from '../crossing.fixture';
+import { createCampaignProgress, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, recordCampaignVictory } from '../../src/game/campaign';
+import { valueOf } from '../../src/game/operations.fixture';
 
 test('title speed, half-size map and disabled spectator skip work together', async ({ page }) => {
   // Keep the 4x CPU timer deterministic while exercising the visible controls.
@@ -42,6 +44,47 @@ test('title speed, half-size map and disabled spectator skip work together', asy
   await page.locator('#spectate-toggle').click();
   await expect(page.locator('#skip-cpu')).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
+test('starts sea and air practice while keeping the basic training entry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('#title-training')).toBeVisible();
+  await page.locator('#title-sea-air-training').click();
+  await expect(page.locator('#briefing-title')).toHaveText('海空の練習');
+  await page.locator('#begin-operation').click();
+  await page.locator('.tile[data-x="2"][data-y="4"]').click();
+  await page.locator('.tile[data-x="2"][data-y="5"]').click();
+  await expect(page.locator('#unit-action-menu [data-unit-order="wait"]')).toBeVisible();
+});
+
+test('prepares the convoy with sea and air forces and resumes its recorded opening', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept());
+  const initial = createCampaignProgress('2026-12-05T00:00:00.000Z', NORTH_CORRIDOR_ID);
+  const relay = valueOf(recordCampaignVictory(initial, 'north-corridor-relay', 'A'));
+  const unlocked = valueOf(recordCampaignVictory(relay, 'north-corridor-rescue', 'B'));
+  await page.addInitScript(
+    ({ key, unlocked }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(unlocked));
+    },
+    { key: NORTH_CORRIDOR_PROGRESS_KEY, unlocked },
+  );
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/');
+  await page.locator('#title-campaign').click();
+  await expect(page.locator('.campaign-start[data-campaign-id="north-corridor-convoy"]')).toBeEnabled();
+  await page.locator('[data-campaign-sea-air]').click();
+  await expect(page.locator('#briefing-title')).toHaveText('灯台列島の護送・海空編成');
+  await page.locator('#begin-operation').click();
+  await page.locator('#match-options-link').click();
+  await page.locator('#save').click();
+  const opening = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!).initialState);
+  expect(opening.scenarioId).toBe('north-corridor-convoy');
+  expect(opening.ruleVersion).toBe(15);
+  expect(opening.units.find((unit: { id: string }) => unit.id === 'r8')?.kind).toBe('carrier');
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await expect(page.locator('.battlefield-heading h2')).toHaveText('灯台列島の護送・海空編成');
 });
 
 test('bridge keyboard confirmation and saved state survive reload', async ({ page }) => {

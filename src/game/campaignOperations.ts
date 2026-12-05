@@ -1,5 +1,13 @@
 import { campaignGraph, campaignPredecessor, NORTH_CORRIDOR_ID, isCampaignProgress, isCampaignScenarioUnlocked, type CampaignGrade, type CampaignProgress } from './campaign';
-import { loadScenarioDefinitions, scenarioDefinitionToData, northCorridorScenarioById, type ScenarioData, type ScenarioDefinition, type VictoryCondition } from './maps';
+import {
+  loadScenarioDefinitions,
+  scenarioDefinitionToData,
+  northCorridorScenarioById,
+  northCorridorSeaAirScenario,
+  type ScenarioData,
+  type ScenarioDefinition,
+  type VictoryCondition,
+} from './maps';
 import { canonicalOperationValue } from './operationRecords';
 import type { GameResult, PlayerId, UnitKind } from './types';
 
@@ -222,9 +230,9 @@ export function campaignDeployment(progress: CampaignProgress, scenarioId: strin
 }
 
 /** All campaign differences live in a validated snapshot, keeping saves and replays deterministic. */
-export function createCampaignScenario(progress: CampaignProgress, scenarioId: string): GameResult<ScenarioDefinition> {
+export function createCampaignScenario(progress: CampaignProgress, scenarioId: string, seaAir = false): GameResult<ScenarioDefinition> {
   if (!isCampaignProgress(progress) || !isCampaignScenarioUnlocked(progress, scenarioId)) return { ok: false, error: 'この作戦はまだ解放されていません。' };
-  const base = campaignGraph(progress).scenario(scenarioId);
+  const base = seaAir && scenarioId === northCorridorSeaAirScenario.id ? northCorridorSeaAirScenario : campaignGraph(progress).scenario(scenarioId);
   if (!base) return { ok: false, error: 'キャンペーン作戦が見つかりません。' };
   const deployment = campaignDeployment(progress, scenarioId);
   const veterans = deployment.veterans.sort((a, b) => b.experience - a.experience);
@@ -262,7 +270,8 @@ export function isNorthCorridorDeployment(scenario: ScenarioDefinition): boolean
   const chapter = northCorridorScenarioById(scenario.id);
   if (!chapter || ![0, ...Object.values(supportByGrade)].includes(scenario.firstPlayerBonus ?? 0)) return false;
   const actual = scenarioDefinitionToData(scenario);
-  const expected = scenarioDefinitionToData(chapter);
+  const reference = scenario.id === northCorridorSeaAirScenario.id && scenario.name === northCorridorSeaAirScenario.name ? northCorridorSeaAirScenario : chapter;
+  const expected = scenarioDefinitionToData(reference);
   if (
     expected.id === campaignGraph({ campaignId: NORTH_CORRIDOR_ID }).ids[0] &&
     ((actual.firstPlayerBonus ?? 0) !== 0 || actual.initialUnits.some((unit) => unit.experience !== undefined || unit.callsign !== undefined))

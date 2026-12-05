@@ -4,7 +4,17 @@ import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, su
 import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
-import { fourArmySetupLimit, openingReinforcements, setupSupportsArmyCount, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
+import {
+  COASTAL_AIR_SETUP,
+  fourArmySetupLimit,
+  openingReinforcements,
+  REINFORCED_SETUP,
+  setupSupportsArmyCount,
+  validFourArmySetupVersion,
+  type FourArmySetup,
+} from './fourArmySetup';
+import { createLatestFourArmyMap32 } from './fourArmyMap32';
+import { applyOfficialBattlefieldSetup } from './officialBattlefieldSetup';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { expandedBattleDimensions, expandedBattleDeadline, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
@@ -24,6 +34,7 @@ export interface ExpandedBattleOptions {
   order?: readonly FourArmyId[];
   seed?: number;
   ending?: ExpandedBattle['ending'];
+  variant?: ExpandedBattle['variant'];
   teams?: Partial<Record<FourArmyId, FourArmyId>>;
   sharedVision?: boolean;
   allianceRules?: ExpandedBattle['allianceRules'];
@@ -32,7 +43,7 @@ export interface ExpandedBattleOptions {
 }
 export { expandedBattleDimensions } from './smallBattle';
 export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] {
-  if (hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
+  if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
   if (source === 'encirclement') return 7;
   if (source === 'crown') return 6;
@@ -54,19 +65,21 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   const { setupVersion = 1 } = options;
   const participants: FourArmyId[] = [...(options.participants ?? FOUR_ARMY_IDS)],
     sourceMapId = options.sourceMapId ?? 'skirmish',
+    free = options.variant === 'open',
     seed = options.seed ?? 1522,
-    objective = isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
+    objective = !free && isAuthoredFourSource(sourceMapId) ? authoredBattlefield(sourceMapId).objective : undefined,
     ending = options.ending ?? (sourceMapId === 'frontier' || sourceMapId === 'wide-homelands' || objective ? 'unlimited' : 'short');
   if (!validFourArmySetupVersion(setupVersion) || !setupSupportsArmyCount(sourceMapId, participants.length, setupVersion))
     return { ok: false, error: '参加軍数に対応した部隊上限を指定してください。' };
-  const reinforcements = setupVersion >= 3 ? openingReinforcements(sourceMapId) : undefined;
+  if (setupVersion === COASTAL_AIR_SETUP && options.rules?.version !== 2) return { ok: false, error: '海空配置には海空規則が必要です。' };
+  const reinforcements = setupVersion >= 3 && setupVersion < REINFORCED_SETUP ? openingReinforcements(sourceMapId) : undefined;
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
-  const layoutVersion = options.layoutVersion ?? (isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
-  const arrival = options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
-  const team = (a: FourArmyId) => options.teams?.[a] ?? siteTeam(sourceMapId, sites, a);
+  const layoutVersion = options.layoutVersion ?? (sourceMapId === 'wide' || isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
+  const arrival = !free && options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
+  const team = (a: FourArmyId) => options.teams?.[a] ?? (free ? a : siteTeam(sourceMapId, sites, a));
   const initialOrder = [...(options.order ?? participants)];
   const teams = new Set(participants.map(team)).size < participants.length;
-  const roundLimit = expandedBattleDeadline(sourceMapId, participants.length, ending, teams);
+  const roundLimit = expandedBattleDeadline(sourceMapId, participants.length, ending, teams, free);
   const match: ExpandedBattle = {
     version: options.reservations !== undefined ? 4 : arrival ? 3 : 2,
     ...(arrival ? { arrival } : {}),
@@ -79,6 +92,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       : {}),
     sourceMapId,
     layoutVersion,
+    ...(options.variant === undefined ? {} : { variant: options.variant }),
     ...(isAsymmetricSource(sourceMapId) ? { siteArmies: [...sites] } : {}),
     participants,
     ...(objective ? { objective: structuredClone(objective) } : {}),
@@ -92,6 +106,19 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   };
   if (!isSmallBattle(match) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff || (options.rules !== undefined && !isFourArmyRules(options.rules)))
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };
+  if (sourceMapId === 'wide') {
+    const fixed = createLatestFourArmyMap32(seed, initialOrder, options.rules, setupVersion === 1 ? 1 : 2);
+    if (!fixed.ok) return fixed;
+    const map = applyOfficialBattlefieldSetup({
+      ...fixed.value,
+      id: `${sourceMapId}-multi-${participants.join('-')}-v${layoutVersion}`,
+      match,
+      pathVersion: 3,
+      setup: { ...fixed.value.setup!, version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, 32) },
+    });
+    const checked = createFourArmyState(map);
+    return checked.ok ? { ok: true, value: map } : checked;
+  }
   if (isAsymmetricSource(sourceMapId)) {
     const map = createAsymmetricLayout(sourceMapId, match, seed, options.rules, setupVersion);
     const checked = createFourArmyState(map);
@@ -193,12 +220,14 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       }
       // A naval start may extend beyond the land rectangle; cargo shares its carrier's zone.
       const positions = units.filter((u) => u.owner === army && u.position).map((u) => u.position!);
-      zones[army] = {
-        x: Math.min(home.x, ...positions.map((p) => p.x)),
-        y: Math.min(home.y, ...positions.map((p) => p.y)),
-        width: Math.max(home.x, ...positions.map((p) => p.x)) - Math.min(home.x, ...positions.map((p) => p.x)) + 1,
-        height: Math.max(home.y, ...positions.map((p) => p.y)) - Math.min(home.y, ...positions.map((p) => p.y)) + 1,
-      };
+      if (!(triangular && setupVersion === REINFORCED_SETUP)) {
+        zones[army] = {
+          x: Math.min(home.x, ...positions.map((p) => p.x)),
+          y: Math.min(home.y, ...positions.map((p) => p.y)),
+          width: Math.max(home.x, ...positions.map((p) => p.x)) - Math.min(home.x, ...positions.map((p) => p.x)) + 1,
+          height: Math.max(home.y, ...positions.map((p) => p.y)) - Math.min(home.y, ...positions.map((p) => p.y)) + 1,
+        };
+      }
     } else {
       const starts: [UnitKind, number, number][] = triangular
         ? [
@@ -313,6 +342,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     ...(options.rules ? { rules: structuredClone(options.rules) } : {}),
   };
   if (reinforcements && !addOpeningUnits(map, participants, reinforcements)) return { ok: false, error: '開始区域に増援部隊を配置できません。' };
+  applyOfficialBattlefieldSetup(map);
   const checked = createFourArmyState(map);
   return checked.ok ? { ok: true, value: map } : checked;
 }
