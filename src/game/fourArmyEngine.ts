@@ -20,6 +20,7 @@ import {
   fourArmyParticipants,
   fourArmyUnitLimit,
   isSmallBattle,
+  protectedFourArmyBridge,
   smallBattleDecision,
   smallBattleMapShape,
   smallBattlePositionRank,
@@ -821,6 +822,7 @@ function resolveFourArmyCommand(input: FourArmyState, command: FourArmyCommand, 
     return resumed.ok && !isFourArmyState(resumed.value) ? fail('4軍の状態上限を超えました。') : resumed;
   }
   if (input.paused) return fail('観戦を再開してください。');
+  if (command.type === 'destroyBridge' && protectedFourArmyBridge(input, command.actor, command.destination)) return fail('味方の橋は破壊できません。');
   if (command.type === 'surrender') {
     if (!input.mobilization || input.mobilization.surrender.includes(command.actor)) return fail('降伏を予約できません。');
     return { ok: true, value: { ...input, mobilization: { ...input.mobilization, surrender: [...input.mobilization.surrender, command.actor] } } };

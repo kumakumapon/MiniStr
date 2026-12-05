@@ -19,7 +19,7 @@ import { isServiceTile, isGroundUnit, canServiceUnitAt, depotPositions, repairCo
 import { supplyStock } from '../game/supplyStock';
 import { isArmyPolicy, type ArmyPolicy } from '../game/armyPolicy';
 import { isFourArmyCommand, type FourArmyCommand, type FourArmyObservation } from '../game/fourArmyEngine';
-import { alliedArmies, fourArmyUnitLimit } from '../game/smallBattle';
+import { alliedArmies, fourArmyUnitLimit, protectedFourArmyBridge } from '../game/smallBattle';
 import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
 import { isDeployedUnit, type Position, type Unit } from '../game/types';
 import { isEmbarkableUnit, unitCategory, unitCost, unitStats } from '../game/units';
@@ -29,6 +29,7 @@ import { carrierOrder, withCargoManifest } from './seaAirOrders';
 import { manhattanDistance, positionKey, terrainAt, unitMovementCost } from '../game/terrain';
 import { crossingDistances } from './crossing';
 import { exactKeys, fourArmyPlanningView, isFourArmyObservation, record } from './fourArmyObservation';
+import { fourArmyAlliancePlan } from './fourArmyAlliance';
 import type { CpuDifficulty } from './rules';
 import { fourArmyCpuOrder, smallBattleFocus } from './fourArmyCpuOrder';
 import { FOUR_ARMY_CPU_VERSION, isFourArmyCpuCompatible, isFourArmyCpuVersion, type FourArmyCpuVersion } from './fourArmyCpuVersion';
@@ -57,6 +58,7 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
   if (command.type === 'merge' && !o.units.some((u) => u.id === command.targetId && u.owner === o.viewer)) return false;
   if (command.type === 'produce' && o.board.terrain[command.factory.y]?.[command.factory.x]?.owner !== o.viewer) return false;
   if (['bridge', 'destroyBridge'].includes(command.type) && !isExpandedBattle(o.match)) return false;
+  if (command.type === 'destroyBridge' && protectedFourArmyBridge(o, o.viewer, command.destination)) return false;
   if (
     command.type === 'produce' &&
     o.unitLimitPerArmy !== undefined &&
@@ -77,7 +79,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const decisive = cpuVersion === 'four-army-cpu-v13';
+  const coordination = cpuVersion === 'four-army-cpu-v14';
+  const decisive = cpuVersion === 'four-army-cpu-v13' || coordination;
   const revisedLandings = cpuVersion === 'four-army-cpu-v12' || decisive;
   const straitStrategy = cpuVersion === 'four-army-cpu-v11' || revisedLandings;
   const modernCoast = straitStrategy || cpuVersion === 'four-army-cpu-v10';
@@ -149,7 +152,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const threeWay = passMatch?.participants.length === 3;
   // Each site has one pursuer while all participants are alive, including the exposed central site.
   const openingOrder = passMatch && (threeWay || centralPower) && o.alive.length === passMatch.participants.length ? passMatch.initialOrder : undefined;
-  const assignedRival = openingOrder ? openingOrder[(openingOrder.indexOf(actor) + 1) % openingOrder.length] : undefined;
+  const orderedRival = openingOrder ? openingOrder[(openingOrder.indexOf(actor) + 1) % openingOrder.length] : undefined;
+  const newAlliance = coordination && isExpandedBattle(o.match) && o.match.allianceRules === 1 && o.alive.some((a) => a !== actor && alliedArmies(o.match, a, actor));
+  const assignedRival = newAlliance && orderedRival && alliedArmies(o.match, orderedRival, actor) ? undefined : orderedRival;
   const cyclic = cpuVersion === 'four-army-cpu-v5' || modernSix ? smallBattleFocus(o) : undefined;
   const ownership = (a: string) => o.board.terrain.flat().filter((t) => t.owner === a).length;
   const opponents = o.alive.filter((a) => !alliedArmies(o.match, a, actor));
@@ -164,11 +169,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     row.flatMap((t, x) =>
       isPropertyTerrainKind(t.kind) &&
       (t.owner === undefined || !alliedArmies(o.match, t.owner, actor)) &&
-      (!focus || (improved && !threeWay) || t.owner === undefined || t.owner === focus)
+      (!focus || (improved && !threeWay) || newAlliance || t.owner === undefined || t.owner === focus)
         ? [{ x, y }]
         : [],
     ),
   );
+  const alliancePlan = newAlliance ? fourArmyAlliancePlan(o, view, properties, enemies) : undefined;
+  const supportRoster = alliancePlan ? [...own, ...alliancePlan.friends] : own;
   const reserve = lateArrival ? fourArmyArrival(o.match)?.army : undefined;
   const mobilization = o.mobilization;
   const recentArrival =
@@ -305,7 +312,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           ? 1000
           : 0) +
         (homePressure ? Math.max(0, 6 - manhattanDistance(target.position!, o.capitals[actor])) * 125 : 0) +
-        (hold && canal && target.position && manhattanDistance(target.position, hold) <= 1 && unitStats[target.kind].capturePower > 0 ? 300 : 0);
+        (hold && canal && target.position && manhattanDistance(target.position, hold) <= 1 && unitStats[target.kind].capturePower > 0 ? 300 : 0) +
+        (alliancePlan?.attackBonus(target) ?? 0);
       add({ actor, type: 'attack', unitId: u.id, targetId: target.id, weaponSlot: shot.value.attackWeapon }, score);
     }
     const repairing = isServiceTile(serviceView, u.position, u.kind, 'red') && u.hp < 85;
@@ -402,11 +410,14 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
             .flatMap((unit) => neighbours(unit.position!).filter((p) => manhattanDistance(p, u.position!) === 0 || !occupied?.has(positionKey(p))))
         : [];
     if (supplyTargets.some((p) => manhattanDistance(p, u.position!) === 0)) add({ actor, type: 'wait', unitId: u.id }, 700);
+    const redirected = captureUnit && !cargo && !embarkTargets.length && !preparingBeachhead ? alliancePlan?.captureTargets(u, rawTargets) : undefined;
     const targets = supplyTargets.length
       ? supplyTargets
-      : improved && !cargo && unitStats[u.kind].capturePower === 0
-        ? fourArmySupportTargets(view, u, rawTargets, own)
-        : rawTargets;
+      : redirected
+        ? redirected
+        : improved && !cargo && unitStats[u.kind].capturePower === 0
+          ? fourArmySupportTargets(view, u, rawTargets, supportRoster)
+          : rawTargets;
     const service =
       cpuVersion === 'four-army-cpu-v3' || cpuVersion === 'four-army-cpu-v4' || cpuVersion === 'four-army-cpu-v5' || modernSix
         ? o.board.terrain.flatMap((row, y) => row.flatMap((_tile, x) => (isServiceTile(serviceView, { x, y }, u.kind, 'red') ? [{ x, y }] : [])))
@@ -435,6 +446,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (homePressure && homeDistance <= 6 && u.hp < 60));
     const distance = returning ? homeDistances! : crossingDistances(view, u.kind, targets);
     const currentDistance = distance.get(positionKey(u.position)) ?? Infinity;
+    const clearingLane = alliancePlan?.occupiedLane(u, u.position) && !repairing && !returning && !cargo;
     const destinations = reachablePositionsForPlayer(view, u.id, 'red')
       .map((p) => ({ p, d: distance.get(positionKey(p)) ?? Infinity }))
       .sort((a, b) => a.d - b.d || (modern ? order.compare(a.p, b.p) : a.p.y - b.p.y || a.p.x - b.p.x))
@@ -450,7 +462,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (!improved || (!canAdvanceOnCapital && (threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
       )
         score += late ? 500 : 240;
-      if (canAdvanceOnCapital && !returning && captureUnit && Number.isFinite(d) && (!frontierAssault || !embarkTargets.length)) {
+      if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && (!frontierAssault || !embarkTargets.length)) {
         score += 42 * (currentDistance - d);
         if (d === 0) score += straitCampaign || frontierAssault ? 6000 : 1450;
         else if ((straitCampaign || frontierAssault) && d <= 6 && currentDistance > d) score += 380;
@@ -486,6 +498,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
             );
         }
       }
+      if (alliancePlan && !returning) {
+        if (alliancePlan.blocksCapture(p)) score -= captureUnit ? 460 : 900;
+        const blocksLane = alliancePlan.occupiedLane(u, p);
+        if (blocksLane) score -= captureUnit && d === 0 ? 15 : 115;
+        else if (clearingLane && !retreating && threats < 25 && d <= currentDistance + 2) score += 95;
+        if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, p);
+      }
       add({ actor, type: 'move', unitId: u.id, destination: p }, score);
     }
     // Cargo stays tied to its actual army; unload near a capturable objective or from a naval transport onto land.
@@ -496,7 +515,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         if (d !== undefined && d <= bestFoot + 2 && Number.isFinite(unitMovementCost(view, p, cargo.kind)) && d <= Math.max(3, Number.isFinite(bestDrop) ? bestDrop + 1 : 3))
           add(
             { actor, type: 'disembark', transportId: u.id, destination: p },
-            (straitCampaign || frontierAssault ? 880 : 400) - d * 10 - danger(cargo, p) * (supportedLanding ? 4 : coastalOrders ? 3 : 1),
+            (straitCampaign || frontierAssault ? 880 : 400) -
+              d * 10 -
+              danger(cargo, p) * (supportedLanding ? 4 : coastalOrders ? 3 : 1) -
+              (alliancePlan?.blocksCapture(p) ? 180 : 0),
           );
       }
     }

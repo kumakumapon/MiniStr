@@ -144,6 +144,47 @@
   outline: 4px double #07150e;
   outline-offset: 2px;
 }
+.four-site-team {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  min-height: 17px;
+  color: #15201e;
+  background: #fff5d7;
+  border: 1px solid #15201e;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.four-team-assignments,
+.four-team-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.four-alliance-setup {
+  display: grid;
+  gap: 8px;
+}
+.four-team-groups {
+  align-items: baseline;
+  margin: 0;
+}
+.four-team-groups b {
+  display: inline-block;
+  min-width: 1.25em;
+  text-align: center;
+  color: #15201e;
+  background: #fff5d7;
+  border-radius: 3px;
+}
+#four-alliance-error {
+  margin: 0;
+  font-weight: 700;
+}
 .four-start-sites {
   display: grid;
   gap: 8px;

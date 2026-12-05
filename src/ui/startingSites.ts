@@ -10,8 +10,8 @@ import type { FourArmyMap } from '../game/fourArmyEngine';
 import { fourArmyArrival, withoutReserve } from '../game/fourArmyArrival';
 import { fourArmyUnentered } from '../game/fourArmyMobilization';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { alliedArmies } from '../game/smallBattle';
-import { authoredTeamLabel, encirclementTeamName, type MultiplayerMap } from './matchVariants';
+import { alliedArmies, isExpandedBattle } from '../game/smallBattle';
+import { authoredTeamLabel, encirclementTeamName, fourArmyTeamLabel, teamLetterLabel, teamLetters, type MultiplayerMap } from './matchVariants';
 import { terrainNames, unitNames } from './labels';
 import { getLocale } from './locale';
 import { renderMapPreview } from './mapPreview';
@@ -148,14 +148,17 @@ export function renderStartingSites(
     return cornerNames[y < board.height / 2 ? (x < board.width / 2 ? 0 : 1) : x < board.width / 2 ? 3 : 2]![loc];
   });
   const teamLabel = (army: FourArmyId, i: number) => {
+    if (teams) return teamLetterLabel(teams[army]);
+    const label = fourArmyTeamLabel(opening?.match, army);
+    if (label) return label;
     if (source === 'encirclement') return encirclementTeamName(i === 0);
     if (source === 'tundra') return i === 0 ? (en ? 'Defender' : '守備側') : en ? 'Attackers' : '攻撃側';
     const named = authoredTeamLabel(source, i);
     if (named) return named;
-    if (!teams) return en ? 'Free-for-all' : '個人戦';
-    const team = String.fromCharCode(64 + Number(teams[army].slice(-1)));
-    return en ? `Team ${team}` : `チーム${team}`;
+    return en ? 'Free-for-all' : '個人戦';
   };
+  const match = opening?.match;
+  const diagramTeams = teams ?? (isExpandedBattle(match) && new Set(Object.values(match.teams)).size < match.participants.length ? match.teams : undefined);
   const isActive = (army: FourArmyId) => !participation || participation.armies.includes(army);
   const role = (army: FourArmyId, i: number) => {
     const round = participation?.reservations[army] ?? (reserve?.army === army ? reserve.round : undefined);
@@ -171,7 +174,8 @@ export function renderStartingSites(
   const markers = armies
     .map((army, i) => {
       const { x, y } = homes[army];
-      return `<button type="button" id="four-site-marker-${i}" data-site-index="${i}" class="four-site-marker four-army-label ${army}" style="left:${((x + 0.5) / board.width) * 100}%;top:${((y + 0.5) / board.height) * 100}%" aria-pressed="${army === selectedArmy}" aria-label="${names[i]} · ${role(army, i)}">${armyEmblem(army)}<span aria-hidden="true">${army.slice(-1)}</span></button>`;
+      const team = diagramTeams?.[army];
+      return `<button type="button" id="four-site-marker-${i}" data-site-index="${i}" class="four-site-marker four-army-label ${army}" style="left:${((x + 0.5) / board.width) * 100}%;top:${((y + 0.5) / board.height) * 100}%" aria-pressed="${army === selectedArmy}" aria-label="${names[i]} · ${role(army, i)}">${armyEmblem(army)}<span aria-hidden="true">${army.slice(-1)}</span>${team ? `<span class="four-site-team" aria-hidden="true">${teamLetters[team]}</span>` : ''}</button>`;
     })
     .join('');
   const label = mode === 'human' ? (en ? 'Your army' : '操作する軍') : en ? 'Selected army' : '選択中の軍';

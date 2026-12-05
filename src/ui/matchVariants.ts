@@ -1,6 +1,7 @@
 import { authoredArmyCounts, authoredBattlefield, authoredFourSources, isAuthoredFourSource } from '../game/asymmetricFourSites';
 import { isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource } from '../game/asymmetricBattlefield';
-import { expandedBattleDimensions } from '../game/smallBattle';
+import type { FourArmyId } from '../game/fourArmyFoundation';
+import { expandedBattleDimensions, isExpandedBattle, type SmallBattle } from '../game/smallBattle';
 import { getLocale, localized } from './locale';
 import { escapeHtml } from './strings';
 
@@ -78,6 +79,16 @@ export const multiplayerName = (map: MultiplayerMap): string => (isAuthoredFourS
 
 export const authoredTeamLabel = (map: unknown, site: number): string | undefined =>
   isAuthoredFourSource(map) ? authoredBattlefield(map).teamNames?.[site]?.[displayLanguage()] : undefined;
+export const teamLetters = { army1: 'A', army2: 'B', army3: 'C', army4: 'D' } as const;
+export const teamLetterLabel = (team: FourArmyId): string => (displayLanguage() ? 'Team ' : 'チーム') + teamLetters[team];
+export function fourArmyTeamLabel(match: SmallBattle | undefined, army: FourArmyId): string | undefined {
+  if (!isExpandedBattle(match) || !match.participants.includes(army) || (match.allianceRules !== 1 && new Set(Object.values(match.teams)).size === match.participants.length))
+    return;
+  const site = match.siteArmies?.indexOf(army) ?? -1;
+  if (match.sourceMapId === 'encirclement') return encirclementTeamName(site === 0);
+  if (match.sourceMapId === 'tundra') return (site === 0 ? ['守備側', 'Defender'] : ['攻撃側', 'Attackers'])[displayLanguage()];
+  return authoredTeamLabel(match.sourceMapId, site) ?? teamLetterLabel(match.teams[army]);
+}
 export const fixedTeamFormat = (map: unknown, count = 4): string | undefined => {
   const language = displayLanguage();
   if (map === 'outpost-assault')

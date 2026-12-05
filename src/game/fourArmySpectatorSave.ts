@@ -178,6 +178,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               ending: map.match.ending,
               teams: map.match.teams,
               sharedVision: map.match.sharedVision,
+              allianceRules: map.match.allianceRules,
               rules: map.rules,
               setupVersion: map.setup?.version,
             })
