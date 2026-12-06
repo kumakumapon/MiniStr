@@ -1,4 +1,4 @@
-import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord } from '../game/dailyMultiBattle';
+import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord, dailyPracticeConditions } from '../game/dailyMultiBattle';
 import type { DailyMultiConditions, DailyRecord } from '../game/dailyChallenge';
 import { authoredArrival, fourArmyArrival, type FourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyUnentered, waitingFourArmyReservations, type FourArmyReservation } from '../game/fourArmyMobilization';
@@ -6,6 +6,7 @@ import { fourArmyArchiveRuleset } from '../game/fourArmyArchive';
 import {
   defendingFourArmy,
   expandedBattleDeadline,
+  fourArmyRoster,
   hasDefenseDeadline,
   hasFixedAlliance,
   isExpandedBattle,
@@ -17,9 +18,11 @@ import { fourArmyObjective, type FourArmyHoldObjective } from '../game/fourArmyO
 import { authoredBattlefield, authoredFourSources, isAuthoredFourSource, supportsAuthoredReservations } from '../game/asymmetricFourSites';
 import { armyEmblem, armyShapes } from './fourArmyEmblems';
 import { isAsymmetricSource, isFixedFourArmySource, siteTeam } from '../game/asymmetricBattlefield';
+import { fourArmyTeamGroups, MANUAL_HANDICAP_GOLD_LIMIT, unevenFourArmyTeams, type FourArmyHandicap, type HandicapAmount } from '../game/fourArmyHandicap';
 import {
   COASTAL_AIR_SETUP,
   FOUR_ARMY_SETUP_LIMITS,
+  FOUR_ARMY_UNIT_CEILING,
   fourArmySetupLimit,
   latestFourArmySetup,
   REINFORCED_SETUP,
@@ -28,6 +31,7 @@ import {
   type FourArmySetup,
 } from '../game/fourArmySetup';
 import { battlefieldTheme, renderStartingSites } from './startingSites';
+import { renderFourArmyHandicap } from './fourArmyHandicap';
 import { renderMatchActionBar, renderTurnProgress } from './matchHud';
 import { openContextSheet, readContextPanel } from './contextPanel';
 import { arrangeFourArmyHud } from './fourArmyHud';
@@ -54,7 +58,7 @@ import { renderActionSceneSetting } from './actionSceneSettings';
 import { renderBattleSceneSetting } from './battleSceneSettings';
 import type { BattleScene } from './battleScene';
 import type { CombatSummary } from '../game/combatSummary';
-import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
+import { createExpandedBattleMap, latestExpandedBattleLayout, type ExpandedBattleOptions } from '../game/expandedBattleMap';
 import type { FourArmyControlHistory } from '../game/fourArmyControlHistory';
 import { battleWinners, fourArmyParticipants, fourArmyUnitLimit } from '../game/smallBattle';
 import { renderLogisticsRoster, bindLogisticsRoster } from './logisticsRoster';
@@ -254,10 +258,15 @@ export class FourArmyScreen {
   private openBattle = false;
   private fixedCoordination = false;
   private setupVersionChoice?: FourArmySetup['version'];
+  private setupHandicap: 'none' | FourArmyHandicap['mode'] = 'none';
+  private handicapAmounts: Partial<Record<FourArmyId, HandicapAmount>> = {};
+  private deadlineScoring?: 'gains';
+  private setupDailyPractice?: DailyMultiConditions;
   private get setupSource(): ExpandedBattle['sourceMapId'] {
     return this.setupMap === 'compact' ? 'skirmish' : this.setupMap;
   }
   private get setupChoices(): FourArmySetup['version'][] {
+    if (this.setupDailyPractice) return [this.setupDailyPractice.generation === 'd4' ? COASTAL_AIR_SETUP : 2];
     const choices = [latestFourArmySetup(this.setupSource, this.setupArmies.length)];
     if (this.setupArmies.length >= 3) {
       if (supportsBattlefieldReinforcements(this.setupSource) && (this.setupMap !== 'wide' || this.openBattle)) choices.push(REINFORCED_SETUP);
@@ -315,7 +324,10 @@ export class FourArmyScreen {
   private get mapTitle(): string {
     const match = this.map?.match;
     const format = isExpandedBattle(match) && match.variant === 'open' ? text('自由対局', 'Open match') : undefined;
-    return [this.mapName(match?.sourceMapId ?? 'wide'), format, this.daily?.code].filter(Boolean).join(' · ');
+    const practice = this.map && dailyPracticeConditions(this.map);
+    return [this.mapName(match?.sourceMapId ?? 'wide'), format, this.daily?.code ?? (practice ? `${text('練習', 'Practice')} ${practice.code}` : undefined)]
+      .filter(Boolean)
+      .join(' · ');
   }
   private mapName(source: MultiplayerMap | 'skirmish'): string {
     return multiplayerName(source === 'skirmish' ? 'compact' : source);
@@ -402,6 +414,7 @@ export class FourArmyScreen {
     });
     this.root.addEventListener('input', (e) => {
       const v = e.target as HTMLInputElement;
+      if (this.editHandicapAmount(v)) return;
       if (v.id === 'four-music-volume') {
         this.changeMusic(v);
         return;
@@ -457,8 +470,16 @@ export class FourArmyScreen {
   private get dirty(): boolean {
     return !!this.session && this.signature() !== this.savedSignature;
   }
-  open(setup?: { map: MultiplayerMap; count: ArmyCount; mode?: MatchMode; presentation?: MatchPresentation; ending?: ExpandedBattle['ending'] }): void {
+  open(setup?: {
+    map: MultiplayerMap;
+    count: ArmyCount;
+    mode?: MatchMode;
+    presentation?: MatchPresentation;
+    ending?: ExpandedBattle['ending'];
+    practice?: DailyMultiConditions;
+  }): void {
     if (setup) {
+      this.setupDailyPractice = setup.practice;
       this.setupMap = setup.map;
       this.openBattle = false;
       this.fixedCoordination = false;
@@ -468,6 +489,11 @@ export class FourArmyScreen {
       this.setupPresentation = setup.presentation;
       const counts = armyCountOptions(setup.map);
       this.setArmyCount(counts.includes(setup.count) ? setup.count : counts[0]!);
+      if (setup.practice) {
+        const map = dailyMultiMap(setup.practice);
+        if (map.ok && isExpandedBattle(map.value.match) && map.value.match.siteArmies) this.siteArmies = [...map.value.match.siteArmies];
+        this.setupTeamMode = false;
+      }
       if (setup.mode) {
         this.setupMode = setup.mode === 'spectate' ? 'spectator' : setup.mode === 'hotseat' ? 'custom' : 'human';
         if (setup.mode === 'hotseat') this.setupControllers = fourArmyControllers(['army1', 'army2']);
@@ -486,6 +512,7 @@ export class FourArmyScreen {
     const state = createFourArmyState(map.value);
     if (!state.ok) throw Error(state.error);
     if (!this.replaceAllowed() || !stillCurrent()) return;
+    this.setupDailyPractice = undefined;
     this.setupMap = day.source;
     this.openBattle = false;
     this.fixedCoordination = false;
@@ -780,6 +807,7 @@ export class FourArmyScreen {
 
   private setArmyCount(count: ArmyCount): void {
     this.setupReservations = undefined;
+    this.resetHandicap();
     this.setupCount = count;
     if (!supportsAllianceSetup(this.setupSource, this.openBattle)) this.setupTeamMode = false;
     this.setupParticipants = FOUR_ARMY_IDS.slice(0, count);
@@ -799,14 +827,24 @@ export class FourArmyScreen {
     if (this.setupMode === 'custom') return fourArmyControllers(this.setupArmies.filter((army) => this.setupControllers[army] === 'human'));
     return fourArmyControllers(this.setupMode === 'human' ? [this.setupHuman] : []);
   }
+  private resetHandicap(): void {
+    this.setupHandicap = 'none';
+    this.handicapAmounts = {};
+    this.deadlineScoring = undefined;
+  }
+  private get setupTeamRoster(): Pick<ExpandedBattle, 'participants' | 'teams'> {
+    const participants = [...this.setupArmies];
+    const teams = this.setupIsAlliance ? this.setupTeams : fourArmyRoster(participants, (army) => (this.openBattle ? army : siteTeam(this.setupSource, this.siteArmies, army)));
+    return { participants, teams };
+  }
   private rejectSetup(message: string): void {
     this.notice = message;
     const details = this.query<HTMLDetailsElement>('#four-setup-options');
     if (details) details.open = true;
     this.paint();
   }
-  private setupOpening(): GameResult<FourArmyMap> {
-    if (!/^\d{1,10}$/.test(this.seed) || Number(this.seed) > 0xffffffff)
+  private setupOpening(withHandicap = true): GameResult<FourArmyMap> {
+    if (!this.setupDailyPractice && (!/^\d{1,10}$/.test(this.seed) || Number(this.seed) > 0xffffffff))
       return { ok: false, error: text('seedは0〜4294967295の整数を入力してください。', 'Enter an integer seed from 0 to 4294967295.') };
     const teams = this.setupIsAlliance ? this.setupTeams : undefined;
     const allianceError = this.allianceError;
@@ -815,24 +853,40 @@ export class FourArmyScreen {
     const reservations: FourArmyReservation[] | undefined = this.setupReservations
       ? this.setupArmies.flatMap((army) => (this.setupReservations![army] === undefined ? [] : [{ army, round: this.setupReservations![army]! }]))
       : undefined;
-    const made =
-      this.setupMap === 'wide' && !this.openBattle
+    const roster = this.setupTeamRoster;
+    const uneven = unevenFourArmyTeams(roster);
+    const handicap: FourArmyHandicap | undefined =
+      withHandicap && uneven && this.setupHandicap !== 'none'
+        ? this.setupHandicap === 'auto'
+          ? { version: 1, mode: 'auto' }
+          : {
+              version: 1,
+              mode: 'manual',
+              teams: Object.fromEntries(fourArmyTeamGroups(roster).flatMap(({ team }) => (this.handicapAmounts[team] ? [[team, this.handicapAmounts[team]!]] : []))),
+            }
+        : undefined;
+    const options: ExpandedBattleOptions = {
+      sourceMapId: this.setupSource,
+      layoutVersion: latestExpandedBattleLayout(this.setupSource, this.setupArmies.length),
+      participants: this.setupArmies,
+      setupVersion: this.setupVersion,
+      ...(isAsymmetricSource(this.setupMap) ? { siteArmies: this.siteArmies } : {}),
+      ...(reservations ? { reservations } : {}),
+      seed: Number(this.seed),
+      order: this.order,
+      ending: this.ending,
+      variant: this.openBattle ? 'open' : undefined,
+      rules,
+      teams,
+      allianceRules: teams ? 1 : this.canCoordinateFixedTeams && this.fixedCoordination ? 2 : undefined,
+      handicap,
+      deadlineScoring: uneven && !this.setupDefense && this.roundLimit !== undefined ? this.deadlineScoring : undefined,
+    };
+    const made = this.setupDailyPractice
+      ? dailyMultiMap(this.setupDailyPractice, options)
+      : this.setupMap === 'wide' && !this.openBattle
         ? createLatestFourArmyMap32(Number(this.seed), this.order, rules, this.setupVersion)
-        : createExpandedBattleMap({
-            sourceMapId: this.setupSource,
-            layoutVersion: latestExpandedBattleLayout(this.setupSource, this.setupArmies.length),
-            participants: this.setupArmies,
-            setupVersion: this.setupVersion,
-            ...(isAsymmetricSource(this.setupMap) ? { siteArmies: this.siteArmies } : {}),
-            ...(reservations ? { reservations } : {}),
-            seed: Number(this.seed),
-            order: this.order,
-            ending: this.ending,
-            variant: this.openBattle ? 'open' : undefined,
-            rules,
-            teams,
-            allianceRules: teams ? 1 : this.canCoordinateFixedTeams && this.fixedCoordination ? 2 : undefined,
-          });
+        : createExpandedBattleMap(options);
     if (!made.ok) {
       return {
         ok: false,
@@ -866,7 +920,8 @@ export class FourArmyScreen {
     this.install(made.value, state.value, [], [], FOUR_ARMY_LATEST_CPU_VERSION, this.setupMatchControllers());
     this.view = this.humanArmy ?? 'all';
     this.applyPresentation(this.humanArmy ? this.titlePresentation : (this.setupPresentation ?? this.titlePresentation), state.value.board.width);
-    this.name = this.mapTitle;
+    const recordName = this.setupDailyPractice ? `${text('練習', 'Practice')} ${this.setupDailyPractice.code}` : this.mapTitle;
+    this.name = recordName.slice(0, 40).trim();
     this.savedSignature = '';
     this.autoTurn = undefined;
     this.notice = this.humanTurn
@@ -1429,6 +1484,11 @@ export class FourArmyScreen {
     this.setupParticipants = [...fourArmyParticipants(saved.archive.payload.map)];
     this.setupCount = this.setupParticipants.length as 2 | 3 | 4;
     this.setupMap = isExpandedBattle(match) ? (match.sourceMapId === 'skirmish' ? 'compact' : match.sourceMapId) : match ? 'compact' : 'wide';
+    this.setupDailyPractice = dailyPracticeConditions(saved.archive.payload.map);
+    const handicap = isExpandedBattle(match) ? match.handicap : undefined;
+    this.setupHandicap = handicap?.mode ?? 'none';
+    this.handicapAmounts = handicap?.mode === 'manual' ? structuredClone(handicap.teams) : {};
+    this.deadlineScoring = isExpandedBattle(match) ? match.deadlineScoring : undefined;
     this.openBattle = isExpandedBattle(match) && match.variant === 'open';
     this.fixedCoordination = isExpandedBattle(match) && match.allianceRules === 2;
     this.setupVersionChoice = saved.archive.payload.map.setup?.version;
@@ -1860,6 +1920,8 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-map' && multiplayerMaps.some((map) => map === input.value)) {
       this.setupMap = input.value as typeof this.setupMap;
+      this.setupDailyPractice = undefined;
+      this.resetHandicap();
       this.openBattle = false;
       this.fixedCoordination = false;
       this.setupVersionChoice = undefined;
@@ -1877,6 +1939,7 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-battle-variant' && supportsOpenBattle(this.setupSource) && (input.value === 'open' || input.value === 'mission')) {
       this.openBattle = input.value === 'open';
+      this.resetHandicap();
       this.setupEnding = undefined;
       this.setupTeamMode = false;
       this.fixedCoordination = false;
@@ -1995,6 +2058,17 @@ export class FourArmyScreen {
     }
     if (this.setupIsAlliance && input.dataset.team && this.setupArmies.includes(input.dataset.team as FourArmyId) && FOUR_ARMY_IDS.includes(input.value as FourArmyId)) {
       this.setupTeams[input.dataset.team as FourArmyId] = input.value as FourArmyId;
+      this.shell();
+      return;
+    }
+    if (input.id === 'four-handicap-mode' && (input.value === 'none' || input.value === 'auto' || input.value === 'manual')) {
+      this.setupHandicap = input.value;
+      this.shell();
+      return;
+    }
+    if (this.editHandicapAmount(input, true)) return;
+    if (input.id === 'four-deadline-scoring') {
+      this.deadlineScoring = input.value === 'gains' ? 'gains' : undefined;
       this.shell();
       return;
     }
@@ -2213,6 +2287,60 @@ export class FourArmyScreen {
     this.deps.onMusic(fourArmyMusicPlayback(this.preferences.music, actor));
   }
 
+  private setupBattlefieldPreview() {
+    const openingMap = this.setupOpening();
+    const baseMap = openingMap.ok && isExpandedBattle(openingMap.value.match) && openingMap.value.match.handicap ? this.setupOpening(false) : openingMap;
+    const handicap = openingMap.ok && baseMap.ok ? renderFourArmyHandicap(baseMap.value, openingMap.value) : { controls: '', preview: '' };
+    const sites = renderStartingSites(
+      this.setupMap,
+      this.siteArmies,
+      this.setupMatchControllers(),
+      this.setupHuman,
+      this.setupMode,
+      this.setupVersion,
+      this.setupIsAlliance ? this.setupTeams : undefined,
+      this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
+      openingMap.ok ? openingMap.value : undefined,
+      openingMap.ok && baseMap.ok ? openingMap.value.units.slice(baseMap.value.units.length) : [],
+    );
+    const openingCounts = openingMap.ok ? this.setupArmies.map((army) => openingMap.value.units.filter((unit) => unit.owner === army).length) : [];
+    const startingUnits = openingCounts.every((count) => count === openingCounts[0]) ? openingCounts[0] : undefined;
+    const opening =
+      isFixedFourArmySource(this.setupMap) || startingUnits === undefined
+        ? text('資金・部隊・保有施設は出発地点によって決まります。', 'Starting funds, units and owned properties follow the site.')
+        : multiplayerSize(this.setupMap).width !== 32
+          ? text(
+              `各軍${startingUnits}部隊・基本資金6,000。人間1軍で20〜30分を目指す小型対局です（実時間は操作速度等で変わります）。`,
+              `Each army starts with ${startingUnits} units and 6,000 gold. This compact match targets 20–30 minutes.`,
+            )
+          : text(
+              `各軍${startingUnits}部隊・基本資金10,000。100ラウンドごとに停止します。`,
+              `Each army starts with ${startingUnits} units and 10,000 gold. Pauses every 100 rounds.`,
+            );
+    const zoomed = this.query('[data-briefing-zoom]')?.getAttribute('aria-pressed') === 'true';
+    return { openingMap, opening, handicap, preview: renderBriefingPreview(sites.diagram + handicap.preview, zoomed), roster: sites.roster };
+  }
+
+  private editHandicapAmount(input: HTMLInputElement, normalize = false): boolean {
+    const key = input.dataset.handicapAmount;
+    if (this.phase !== 'menu' || (key !== 'gold' && key !== 'units')) return false;
+    const team = FOUR_ARMY_IDS.find((army) => army === input.dataset.handicapTeam);
+    if (!team) return false;
+    const max = key === 'gold' ? MANUAL_HANDICAP_GOLD_LIMIT : FOUR_ARMY_UNIT_CEILING;
+    const amount = Math.max(0, Math.min(max, Math.trunc(input.valueAsNumber || 0)));
+    if (normalize) input.value = String(amount);
+    if ((this.handicapAmounts[team]?.[key] ?? 0) === amount) return true;
+    this.handicapAmounts[team] = { gold: 0, units: 0, ...this.handicapAmounts[team], [key]: amount };
+    const { preview, roster, opening } = this.setupBattlefieldPreview();
+    const mapPanel = this.query('.briefing-preview'),
+      sitePanel = this.query('.four-start-sites'),
+      summary = this.query('#four-opening-copy');
+    if (mapPanel) mapPanel.outerHTML = preview;
+    if (sitePanel) sitePanel.outerHTML = roster;
+    if (summary) summary.textContent = opening;
+    return true;
+  }
+
   private setupMenu(music: string, locale: string, sceneSettings: string, titleAction: string, closeLabel: string): string {
     const open = this.query<HTMLDetailsElement>('#four-setup-options')?.open ?? false;
     const armies = this.setupArmies.length;
@@ -2238,41 +2366,17 @@ export class FourArmyScreen {
         ? text('守備1軍・攻撃2軍', '1 defender vs 2 attackers')
         : (fixedTeamFormat(this.setupMap, armies) ?? (this.setupIsAlliance ? text('同盟戦', 'Alliance match') : text('個人戦', 'Free-for-all')));
 
-    const openingMap = this.setupOpening();
-    const openingCounts = openingMap.ok ? this.setupArmies.map((army) => openingMap.value.units.filter((unit) => unit.owner === army).length) : [];
-    const sites = renderStartingSites(
-      this.setupMap,
-      this.siteArmies,
-      this.setupMatchControllers(),
-      this.setupHuman,
-      this.setupMode,
-      this.setupVersion,
-      this.setupIsAlliance ? this.setupTeams : undefined,
-      this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
-      openingMap.ok ? openingMap.value : undefined,
-    );
-    const mapName = this.mapName(this.setupMap);
+    const { openingMap, opening, handicap, preview, roster } = this.setupBattlefieldPreview();
+    const practice = this.setupDailyPractice;
+    const mapName = [this.mapName(this.setupMap), practice ? `${text('練習対局', 'Practice match')} · ${practice.code}` : ''].filter(Boolean).join(' · ');
     const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[this.setupVersion];
     const limit = fourArmySetupLimit(this.setupVersion, width, this.setupMap);
-    const startingUnits = openingCounts.every((count) => count === openingCounts[0]) ? openingCounts[0] : undefined;
     const capacity =
       openingMap.ok && openingMap.value.setup?.unitLimitPerArmy === undefined
         ? ''
         : this.setupMap === 'encirclement'
           ? text(`部隊上限 覇権国${hegemon}・同盟各${alliance}（搭載込み）`, `Unit limit including cargo: hegemon ${hegemon}, each ally ${alliance}`)
           : text(`各軍${limit}部隊まで（搭載込み）`, `Up to ${limit} units per army including cargo`);
-    const opening =
-      isFixedFourArmySource(this.setupMap) || startingUnits === undefined
-        ? text('資金・部隊・保有施設は出発地点によって決まります。', 'Starting funds, units and owned properties follow the site.')
-        : width !== 32
-          ? text(
-              `各軍${startingUnits}部隊・基本資金6,000。人間1軍で20〜30分を目指す小型対局です（実時間は操作速度等で変わります）。`,
-              `Each army starts with ${startingUnits} units and 6,000 gold. This compact match targets 20–30 minutes.`,
-            )
-          : text(
-              `各軍${startingUnits}部隊・基本資金10,000。100ラウンドごとに停止します。`,
-              `Each army starts with ${startingUnits} units and 10,000 gold. Pauses every 100 rounds.`,
-            );
     const endingPicker = (!this.openBattle && this.setupMap === 'wide') || this.setupDefense ? '' : this.endingPicker();
     const variant = supportsOpenBattle(this.setupSource)
       ? `<label>${text('作戦形式', 'Battle type')}<select id="four-battle-variant">${options(['mission', 'open'], this.openBattle ? 'open' : 'mission', [text('所定の作戦', 'Original mission'), text('自由対局', 'Open match')])}</select></label>`
@@ -2295,17 +2399,24 @@ export class FourArmyScreen {
     const coordination = this.canCoordinateFixedTeams
       ? `<label><input id="four-fixed-coordination" type="checkbox" ${this.fixedCoordination ? 'checked' : ''}>${text('固定チームCPUの援護・狭路退避', 'Fixed-team CPU support and passage clearing')}</label>`
       : '';
-    const ruleLabel = !this.expandedRules
-      ? text('従来の4軍規則', 'Original four-army rules')
-      : this.tacticalRules
-        ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
-        : text('海空規則', 'Sea and air rules');
+    const ruleLabel =
+      practice?.generation === 'd3'
+        ? text('拡張規則・統合戦術', 'Expanded rules · Combined tactics')
+        : practice?.generation === 'd4'
+          ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
+          : !this.expandedRules
+            ? text('従来の4軍規則', 'Original four-army rules')
+            : this.tacticalRules
+              ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
+              : text('海空規則', 'Sea and air rules');
     const overview = `<p id="four-start-summary" class="briefing-copy"><strong>${this.heading}</strong><br>${width} × ${height} · ${controls} · ${format} · ${ending} · <span id="four-unit-limit">${capacity}</span></p>
       <label class="four-mode-choice">${text('対局方式', 'Mode')}<select id="four-mode">${options(['spectator', 'human', 'custom'], this.setupMode, [text('CPU観戦', 'Watch CPUs'), text('対CPU', 'Play against CPUs'), text('交代プレイ・軍別設定', 'Local play / army setup')])}</select></label>
       ${variant}
       ${this.allianceSetup(openingMap.ok && isExpandedBattle(openingMap.value.match) ? openingMap.value.match : undefined)}
       ${humans.length ? '' : renderBriefingPresentation(this.setupPresentation ?? this.titlePresentation, 'four-setup')}
       ${armies >= 3 ? endingPicker : ''}
+      ${handicap.controls}
+      ${practice ? `<p class="four-hint">${text('練習対局の勝利は日替わりの成績に反映されません。', 'Practice wins are excluded from daily results.')}</p>` : ''}
       <p id="four-rule-summary" class="four-hint" data-rule-version="${openingMap.ok ? fourArmyRuleVersion(openingMap.value.rules) : ''}">${ruleLabel}</p>
       <p class="four-map-description">${
         this.openBattle
@@ -2318,7 +2429,7 @@ export class FourArmyScreen {
             : multiplayerBriefing(this.setupMap)
       }</p>
       ${this.setupObjectives(humans.length > 0, openingMap.ok ? openingMap.value.match : undefined)}
-      ${sites.roster}`;
+      ${roster}`;
     const actions = `${titleAction}<button id="four-close" class="save-action">${closeLabel}</button>
       ${this.session ? `<button id="four-return" class="save-action">${text('進行中の対局へ戻る', 'Return to match')}</button>` : ''}
       <button id="four-start" class="end-turn briefing-start" aria-describedby="four-start-summary${this.allianceError ? ' four-alliance-error' : ''}">${uiText.beginOperation} <span aria-hidden="true">→</span></button>`;
@@ -2326,7 +2437,7 @@ export class FourArmyScreen {
     <details id="four-setup-options" class="four-setup-options" ${open ? 'open' : ''}>
       <summary id="four-setup-summary">${text('詳細設定', 'Match setup')}</summary>
       <div class="four-setup">
-        <section class="four-brief"><label>${text('マップ', 'Map')}<select id="four-map">${options(multiplayerMaps, this.setupMap, [text('小型：緑の国境 18×14', 'Compact: Green Border 18×14'), text('小型：前哨基地強襲 18×14', 'Compact: Outpost Assault 18×14'), this.mapName('canyon'), this.mapName('marsh'), this.mapName('river'), this.mapName('tundra'), text('水域：交差海峡 17×15', 'Water: Cross Strait 17×15'), text('広域：新・四方の前線 32×32', 'Wide: New Four Fronts 32×32'), text('四方の前線 32×32（固定4軍）', 'Four Fronts 32×32 (fixed 4 armies)'), this.mapName('crown'), this.mapName('encirclement'), ...authoredFourSources.map((map) => this.mapName(map))])}</select></label>${this.setupMap !== 'wide' ? this.participantForm() : ''}${armies === 2 ? endingPicker : ''}<label>${text('ゲーム規則', 'Rules')}<select id="four-rules">${options(['expanded', 'classic'], this.expandedRules ? 'expanded' : 'classic', [text('偵察・設営・兵站指示', 'Recon, engineering and logistics'), text('従来の4軍規則', 'Original four-army rules')])}</select></label>${this.expandedRules ? `<label><input id="four-tactics" type="checkbox" ${this.tacticalRules ? 'checked' : ''}>${text('統合戦術：同時射撃・待伏せ・地形・天候・ZOC・潜航', 'Combined tactics: simultaneous fire, ambush, cover, weather, ZOC and diving')}</label>` : ''}<label>${text('seed', 'Seed')}<input id="four-seed" inputmode="numeric" maxlength="10" value="${escapeHtml(this.seed)}"></label><fieldset><legend>${text('手番順', 'Turn order')}</legend><div class="four-order">${this.order.map((a, i) => `<label>${i + 1}<select id="four-order-${i}" data-order="${i}">${options(this.setupArmies, a, this.setupArmies.map(armyName))}</select></label>`).join('')}</div></fieldset><p>${text('司令部または全部隊を失うと脱落します。個人戦は最後の1軍、固定チーム戦は最後のチームが勝利します。', 'Losing headquarters or all units eliminates an army. The last army or fixed team wins.')}</p><p>${opening}</p></section>
+        <section class="four-brief"><label>${text('マップ', 'Map')}<select id="four-map" ${practice ? 'disabled' : ''}>${options(multiplayerMaps, this.setupMap, [text('小型：緑の国境 18×14', 'Compact: Green Border 18×14'), text('小型：前哨基地強襲 18×14', 'Compact: Outpost Assault 18×14'), this.mapName('canyon'), this.mapName('marsh'), this.mapName('river'), this.mapName('tundra'), text('水域：交差海峡 17×15', 'Water: Cross Strait 17×15'), text('広域：新・四方の前線 32×32', 'Wide: New Four Fronts 32×32'), text('四方の前線 32×32（固定4軍）', 'Four Fronts 32×32 (fixed 4 armies)'), this.mapName('crown'), this.mapName('encirclement'), ...authoredFourSources.map((map) => this.mapName(map))])}</select></label>${!practice && this.setupMap !== 'wide' ? this.participantForm() : ''}${armies === 2 ? endingPicker : ''}<label>${text('ゲーム規則', 'Rules')}<select id="four-rules" ${practice ? 'disabled' : ''}>${options(['expanded', 'classic'], this.expandedRules ? 'expanded' : 'classic', [text('偵察・設営・兵站指示', 'Recon, engineering and logistics'), text('従来の4軍規則', 'Original four-army rules')])}</select></label>${!practice && this.expandedRules ? `<label><input id="four-tactics" type="checkbox" ${this.tacticalRules ? 'checked' : ''}>${text('統合戦術：同時射撃・待伏せ・地形・天候・ZOC・潜航', 'Combined tactics: simultaneous fire, ambush, cover, weather, ZOC and diving')}</label>` : ''}<label>${text('seed', 'Seed')}<input id="four-seed" inputmode="numeric" maxlength="10" value="${escapeHtml(String(practice?.seed ?? this.seed))}" ${practice ? 'readonly' : ''}></label><fieldset><legend>${text('手番順', 'Turn order')}</legend><div class="four-order">${this.order.map((a, i) => `<label>${i + 1}<select id="four-order-${i}" data-order="${i}">${options(this.setupArmies, a, this.setupArmies.map(armyName))}</select></label>`).join('')}</div></fieldset><p>${text('司令部または全部隊を失うと脱落します。個人戦は最後の1軍、固定チーム戦は最後のチームが勝利します。', 'Losing headquarters or all units eliminates an army. The last army or fixed team wins.')}</p><p id="four-opening-copy">${opening}</p></section>
         <section><h2>${text('軍別CPU設定', 'Army CPU settings')}</h2>${this.settingsForm()}<p class="four-hint">${text('各軍を人間／CPUに設定できます。複数人操作では交代時に視界を保護します。設定変更は一時停止します。', 'Configure each army as Human or CPU. Local handoffs protect each army’s view. Setting changes pause play.')}</p></section>
       </div>
       ${deployment || coordination ? `<div class="four-buttons">${deployment}${coordination}</div>` : ''}
@@ -2334,11 +2445,10 @@ export class FourArmyScreen {
       <button id="four-setup-confirm">${text('開始ボタンへ', 'Go to start button')}</button>
     </details>
     <section class="four-setup-tools" aria-label="${text('BGM・保存・リプレイ', 'Music, saves and replay')}">${music}${this.fileTools()}</section>`;
-    const zoomed = this.query('[data-briefing-zoom]')?.getAttribute('aria-pressed') === 'true';
     return renderBriefingShell({
       mapName,
-      variants: renderMatchVariants(this.setupMap, armies as ArmyCount, 'four-variants'),
-      preview: renderBriefingPreview(sites.diagram, zoomed),
+      variants: practice ? '' : renderMatchVariants(this.setupMap, armies as ArmyCount, 'four-variants'),
+      preview,
       overview,
       settings,
       actions,
@@ -2380,14 +2490,19 @@ export class FourArmyScreen {
     const hint =
       rounds === undefined
         ? text('期限による判定はなく、長期化する場合があります。', 'No round-limit decision; this may take longer.')
-        : text(
-            this.setupIsTeamBattle
-              ? '期限に達したら、生存軍の拠点数、次に残存HPをチームごとに合算します。同点は引き分けです。'
-              : '参加中の全軍が1回ずつ行動すると1ラウンド。期限に達したら拠点数、次に残存HPで判定します。同点は引き分けです。',
-            this.setupIsTeamBattle
-              ? 'At the limit, total each team’s surviving armies’ properties, then HP. A tie is a draw.'
-              : 'Each active army takes one turn per round. At the limit, compare properties, then remaining HP. A tie is a draw.',
-          );
+        : this.deadlineScoring === 'gains' && unevenFourArmyTeams(this.setupTeamRoster)
+          ? text(
+              '期限に達したら、開始時からの拠点数、次に残存HPの増減をチームごとに比べます。同点は引き分けです。',
+              'At the limit, compare each team’s changes in properties, then remaining HP. A tie is a draw.',
+            )
+          : text(
+              this.setupIsTeamBattle
+                ? '期限に達したら、生存軍の拠点数、次に残存HPをチームごとに合算します。同点は引き分けです。'
+                : '参加中の全軍が1回ずつ行動すると1ラウンド。期限に達したら拠点数、次に残存HPで判定します。同点は引き分けです。',
+              this.setupIsTeamBattle
+                ? 'At the limit, total each team’s surviving armies’ properties, then HP. A tie is a draw.'
+                : 'Each active army takes one turn per round. At the limit, compare properties, then remaining HP. A tie is a draw.',
+            );
     return `<div class="briefing-round-limit"><label>${text('ラウンド制限', 'Round limit')}<select id="four-ending" aria-describedby="four-ending-hint">${options(modes, this.ending, labels)}</select></label><p id="four-ending-hint" class="four-hint">${hint}</p></div>`;
   }
 
@@ -2430,10 +2545,15 @@ export class FourArmyScreen {
         : text('最後の生存軍が勝利', 'The last army standing wins');
     const decision =
       match?.roundLimit !== undefined
-        ? text(
-            `${match.roundLimit}ラウンド終了時に拠点数、残存HPで判定。同点は引き分け。`,
-            `After round ${match.roundLimit}, compare properties, then remaining HP. A tie is a draw.`,
-          )
+        ? isExpandedBattle(match) && match.deadlineScoring === 'gains'
+          ? text(
+              `${match.roundLimit}ラウンド終了時に、開始時からの拠点数と残存HPの増減をチーム別に比べます。`,
+              `After round ${match.roundLimit}, compare each team’s changes in properties and remaining HP since deployment.`,
+            )
+          : text(
+              `${match.roundLimit}ラウンド終了時に拠点数、残存HPで判定。同点は引き分け。`,
+              `After round ${match.roundLimit}, compare properties, then remaining HP. A tie is a draw.`,
+            )
         : '';
     return `<details class="four-objectives"><summary>${text('作戦目標', 'Objectives')}</summary><p>${win}</p>${objective ? '<p id="four-hold-progress"></p>' : ''}${reserve ? '<p id="four-arrival-status"></p>' : ''}<p>${text('司令部または全部隊を失うと脱落します。', 'An army is eliminated if it loses its headquarters or all of its units.')}</p>${decision ? `<p>${decision}</p>` : ''}</details>${match?.version === 4 ? `<details class="four-objectives" open><summary>${text('対局情報・参入予約', 'Match information and arrivals')}</summary><div class="four-reservation-status"></div></details>` : ''}`;
   }

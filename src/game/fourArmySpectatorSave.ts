@@ -1,4 +1,4 @@
-import { dailyMultiOrigin } from './dailyMultiBattle';
+import { dailyMultiOrigin, recreateDailyPractice } from './dailyMultiBattle';
 import { waitingFourArmyReservations } from './fourArmyMobilization';
 import { createExpandedBattleMap } from './expandedBattleMap';
 import { isFourArmyControlHistory, fourArmyControlVerifier, type FourArmyControlHistory } from './fourArmyControlHistory';
@@ -167,22 +167,26 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
     record(map) && (!map.match || isSmallBattle(map.match))
       ? map.match
         ? isExpandedBattle(map.match)
-          ? createExpandedBattleMap({
-              sourceMapId: map.match.sourceMapId,
-              layoutVersion: map.match.layoutVersion,
-              siteArmies: map.match.siteArmies,
-              reservations: map.match.reservations,
-              participants: map.match.participants,
-              seed: map.seed,
-              order: map.order,
-              ending: map.match.ending,
-              variant: map.match.variant,
-              teams: map.match.teams,
-              sharedVision: map.match.sharedVision,
-              allianceRules: map.match.allianceRules,
-              rules: map.rules,
-              setupVersion: map.setup?.version,
-            })
+          ? map.match.dailyPractice
+            ? recreateDailyPractice(map)
+            : createExpandedBattleMap({
+                sourceMapId: map.match.sourceMapId,
+                layoutVersion: map.match.layoutVersion,
+                siteArmies: map.match.siteArmies,
+                reservations: map.match.reservations,
+                participants: map.match.participants,
+                seed: map.seed,
+                order: map.order,
+                ending: map.match.ending,
+                variant: map.match.variant,
+                teams: map.match.teams,
+                sharedVision: map.match.sharedVision,
+                allianceRules: map.match.allianceRules,
+                handicap: map.match.handicap,
+                deadlineScoring: map.match.deadlineScoring,
+                rules: map.rules,
+                setupVersion: map.setup?.version,
+              })
           : createSmallBattleMap(map.match.participants.length as 3 | 4, map.seed, map.order, map.match.ending, map.rules)
         : createFourArmyMap32(map.seed, map.order, map.pathVersion === 1 ? 1 : undefined, map.rules, map.setup?.version, map.id === FOUR_FRONTS_TERRAIN_ID ? 2 : 1)
       : undefined;

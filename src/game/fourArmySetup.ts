@@ -23,6 +23,7 @@ export const FOUR_ARMY_SETUP_LIMITS = {
 
 export const REINFORCED_SETUP = 7;
 export const COASTAL_AIR_SETUP = 8;
+export const FOUR_ARMY_UNIT_CEILING = 128;
 
 export const supportsBattlefieldReinforcements = (source: string | undefined): boolean =>
   ['outpost', 'canyon', 'marsh', 'river', 'strait', 'wide', 'wide-homelands'].some((candidate) => candidate === source);

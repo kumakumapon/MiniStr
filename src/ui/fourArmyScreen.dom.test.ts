@@ -19,6 +19,7 @@ import { fourArmyRuleVersion } from '../game/fourArmyRules';
 import { fourArmyUnitLimit } from '../game/smallBattle';
 
 const officialStarts = multiplayerMaps.flatMap((map) => armyCountOptions(map).map((count) => [map, count] as const));
+const officialHandicapStarts = officialStarts.filter(([, count]) => count >= 3);
 
 describe('four-army spectator controller', () => {
   it('disables an active capture independently of combat and preserves a single committed command', async () => {
@@ -254,6 +255,34 @@ describe('four-army spectator controller', () => {
         };
       }),
     );
+  });
+  it.each(officialHandicapStarts)('starts the %s %i-army match with the previewed team funds and forces', async (map, count) => {
+    screen.open({ map, count, mode: 'cpu' });
+    if (query('#four-battle-variant')) change('#four-battle-variant', 'open');
+    query<HTMLInputElement>('#four-team-mode').click();
+    change('#four-team-preset', count === 4 ? '1' : '0');
+    change('#four-handicap-mode', 'auto');
+    const rows = [...screen.root.querySelectorAll<HTMLElement>('[data-handicap-preview-team]')].map((row) => ({
+      team: row.dataset.handicapPreviewTeam,
+      gold: Number(row.dataset.handicapGold),
+      units: Number(row.dataset.handicapUnits),
+    }));
+    expect(rows).toHaveLength(count === 4 ? 3 : 2);
+    start();
+    await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
+    const parsed = parseFourArmySpectatorSave(values.get(FOUR_ARMY_AUTO_SAVE_KEY)!);
+    if (!parsed.ok) throw Error(parsed.error);
+    const { map: opening, state } = parsed.value.archive.payload;
+    expect(opening.match).toMatchObject({ handicap: { version: 1, mode: 'auto' } });
+    if (!opening.match || opening.match.version === 1) throw Error('Expected expanded match');
+    const teams = opening.match.teams;
+    const actor = state.round.order[state.round.index]!;
+    for (const row of rows) {
+      const members = opening.order.filter((army) => teams[army] === row.team);
+      const gold = members.reduce((sum, army) => sum + state.players[army].gold - (army === actor ? state.players[army].income : 0), 0);
+      expect(gold).toBe(row.gold);
+      expect(state.units.filter((unit) => members.includes(unit.owner))).toHaveLength(row.units);
+    }
   });
   it('shows spectator settings once every controller is CPU and uses the speed on the first scheduled action', () => {
     screen.open({ map: 'compact', count: 3, mode: 'hotseat' });

@@ -1,6 +1,6 @@
 import type { FourArmyExperience, FourArmyExperienceView, FourArmyObservedEvent } from '../game/fourArmyExperience';
 import type { FourArmyState } from '../game/fourArmyEngine';
-import { battleWinners, fourArmyParticipants } from '../game/smallBattle';
+import { battleWinners, defendingFourArmy, fourArmyDeadlineScores, fourArmyParticipants, isExpandedBattle } from '../game/smallBattle';
 import { fourArmyUnentered } from '../game/fourArmyMobilization';
 import { fourArmyHumanArmies, type FourArmyControllers } from '../game/fourArmyControl';
 import type { SoundEvent } from './presentationEffects';
@@ -105,7 +105,24 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
         ? text('あなたの勝利です。', 'You win.')
         : text('あなたの軍は敗北しました。', 'Your army lost.')
       : '';
-  return `<section class="four-result" aria-labelledby="four-result-title"><h2 id="four-result-title" tabindex="-1">${escapeHtml(title)}</h2><p>${personal} ${text('ラウンド', 'Round')} ${state.decision?.round ?? state.round.round} · ${count.toLocaleString()} ${text('命令', 'commands')}</p>${state.decision ? `<p>${state.match?.sourceMapId === 'tundra' ? text('守備軍が第15ラウンドまで防衛に成功', 'The defender held through round 15') : text(`${state.decision.round}ラウンド判定：チーム拠点数 → 合計HP → 同点は引分`, `${state.decision.round}-round decision: team properties → HP → tied draw`)}</p>` : ''}<div class="four-result-table"><table><thead><tr><th>${text('軍', 'Army')}</th><th>${text('結果', 'Result')}</th><th>${text('残部隊', 'Units left')}</th><th>${text('施設', 'Properties')}</th><th>HP</th></tr></thead><tbody>${fourArmyParticipants(
+  const defense = defendingFourArmy(state.match);
+  const gains = isExpandedBattle(state.match) && state.match.deadlineScoring === 'gains';
+  const endRound = state.decision?.round;
+  const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
+  const decision =
+    endRound === undefined
+      ? ''
+      : defense
+        ? `<p>${text(`守備側が第${endRound}ラウンドまで防衛に成功`, `The defenders held through round ${endRound}`)}</p>`
+        : gains
+          ? `<p>${text(`${endRound}ラウンド判定は開始時からの増減で比較`, `Round ${endRound} compared with deployment`)}</p><ul>${fourArmyDeadlineScores(state)
+              .map(
+                ({ army, properties, hp }) =>
+                  `<li>${escapeHtml(fourArmyTeamLabel(state.match, army) ?? fourArmyName(army))} · ${text('拠点', 'Properties')} ${signed(properties)} · HP ${signed(hp)}</li>`,
+              )
+              .join('')}</ul>`
+          : `<p>${text(`${endRound}ラウンド判定：チーム拠点数 → 合計HP → 同点は引分`, `${endRound}-round decision: team properties → HP → tied draw`)}</p>`;
+  return `<section class="four-result" aria-labelledby="four-result-title"><h2 id="four-result-title" tabindex="-1">${escapeHtml(title)}</h2><p>${personal} ${text('ラウンド', 'Round')} ${endRound ?? state.round.round} · ${count.toLocaleString()} ${text('命令', 'commands')}</p>${decision}<div class="four-result-table"><table><thead><tr><th>${text('軍', 'Army')}</th><th>${text('結果', 'Result')}</th><th>${text('残部隊', 'Units left')}</th><th>${text('施設', 'Properties')}</th><th>HP</th></tr></thead><tbody>${fourArmyParticipants(
     state,
   )
     .map((army) => {
@@ -121,7 +138,7 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
               ? text('予約取消', 'Arrival cancelled')
               : text('未参入', 'Did not enter')
             : state.outcome.type === 'victory'
-              ? state.match?.sourceMapId === 'tundra'
+              ? defense
                 ? text('期限内に攻略できず', 'Defense held')
                 : text('判定敗北', 'Lost on points')
               : text('引分', 'Draw');

@@ -18,6 +18,7 @@ import {
   expandedBattleDimensions,
   matchTeams,
   fourArmyParticipants,
+  fourArmyRoster,
   fourArmyUnitLimit,
   isSmallBattle,
   protectedFourArmyBridge,
@@ -48,7 +49,7 @@ import { moveUnit, waitUnitInRoster } from './commands';
 import { homePositionRank } from './homePositionRank';
 import { movementCost, unitMovementCost, positionKey } from './terrain';
 import { unitStats } from './units';
-import { COASTAL_AIR_SETUP, inFourArmyStartZone, isFourArmySetup, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
+import { COASTAL_AIR_SETUP, FOUR_ARMY_UNIT_CEILING, inFourArmyStartZone, isFourArmySetup, validFourArmySetupVersion, type FourArmySetup } from './fourArmySetup';
 import {
   FOUR_ARMY_IDS,
   createFourArmyRound,
@@ -84,6 +85,8 @@ export interface FourArmyState {
   objectiveHold?: FourArmyHoldProgress;
   match?: SmallBattle;
   decision?: { round: NonNullable<SmallBattle['roundLimit']> };
+  /** Opening values of every scheduled army. The deadline counts reserves only after they arrive. */
+  deadlineBaseline?: Record<FourArmyId, { properties: number; hp: number }>;
   /** Omission preserves the absolute-coordinate path rule of existing recordings. */
   pathVersion?: 1 | 2 | 3;
   bridges?: { owner: FourArmyId; position: Position }[];
@@ -457,7 +460,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     !keys(
       value,
       ['engineVersion', 'board', 'capitals', 'units', 'players', 'round', 'alive', 'eliminations', 'outcome', 'rngSeed', 'nextUnitId', 'paused'],
-      ['setup', 'pathVersion', 'rules', 'extensions', 'match', 'decision', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
+      ['setup', 'pathVersion', 'rules', 'extensions', 'match', 'decision', 'deadlineBaseline', 'bridges', 'objectiveHold', 'arrivedAt', 'mobilization'],
     ) ||
     ![1, 2, 3, 4, 5, 6, 7].includes(value.engineVersion as number)
   )
@@ -467,6 +470,18 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
   } else if (Object.hasOwn(value, 'match') || Object.hasOwn(value, 'decision') || Object.hasOwn(value, 'bridges')) return false;
   const match = isSmallBattle(value.match) ? value.match : undefined;
   const participants = match?.participants ?? FOUR_ARMY_IDS;
+  const baseline = value.deadlineBaseline;
+  if (isExpandedBattle(match) && match.deadlineScoring === 'gains') {
+    if (
+      !record(baseline) ||
+      !keys(baseline, [...participants]) ||
+      !participants.every((army) => {
+        const row = baseline[army];
+        return record(row) && keys(row, ['properties', 'hp']) && integer(row.properties, 1, 1024) && integer(row.hp, 1, FOUR_ARMY_UNIT_CEILING * 100);
+      })
+    )
+      return false;
+  } else if (Object.hasOwn(value, 'deadlineBaseline')) return false;
   if (
     !record(value.board) ||
     !keys(value.board, ['width', 'height', 'terrain']) ||
@@ -591,7 +606,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     return false;
   if (
     !Array.isArray(s.units) ||
-    s.units.length > 128 ||
+    s.units.length > FOUR_ARMY_UNIT_CEILING ||
     !s.units.every(record) ||
     !s.units.every(
       (u) =>
@@ -708,23 +723,36 @@ export function isFourArmyCommand(v: unknown): v is FourArmyCommand {
   return c.type === 'resume' || c.type === 'cancelReservation' || c.type === 'surrender' || isGameCommand(c);
 }
 
+function openingDeadlineBaseline(map: FourArmyMap, participants: readonly FourArmyId[]): FourArmyState['deadlineBaseline'] {
+  const terrain = map.board.terrain;
+  if (!Array.isArray(terrain) || !terrain.every((row) => Array.isArray(row) && row.every(record)) || !map.units.every((unit) => record(unit) && integer(unit.hp, 1, 100)))
+    return undefined;
+  return fourArmyRoster(participants, (army) => ({
+    properties: terrain.flat().filter((tile) => tile.owner === army && isPropertyTerrainKind(tile.kind)).length,
+    hp: map.units.filter((unit) => unit.owner === army).reduce((hp, unit) => hp + unit.hp, 0),
+  }));
+}
+
 export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   if (!record(input) || !keys(input, ['id', 'board', 'capitals', 'units', 'players', 'order', 'seed'], ['setup', 'pathVersion', 'rules', 'match', 'bridges']) || !id(input.id))
     return fail('4軍マップが不正です。');
   if (Object.hasOwn(input, 'rules') && (!isFourArmyRules(input.rules) || !Object.hasOwn(input, 'setup'))) return fail('4軍の規則が不正です。');
   if (Object.hasOwn(input, 'setup') && (!record(input.setup) || !validFourArmySetupVersion(input.setup.version))) return fail('未対応の部隊上限です。');
   const map = input as unknown as FourArmyMap;
-  if (!Array.isArray(map.units) || map.units.length > 128) return fail('4軍の部隊数が不正です。');
+  if (!Array.isArray(map.units) || map.units.length > FOUR_ARMY_UNIT_CEILING) return fail('4軍の部隊数が不正です。');
   if (Object.hasOwn(input, 'match') && !smallBattleMapShape(map)) return fail('小型マップの契約が不正です。');
   if (Object.hasOwn(input, 'bridges') && !isExpandedBattle(map.match)) return fail('従来の対局に橋は追加できません。');
   const participants = fourArmyParticipants(map);
   if (
+    !(isExpandedBattle(map.match) && map.match.handicap) &&
     (map.setup?.version ?? 1) >= 3 &&
     (map.setup?.version ?? 1) <= 6 &&
     (!isExpandedBattle(map.match) ||
       participants.some((army) => map.units.filter((unit) => unit?.owner === army).length !== (map.match?.version === 2 && map.match.sourceMapId === 'frontier' ? 10 : 6)))
   )
     return fail('増援を含む初期部隊数が不正です。');
+  const deadlineBaseline = isExpandedBattle(map.match) && map.match.deadlineScoring === 'gains' ? openingDeadlineBaseline(map, participants) : undefined;
+  if (isExpandedBattle(map.match) && map.match.deadlineScoring === 'gains' && !deadlineBaseline) return fail('判定の初期値が不正です。');
   const reserve = fourArmyArrival(map.match);
   if (
     (reserve || map.match?.version === 4) &&
@@ -743,6 +771,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
   const initial = {
     ...(Object.hasOwn(input, 'pathVersion') ? { pathVersion: input.pathVersion } : {}),
     ...(map.match ? { match: map.match } : {}),
+    ...(deadlineBaseline ? { deadlineBaseline } : {}),
     ...(isExpandedBattle(map.match) ? { bridges: map.bridges ?? [] } : {}),
     engineVersion: isExpandedBattle(map.match) ? map.match.version + 3 : map.match ? 4 : map.rules ? 3 : Object.hasOwn(input, 'setup') ? 2 : 1,
     ...(map.match?.version === 4 ? { mobilization: { arrived: {}, cancelled: [], surrender: [] } } : {}),
@@ -838,7 +867,7 @@ function resolveFourArmyCommand(input: FourArmyState, command: FourArmyCommand, 
   } else {
     if (
       command.type === 'produce' &&
-      (input.units.length >= 128 ||
+      (input.units.length >= FOUR_ARMY_UNIT_CEILING ||
         (input.setup &&
           input.units.filter((u) => u.owner === command.actor).length >= fourArmyUnitLimit(input.match, input.setup.unitLimitPerArmy, command.actor, input.setup.version)) ||
         !canProduceUnit(input.board.terrain[command.factory.y]?.[command.factory.x]?.kind ?? 'plain', command.kind, 'facility-v2', fourArmyRuleVersion(input.rules)))

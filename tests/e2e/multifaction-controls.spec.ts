@@ -9,6 +9,8 @@ import { researchReplayFixture } from '../../src/game/research.fixture';
 import { forkResearch } from '../../src/game/research';
 import { valueOf } from '../../src/game/operations.fixture';
 import { parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
+import { observeFourArmy } from '../../src/game/fourArmyEngine';
+import { fourArmyHumanChoices } from '../../src/ui/fourArmyHuman';
 
 test.describe.configure({ mode: 'parallel' });
 async function title(page: Page, locale: 'ja' | 'en') {
@@ -19,6 +21,78 @@ async function title(page: Page, locale: 'ja' | 'en') {
 async function disclosures(page: Page, selector: string) {
   await page.locator(selector).evaluate((details) => ((details as HTMLDetailsElement).open = true));
 }
+
+test('applies and moves the previewed reinforcements for the smaller team on a narrow screen', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await title(page, 'en');
+  await page.locator('[data-map-id="outpost"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('label:has(#four-team-mode)').click();
+  await expect(page.locator('#four-handicap-status')).toHaveText('Teams are the same size');
+  await page.locator('#four-team-preset').selectOption({ label: '3 vs 1' });
+  await page.locator('#four-team-army1').selectOption('army2');
+  await page.locator('#four-team-army4').selectOption('army1');
+  await page.locator('#four-handicap-mode').selectOption('auto');
+  await page.locator('#four-deadline-scoring').selectOption('gains');
+  const team = page.locator('[data-handicap-preview-team="army2"]');
+  await expect(team).toContainText('6,000G → 12,000G');
+  await expect(team).toContainText('4 → 8');
+  await expect(team.locator('[data-handicap-recipient="army1"]')).toContainText('Infantry');
+  await team.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('systems-alliance-handicap-390.png') });
+  await page.locator('#four-start').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
+  const saved = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
+  const { map, state } = saved.archive.payload;
+  expect(map.match).toMatchObject({ handicap: { version: 1, mode: 'auto' }, deadlineScoring: 'gains' });
+  expect(state.players.army1.gold).toBe(15000);
+  expect(state.deadlineBaseline?.army1.hp).toBe(800);
+  const reinforced = map.units.slice(-4).filter((unit) => unit.owner === 'army1' && unit.position);
+  const observation = valueOf(observeFourArmy(state, 'army1'));
+  const moves = reinforced.map((unit) => ({ start: unit.position!, target: fourArmyHumanChoices(observation, unit.position!).find((choice) => choice.action === 'move')?.target }));
+  expect(moves).toHaveLength(4);
+  expect(moves.every(({ target }) => !!target)).toBe(true);
+  const { start, target } = moves[0]!;
+  await page.locator(`#four-board .tile[data-x="${start.x}"][data-y="${start.y}"]`).click();
+  await page.locator(`#four-board .tile[data-x="${target!.x}"][data-y="${target!.y}"]`).click();
+  await page.locator('#unit-action-menu [data-unit-order="wait"]').click();
+  await expect(page.locator('#four-turn')).toContainText('2 commands');
+});
+
+test('opens a daily coast as practice with independently editable grants and resumes without a daily record', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-14T12:00:00Z'));
+  await title(page, 'en');
+  await openTitlePanel(page, 'records');
+  const official = 'D4-20261214-3-strait';
+  await expect(page.locator('#daily-start')).toHaveAttribute('data-daily-code', official);
+  await page.locator('#daily-practice').click();
+  await expect(page.locator('#briefing-title')).toContainText(`Practice match · ${official}`);
+  await page.locator('label:has(#four-team-mode)').click();
+  await page.locator('#four-handicap-mode').selectOption('manual');
+  await page.locator('#four-handicap-gold-army2').fill('4500');
+  await page.locator('#four-handicap-gold-army2').press('Tab');
+  await page.locator('#four-handicap-units-army2').fill('2');
+  await page.locator('#four-handicap-units-army2').press('Tab');
+  const team = page.locator('[data-handicap-preview-team="army2"]');
+  await expect(team).toContainText('6,000G → 10,500G');
+  await expect(team).toContainText('Reinforcements 0/2');
+  await team.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('systems-alliance-handicap-practice-1280.png') });
+  await page.locator('#four-handicap-gold-army2').fill('4750');
+  await expect(team).toContainText('6,000G → 10,750G');
+  await expect(page.locator('#four-handicap-gold-army2')).toBeFocused();
+  await page.locator('#four-start').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
+  const saved = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
+  expect(saved.archive.payload.map.match).toMatchObject({ dailyPractice: 'd4', handicap: { mode: 'manual', teams: { army2: { gold: 4750, units: 2 } } } });
+  expect(saved.archive.payload.state.players.army2.gold).toBe(10750);
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await expect(page.locator('.four-map-heading h2')).toContainText(`Practice ${official}`);
+  await expect(page.locator('#four-menu')).toBeEnabled();
+  expect(await page.evaluate(() => localStorage.getItem('ministr.daily.records'))).toBeNull();
+});
 
 test('starts a fixed defense battlefield as an open 48-round alliance on a narrow screen', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });

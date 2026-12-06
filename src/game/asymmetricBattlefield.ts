@@ -8,6 +8,7 @@ import type { Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { applyOfficialBattlefieldSetup } from './officialBattlefieldSetup';
+import { applyFourArmyHandicap } from './fourArmyHandicap';
 
 export type AsymmetricSource = 'encirclement' | 'crown' | 'canyon' | 'marsh' | 'river' | 'tundra' | AuthoredFourSource;
 export function isAsymmetricSource(source: unknown): source is AsymmetricSource {
@@ -450,7 +451,7 @@ export function createAsymmetricLayout(
       });
     }
   });
-  return applyOfficialBattlefieldSetup({
+  const map = applyOfficialBattlefieldSetup({
     id: `${source}-multi-${match.participants.join('-')}-v${match.layoutVersion}`,
     match,
     board,
@@ -464,4 +465,5 @@ export function createAsymmetricLayout(
     setup: { version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, board.width, source), startZones },
     ...(rules ? { rules: structuredClone(rules) } : {}),
   });
+  return applyFourArmyHandicap(map);
 }

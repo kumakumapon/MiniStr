@@ -9,6 +9,7 @@ import { fourArmyControllers } from '../src/game/fourArmyControl';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyMap, type FourArmyState } from '../src/game/fourArmyEngine';
 import { advanceFourArmyExperience, fourArmyExperienceManifest, initialFourArmyExperience, type FourArmyExperience } from '../src/game/fourArmyExperience';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
+import { fourArmyTeamGroups } from '../src/game/fourArmyHandicap';
 import { createLatestFourArmyMap32 } from '../src/game/fourArmyMap32';
 import { COASTAL_AIR_SETUP, latestFourArmySetup, REINFORCED_SETUP } from '../src/game/fourArmySetup';
 import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave } from '../src/game/fourArmySpectatorSave';
@@ -23,8 +24,14 @@ import { armyCountOptions, multiplayerMaps } from '../src/ui/matchVariants';
 const [group = 'catalog', part = '0', parts = '1'] = process.argv.slice(2);
 const first = Number(part);
 const buckets = Number(parts);
-if (!['catalog', 'format', 'deployment', 'support'].includes(group) || !Number.isSafeInteger(first) || !Number.isSafeInteger(buckets) || first < 0 || first >= buckets) {
-  throw Error('Expected catalog, format, deployment or support, optionally followed by a zero-based batch and the batch count.');
+if (
+  !['catalog', 'format', 'deployment', 'support', 'handicap', 'handicap-first'].includes(group) ||
+  !Number.isSafeInteger(first) ||
+  !Number.isSafeInteger(buckets) ||
+  first < 0 ||
+  first >= buckets
+) {
+  throw Error('Expected catalog, format, deployment, support, handicap or handicap-first, optionally followed by a zero-based batch and the batch count.');
 }
 const unwrap = <T>(result: GameResult<T>): T => {
   if (!result.ok) throw Error(result.error);
@@ -64,6 +71,9 @@ function measure(map: FourArmyMap, checkRecord: boolean) {
   let experience = initialFourArmyExperience(state, 0);
   const horizon = state.match?.roundLimit ?? 48;
   const commands: FourArmyCommand[] = [];
+  const teams = isExpandedBattle(map.match) ? map.match.teams : undefined;
+  const firstCapture: Partial<Record<(typeof FOUR_ARMY_IDS)[number], number>> = {};
+  const firstProduction: typeof firstCapture = {};
   const counts = { fallback: 0, supportingAttacks: 0, blockedPassageTurns: 0, peakUnits: state.units.length, airProduced: 0, captures: 0 };
   const start = performance.now();
   while (state.outcome.type === 'ongoing' && state.round.round <= horizon) {
@@ -102,6 +112,14 @@ function measure(map: FourArmyMap, checkRecord: boolean) {
     }
     commands.push(command);
     const after = unwrap(next);
+    const team = teams?.[actor] ?? actor;
+    if (command.type === 'produce') firstProduction[team] ??= state.round.round;
+    if (command.type === 'capture' && firstCapture[team] === undefined) {
+      const unitId = command.unitId;
+      const position = state.units.find((unit) => unit.id === unitId)?.position;
+      if (position && state.board.terrain[position.y]![position.x]!.owner !== actor && after.board.terrain[position.y]![position.x]!.owner === actor)
+        firstCapture[team] = state.round.round;
+    }
     if (checkRecord) experience = advanceFourArmyExperience(experience, state, command, after, commands.length);
     state = after;
     counts.peakUnits = Math.max(counts.peakUnits, state.units.length);
@@ -117,8 +135,13 @@ function measure(map: FourArmyMap, checkRecord: boolean) {
     round: state.decision?.round ?? state.round.round,
     ending: state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'horizon' : 'natural',
     winners: battleWinners(state).map(site).sort(),
+    winningTeams: [...new Set(battleWinners(state).map((army) => teams?.[army] ?? army))],
     firstEliminated: state.eliminations[0] ? site(state.eliminations[0].army) : null,
+    firstEliminatedTeam: state.eliminations[0] ? (teams?.[state.eliminations[0].army] ?? state.eliminations[0].army) : null,
+    firstCapture,
+    firstProduction,
     opening: map.order.map((army) => map.units.filter((unit) => unit.owner === army).length),
+    gold: map.order.map((army) => map.players[army].gold),
     elapsedMs,
     commands: commands.length,
     ...counts,
@@ -192,6 +215,53 @@ const support: Case[] = [39506, 39507].flatMap((seed) =>
   (['outpost-assault', 'ocean-alliance', 'encirclement'] as const).map((source): Case => ({ source, count: 4, seed, comparison: 'support', candidate: { allianceRules: 2 } })),
 );
 const catalog: Case[] = multiplayerMaps.flatMap((map) => armyCountOptions(map).map((count) => ({ source: map === 'compact' ? 'skirmish' : map, count, seed: 39501 })));
+if (group === 'handicap' || group === 'handicap-first') {
+  const startsFirst = group === 'handicap-first';
+  const modes = ['none', 'gold', 'units', 'both', 'auto', 'gains'] as const;
+  const cases = (['outpost', 'strait', 'strait', 'frontier', 'sandwiched-alliance', 'encirclement'] as const).flatMap((source, i) =>
+    [39701, 39719].flatMap((seed) => [0, 1].map((rotation) => ({ source, count: i === 1 ? (3 as const) : (4 as const), seed, rotation }))),
+  );
+  for (const [index, fixture] of cases.entries()) {
+    const { source, count, rotation, seed } = fixture;
+    if (startsFirst ? seed !== 39719 || rotation !== 0 : index % buckets !== first) continue;
+    const ids = FOUR_ARMY_IDS.slice(0, count);
+    const rotate = (by: number) => [...ids.slice(by), ...ids.slice(0, by)];
+    const fixed = source === 'sandwiched-alliance' || source === 'encirclement';
+    const majority = ids[(rotation + 1) % count]!;
+    const smaller = [ids[rotation]!, ...(source === 'strait' && count === 4 ? [ids[(rotation + 2) % count]!] : [])];
+    const options: ExpandedBattleOptions = {
+      ending: 'short',
+      order: rotate(startsFirst ? 0 : rotation + 1),
+      ...(fixed ? { siteArmies: rotate(rotation) } : { teams: Object.fromEntries(ids.map((a) => [a, smaller.includes(a) ? a : majority])), allianceRules: 1 }),
+    };
+    const base = opening(fixture, options);
+    if (!isExpandedBattle(base.match)) throw Error('An expanded opening is required');
+    const teams = fourArmyTeamGroups(base.match);
+    const largest = Math.max(...teams.map(({ members }) => members.length));
+    for (const [modeIndex, mode] of modes.entries()) {
+      if (startsFirst && (index * modes.length + modeIndex) % buckets !== first) continue;
+      const manual = Object.fromEntries(
+        teams.map(({ team, members }) => [
+          team,
+          {
+            gold: (mode === 'gold' || mode === 'both' ? 3000 : 0) * (largest - members.length),
+            units: (mode === 'units' || mode === 'both' ? 2 : 0) * (largest - members.length),
+          },
+        ]),
+      );
+      const map =
+        mode === 'none'
+          ? base
+          : opening(fixture, {
+              ...options,
+              handicap: mode === 'auto' ? { version: 1, mode: 'auto' } : mode === 'gains' ? undefined : { version: 1, mode: 'manual', teams: manual },
+              deadlineScoring: mode === 'gains' ? 'gains' : undefined,
+            });
+      console.log(JSON.stringify({ ...fixture, set: startsFirst ? 'holdout-first' : seed === 39701 ? 'tuning' : 'holdout', mode, teams, ...measure(map, true) }));
+    }
+  }
+  process.exit(0);
+}
 const cases = { catalog, format, deployment, support }[group as 'catalog' | 'format' | 'deployment' | 'support'];
 for (const [index, fixture] of cases.entries()) {
   if (index % buckets !== first) continue;
