@@ -29,7 +29,7 @@ export interface TitleEventDeps {
   startGeneratedMap: (saved: ScenarioDefinition) => void;
   /** Starts a listed map's briefing; the caller redraws. */
   startMap: (mapId: string) => void;
-  startDaily: (displayedCode?: string) => void;
+  startDaily: (displayedCode?: string, practice?: boolean) => void;
   continueSave: () => boolean;
   continueOtherSave?: () => boolean;
   openMultiplayerMap?: (id: string, count?: ArmyCount) => boolean;
@@ -128,6 +128,8 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
     .forEach((button) => button.addEventListener('click', () => deps.operationRecords.delete(Number(button.dataset.recordDelete))));
   const dailyStart = app.querySelector<HTMLButtonElement>('#daily-start');
   dailyStart?.addEventListener('click', () => deps.startDaily(dailyStart.dataset.dailyCode));
+  const dailyPractice = app.querySelector<HTMLButtonElement>('#daily-practice');
+  dailyPractice?.addEventListener('click', () => deps.startDaily(dailyPractice.dataset.dailyCode, true));
   app.querySelector<HTMLDetailsElement>('#daily-records')?.addEventListener('toggle', (event) => {
     state.dailyRecordsOpen = (event.currentTarget as HTMLDetailsElement).open;
   });

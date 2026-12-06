@@ -15,6 +15,7 @@ import {
 } from './fourArmySetup';
 import { createLatestFourArmyMap32 } from './fourArmyMap32';
 import { applyOfficialBattlefieldSetup } from './officialBattlefieldSetup';
+import { applyFourArmyHandicap } from './fourArmyHandicap';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { expandedBattleDimensions, expandedBattleDeadline, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
 import type { GameResult, Position, UnitKind } from './types';
@@ -38,6 +39,8 @@ export interface ExpandedBattleOptions {
   teams?: Partial<Record<FourArmyId, FourArmyId>>;
   sharedVision?: boolean;
   allianceRules?: ExpandedBattle['allianceRules'];
+  handicap?: ExpandedBattle['handicap'];
+  deadlineScoring?: ExpandedBattle['deadlineScoring'];
   rules?: FourArmyRules;
   setupVersion?: FourArmySetup['version'];
 }
@@ -103,9 +106,12 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     teams: fourArmyRoster(participants, team),
     sharedVision: options.sharedVision ?? (options.allianceRules === 1 || teams),
     ...(options.allianceRules !== undefined ? { allianceRules: options.allianceRules } : {}),
+    ...(options.handicap !== undefined ? { handicap: options.handicap } : {}),
+    ...(options.deadlineScoring !== undefined ? { deadlineScoring: options.deadlineScoring } : {}),
   };
   if (!isSmallBattle(match) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff || (options.rules !== undefined && !isFourArmyRules(options.rules)))
     return { ok: false, error: '参加軍・チーム・初期条件が不正です。' };
+  if (match.handicap) match.handicap = structuredClone(match.handicap);
   if (sourceMapId === 'wide') {
     const fixed = createLatestFourArmyMap32(seed, initialOrder, options.rules, setupVersion === 1 ? 1 : 2);
     if (!fixed.ok) return fixed;
@@ -116,6 +122,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       pathVersion: 3,
       setup: { ...fixed.value.setup!, version: setupVersion, unitLimitPerArmy: fourArmySetupLimit(setupVersion, 32) },
     });
+    applyFourArmyHandicap(map);
     const checked = createFourArmyState(map);
     return checked.ok ? { ok: true, value: map } : checked;
   }
@@ -343,6 +350,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   };
   if (reinforcements && !addOpeningUnits(map, participants, reinforcements)) return { ok: false, error: '開始区域に増援部隊を配置できません。' };
   applyOfficialBattlefieldSetup(map);
+  applyFourArmyHandicap(map);
   const checked = createFourArmyState(map);
   return checked.ok ? { ok: true, value: map } : checked;
 }

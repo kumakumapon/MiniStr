@@ -169,6 +169,43 @@
   display: grid;
   gap: 8px;
 }
+.four-handicap-controls,
+.four-handicap-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.four-handicap-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.four-handicap-fields fieldset {
+  min-width: 0;
+  border: 1px solid var(--four-line);
+  border-radius: 6px;
+}
+.four-handicap-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.four-handicap-preview {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.four-handicap-preview > ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.four-handicap-preview > ul > li {
+  padding-top: 8px;
+  border-top: 1px solid var(--four-line);
+}
+.four-handicap-preview p {
+  margin: 4px 0;
+}
 .four-team-groups {
   align-items: baseline;
   margin: 0;

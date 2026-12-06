@@ -1336,7 +1336,7 @@ function dailyBriefingConditions() {
   if (!conditions.ok) throw Error(conditions.error);
   return conditions.value;
 }
-function startDaily(displayedCode?: string): void {
+function startDaily(displayedCode?: string, practice = false): void {
   if (!screens.titleOpen) return;
   const today = scheduledDaily(dailyDateKey(dailyClock()));
   if (!today.ok) { dailyNotice = today.error; render(); return; }
@@ -1355,9 +1355,14 @@ function startDaily(displayedCode?: string): void {
   if (!stillCurrent() || !confirmReplaceMatch() || !stillCurrent()) return;
   dailyNotice = '';
   if ('count' in day) {
-    void showMultiplayer(screen => { if (stillCurrent()) screen.openDaily(day, stillCurrent); }, '#daily-start');
+    void showMultiplayer(screen => {
+      if (!stillCurrent()) return;
+      if (practice) screen.open({ map: day.source, count: day.count, mode: 'cpu', ending: 'short', practice: day });
+      else screen.openDaily(day, stillCurrent);
+    }, practice ? '#daily-practice' : '#daily-start');
     return;
   }
+  if (practice) return;
   const scenario = dailyScenario(day.date);
   if (!scenario.ok) { dailyNotice = scenario.error; render(); return; }
   titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined;
@@ -2011,7 +2016,7 @@ function render(): void {
     // On the title, a redraw keeps focus on the control in use (a failed load's
     // notice is announced by its status role).
     const titleFocus = titleOverlay && !gameOverOverlay && !editorOverlay && !campaignOverlay
-      && (focusSelector?.startsWith('#title-') || focusSelector?.startsWith('.title-map-card') || focusSelector === '#daily-start' || focusSelector === '.title-menu [data-locale]') && focusSelector && app.querySelector('.title-screen')?.querySelector(focusSelector) ? focusSelector : undefined;
+      && (focusSelector?.startsWith('#title-') || focusSelector?.startsWith('.title-map-card') || focusSelector === '#daily-start' || focusSelector === '#daily-practice' || focusSelector === '.title-menu [data-locale]') && focusSelector && app.querySelector('.title-screen')?.querySelector(focusSelector) ? focusSelector : undefined;
     // Overlays place focus themselves, so the remembered control is always used
     // up here. A stale one (say, the title card just chosen) would otherwise stop
     // the next redraw from remembering the control actually in use.

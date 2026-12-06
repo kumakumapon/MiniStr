@@ -4,6 +4,7 @@ import type { FourArmyHoldObjective } from './fourArmyObjective';
 import { authoredArmyCounts, authoredBattlefield, isAuthoredFourSource, supportsAuthoredReservations, validAuthoredFourLayout } from './asymmetricFourSites';
 import { isAsymmetricSource, isFixedFourArmySource, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
+import { unevenFourArmyTeams, validFourArmyHandicap, type FourArmyHandicap } from './fourArmyHandicap';
 import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from './fourArmySetup';
 import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
 import { isPropertyTerrainKind } from './facilities';
@@ -40,6 +41,9 @@ export interface ExpandedBattle {
   sharedVision: boolean;
   /** 1 assigns free alliances. 2 adds limited coordination to the authored teams. */
   allianceRules?: 1 | 2;
+  handicap?: FourArmyHandicap;
+  deadlineScoring?: 'gains';
+  dailyPractice?: 'd3' | 'd4';
 }
 export type SmallBattle = LegacySmallBattle | ExpandedBattle;
 export const isExpandedBattle = (match?: SmallBattle): match is ExpandedBattle => match?.version === 2 || match?.version === 3 || match?.version === 4;
@@ -165,6 +169,9 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       'teams',
       'sharedVision',
       ...(alliance ? ['allianceRules'] : []),
+      ...(Object.hasOwn(m, 'handicap') ? ['handicap'] : []),
+      ...(Object.hasOwn(m, 'deadlineScoring') ? ['deadlineScoring'] : []),
+      ...(Object.hasOwn(m, 'dailyPractice') ? ['dailyPractice'] : []),
     ];
     const ids = m.participants;
     if (
@@ -228,7 +235,12 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
       const deadline = expandedBattleDeadline(m.sourceMapId, ids.length, m.ending, teamCount < ids.length, open);
       if (deadline === undefined || m.roundLimit !== deadline) return false;
     }
-    return !editable || validFourArmyReservations(m as unknown as ExpandedBattle);
+    const match = m as unknown as ExpandedBattle;
+    if (Object.hasOwn(m, 'handicap') && !validFourArmyHandicap(m.handicap, match)) return false;
+    if (Object.hasOwn(m, 'deadlineScoring') && (m.deadlineScoring !== 'gains' || m.roundLimit === undefined || defendingFourArmy(match) || !unevenFourArmyTeams(match)))
+      return false;
+    if (Object.hasOwn(m, 'dailyPractice') && (m.version !== 2 || (m.dailyPractice !== 'd3' && m.dailyPractice !== 'd4'))) return false;
+    return !editable || validFourArmyReservations(match);
   }
   return (
     Object.keys(m).length === expected.length &&
@@ -268,25 +280,36 @@ export function smallBattleStandings(s: Pick<FourArmyState, 'match' | 'alive' | 
     }))
     .sort((a, b) => Number(b.alive) - Number(a.alive) || b.properties - a.properties || b.hp - a.hp);
 }
-export function smallBattleDecision(s: Pick<FourArmyState, 'match' | 'alive' | 'board' | 'units'>): FourArmyOutcome {
+type DecisionState = Pick<FourArmyState, 'match' | 'alive' | 'board' | 'units' | 'arrivedAt' | 'mobilization' | 'deadlineBaseline'>;
+
+export function fourArmyDeadlineScores(s: DecisionState) {
+  const match = s.match;
+  const groups = new Map<FourArmyId, { army: FourArmyId; properties: number; hp: number }>();
+  for (const row of smallBattleStandings(s).filter((entry) => entry.alive)) {
+    const team = isExpandedBattle(match) ? match.teams[row.army] : row.army;
+    const old = groups.get(team);
+    groups.set(team, { army: old?.army ?? row.army, properties: (old?.properties ?? 0) + row.properties, hp: (old?.hp ?? 0) + row.hp });
+  }
+  if (isExpandedBattle(match) && match.deadlineScoring === 'gains' && s.deadlineBaseline) {
+    const pending = fourArmyUnentered(s);
+    for (const army of match.participants) {
+      if (pending.includes(army)) continue;
+      const score = groups.get(match.teams[army]);
+      if (!score) continue;
+      score.properties -= s.deadlineBaseline[army].properties;
+      score.hp -= s.deadlineBaseline[army].hp;
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.properties - a.properties || b.hp - a.hp);
+}
+
+export function smallBattleDecision(s: DecisionState): FourArmyOutcome {
   if (isExpandedBattle(s.match)) {
     const defender = defendingFourArmy(s.match);
     const survivor = defender && (s.alive.includes(defender) ? defender : s.alive.find((army) => alliedArmies(s.match, defender, army)));
     if (survivor) return { type: 'victory', winner: survivor };
-    const groups = new Map<FourArmyId, { army: FourArmyId; properties: number; hp: number }>();
-    for (const row of smallBattleStandings(s).filter((r) => r.alive)) {
-      const team = s.match.teams[row.army],
-        old = groups.get(team);
-      groups.set(team, { army: old?.army ?? row.army, properties: (old?.properties ?? 0) + row.properties, hp: (old?.hp ?? 0) + row.hp });
-    }
-    const rows = [...groups.values()].sort((a, b) => b.properties - a.properties || b.hp - a.hp),
-      first = rows[0],
-      second = rows[1];
-    return first && (!second || first.properties !== second.properties || first.hp !== second.hp) ? { type: 'victory', winner: first.army } : { type: 'draw' };
   }
-  const rows = smallBattleStandings(s).filter((r) => r.alive),
-    first = rows[0],
-    second = rows[1];
+  const [first, second] = fourArmyDeadlineScores(s);
   return first && (!second || first.properties !== second.properties || first.hp !== second.hp) ? { type: 'victory', winner: first.army } : { type: 'draw' };
 }
 /** Only the active roster is materialized; FourArmyId remains the four-slot identity capacity. */

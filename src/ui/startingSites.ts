@@ -6,7 +6,7 @@ import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
 import { createLatestFourArmyMap32 } from '../game/fourArmyMap32';
-import type { FourArmyMap } from '../game/fourArmyEngine';
+import type { FourArmyMap, FourArmyUnit } from '../game/fourArmyEngine';
 import { fourArmyArrival, withoutReserve } from '../game/fourArmyArrival';
 import { fourArmyUnentered } from '../game/fourArmyMobilization';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
@@ -124,6 +124,7 @@ export function renderStartingSites(
   teams?: Readonly<Record<FourArmyId, FourArmyId>>,
   participation?: { armies: readonly FourArmyId[]; reservations: Partial<Record<FourArmyId, number>> },
   opening?: FourArmyMap,
+  reinforcements: readonly FourArmyUnit[] = [],
 ): { diagram: string; roster: string } {
   const layout =
     opening && armies.every((army) => opening.capitals[army]) ? { board: opening.board, homes: opening.capitals, bridges: opening.bridges ?? [] } : previewLayout(source, armies);
@@ -230,8 +231,9 @@ export function renderStartingSites(
         ? 'Select a headquarters to inspect its army.'
         : '地図上の司令部を押して、担当する軍を確認できます。';
   const legend = briefingWaterLegend(board.terrain, bridges.length);
+  const reinforcementMarkers = reinforcements.flatMap((unit) => (unit.position ? [{ owner: unit.owner, ...unit.position }] : []));
   return {
-    diagram: `<div class="briefing-map-viewport" tabindex="0" role="region" aria-label="${en ? 'Battlefield map' : '戦域図'}"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, [], battlefieldTheme(source), false, bridges)}${markers}</div></div>${legend ? `<div class="briefing-map-legend">${legend}</div>` : ''}${forces ? renderBriefingAvailability(forces) : ''}`,
+    diagram: `<div class="briefing-map-viewport" tabindex="0" role="region" aria-label="${en ? 'Battlefield map' : '戦域図'}"><div class="briefing-map-surface four-site-map">${renderMapPreview(board, reinforcementMarkers, battlefieldTheme(source), false, bridges)}${markers}</div></div>${legend ? `<div class="briefing-map-legend">${legend}</div>` : ''}${forces ? renderBriefingAvailability(forces) : ''}`,
     roster: `<fieldset class="four-start-sites"><legend>${en ? 'Starting headquarters' : '出発地点・司令部'}</legend><p class="four-hint">${hint}</p>${picker}<ul>${rows}</ul></fieldset>`,
   };
 }

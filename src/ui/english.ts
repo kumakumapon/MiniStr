@@ -1310,6 +1310,7 @@ export const englishResources: readonly (readonly [string, string])[] = [
     'Fixed conditions: Normal difficulty, finite supplies, human Red against the CPU. Changing the deployment means the result is not recorded.',
   ],
   ['今日の戦域を開始', "Start today's battlefield"],
+  ['練習対局を設定', 'Set up practice match'],
   ['日替わりチャレンジの記録', 'Daily challenge records'],
   ['日替わりチャレンジの記録：{0}日分', 'Daily challenge records: {0} days'],
   [
