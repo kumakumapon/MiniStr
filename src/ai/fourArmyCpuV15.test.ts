@@ -74,9 +74,10 @@ it('advances to an enemy headquarters once a lone outpost has secured a second f
   initial.board.terrain[4]![5]!.owner = 'army1';
   expect(initial.board.terrain[4]![5]!.kind).toBe('factory');
   const enemyCapital = initial.capitals.army2;
+  const position = { x: enemyCapital.x - 1, y: enemyCapital.y };
   const state = {
     ...initial,
-    units: [...initial.units.filter((unit) => unit.owner !== 'army1'), { ...infantry, position: { x: enemyCapital.x - 1, y: enemyCapital.y } }],
+    units: [...initial.units.filter((unit) => unit.owner !== 'army1' && (unit.owner !== 'army2' || manhattanDistance(unit.position!, position) > 1)), { ...infantry, position }],
     players: { ...initial.players, army1: { ...initial.players.army1, gold: 0 } },
   };
   const advance = plan(state);
