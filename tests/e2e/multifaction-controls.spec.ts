@@ -11,6 +11,7 @@ import { forkResearch } from '../../src/game/research';
 import { valueOf } from '../../src/game/operations.fixture';
 import { parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
 import { observeFourArmy } from '../../src/game/fourArmyEngine';
+import { OUTPOST_DUEL_CAPACITY_SETUP } from '../../src/game/fourArmySetup';
 import { fourArmyHumanChoices } from '../../src/ui/fourArmyHuman';
 
 test.describe.configure({ mode: 'parallel' });
@@ -234,6 +235,44 @@ for (const { width, locale } of [
   { width: 390, locale: 'ja' },
   { width: 1280, locale: 'en' },
 ] as const) {
+  test(`starts, produces and resumes the expanded Outpost duel at ${width}/${locale}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await title(page, locale);
+    await page.locator('.title-map-card[data-map-id="outpost"]').click();
+    await expect(page.locator('#briefing-unit-limit')).toHaveAttribute('data-unit-limit', '32');
+    await page.locator('#briefing-match-variants label:has(input[value="2"])').click();
+    const army = page.locator('[data-start-army="army1"]');
+    const startingUnits = await army.getAttribute('data-start-units');
+    expect(Number(startingUnits)).toBeGreaterThan(0);
+    await expect(army).toHaveAttribute('data-unit-limit', '8');
+    await page.locator('#four-setup-summary').click();
+    await page.locator('#four-setup-profile').selectOption(String(OUTPOST_DUEL_CAPACITY_SETUP));
+    await expect(army).toHaveAttribute('data-unit-limit', '12');
+    await expect(army).toHaveAttribute('data-start-units', startingUnits!);
+    await page.locator('#four-setup-confirm').click();
+    await page.locator('#four-start').click();
+
+    const production = page.locator(width === 390 ? '#four-mobile-production' : '#four-open-production');
+    await production.click();
+    const menu = page.locator('#four-production-dialog');
+    await expect(menu.locator('[data-unit-count]')).toHaveAttribute('data-unit-limit', '12');
+    await menu.locator('[data-production-kind="infantry"]').click();
+    await expect(page.locator('#four-army-info > .army1')).toContainText(`${Number(startingUnits) + 1}/12`);
+    if (await menu.isVisible()) await page.locator('#four-production-close').click();
+    await page.screenshot({ path: info.outputPath(`systems-outpost-duel-capacity-${width}.png`), animations: 'disabled' });
+
+    // Autosaves preserve the start of the human turn. Save this mid-turn order in a slot.
+    await page.locator('#four-army-screen [data-hud-menu]').click();
+    await disclosures(page, '.four-tools');
+    await page.locator('[data-save-slot="0"]').click();
+    const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.save.1') ?? 'null'));
+    await expect.poll(record).toMatchObject({ archive: { payload: { map: { setup: { version: OUTPOST_DUEL_CAPACITY_SETUP, unitLimitPerArmy: 12 } } } } });
+    await page.reload({ waitUntil: 'commit' });
+    await openTitlePanel(page, 'records');
+    await page.locator('[data-multiplayer-save="ministr.fourArmy.save.1"]').click();
+    await expect(page.locator('#four-army-info > .army1')).toContainText(`${Number(startingUnits) + 1}/12`);
+  });
+
   test(`normal two-army play exposes the board immediately ${width}/${locale}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
     await title(page, locale);

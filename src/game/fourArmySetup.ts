@@ -6,7 +6,7 @@ export interface FourArmyStartZone extends Position {
   height: number;
 }
 export interface FourArmySetup {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   unitLimitPerArmy: number;
   startZones: Record<FourArmyId, FourArmyStartZone>;
 }
@@ -19,10 +19,12 @@ export const FOUR_ARMY_SETUP_LIMITS = {
   6: { compact: 16, wide: 32, hegemon: 15, alliance: 9 },
   7: { compact: 16, wide: 28, hegemon: 15, alliance: 9 },
   8: { compact: 12, wide: 24, hegemon: 15, alliance: 9 },
+  9: { compact: 12, wide: 16, hegemon: 10, alliance: 6 },
 } as const;
 
 export const REINFORCED_SETUP = 7;
 export const COASTAL_AIR_SETUP = 8;
+export const OUTPOST_DUEL_CAPACITY_SETUP = 9;
 export const FOUR_ARMY_UNIT_CEILING = FOUR_ARMY_IDS.length * NEW_MATCH_UNIT_CEILING;
 
 export const supportsBattlefieldReinforcements = (source: string | undefined): boolean =>
@@ -45,6 +47,7 @@ export function setupSupportsArmyCount(source: string | undefined, armyCount: nu
   if (version === 5) return (source === 'skirmish' && armyCount >= 3) || (source === 'frontier' && armyCount === 3);
   if (version === REINFORCED_SETUP) return armyCount >= 3 && supportsBattlefieldReinforcements(source);
   if (version === COASTAL_AIR_SETUP) return armyCount >= 3 && supportsCoastalAirSetup(source);
+  if (version === OUTPOST_DUEL_CAPACITY_SETUP) return source === 'outpost' && armyCount === 2;
   return source === 'frontier' && armyCount === 4;
 }
 
@@ -70,6 +73,7 @@ export function validExpandedUnitLimit(
   if (version === 1 || !setupSupportsArmyCount(source, armyCount, version)) return false;
   if ((source === undefined || (source === 'frontier' && version >= 4)) && (board.width !== 32 || board.height !== 32)) return false;
   if (source === 'skirmish' && version === 5 && (board.width !== 18 || board.height !== 14)) return false;
+  if (version === OUTPOST_DUEL_CAPACITY_SETUP && (board.width !== 18 || board.height !== 14)) return false;
   return limit === fourArmySetupLimit(version, board.width, source);
 }
 
