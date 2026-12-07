@@ -19,7 +19,8 @@ import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerNa
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
 import { BoardInput } from './ui/boardInput';
-import { SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesSeaAirRules } from './game/types';
+import { FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesFreePlayUnitLimit, usesSeaAirRules } from './game/types';
+import { validFreePlayUnitCounts } from './game/facilities';
 import { isSeaAirTransport } from './game/seaAirTransport';
 import { unitCost } from './game/units';
 import { readSeaAirCargo, renderSeaAirCargo } from './ui/seaAirCargo';
@@ -103,7 +104,6 @@ import { createBrowserStorage } from './ui/storage';
 import { createStorageWriter, renderStorageWriterNotice } from './ui/storageWriter';
 import { supportsDuelSideChoice } from './game/duelSide';
 import { scenarioForState, type ScenarioDefinition } from './game/maps';
-import { wideFrontId } from './game/wideOperations';
 import { campaignDeployment, campaignOperations, createCampaignScenario, isNorthCorridorDeployment } from './game/campaignOperations';
 import { parseSavedGame, withinInteractiveMatchBudget } from './game/session';
 const storageWriter = createStorageWriter(() => navigator.locks);
@@ -589,12 +589,11 @@ function applyDailyStartPolicy(targetId: string): void {
 }
 /** True while the fixed daily conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
 const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
-/** A rematch keeps the recorded board revision. Daily matches retain their generated conditions. */
-function restartDefinition(): ScenarioDefinition | undefined {
-  if (selectedMap.id === wideFrontId || selectedMap.id === SEA_AIR_TRAINING_ID || campaignRun || campaignStages.some(stage => stage.scenarioId === selectedMap.id)) return selectedMap;
+/** Rematches use the recorded board revision. Official daily matches use their canonical opening. */
+function restartDefinition(): ScenarioDefinition {
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
   const canonical = daily && dailyScenario(daily.date, daily.generation);
-  return canonical?.ok ? canonical.value : undefined;
+  return canonical?.ok ? canonical.value : selectedMap;
 }
 
 function start(id: string, operation?: ScenarioDefinition, useSettings = true): GameState {
@@ -709,7 +708,7 @@ function canChooseHumanPlayer(): boolean {
 function positionDeploymentPlayers(): readonly PlayerId[] { return matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue']; }
 function canPositionDeployment(): boolean { return !!deploymentBase && !campaignRun && !dailyLocked() && supportsDeploymentPositions(deploymentBase); }
 
-function plannedDeployment(): GameResult<ScenarioDefinition> {
+function planDeployment(): GameResult<ScenarioDefinition> {
   if (!deploymentBase || deploymentBase.id === 'training') return { ok: true, value: selectedMap };
   if (canPositionDeployment()) return createPositionedDeploymentScenario(deploymentBase, deploymentChoices, deploymentPlacements, positionDeploymentPlayers(), game.ruleVersion);
   const veterans = campaignRun?.attemptId ? campaignDeployment(campaignProgress, campaignRun.scenarioId).veterans : undefined;
@@ -717,6 +716,13 @@ function plannedDeployment(): GameResult<ScenarioDefinition> {
   const red = createDeploymentScenario(deploymentBase, deploymentChoices.red, 'red', veterans, game.ruleVersion);
   if (!red.ok) return red;
   return createDeploymentScenario(red.value, deploymentChoices.blue, 'blue', undefined, game.ruleVersion);
+}
+
+function plannedDeployment(): GameResult<ScenarioDefinition> {
+  const planned = planDeployment();
+  if (!planned.ok || validFreePlayUnitCounts(planned.value.board, planned.value.initialUnits, game.ruleVersion)) return planned;
+  const limit = unitLimit(planned.value.board, game.ruleVersion);
+  return { ok: false, error: getLocale() === 'en' ? `Starting forces exceed the limit of ${limit} units per army.` : `初期配置が各軍${limit}部隊の上限を超えています。` };
 }
 
 function confirmReplaceMatch(): boolean {
@@ -728,6 +734,11 @@ function deleteCustomMapWithConfirmation(id: string): GameResult<void> | undefin
   if (!map || [...maps, ...operationScenarios].some(candidate => candidate.id === id)) return deleteCustomScenario(localStorage, id);
   if (!window.confirm(uiText.customMapDeleteConfirm(scenarioDisplayName(map)))) return;
   return deleteCustomScenario(localStorage, id);
+}
+
+function standaloneSeaAirRules(freePlayLimit: boolean): GameState['ruleVersion'] {
+  if (freePlayLimit) return finiteSupplies ? FREE_PLAY_RULE_VERSION : FREE_PLAY_UNLIMITED_RULE_VERSION;
+  return finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION;
 }
 
 function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion'>): void {
@@ -749,12 +760,13 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   pendingHandoffActionScene = undefined;
   game = start(mapId, operation, !recordedRules);
   if (game.tactics) finiteSupplies = true;
-  if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') game = { ...game, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
-  if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
   if (recordedRules) {
     game = { ...game, ruleVersion: recordedRules.ruleVersion };
     finiteSupplies = usesFiniteSupplyRules(game);
-  }
+  } else if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') {
+    const freePlayLimit = maps.some(map => map.id === selectedMap.id) || /^generated-v[1-4]-/.test(selectedMap.id);
+    game = { ...game, ruleVersion: standaloneSeaAirRules(freePlayLimit) };
+  } else if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
   deploymentBase = selectedMap;
   deploymentChoices = { red: deploymentSlots(selectedMap, 'red').map(slot => slot.kind), blue: deploymentSlots(selectedMap, 'blue').map(slot => slot.kind) };
   deploymentPlacements = defaultDeploymentPlacements(selectedMap);
@@ -780,11 +792,7 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
 }
 
 function createOperationOpening(map: ScenarioDefinition): GameState {
-  const state = createScenarioInitialState(map);
-  if (map.id === SEA_AIR_TRAINING_ID) return state;
-  if (!campaignRun && !dailyLocked() && map.id !== 'training') return { ...state, ruleVersion: finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION };
-  if (map.id === 'training' && !finiteSupplies) return { ...state, ruleVersion: BRIDGE_RULE_VERSION };
-  return state;
+  return { ...createScenarioInitialState(map), ruleVersion: game.ruleVersion };
 }
 function finishCampaignBattle(): void {
   if (replay || research || !campaignRun?.attemptId || game.winner !== 'red' || campaignOutcome || !isNorthCorridorDeployment(selectedMap)) return;
@@ -1478,7 +1486,7 @@ function render(): void {
   if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
   if (fourArmyScreen?.active) { unitActionMenu.close(); fourArmyScreen.refreshStorage(); return; }
   if (screens.briefingOpen && !finiteSupplies && !usesSeaAirRules(game) && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
-    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : SEA_AIR_RULE_VERSION }; initialState = structuredClone(game);
+    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : standaloneSeaAirRules(usesFreePlayUnitLimit(game)) }; initialState = structuredClone(game);
   }
 
   syncOperationOutcome();
@@ -1551,8 +1559,10 @@ function render(): void {
   // tiles that produce, not only counted in the panel.
   const idleFacilities = boardCovered ? [] : renderMemo.get(renderedGame, `facilities:${me}:${productionRule}`, () => idleProductionFacilities(renderedGame, me, productionRule));
   const targetFacility = (selectedFacility && idleFacilities.find(facility => key(facility.position) === key(selectedFacility!))) || (productionMenuOpen ? idleFacilities[0] : undefined);
-  const viewerAtUnitLimit = usesDecisionRules(renderedGame) && renderedGame.units.filter(unit => unit.owner === me).length >= unitLimit(renderedGame.board, renderedGame.ruleVersion);
-  const idleFacilityKeys = new Set(viewerAtUnitLimit ? [] : idleFacilities.map(facility => key(facility.position)));
+  const ownUnitCount = renderedGame.units.filter(unit => unit.owner === me).length;
+  const ownUnitLimit = usesDecisionRules(renderedGame) ? unitLimit(renderedGame.board, renderedGame.ruleVersion) : undefined;
+  const atUnitLimit = ownUnitLimit !== undefined && ownUnitCount >= ownUnitLimit;
+  const idleFacilityKeys = new Set(atUnitLimit ? [] : idleFacilities.map(facility => key(facility.position)));
   const ownEvacuation = evacuationObjectives(renderedGame, me);
   const exitPositions = new Set(ownEvacuation.flatMap(condition => condition.positions.map(key)));
   const evacuationDetails = !campaignRun?.attemptId ? '' : ownEvacuation.map(condition => {
@@ -1641,9 +1651,6 @@ function render(): void {
       return `<button data-ui-copy ${!canAct ? 'disabled' : ''} class="tile ${!replayMode && matchMode === 'spectate' && spectateLastAction && key(spectateLastAction) === positionKey ? 'spectate-current' : ''} ${escapeHtml(terrain.kind)} ${bridgeTargets.has(positionKey) ? 'bridge-target' : ''} ${supplyTiles.has(positionKey) ? 'supply-coverage' : ''} ${isSelected ? 'selected' : ''} ${isReachable ? 'reachable' : ''} ${enemyMovement ? 'enemy-move-zone' : ''} ${enemyAttack ? 'enemy-attack-zone' : ''} ${movementDanger ? 'movement-danger' : ''} ${isFacilityTarget ? 'facility-target' : ''} ${hidden ? 'fog' : ''}" data-x="${x}" data-y="${y}" data-zoc="${zones.has(positionKey)}" data-terrain="${escapeHtml(terrain.kind)}" tabindex="${focusedPosition.x === x && focusedPosition.y === y ? '0' : '-1'}" title="${propertyLabel}${unitLabel ? ` — ${unitLabel}` : ''}${statuses.length ? ` — ${escapeHtml(statuses.join('、'))}` : ''}" aria-label="${propertyLabel}${hasBridge(renderedGame, { x, y }) ? '、仮設橋（位置は公開）' : ''}${bridgeTargets.has(positionKey) ? '、架橋可能' : ''}${unitLabel ? `、${unitLabel}` : ''}${supplyTiles.has(positionKey) ? '、自軍補給範囲' : ''}${!hidden && renderedGame.fortifications?.some(site => key(site.position) === positionKey) ? '、防御陣地' : ''}${statuses.length ? `、${escapeHtml(statuses.join('、'))}` : ''}">${terrainArt}${bridgeMarker(renderedGame, { x, y })}${stateMarker}${fortificationAt(renderedGame, { x, y }, visible)}${facility}${label}</button>`;
     }, history);
   }));
-  const ownUnitCount = renderedGame.units.filter(unit => unit.owner === me).length;
-  const ownUnitLimit = usesDecisionRules(renderedGame) ? unitLimit(renderedGame.board, renderedGame.ruleVersion) : undefined;
-  const atUnitLimit = ownUnitLimit !== undefined && ownUnitCount >= ownUnitLimit;
   const production = producibleUnits.filter(kind => (kind !== 'submarine' || tacticalEnabled(renderedGame, 'submarines')) && isUnitKindAvailable(kind, renderedGame.ruleVersion) && (!productionMenuOpen || !targetFacility || targetFacility.kinds.includes(kind))).map(kind => {
     // A chosen facility restricts the roster to what it can build; otherwise any
     // idle facility of the right type may take the order.
@@ -1658,8 +1665,8 @@ function render(): void {
     const availability = atUnitLimit ? '部隊数が上限です' : !buildable ? '生産可能な空き施設がありません' : !affordable ? `資金不足（あと ${Number(missing)}G）` : '生産可能';
     return `<button data-ui-copy class="produce produce-${kind}" data-kind="${kind}" ${!canAct || atUnitLimit || !buildable || !affordable ? 'disabled' : ''} title="${escapeHtml(where)}で${escapeHtml(unitNames[kind])}を生産 (${Number(cost)}G) — ${unitWeaponName(kind, renderedGame)}・${uiText.ammoCapacity} ${weaponsForUnit(kind, renderedGame).map(weapon => weapon.ammo).join(' / ')} — ${availability}" aria-label="${escapeHtml(where)}で${escapeHtml(unitNames[kind])}を${Number(cost)}ゴールドで生産、${availability}"><span aria-hidden="true">${escapeHtml(unitTokens[kind])}</span>${escapeHtml(unitNames[kind])} <em>${Number(cost)}G</em>${!affordable ? ` <small>資金不足（あと ${Number(missing)}G）</small>` : ''}</button>`;
   }).join('');
-  const productionLauncher = `<button id="open-production" class="save-action production-launcher" ${!canAct || !idleFacilities.length || atUnitLimit ? 'disabled' : ''}>ユニット生産 <span>${idleFacilities.length}施設</span></button>`;
-  const productionSummary = `<p data-ui-copy class="production-summary">空き生産施設 <strong>${idleFacilities.length}</strong> / ${countProductionFacilities(renderedGame, me, productionRule)}${ownUnitLimit !== undefined ? `・部隊数 <strong>${Number(ownUnitCount)}</strong> / ${Number(ownUnitLimit)}` : ''}</p>`;
+  const productionLauncher = `<button id="open-production" class="save-action production-launcher" ${!canAct || !idleFacilities.length ? 'disabled' : ''}>ユニット生産 <span>${idleFacilities.length}施設</span></button>`;
+  const productionSummary = `<p data-ui-copy class="production-summary">空き生産施設 <strong>${idleFacilities.length}</strong> / ${countProductionFacilities(renderedGame, me, productionRule)}${ownUnitLimit !== undefined ? `・部隊数 <strong data-unit-count="${ownUnitCount}" data-unit-limit="${ownUnitLimit}">${ownUnitCount}</strong> / ${ownUnitLimit}` : ''}</p>`;
   const productionTargetLine = targetFacility
     ? `<p class="production-target">生産先 <strong>${escapeHtml(terrainNames[targetFacility.kind])} (${Number(targetFacility.position.x) + 1}, ${Number(targetFacility.position.y) + 1})</strong><button id="clear-production-facility" class="save-action">自動選択</button></p>`
     : '<p class="production-target">生産先 <strong>自動選択</strong>（盤面の「産」マスを選ぶと指定できます）</p>';
@@ -1771,7 +1778,7 @@ function render(): void {
       { id: 'mobile-next-unit', label: '未行動', icon: '▶', enabled: canAct && unactedUnits.length > 0, count: unactedUnits.length },
       { id: 'mobile-wait', label: '行動終了', icon: '✓', enabled: canWait },
       { id: 'mobile-capture', label: '占領', icon: '⚑', enabled: canCapture },
-      { id: 'mobile-production', label: '生産', icon: '＋', enabled: canAct && idleFacilities.length > 0 && !atUnitLimit },
+      { id: 'mobile-production', label: '生産', icon: '＋', enabled: canAct && idleFacilities.length > 0 },
       { id: 'mobile-panel', label: '作戦情報', icon: '☰' },
       { id: 'mobile-end', label: 'ターン終了', icon: '→', enabled: canAct, primary: true },
     ]) : '';
@@ -1879,7 +1886,7 @@ function render(): void {
     advancedOpen: !!briefingContent?.querySelector('#briefing-advanced[open]') || !!deployment && !deployment.ok,
     variants: briefingVariant ? renderMatchVariants(briefingVariant, 'standard', 'briefing-match-variants') : undefined,
     visible: showBriefing,
-    notice: showBriefing && message === featureLoadError() ? message : undefined,
+    notice: deployment && !deployment.ok ? deployment.error : showBriefing && message === featureLoadError() ? message : undefined,
     backToTitle: true,
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
@@ -1901,6 +1908,7 @@ function render(): void {
     spectatorPresentation: briefingPresentation ?? titlePresentation,
     defeatConditions: (briefingFoe === 'blue' ? renderedMap.defeatConditions : renderedMap.victoryConditions).map(condition => scenarioConditionDescription(renderedMap, condition, briefingFoe, matchMode === 'cpu' ? briefingSide : briefingFoe)),
     startingGold: (opening ?? initialState).players[briefingSide].gold,
+    unitLimit: opening && usesDecisionRules(opening) ? unitLimit(opening.board, opening.ruleVersion) : undefined,
     timing: campaignRun ? campaignTimingSummary((campaignRun.attemptId ? northCorridorStages : campaignStages).find(stage => stage.scenarioId === campaignRun?.scenarioId)?.recommendedTurns ?? 0, renderedTiming) : timingSummary(renderedTiming),
     difficultyName: matchDifficultyName(),
     campaignRun: campaignRun !== undefined,
@@ -2833,8 +2841,7 @@ function render(): void {
   document.querySelector<HTMLButtonElement>('#restart')?.addEventListener('click', guardMenu(() => {
     if (research) { retryCurrentResearch(); return; }
     if (!confirmReplaceMatch()) return;
-    const keepRules = selectedMap.id === wideFrontId || selectedMap.id === SEA_AIR_TRAINING_ID || campaignRun || campaignStages.some(stage => stage.scenarioId === selectedMap.id);
-    resetGame(selectedMap.id, restartDefinition(), humanPlayer, keepRules ? initialState : undefined); message = 'ユニットを選択して行動してください。'; render();
+    resetGame(selectedMap.id, restartDefinition(), humanPlayer, initialState); message = 'ユニットを選択して行動してください。'; render();
   }));
   document.querySelector<HTMLButtonElement>('#open-campaign')?.addEventListener('click', guardMenu(openCampaignMenu));
   document.querySelector<HTMLButtonElement>('#open-campaign-briefing')?.addEventListener('click', guardMenu(openCampaignMenu));
@@ -2953,7 +2960,7 @@ function render(): void {
       ...game,
       ruleVersion: selectedMap.id === 'training'
         ? finiteSupplies ? CURRENT_RULE_VERSION : BRIDGE_RULE_VERSION
-        : finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION,
+        : standaloneSeaAirRules(usesFreePlayUnitLimit(game)),
     };
     initialState = structuredClone(game);
     focusSelector = '#briefing-supply-mode';

@@ -70,6 +70,7 @@ export function renderBriefingOverlay(options: {
   victoryConditions: readonly string[];
   defeatConditions: readonly string[];
   startingGold: number;
+  unitLimit?: number;
   turnLimit?: number;
   timing?: string;
   difficultyName: string;
@@ -110,6 +111,10 @@ export function renderBriefingOverlay(options: {
   const difficultyChoice =
     options.campaignRun || options.matchMode !== 'spectate' || !options.spectateDifficulties ? '' : renderSpectateDifficultyChoice(options.spectateDifficulties);
   const english = getLocale() === 'en';
+  const capacity =
+    options.unitLimit === undefined
+      ? ''
+      : `<span id="briefing-unit-limit" data-unit-limit="${options.unitLimit}">${english ? 'Unit limit per army (including cargo)' : '各軍の部隊上限（搭載込み）'} <strong>${options.unitLimit}</strong></span>`;
   const humanChoice =
     options.matchMode === 'cpu' && options.humanPlayer
       ? `<fieldset class="briefing-mode"><legend>${english ? 'Your side' : '担当陣営'}</legend>${(['red', 'blue'] as const)
@@ -139,7 +144,7 @@ export function renderBriefingOverlay(options: {
     variants: options.variants,
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
-    overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span></div>${preparation}${options.dailyNote ?? ''}`,
+    overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span>${capacity}</div>${preparation}${options.dailyNote ?? ''}`,
     settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
   });

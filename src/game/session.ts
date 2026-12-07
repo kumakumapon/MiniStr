@@ -7,7 +7,7 @@ import { validArmyPolicies, type ArmyPolicies } from './armyPolicy';
 import { attackUnit, evacuateUnit, captureProperty, disembarkUnit, embarkUnit, endTurn, mergeUnits, moveUnit, produceUnit, waitUnit } from './commands';
 import { MAX_EXPERIENCE } from './experience';
 import { isValidSupplyStock } from './supplyStock';
-import { isUnitKindAvailable } from './facilities';
+import { isUnitKindAvailable, validFreePlayUnitCounts } from './facilities';
 import { createScenarioInitialState, scenarioForState, scenarioHistory, scenarioDefinitionToData, scenarioCatalogRevision, type ScenarioDefinition } from './maps';
 import { ruleVersions, usesOperationsRules, terrainKindSet, type GameResult, type GameState, type PlayerId, type Position, type UnitKind } from './types';
 import { canCarryUnit, isValidUnitAmmo, transportCapacity, unitKindSet } from './units';
@@ -383,6 +383,8 @@ export function isGameState(value: unknown): value is GameState {
     if (cargoCount > transportCapacity(transport.kind as UnitKind, ruleVersion)) return false;
     cargoByTransport.set(unit.embarkedIn as string, cargoCount);
   }
+  const { board, units } = value as unknown as GameState;
+  if (!validFreePlayUnitCounts(board, units, ruleVersion)) return false;
   const scenario = typeof value.scenarioId === 'string' ? scenarioForState(value as unknown as GameState) : undefined;
   if (!operations && scenario && [...scenario.victoryConditions, ...scenario.defeatConditions].some(isEvacuationCondition)) return false;
   for (const entry of evacuated) {

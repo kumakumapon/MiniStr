@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { operation, valueOf } from '../../src/game/operations.fixture';
 import { createScenarioInitialState, applyGameCommand, saveGame, type GameCommand, type ScenarioDefinition, type SavedGame } from '../../src/game';
 import { combinedTactics } from '../../src/game/tactics';
+import { FREE_PLAY_RULE_VERSION } from '../../src/game/types';
 import { BATTLE_SCENE_DURATION_MS } from '../../src/ui/battleScene';
 
 // Every case owns its page, clock and saved fixture; distribute independent cases across the existing workers.
@@ -60,7 +61,7 @@ for (const width of [1280, 390])
       await expect(page.locator('.tactics-status')).toContainText(locale === 'en' ? 'Next round' : '次ラウンド');
       await page.locator('#save').click();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
-      expect(saved.gameState.ruleVersion).toBe(15);
+      expect(saved.gameState.ruleVersion).toBe(FREE_PLAY_RULE_VERSION);
       expect(saved.initialState.scenarioSnapshot.tacticalOptions).toEqual(combinedTactics);
       await page.reload();
       await page.locator('#title-continue').click();
@@ -86,7 +87,7 @@ for (const width of [1280, 390])
       await expect(page.locator('.tactics-status')).toHaveCount(0);
       await page.locator('#save').click();
       const before = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
-      expect(before.initialState.ruleVersion).toBe(15);
+      expect(before.initialState.ruleVersion).toBe(FREE_PLAY_RULE_VERSION);
       expect(before.initialState.scenarioSnapshot.tacticalOptions).toBeUndefined();
       await page.reload();
       await openTitlePanel(page, 'settings');

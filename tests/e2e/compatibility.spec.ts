@@ -3,6 +3,37 @@ import { expect, test } from '@playwright/test';
 import { crossingScenarioData } from '../crossing.fixture';
 import { createCampaignProgress, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, recordCampaignVictory } from '../../src/game/campaign';
 import { valueOf } from '../../src/game/operations.fixture';
+import { freePlayCapacityData } from '../../src/game/freePlayUnitLimit.fixture';
+import { FREE_PLAY_RULE_VERSION } from '../../src/game/types';
+
+for (const width of [1280, 390]) {
+  test(`shows and enforces the free-play unit ceiling at ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript((map) => {
+      localStorage.setItem('ministr.locale', 'en');
+      localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [map], history: [] }));
+    }, freePlayCapacityData);
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.goto('/');
+    await page.locator(`.title-map-card[data-map-id="${freePlayCapacityData.id}"]`).click();
+    await expect(page.locator('#briefing-unit-limit')).toHaveAttribute('data-unit-limit', '32');
+    await page.locator('#begin-operation').click();
+    await page.locator(width === 390 ? '#mobile-production' : '#open-production').click();
+    const menu = page.locator('#production-menu');
+    await expect(menu.locator('[data-unit-count="31"]')).toHaveAttribute('data-unit-limit', '32');
+    await menu.locator('.produce-infantry').click();
+    await expect(menu.locator('[data-unit-count="32"]')).toHaveAttribute('data-unit-limit', '32');
+    await expect(menu.locator('#production-facility')).toHaveValue('2,0');
+    await expect(menu.locator('.produce-infantry')).toBeDisabled();
+    await expect(menu.locator('.produce-infantry')).toHaveAccessibleName(/Unit limit reached/i);
+    await menu.screenshot({ path: info.outputPath(`systems-free-play-unit-ceiling-${width}.png`) });
+    await page.locator('#production-menu-close').click();
+    await page.locator('#save').click();
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
+    expect(saved.initialState.ruleVersion).toBe(FREE_PLAY_RULE_VERSION);
+    expect(saved.commands.map((command: { type: string }) => command.type)).toEqual(['produce']);
+  });
+}
 
 test('title speed, half-size map and disabled spectator skip work together', async ({ page }) => {
   // Keep the 4x CPU timer deterministic while exercising the visible controls.

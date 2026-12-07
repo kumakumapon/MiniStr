@@ -7,6 +7,7 @@ import { createScenarioInitialState, maps, saveGame } from '../../src/game';
 import { combinedTactics } from '../../src/game/tactics';
 import { legacyCampaignBase, scenarioDefinitionToData } from '../../src/game/maps';
 import { valueOf } from '../../src/game/operations.fixture';
+import { FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION } from '../../src/game/types';
 const source = distributedSource();
 const saveKey = 'ministr.save.manual';
 let dom: JSDOM;
@@ -52,7 +53,7 @@ it.each(['cpu', 'hotseat', 'spectate'])('starts a fresh %s match with default ta
         })()
       : snapshot();
   expect(saved.mode ?? 'cpu').toBe(mode);
-  expect(saved.initialState.ruleVersion).toBe(15);
+  expect(saved.initialState.ruleVersion).toBe(FREE_PLAY_RULE_VERSION);
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toEqual(combinedTactics);
   const authored = scenarioDefinitionToData(maps[0]!);
   expect(saved.initialState.scenarioSnapshot.name).toBe(authored.name);
@@ -71,7 +72,7 @@ it('offers original rules and unlimited supplies when explicitly switched OFF', 
   supply.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   click('#begin-operation');
   const saved = snapshot();
-  expect(saved.initialState.ruleVersion).toBe(16);
+  expect(saved.initialState.ruleVersion).toBe(FREE_PLAY_UNLIMITED_RULE_VERSION);
   expect(saved.initialState.tactics).toBeUndefined();
   expect(saved.initialState.scenarioSnapshot.tacticalOptions).toBeUndefined();
 });

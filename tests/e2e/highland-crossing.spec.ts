@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createScenarioInitialState, replayCommands, MANUAL_SAVE_KEY, saveGame, scenarioById, type GameCommand } from '../../src/game';
+import { unitLimit } from '../../src/game/facilities';
 
 test('a blue commander sees blue forces, plays after red CPU and continues the same seat', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
@@ -96,6 +97,7 @@ test('a completed blue match opens its replay from blue and keeps blue on rematc
   await expect(page.locator('.board .unit.red')).toHaveCount(0);
   await page.locator('#replay-exit').click();
   await page.locator('#restart').click();
+  await expect(page.locator('#briefing-unit-limit')).toHaveAttribute('data-unit-limit', String(unitLimit(initialState.board, initialState.ruleVersion)));
   await expect(page.locator('[name="human-player"][value="blue"]')).toBeChecked();
   await expect(page.locator('#briefing-title')).toHaveText('Highland Crossing');
   await expect(page.locator('#briefing-copy')).toContainText('northern highlands');

@@ -125,13 +125,19 @@ export const TACTICAL_RULE_VERSION = 13 as const;
 export const LOGISTICS_RULE_VERSION = 14 as const;
 export const SEA_AIR_RULE_VERSION = 15 as const;
 export const SEA_AIR_UNLIMITED_RULE_VERSION = 16 as const;
+/** Free play retains the sea/air rules with a 32-unit ceiling per army. */
+export const FREE_PLAY_RULE_VERSION = 17 as const;
+export const FREE_PLAY_UNLIMITED_RULE_VERSION = 18 as const;
+export const NEW_MATCH_UNIT_CEILING = 32;
 /** Standard/campaign/daily baseline; v13 is selected explicitly for new standalone play. */
 export const CURRENT_RULE_VERSION = STRATEGY_RULE_VERSION;
-export const usesFiniteSupplyRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= FINITE_SUPPLY_RULE_VERSION && state.ruleVersion !== SEA_AIR_UNLIMITED_RULE_VERSION;
+export const usesFiniteSupplyRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= FINITE_SUPPLY_RULE_VERSION
+  && state.ruleVersion !== SEA_AIR_UNLIMITED_RULE_VERSION && state.ruleVersion !== FREE_PLAY_UNLIMITED_RULE_VERSION;
+export const usesFreePlayUnitLimit = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= FREE_PLAY_RULE_VERSION;
 export const usesSeaAirRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= SEA_AIR_RULE_VERSION;
 export const usesBridgeRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= BRIDGE_RULE_VERSION;
 export const usesFrontlineRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= FRONTLINE_RULE_VERSION;
-export const ruleVersions = [MODERN_RULE_VERSION, DECISION_RULE_VERSION, BALANCED_RULE_VERSION, DUAL_WEAPON_RULE_VERSION, OPERATIONS_RULE_VERSION, RECON_CONTROL_RULE_VERSION, FRONTLINE_RULE_VERSION, BRIDGE_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, AIRLIFT_RULE_VERSION, STRATEGY_RULE_VERSION, TACTICAL_RULE_VERSION, LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION] as const;
+export const ruleVersions = [MODERN_RULE_VERSION, DECISION_RULE_VERSION, BALANCED_RULE_VERSION, DUAL_WEAPON_RULE_VERSION, OPERATIONS_RULE_VERSION, RECON_CONTROL_RULE_VERSION, FRONTLINE_RULE_VERSION, BRIDGE_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, AIRLIFT_RULE_VERSION, STRATEGY_RULE_VERSION, TACTICAL_RULE_VERSION, LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION] as const;
 export type RuleVersion = (typeof ruleVersions)[number];
 export const isGameOver = (state: Pick<GameState, 'winner' | 'draw'>): boolean => state.winner !== undefined || state.draw === true;
 export const usesReconRules = (state: Pick<GameState, 'ruleVersion'>): boolean => (state.ruleVersion ?? 0) >= RECON_CONTROL_RULE_VERSION;

@@ -649,6 +649,7 @@ for (const width of [1280, 390]) {
     await expect(page.locator('#four-board >button[data-x="16"][data-y="16"]')).not.toHaveClass(/fog/);
     await page.locator('#four-open-production').click();
     await expect(page.locator('#four-production-facility')).toHaveValue('5,3');
+    await expect(page.locator('#four-production-dialog [data-unit-limit]')).toHaveAttribute('data-unit-limit', '24');
     await page.locator('[data-production-kind="engineer"]').click();
     await expect(page.locator('#four-production-facility')).toHaveValue('3,5');
     await page.keyboard.press('Escape');

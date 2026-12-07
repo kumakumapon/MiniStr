@@ -1,6 +1,7 @@
 import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { operation, valueOf } from '../../src/game/operations.fixture';
+import { FREE_PLAY_RULE_VERSION } from '../../src/game/types';
 import { createScenarioInitialState, applyGameCommand, saveGame, type GameCommand } from '../../src/game';
 import { createCampaignProgress, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, recordCampaignVictory } from '../../src/game/campaign';
 
@@ -21,7 +22,7 @@ for (const width of [1280, 390])
       await page.locator('#save').click();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
       expect(saved.cpuPolicies).toEqual({ red: 'balanced', blue: 'defensive' });
-      expect(saved.gameState.ruleVersion).toBe(15);
+      expect(saved.gameState.ruleVersion).toBe(FREE_PLAY_RULE_VERSION);
       await expect(page.locator('.army-policy-summary')).toContainText(locale === 'en' ? 'Defensive' : '守勢');
       await page.reload();
       await page.locator('#title-continue').click();
