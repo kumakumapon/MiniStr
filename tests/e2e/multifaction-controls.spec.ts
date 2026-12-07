@@ -4,6 +4,7 @@ import { test } from './helpers/engineTest';
 import { fourArmyBattleFixture } from './helpers/fourArmyBattleFixture';
 import { freezeSceneClock } from './helpers/sceneClock';
 import { normalResearchTestEntries } from './helpers/researchFixtures';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../../src/ai/fourArmyCpuVersion';
 import { fourArmySpectatorFixture } from '../../src/game/fourArmySpectator.fixture';
 import { researchReplayFixture } from '../../src/game/research.fixture';
 import { forkResearch } from '../../src/game/research';
@@ -212,7 +213,7 @@ test('selects the four-army presets and reopens the Cross Strait alliance on des
   await page.locator('[data-save-slot="0"]').click();
   const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.save.1') ?? 'null'));
   await expect.poll(record).toMatchObject({
-    cpuVersion: 'four-army-cpu-v14',
+    cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
     archive: { payload: { map: { match: { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' }, allianceRules: 1 } } } },
   });
   await page.locator('[data-load-slot="0"]').click();
