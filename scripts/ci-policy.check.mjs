@@ -12,6 +12,9 @@ const context = { eventName: 'push', ref: 'refs/heads/main', sha };
 const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const pages = readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
 const publicationCondition = "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')";
+const pagesBuildShard = "matrix.browser == 'chromium' && matrix.browser-shard == 1";
+const browserInstall = 'run: npx playwright install --with-deps ${{ matrix.browser }}';
+const browserSuite = 'run: npm run test:e2e -- --project=${{ matrix.browser }} --shard=${{ matrix.browser-shard }}/2';
 
 test('only main pushes and main manual runs can publish', () => {
   assert.equal(isPublicationContext(context), true);
@@ -105,7 +108,7 @@ test('all existing gates remain and deployment requires every verification job',
 test('concurrency is scoped to workflow and ref, and production deployment serializes', () => {
   const groups = [
     ...ci.matchAll(
-      /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}-(hygiene|quality|runtime|terrain)(?:-\$\{\{ matrix\.browser-shard \}\})?\n {6}cancel-in-progress: true/g,
+      /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}-(hygiene|quality|runtime|terrain)(?:-\$\{\{ matrix\.browser \}\}-\$\{\{ matrix\.browser-shard \}\})?\n {6}cancel-in-progress: true/g,
     ),
   ].map((match) => match[1]);
   assert.deepEqual(groups.sort(), ['hygiene', 'quality', 'quality', 'runtime', 'terrain']);
@@ -113,7 +116,7 @@ test('concurrency is scoped to workflow and ref, and production deployment seria
   assert.match(ci, /group: pages-production\n {6}cancel-in-progress: false/);
 });
 
-test('both complete quality shards are required by the stable test-and-build gate', () => {
+test('both shards of every browser are required by the stable test-and-build gate', () => {
   const gate = ci.split('  test-and-build:\n')[1]?.split('  quality-shard:\n')[0];
   const quality = ci.split('  quality-shard:\n')[1]?.split('  runtime-compatibility:\n')[0];
   assert.ok(gate && quality);
@@ -126,11 +129,14 @@ test('both complete quality shards are required by the stable test-and-build gat
     assert.equal(run.status, result === 'success' ? 0 : 1);
   }
   assert.match(quality, /timeout-minutes: 45/);
-  assert.match(quality, /fail-fast: false\n {6}matrix:\n {8}browser-shard: \[1, 2\]/);
-  assert.match(quality, /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}-quality-\$\{\{ matrix\.browser-shard \}\}/);
-  assert.match(quality, /run: npm run test:e2e -- --shard=\$\{\{ matrix\.browser-shard \}\}\/2/);
-  for (const name of ['dependency-audit', 'browser-failure-traces', 'standalone-system-screenshots']) assert.ok(quality.includes(`name: ${name}-\${{ matrix.browser-shard }}`));
-  assert.ok(quality.includes(`if: ${publicationCondition} && matrix.browser-shard == 1`));
+  assert.match(quality, /fail-fast: false\n {6}matrix:\n {8}browser: \[chromium, firefox, webkit\]\n {8}browser-shard: \[1, 2\]/);
+  assert.match(quality, /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}-quality-\$\{\{ matrix\.browser \}\}-\$\{\{ matrix\.browser-shard \}\}/);
+  assert.ok(quality.includes(browserInstall));
+  assert.ok(quality.includes(browserSuite));
+  assert.ok(quality.includes('name: dependency-audit-${{ github.run_attempt }}'));
+  for (const name of ['browser-failure-traces', 'standalone-system-screenshots'])
+    assert.ok(quality.includes(`name: ${name}-\${{ matrix.browser }}-\${{ matrix.browser-shard }}-\${{ github.run_attempt }}`));
+  assert.ok(quality.includes(`if: ${publicationCondition} && ${pagesBuildShard}`));
   assert.equal((quality.match(/uses: actions\/upload-pages-artifact@/g) ?? []).length, 1);
   assert.doesNotMatch(gate + quality, /permissions:|secrets:|continue-on-error:|--retries|--workers|--grep-invert/);
 });
@@ -142,23 +148,23 @@ test('Pages deployment uses the artifact name from the successful uploader acros
   const deploy = ci.split('  deploy:\n')[1];
   assert.match(quality, /PAGES_ARTIFACT: github-pages-\$\{\{ github\.run_attempt \}\}/);
   assert.match(quality, /pages_artifact: \$\{\{ steps\.upload_pages\.outputs\.artifact_id && env\.PAGES_ARTIFACT \|\| '' \}\}/);
-  assert.ok(upload.includes(`id: upload_pages\n        if: ${publicationCondition} && matrix.browser-shard == 1`));
+  assert.ok(upload.includes(`id: upload_pages\n        if: ${publicationCondition} && ${pagesBuildShard}`));
   assert.match(upload, /name: \$\{\{ env\.PAGES_ARTIFACT \}\}/);
   assert.match(gate, /pages_artifact: \$\{\{ needs\.quality-shard\.outputs\.pages_artifact \}\}/);
   assert.match(deploy, /artifact_name: \$\{\{ needs\.test-and-build\.outputs\.pages_artifact \}\}/);
 });
 
-test('complete Node 24 suites stay mandatory on the first required shard while browsers run on both', () => {
+test('complete Node 24 suites stay mandatory on the Pages build shard', () => {
   const quality = ci.split('  quality-shard:\n')[1]?.split('  runtime-compatibility:\n')[0];
   const steps = quality.split(/^ {6}- /m).slice(1);
   for (const command of ['npm run test:coverage', 'npm run test:ui']) {
     const matching = steps.filter((step) => step.includes(`run: ${command}\n`));
     assert.equal(matching.length, 1, command);
-    assert.match(matching[0], /\n {8}if: matrix\.browser-shard == 1\n/);
+    assert.ok(matching[0].includes(`\n        if: ${pagesBuildShard}\n`));
     assert.doesNotMatch(matching[0], /continue-on-error:|always\(\)|failure\(\)|success\(\)/);
   }
-  for (const command of ['npm run build', 'npm run test:e2e -- --shard=${{ matrix.browser-shard }}/2']) {
-    const matching = steps.filter((step) => step.includes(`run: ${command}\n`));
+  for (const command of ['run: npm run build', browserSuite]) {
+    const matching = steps.filter((step) => step.includes(`${command}\n`));
     assert.equal(matching.length, 1, command);
     assert.doesNotMatch(matching[0], /(?:^|\n)\s*if:/);
   }
@@ -170,11 +176,10 @@ test('complete Node 24 suites stay mandatory on the first required shard while b
 
 test('WebKit pause regressions run before, and remain in, the complete browser shards', () => {
   const pause = ci.indexOf("run: npx playwright test tests/e2e/save-safety.spec.ts --project=webkit --grep 'pauses inside combat.*1280/en|ignores a cancelled fallback'");
-  const full = ci.indexOf('run: npm run test:e2e -- --shard=');
-  assert.ok(pause > ci.indexOf('run: npx playwright install --with-deps chromium firefox webkit'));
+  const full = ci.indexOf(browserSuite);
+  assert.ok(pause > ci.indexOf(browserInstall));
+  assert.ok(ci.slice(0, pause).endsWith("if: matrix.browser == 'webkit'\n        "));
   assert.ok(pause < full);
-  const complete = ci.slice(full).split('\n')[0];
-  assert.equal(complete, 'run: npm run test:e2e -- --shard=${{ matrix.browser-shard }}/2');
   const stopAudio = ci.indexOf('- name: Stop the virtual audio output');
   assert.ok(stopAudio > full && stopAudio < ci.indexOf('- name: Upload the verified Pages build'));
   assert.match(ci.slice(stopAudio), /if: always\(\)[\s\S]*?timeout --kill-after=2s 5s pulseaudio --kill/);
@@ -198,14 +203,14 @@ test('external actions remain SHA pinned and use the reviewed runtime updates', 
   assert.doesNotMatch(ci, /# v[34](?:\s|$)/m);
 });
 
-test('native audio recovery has an output device and runs before the unchanged full browser gate', () => {
+test('native audio recovery has an output device and runs on every browser shard', () => {
   assert.match(ci, /sudo apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils/);
   assert.match(ci, /pulseaudio --start --exit-idle-time=-1/);
   assert.match(ci, /pactl load-module module-null-sink sink_name=ministr_ci/);
   assert.match(ci, /pactl set-default-sink ministr_ci/);
-  const audio = ci.indexOf("run: npx playwright test tests/e2e/army-music.spec.ts --grep 'background return'");
-  assert.ok(audio > ci.indexOf('run: npx playwright install --with-deps chromium firefox webkit'));
-  assert.ok(audio < ci.indexOf('run: npm run test:e2e'));
+  const audio = ci.indexOf("run: npx playwright test tests/e2e/army-music.spec.ts --project=${{ matrix.browser }} --grep 'background return'");
+  assert.ok(audio > ci.indexOf(browserInstall));
+  assert.ok(audio < ci.indexOf(browserSuite));
 });
 
 test('WebKit engine readiness keeps fresh app contexts and existing validation budgets', () => {

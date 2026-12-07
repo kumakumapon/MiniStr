@@ -21,7 +21,7 @@ const rules = { version: 2, tactics: true } as const;
 const auto = { version: 1, mode: 'auto' } as const;
 const solo = { army1: 'army1', army2: 'army2', army3: 'army2', army4: 'army2' } as const;
 const soloOutpost = { sourceMapId: 'outpost', ending: 'short', setupVersion: 2, teams: solo, allianceRules: 1, rules } as const;
-const manual = (team: FourArmyId, gold: number, units: number): FourArmyHandicap => ({ version: 1, mode: 'manual', teams: { [team]: { gold, units } } });
+const manual = (team: FourArmyId, gold: number, units: number, version: 1 | 2 = 1): FourArmyHandicap => ({ version, mode: 'manual', teams: { [team]: { gold, units } } });
 
 function opening(config: ExpandedBattleOptions) {
   return valueOf(createExpandedBattleMap(config));
@@ -133,6 +133,73 @@ it('allocates both one-army teams separately and keeps automatic budgets indepen
     expect(after.value - before.value).toBeLessThanOrEqual(6000);
   }
   expect(supported.players.army2.gold).toBe(base.players.army2.gold);
+});
+
+it('adjusts the starting roster on all 29 official three- and four-army settings', () => {
+  let checked = 0;
+  for (const map of multiplayerMaps) {
+    const sourceMapId = map === 'compact' ? 'skirmish' : map;
+    for (const count of armyCountOptions(map).filter((n) => n >= 3)) {
+      const participants = FOUR_ARMY_IDS.slice(0, count);
+      const teams: Partial<Record<FourArmyId, FourArmyId>> = { army1: 'army1', army2: 'army2', army3: count === 4 ? 'army1' : 'army2' };
+      if (count === 4) teams.army4 = 'army2';
+      const options = {
+        sourceMapId,
+        participants,
+        teams,
+        allianceRules: 1,
+        ending: 'short',
+        rules,
+        layoutVersion: latestExpandedBattleLayout(sourceMapId, count),
+        setupVersion: latestFourArmySetup(sourceMapId, count),
+        variant: supportsOpenBattle(sourceMapId) ? 'open' : undefined,
+      } as const;
+      const base = opening(options);
+      const adjusted = opening({ ...options, handicap: { version: 2, mode: 'manual', teams: { army1: { gold: 2000, units: -128 }, army2: { gold: 0, units: 2 } } } });
+      expect(adjusted.board).toEqual(base.board);
+      expect(new Set(adjusted.units.map((unit) => unit.id)).size).toBe(adjusted.units.length);
+      expect(adjusted.units.length).toBeLessThanOrEqual(FOUR_ARMY_UNIT_CEILING);
+      const state = valueOf(createFourArmyState(adjusted));
+      for (const army of participants) {
+        const units = state.units.filter((unit) => unit.owner === army);
+        const openingUnits = base.units.filter((unit) => unit.owner === army);
+        expect(units.length).toBeLessThanOrEqual(fourArmyUnitLimit(adjusted.match, adjusted.setup!.unitLimitPerArmy, army, adjusted.setup!.version));
+        if (teams[army] === 'army1') {
+          expect(units.some((unit) => unit.kind === 'infantry' || unit.kind === 'engineer')).toBe(true);
+          expect(units.length).toBeLessThan(openingUnits.length);
+          expect(adjusted.players[army].gold).toBe(base.players[army].gold + (count === 3 ? 2000 : 1000));
+        } else {
+          expect(units.length).toBeGreaterThanOrEqual(openingUnits.length);
+        }
+      }
+      checked++;
+    }
+  }
+  expect(checked).toBe(29);
+});
+
+it('keeps loaded transports and persists manual changes separately from old grants', async () => {
+  const options = { ...soloOutpost, sourceMapId: 'strait', layoutVersion: latestExpandedBattleLayout('strait', 4), setupVersion: COASTAL_AIR_SETUP } as const;
+  const before = opening(options);
+  const after = opening({ ...options, handicap: manual('army1', 100, -128, 2), deadlineScoring: 'gains' });
+  const kept = after.units.filter((unit) => unit.owner === 'army1');
+  expect(kept.length).toBeLessThan(before.units.filter((unit) => unit.owner === 'army1').length);
+  const lift = before.units.find((unit) => unit.owner === 'army1' && unit.kind === 'landingShip');
+  expect(lift).toBeDefined();
+  expect(kept).toContainEqual(lift);
+  for (const cargo of before.units.filter((unit) => unit.embarkedIn)) {
+    expect(after.units).toContainEqual(cargo);
+    expect(after.units.some((unit) => unit.id === cargo.embarkedIn)).toBe(true);
+  }
+  const { state, commands } = waitUntil(after, 3);
+  expect(state.deadlineBaseline?.army1.hp).toBe(kept.reduce((hp, unit) => hp + unit.hp, 0));
+  const saved = valueOf(parseFourArmySpectatorSave(encoded(after, state, commands))).archive.payload;
+  expect(saved.map).toEqual(after);
+  expect(await new FourArmyReplay(saved.map, saved.commands).seek(commands.length)).toEqual(state);
+  expect(valueOf(createFourArmyState(saved.map))).toEqual(valueOf(createFourArmyState(after)));
+  expect(createExpandedBattleMap({ ...options, handicap: manual('army1', 0, -1) }).ok).toBe(false);
+  expect(createExpandedBattleMap({ ...options, handicap: manual('army1', 0, -129, 2) }).ok).toBe(false);
+  expect(createExpandedBattleMap({ ...options, teams: undefined, allianceRules: undefined, handicap: manual('army1', 0, -1, 2) }).ok).toBe(false);
 });
 
 it('preserves funding on a narrow coast and applies requested units only up to the army limit', () => {

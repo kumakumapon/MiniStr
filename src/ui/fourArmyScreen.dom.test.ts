@@ -950,8 +950,11 @@ describe('four-army spectator controller', () => {
     const input = query<HTMLInputElement>('#four-file');
     const raw = JSON.stringify(file);
     Object.defineProperty(input, 'files', { value: [{ size: raw.length, text: async () => raw }] });
+    const verification = vi.spyOn(codec, 'run');
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => expect(document.querySelector('#four-replay-close')).not.toBeNull());
+    await vi.waitFor(() => expect(verification).toHaveBeenCalledWith(raw, expect.any(Function)));
+    expect(await verification.mock.results[0]!.value).toMatchObject({ ok: true });
+    expect(document.querySelector('#four-replay-close')).not.toBeNull();
     expect(document.querySelector('[data-human-action]')).toBeNull();
     expect(query<HTMLSelectElement>('#four-view').disabled).toBe(false);
   });

@@ -18,7 +18,14 @@ import { fourArmyObjective, type FourArmyHoldObjective } from '../game/fourArmyO
 import { authoredBattlefield, authoredFourSources, isAuthoredFourSource, supportsAuthoredReservations } from '../game/asymmetricFourSites';
 import { armyEmblem, armyShapes } from './fourArmyEmblems';
 import { isAsymmetricSource, isFixedFourArmySource, siteTeam } from '../game/asymmetricBattlefield';
-import { fourArmyTeamGroups, MANUAL_HANDICAP_GOLD_LIMIT, unevenFourArmyTeams, type FourArmyHandicap, type HandicapAmount } from '../game/fourArmyHandicap';
+import {
+  allowsManualFourArmyHandicap,
+  fourArmyTeamGroups,
+  MANUAL_HANDICAP_GOLD_LIMIT,
+  unevenFourArmyTeams,
+  type FourArmyHandicap,
+  type HandicapAmount,
+} from '../game/fourArmyHandicap';
 import {
   COASTAL_AIR_SETUP,
   FOUR_ARMY_SETUP_LIMITS,
@@ -855,16 +862,15 @@ export class FourArmyScreen {
       : undefined;
     const roster = this.setupTeamRoster;
     const uneven = unevenFourArmyTeams(roster);
-    const handicap: FourArmyHandicap | undefined =
-      withHandicap && uneven && this.setupHandicap !== 'none'
-        ? this.setupHandicap === 'auto'
-          ? { version: 1, mode: 'auto' }
-          : {
-              version: 1,
-              mode: 'manual',
-              teams: Object.fromEntries(fourArmyTeamGroups(roster).flatMap(({ team }) => (this.handicapAmounts[team] ? [[team, this.handicapAmounts[team]!]] : []))),
-            }
-        : undefined;
+    let handicap: FourArmyHandicap | undefined;
+    if (withHandicap && this.setupHandicap === 'auto' && uneven) handicap = { version: 1, mode: 'auto' };
+    if (withHandicap && this.setupHandicap === 'manual' && allowsManualFourArmyHandicap(roster)) {
+      handicap = {
+        version: 2,
+        mode: 'manual',
+        teams: Object.fromEntries(fourArmyTeamGroups(roster).flatMap(({ team }) => (this.handicapAmounts[team] ? [[team, this.handicapAmounts[team]!]] : []))),
+      };
+    }
     const options: ExpandedBattleOptions = {
       sourceMapId: this.setupSource,
       layoutVersion: latestExpandedBattleLayout(this.setupSource, this.setupArmies.length),
@@ -2291,6 +2297,7 @@ export class FourArmyScreen {
     const openingMap = this.setupOpening();
     const baseMap = openingMap.ok && isExpandedBattle(openingMap.value.match) && openingMap.value.match.handicap ? this.setupOpening(false) : openingMap;
     const handicap = openingMap.ok && baseMap.ok ? renderFourArmyHandicap(baseMap.value, openingMap.value) : { controls: '', preview: '' };
+    const baseUnits = new Set(baseMap.ok ? baseMap.value.units.map((unit) => unit.id) : []);
     const sites = renderStartingSites(
       this.setupMap,
       this.siteArmies,
@@ -2301,7 +2308,7 @@ export class FourArmyScreen {
       this.setupIsAlliance ? this.setupTeams : undefined,
       this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
       openingMap.ok ? openingMap.value : undefined,
-      openingMap.ok && baseMap.ok ? openingMap.value.units.slice(baseMap.value.units.length) : [],
+      openingMap.ok && baseMap.ok ? openingMap.value.units.filter((unit) => !baseUnits.has(unit.id)) : [],
     );
     const openingCounts = openingMap.ok ? this.setupArmies.map((army) => openingMap.value.units.filter((unit) => unit.owner === army).length) : [];
     const startingUnits = openingCounts.every((count) => count === openingCounts[0]) ? openingCounts[0] : undefined;
@@ -2327,7 +2334,8 @@ export class FourArmyScreen {
     const team = FOUR_ARMY_IDS.find((army) => army === input.dataset.handicapTeam);
     if (!team) return false;
     const max = key === 'gold' ? MANUAL_HANDICAP_GOLD_LIMIT : FOUR_ARMY_UNIT_CEILING;
-    const amount = Math.max(0, Math.min(max, Math.trunc(input.valueAsNumber || 0)));
+    const min = key === 'gold' ? 0 : -FOUR_ARMY_UNIT_CEILING;
+    const amount = Math.max(min, Math.min(max, Math.trunc(input.valueAsNumber || 0)));
     if (normalize) input.value = String(amount);
     if ((this.handicapAmounts[team]?.[key] ?? 0) === amount) return true;
     this.handicapAmounts[team] = { gold: 0, units: 0, ...this.handicapAmounts[team], [key]: amount };
