@@ -30,7 +30,9 @@ import {
   COASTAL_AIR_SETUP,
   FOUR_ARMY_UNIT_CEILING,
   latestFourArmySetup,
+  OUTPOST_DUEL_CAPACITY_SETUP,
   REINFORCED_SETUP,
+  setupSupportsArmyCount,
   supportsBattlefieldReinforcements,
   supportsCoastalAirSetup,
   type FourArmySetup,
@@ -273,6 +275,7 @@ export class FourArmyScreen {
   private get setupChoices(): FourArmySetup['version'][] {
     if (this.setupDailyPractice) return [this.setupDailyPractice.generation === 'd4' ? COASTAL_AIR_SETUP : 2];
     const choices = [latestFourArmySetup(this.setupSource, this.setupArmies.length)];
+    if (setupSupportsArmyCount(this.setupSource, this.setupArmies.length, OUTPOST_DUEL_CAPACITY_SETUP)) choices.push(OUTPOST_DUEL_CAPACITY_SETUP);
     if (this.setupArmies.length >= 3) {
       if (supportsBattlefieldReinforcements(this.setupSource) && (this.setupMap !== 'wide' || this.openBattle)) choices.push(REINFORCED_SETUP);
       if (this.expandedRules && supportsCoastalAirSetup(this.setupSource)) choices.push(COASTAL_AIR_SETUP);
@@ -2388,18 +2391,21 @@ export class FourArmyScreen {
       ? `<label>${text('作戦形式', 'Battle type')}<select id="four-battle-variant">${options(['mission', 'open'], this.openBattle ? 'open' : 'mission', [text('所定の作戦', 'Original mission'), text('自由対局', 'Open match')])}</select></label>`
       : '';
     const profiles = this.setupChoices;
+    const duelCapacity = profiles.includes(OUTPOST_DUEL_CAPACITY_SETUP);
     const deployment =
       profiles.length > 1
-        ? `<label>${text('初期編成', 'Starting forces')}<select id="four-setup-profile">${options(
+        ? `<label>${duelCapacity ? text('部隊上限', 'Unit limit') : text('初期編成', 'Starting forces')}<select id="four-setup-profile">${options(
             profiles.map(String),
             String(this.setupVersion),
-            profiles.map((version) =>
-              version === REINFORCED_SETUP
-                ? text('増援編成', 'Reinforced')
-                : version === COASTAL_AIR_SETUP
-                  ? text('海空編成（空港あり）', 'Coastal airfields')
-                  : text('既定の編成', 'Default forces'),
-            ),
+            duelCapacity
+              ? [text('標準（各軍8部隊）', 'Standard (8 per army)'), text('拡張（各軍12部隊）', 'Expanded (12 per army)')]
+              : profiles.map((version) =>
+                  version === REINFORCED_SETUP
+                    ? text('増援編成', 'Reinforced')
+                    : version === COASTAL_AIR_SETUP
+                      ? text('海空編成（空港あり）', 'Coastal airfields')
+                      : text('既定の編成', 'Default forces'),
+                ),
           )}</select></label>`
         : '';
     const coordination = this.canCoordinateFixedTeams

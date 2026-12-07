@@ -16,7 +16,7 @@ import { FourArmyReplay } from '../ui/fourArmyReplay';
 import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave, type FourArmySpectatorSave } from './fourArmySpectatorSave';
 import { fourArmyUnitLimit } from './smallBattle';
 import { manhattanDistance, positionKey, samePosition } from './terrain';
-import { inFourArmyStartZone, latestFourArmySetup } from './fourArmySetup';
+import { inFourArmyStartZone, latestFourArmySetup, OUTPOST_DUEL_CAPACITY_SETUP } from './fourArmySetup';
 import { isPropertyTerrainKind } from './facilities';
 import type { GameResult } from './types';
 
@@ -204,6 +204,42 @@ function fillRoster(map: FourArmyMap, actor: FourArmyId, limit: number) {
   }
   return { state, commands, order };
 }
+
+it.each([
+  [1, 8],
+  [OUTPOST_DUEL_CAPACITY_SETUP, 12],
+] as const)('keeps an Outpost duel at its recorded setup %i and applies its %i-unit limit after replay and restart', async (setupVersion, limit) => {
+  const options = { sourceMapId: 'outpost', participants: FOUR_ARMY_IDS.slice(0, 2), seed: 40111, rules: { version: 2, tactics: true } } as const;
+  const standard = value(createExpandedBattleMap(options));
+  const map = value(createExpandedBattleMap({ ...options, setupVersion }));
+  expect({ ...map, setup: standard.setup }).toEqual(standard);
+  expect(map.setup).toMatchObject({ version: setupVersion, unitLimitPerArmy: limit });
+  const { state, order, commands } = fillRoster(map, 'army1', limit);
+  expect(state.units.filter((unit) => unit.owner === order.actor)).toHaveLength(limit);
+  const observation = value(observeFourArmy(state, order.actor));
+  expect(isObservedFourArmyCommand(observation, order)).toBe(false);
+  expect(fourArmyProductionOptions(observation, order.factory).find((option) => option.kind === order.kind)?.reason).toBe('limit');
+  const full = structuredClone(state);
+  expect(applyFourArmyCommand(state, order).ok).toBe(false);
+  expect(state).toEqual(full);
+
+  const restored = openSave(map, commands).archive.payload;
+  expect(restored.map).toEqual(map);
+  expect(restored.state).toEqual(state);
+  expect(await new FourArmyReplay(restored.map, restored.commands).seek(commands.length)).toEqual(state);
+  expect(value(createFourArmyState(restored.map))).toEqual(value(createFourArmyState(map)));
+  if (setupVersion === OUTPOST_DUEL_CAPACITY_SETUP) expect(isFourArmyObservation({ ...observation, unitLimitPerArmy: 16 })).toBe(false);
+});
+
+it('allows the 12-unit duel setup only on the compact Outpost with two armies and its recorded ceiling', () => {
+  const participants = FOUR_ARMY_IDS.slice(0, 2);
+  expect(latestFourArmySetup('outpost', 2)).toBe(1);
+  for (const sourceMapId of ['skirmish', 'strait', 'frontier'] as const)
+    expect(createExpandedBattleMap({ sourceMapId, participants, setupVersion: OUTPOST_DUEL_CAPACITY_SETUP }).ok).toBe(false);
+  expect(createExpandedBattleMap({ sourceMapId: 'outpost', participants: FOUR_ARMY_IDS.slice(0, 3), setupVersion: OUTPOST_DUEL_CAPACITY_SETUP }).ok).toBe(false);
+  const map = value(createExpandedBattleMap({ sourceMapId: 'outpost', participants, setupVersion: OUTPOST_DUEL_CAPACITY_SETUP }));
+  expect(createFourArmyState({ ...map, setup: { ...map.setup!, unitLimitPerArmy: 8 } }).ok).toBe(false);
+});
 
 it('produces a 12th unit on a compact naval battlefield with cargo in the roster, then stops at its limit', async () => {
   const map = value(createExpandedBattleMap({ sourceMapId: 'strait', setupVersion: 2 }));
