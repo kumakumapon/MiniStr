@@ -228,7 +228,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         !alliedArmies(o.match, a, actor) && (!focus || a === focus) && (!assaultTarget || a === assaultTarget) && o.board.terrain[o.capitals[a].y]![o.capitals[a].x]!.owner === a,
     )
     .map((a) => o.capitals[a]);
-  const coastalHomes = frontierAssault || outpostBreakthrough ? hostileHomes : coastalOffensive ? opponents.map((a) => o.capitals[a]) : [];
+  const coastalHomes = frontierAssault ? hostileHomes : coastalOffensive ? opponents.map((a) => o.capitals[a]) : [];
+  const outpostCapitalRoutes = outpostBreakthrough && hostileHomes.length ? crossingDistances(view, 'infantry', hostileHomes) : undefined;
   // A usable bridge can still require a long detour around the channel.
   const straitRange = straitCampaign ? crossingDistances(view, 'infantry', coastalHomes) : undefined;
   const troopTransport = (u: Unit) => u.kind === 'landingShip' || u.kind === 'transportHelicopter';
@@ -277,7 +278,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   // The normal round-40 switch lies beyond these short matches' deadlines.
   const passAssault = encirclement ? o.round.round >= 5 : passMatch && o.round.round >= (centralPower ? 2 : threeWay ? 9 : 6);
   const hold = improved ? fourArmyObjective(o.match)?.position : undefined;
-  const assault = passAssault || frontierAssault || outpostBreakthrough || assaultTarget !== undefined;
+  const assault = passAssault || frontierAssault || assaultTarget !== undefined;
   const goals = hold ? [hold, ...hostileHomes, ...properties] : [...hostileHomes, ...properties];
   const combatGoals = hold ? [hold] : modernSix && (improved || o.alive.length <= 2) && (assault || o.round.round >= 40) && hostileHomes.length ? hostileHomes : goals;
   // Both coastal layouts have their mainland approach at this public tile.
@@ -409,16 +410,16 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     // Compare disembarkation with the best accessible shore, independently of sailing cost.
     const bestFoot = straitCampaign || frontierAssault ? Math.min(...shore.map((s) => s.foot)) : Infinity;
     const captureUnit = unitStats[u.kind].capturePower > 0;
-    const routeToCapital = !cargo && reachesCapital(u);
-    const captureEconomy =
-      captureUnit && !cargo && u.hp >= 60 && !(outpostBreakthrough && routeToCapital) && (economyRoute?.get(positionKey(u.position)) ?? Infinity) <= unitStats[u.kind].movement * 3;
+    const nearOutpostCapital = captureUnit && (outpostCapitalRoutes?.get(positionKey(u.position)) ?? Infinity) <= unitStats[u.kind].movement * 2;
+    const routeToCapital = !cargo && (nearOutpostCapital || reachesCapital(u));
+    const captureEconomy = captureUnit && !cargo && u.hp >= 60 && !nearOutpostCapital && (economyRoute?.get(positionKey(u.position)) ?? Infinity) <= unitStats[u.kind].movement * 3;
     const economicTargets = captureEconomy && (factoryRoute?.get(positionKey(u.position)) ?? Infinity) <= unitStats[u.kind].movement * 2 ? localFactories : economicSites;
     const preparingBeachhead =
       captureUnit &&
       beachheads.length > 0 &&
       (!secureLanding || (straitRange?.get(positionKey(u.position)) ?? Infinity) > 1) &&
       (crossingDistances(view, u.kind, beachheads).get(positionKey(u.position)) ?? Infinity) <= 4;
-    const capitalTargets = frontierAssault ? hostileHomes : coastalHomes;
+    const capitalTargets = frontierAssault || nearOutpostCapital ? hostileHomes : coastalHomes;
     const canAdvanceOnCapital = (routeToCapital || (frontierAssault && !cargo && capitalTargets.length > 0)) && capitalPush && !preparingBeachhead && !captureEconomy;
     const pickup =
       (coastalOffensive || frontierAssault) && !cargo && troopTransport(u)
