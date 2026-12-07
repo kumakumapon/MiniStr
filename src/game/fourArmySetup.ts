@@ -1,5 +1,5 @@
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
-import type { Position, UnitKind } from './types';
+import { NEW_MATCH_UNIT_CEILING, type Position, type UnitKind } from './types';
 
 export interface FourArmyStartZone extends Position {
   width: number;
@@ -23,7 +23,7 @@ export const FOUR_ARMY_SETUP_LIMITS = {
 
 export const REINFORCED_SETUP = 7;
 export const COASTAL_AIR_SETUP = 8;
-export const FOUR_ARMY_UNIT_CEILING = 128;
+export const FOUR_ARMY_UNIT_CEILING = FOUR_ARMY_IDS.length * NEW_MATCH_UNIT_CEILING;
 
 export const supportsBattlefieldReinforcements = (source: string | undefined): boolean =>
   ['outpost', 'canyon', 'marsh', 'river', 'strait', 'wide', 'wide-homelands'].some((candidate) => candidate === source);
@@ -56,7 +56,7 @@ export function latestFourArmySetup(source: string, armyCount: number): FourArmy
 
 export function fourArmySetupLimit(version: FourArmySetup['version'], width: number, source?: string): number {
   const limits = FOUR_ARMY_SETUP_LIMITS[version];
-  return source === 'encirclement' ? limits.hegemon : width === 32 ? limits.wide : limits.compact;
+  return Math.min(NEW_MATCH_UNIT_CEILING, source === 'encirclement' ? limits.hegemon : width === 32 ? limits.wide : limits.compact);
 }
 
 /** Preserve the limits and maps authorized by the recorded setup version. */
@@ -89,7 +89,7 @@ export function isFourArmySetup(
   if (!record(v) || !keys(v, ['version', 'unitLimitPerArmy', 'startZones'])) return false;
   if (
     v.version === 1
-      ? !integer(v.unitLimitPerArmy, 4, 32)
+      ? !integer(v.unitLimitPerArmy, 4, NEW_MATCH_UNIT_CEILING)
       : !validFourArmySetupVersion(v.version) || !validExpandedUnitLimit(v.unitLimitPerArmy, board, participants.length, source, v.version)
   )
     return false;

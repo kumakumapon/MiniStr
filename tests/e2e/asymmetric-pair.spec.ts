@@ -34,9 +34,12 @@ for (const locale of ['ja', 'en'] as const) {
     const hegemon = locale === 'ja' ? '覇権国' : 'Hegemon';
     const alliance = locale === 'ja' ? '包囲同盟' : 'Encircling alliance';
     await expect(role(1)).toContainText(hegemon);
+    await expect(page.locator('[data-start-army="army1"] .four-site-capacity')).toContainText('/ 15');
     await page.locator('#four-site-marker-2').click();
     await expect(role(1)).toContainText(alliance);
     await expect(role(3)).toContainText(hegemon);
+    await expect(page.locator('[data-start-army="army1"] .four-site-capacity')).toContainText('/ 9');
+    await expect(page.locator('[data-start-army="army3"] .four-site-capacity')).toContainText('/ 15');
     await page.screenshot({ path: info.outputPath(`systems-encirclement-briefing-${locale}.png`) });
     await page.locator('#four-setup-summary').click();
     await expect(page.locator('#four-team-mode')).toHaveCount(0);

@@ -75,12 +75,23 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
   return actor === o.viewer && applyGameCommand(fourArmyPlanningView(o), c).ok;
 }
 
+/** Routine production target. Emergency reinforcements may use the remaining legal slots. */
+export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
+  const fullProduction = version === 'four-army-cpu-v15' || version === 'four-army-cpu-v16';
+  const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
+  const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
+  const scale = difficulty === 'easy' ? 0.45 : difficulty === 'normal' && !normalUsesLimit ? 0.7 : 1;
+  const scaledLimit = Math.max(4, Math.floor(rosterLimit * scale));
+  // Reinforced compact armies keep at least the familiar 12-slot target.
+  return version === 'four-army-cpu-v16' && count >= 3 && difficulty === 'normal' ? Math.min(rosterLimit, Math.max(compactGoal, scaledLimit)) : scaledLimit;
+}
+
 /** One deterministic decision; only sanitized observations enter this function or the Worker. */
 export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION): FourArmyCommand | undefined {
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const fullProduction = cpuVersion === 'four-army-cpu-v15';
+  const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16';
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
   const decisive = cpuVersion === 'four-army-cpu-v13' || coordination;
   const revisedLandings = cpuVersion === 'four-army-cpu-v12' || decisive;
@@ -582,10 +593,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           );
     }
   }
-  // Fill the compact setup's legal slots and give an isolated army room to reinforce on the larger board.
-  const normalUsesLimit = fullProduction && (o.match?.participants.length ?? FOUR_ARMY_IDS.length) >= 3 && (rosterLimit <= FOUR_ARMY_SETUP_LIMITS[2].compact || minority);
-  const scale = options.difficulty === 'easy' ? 0.45 : options.difficulty === 'normal' && !normalUsesLimit ? 0.7 : 1;
-  const limit = Math.max(4, Math.floor(rosterLimit * scale));
+  const limit = fourArmyProductionTarget(rosterLimit, o.match?.participants.length ?? FOUR_ARMY_IDS.length, options.difficulty, cpuVersion, minority);
   const healthyCapturers = improved ? healthyFourArmyCapturers(own) : own.filter((u) => unitStats[u.kind].capturePower > 0).length;
   const captureReinforcement = improved && healthyCapturers < 2 && own.length < rosterLimit;
   const landApproach =

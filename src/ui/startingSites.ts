@@ -1,7 +1,6 @@
 import { authoredBattlefield, isAuthoredFourSource } from '../game/asymmetricFourSites';
 import { armyEmblem } from './fourArmyEmblems';
 import { asymmetricBoard, isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource, startingSiteResources } from '../game/asymmetricBattlefield';
-import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from '../game/fourArmySetup';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
@@ -95,12 +94,7 @@ function siteFunds(gold: number, en: boolean): string {
   return `<dt>${en ? 'Starting funds' : '初期資金'}</dt><dd>${gold.toLocaleString(en ? 'en-US' : 'ja-JP')}G</dd>`;
 }
 
-function siteCapacity(source: MultiplayerMap, site: number, en: boolean, setupVersion: FourArmySetup['version']): string {
-  const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[setupVersion];
-  return source === 'encirclement' ? `<dt>${en ? 'Unit limit' : '部隊上限'}</dt><dd>${site === 0 ? hegemon : alliance}</dd>` : '';
-}
-
-function siteResources(source: AsymmetricSource, site: number, en: boolean, setupVersion: FourArmySetup['version'], army: FourArmyId, opening?: FourArmyMap): string {
+function siteResources(source: AsymmetricSource, site: number, en: boolean, army: FourArmyId, opening?: FourArmyMap): string {
   const { gold, units, facilities } = startingSiteResources(source, site);
   const roster = opening ? opening.units.filter((unit) => unit.owner === army).map((unit) => unit.kind) : units.map(([kind]) => kind);
   const properties = opening
@@ -111,7 +105,7 @@ function siteResources(source: AsymmetricSource, site: number, en: boolean, setu
     : ['capital' as const, ...facilities.map(([kind]) => kind)];
   const initialUnits = countedNames(roster.map((kind) => unitNames[kind]));
   const buildings = countedNames(properties.map((kind) => terrainNames[kind]));
-  return `<dl class="four-site-resources">${siteFunds(opening?.players[army]?.gold ?? gold, en)}<dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd>${siteCapacity(source, site, en, setupVersion)}</dl>`;
+  return `<dl class="four-site-resources">${siteFunds(opening?.players[army]?.gold ?? gold, en)}<dt>${en ? 'Starting units' : '初期部隊'}</dt><dd>${initialUnits}</dd><dt>${en ? 'Owned properties' : '保有施設'}</dt><dd>${buildings}</dd></dl>`;
 }
 
 export function renderStartingSites(
@@ -120,7 +114,6 @@ export function renderStartingSites(
   controllers: FourArmyControllers,
   selectedArmy: FourArmyId,
   mode: 'human' | 'custom' | 'spectator',
-  setupVersion: FourArmySetup['version'],
   teams?: Readonly<Record<FourArmyId, FourArmyId>>,
   participation?: { armies: readonly FourArmyId[]; reservations: Partial<Record<FourArmyId, number>> },
   opening?: FourArmyMap,
@@ -209,14 +202,17 @@ export function renderStartingSites(
       const assets = !isActive(army)
         ? ''
         : forces && opening && army === selectedArmy
-          ? renderBriefingLoadout(forces, army, fixed ? siteFunds(opening.players[army].gold, en) + siteCapacity(source, i, en, setupVersion) : '') +
-            renderBriefingAvailability(forces, army)
+          ? renderBriefingLoadout(forces, army, fixed ? siteFunds(opening.players[army].gold, en) : '') + renderBriefingAvailability(forces, army)
           : fixed
-            ? siteResources(source, i, en, setupVersion, army, opening)
+            ? siteResources(source, i, en, army, opening)
             : '';
-      const count = opening?.units.filter((unit) => unit.owner === army).length;
-      const limit = opening?.setup ? fourArmyUnitLimit(match, opening.setup.unitLimitPerArmy, army, opening.setup.version) : undefined;
-      return `<li class="four-army-label ${army}" data-start-army="${army}" data-start-units="${count ?? ''}" data-unit-limit="${limit ?? ''}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${assets}${controller}</li>`;
+      const count = isActive(army) ? opening?.units.filter((unit) => unit.owner === army).length : undefined;
+      const limit = isActive(army) && opening?.setup ? fourArmyUnitLimit(match, opening.setup.unitLimitPerArmy, army, opening.setup.version) : undefined;
+      const capacity =
+        count === undefined || limit === undefined
+          ? ''
+          : `<span class="four-site-capacity">${en ? 'Starting units / limit' : '初期部隊数／上限'} <b>${count} / ${limit}</b></span>`;
+      return `<li class="four-army-label ${army}" data-start-army="${army}" data-start-units="${count ?? ''}" data-unit-limit="${limit ?? ''}"><strong>${armyEmblem(army)} ${role(army, i)}</strong>${site}${capacity}${assets}${controller}</li>`;
     })
     .join('');
   const hint = authored

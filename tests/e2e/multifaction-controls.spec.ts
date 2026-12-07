@@ -133,8 +133,13 @@ test('shows coastal airfields and keeps the opening on save and reload', async (
   const aircraft = page.locator('.briefing-preview [data-unit-domain="air"] dd');
   await expect(aircraft).toHaveText('Unavailable');
   await page.locator('#four-setup-summary').click();
+  const roster = page.locator('[data-start-army="army1"]');
+  await expect(roster.locator('.four-site-capacity')).toContainText('/ 12');
+  await page.locator('#four-setup-profile').selectOption({ label: 'Reinforced' });
+  await expect(roster.locator('.four-site-capacity')).toContainText('/ 16');
   await page.locator('#four-setup-profile').selectOption({ label: 'Coastal airfields' });
   await expect(aircraft).toHaveText('Can produce');
+  await expect(roster.locator('.four-site-capacity')).toContainText('/ 12');
   await expect(page.locator('#four-rule-summary')).toContainText('Sea and air rules');
   await page.locator('#four-setup-confirm').click();
   await page.screenshot({ path: info.outputPath('systems-coastal-airfields-1280.png') });

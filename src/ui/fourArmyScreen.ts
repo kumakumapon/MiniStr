@@ -28,9 +28,7 @@ import {
 } from '../game/fourArmyHandicap';
 import {
   COASTAL_AIR_SETUP,
-  FOUR_ARMY_SETUP_LIMITS,
   FOUR_ARMY_UNIT_CEILING,
-  fourArmySetupLimit,
   latestFourArmySetup,
   REINFORCED_SETUP,
   supportsBattlefieldReinforcements,
@@ -2304,7 +2302,6 @@ export class FourArmyScreen {
       this.setupMatchControllers(),
       this.setupHuman,
       this.setupMode,
-      this.setupVersion,
       this.setupIsAlliance ? this.setupTeams : undefined,
       this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
       openingMap.ok ? openingMap.value : undefined,
@@ -2377,14 +2374,15 @@ export class FourArmyScreen {
     const { openingMap, opening, handicap, preview, roster } = this.setupBattlefieldPreview();
     const practice = this.setupDailyPractice;
     const mapName = [this.mapName(this.setupMap), practice ? `${text('練習対局', 'Practice match')} · ${practice.code}` : ''].filter(Boolean).join(' · ');
-    const { hegemon, alliance } = FOUR_ARMY_SETUP_LIMITS[this.setupVersion];
-    const limit = fourArmySetupLimit(this.setupVersion, width, this.setupMap);
-    const capacity =
-      openingMap.ok && openingMap.value.setup?.unitLimitPerArmy === undefined
-        ? ''
-        : this.setupMap === 'encirclement'
-          ? text(`部隊上限 覇権国${hegemon}・同盟各${alliance}（搭載込み）`, `Unit limit including cargo: hegemon ${hegemon}, each ally ${alliance}`)
-          : text(`各軍${limit}部隊まで（搭載込み）`, `Up to ${limit} units per army including cargo`);
+    let capacity = '';
+    if (openingMap.ok && openingMap.value.setup) {
+      const { setup, match, order } = openingMap.value;
+      const caps = [...new Set(order.map((army) => fourArmyUnitLimit(match, setup.unitLimitPerArmy, army, setup.version)))].sort((a, b) => b - a);
+      capacity =
+        caps.length === 1
+          ? text(`各軍${caps[0]}部隊まで（搭載込み）`, `Up to ${caps[0]} units per army including cargo`)
+          : text(`覇権国${caps[0]}部隊、同盟は各${caps[1]}部隊まで（搭載込み）`, `Unit limit including cargo: hegemon ${caps[0]}, each ally ${caps[1]}`);
+    }
     const endingPicker = (!this.openBattle && this.setupMap === 'wide') || this.setupDefense ? '' : this.endingPicker();
     const variant = supportsOpenBattle(this.setupSource)
       ? `<label>${text('作戦形式', 'Battle type')}<select id="four-battle-variant">${options(['mission', 'open'], this.openBattle ? 'open' : 'mission', [text('所定の作戦', 'Original mission'), text('自由対局', 'Open match')])}</select></label>`
@@ -3288,8 +3286,15 @@ export class FourArmyScreen {
       })
       .join('');
     const facilities = `<label>${text('生産先', 'Production facility')}<select id="four-production-facility">${candidates.map((p) => `<option value="${p.x},${p.y}" ${p.x === target.x && p.y === target.y ? 'selected' : ''}>${escapeHtml(terrainNames[o.value.board.terrain[p.y]![p.x]!.kind])} (${p.x + 1}, ${p.y + 1})</option>`).join('')}</select></label><p>${text('空き施設', 'Idle facilities')} ${candidates.length} · ${text('生産後は次の空き施設へ進みます', 'Continues at the next idle facility')}</p>`;
+    const cap = (army: FourArmyId) => fourArmyUnitLimit(o.value.match, o.value.unitLimitPerArmy ?? 16, army, o.value.setupVersion);
+    const limit = cap(this.humanArmy);
+    const armyLimits = this.displayedArmies.some((army) => cap(army) !== limit)
+      ? `<p>${text('軍別上限', 'Army limits')} ${this.displayedArmies.map((army) => `${escapeHtml(armyName(army))} ${cap(army)}`).join(' · ')}</p>`
+      : '';
+    const used = o.value.units.filter((unit) => unit.owner === this.humanArmy).length;
+    const summary = `<p>${o.value.player.gold.toLocaleString()} G · ${text('部隊数（搭載込み）', 'Units including cargo')} <strong data-unit-count="${used}" data-unit-limit="${limit}">${used} / ${limit}</strong></p>${armyLimits}`;
     this.query('#four-production-host')!.innerHTML =
-      `<dialog id="four-production-dialog" class="four-production-dialog" aria-modal="true" aria-labelledby="four-production-title"><h2 id="four-production-title">${text('生産メニュー', 'Production')}</h2>${renderProductionCard(facilities, `<p>${o.value.player.gold.toLocaleString()} G · ${o.value.units.filter((u) => u.owner === this.humanArmy).length}/${fourArmyUnitLimit(o.value.match, o.value.unitLimitPerArmy ?? 16, this.humanArmy, o.value.setupVersion)}</p>`, buttons)}<button id="four-production-close">${text('閉じる', 'Close')} <kbd>Esc</kbd></button></dialog>`;
+      `<dialog id="four-production-dialog" class="four-production-dialog" aria-modal="true" aria-labelledby="four-production-title"><h2 id="four-production-title">${text('生産メニュー', 'Production')}</h2>${renderProductionCard(facilities, summary, buttons)}<button id="four-production-close">${text('閉じる', 'Close')} <kbd>Esc</kbd></button></dialog>`;
     const dialog = this.query<HTMLDialogElement>('#four-production-dialog')!;
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');

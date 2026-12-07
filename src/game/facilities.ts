@@ -1,5 +1,5 @@
 import { tacticalEnabled } from './tactics';
-import { isDeployedUnit, CURRENT_RULE_VERSION, BALANCED_RULE_VERSION, type Board, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
+import { isDeployedUnit, CURRENT_RULE_VERSION, BALANCED_RULE_VERSION, NEW_MATCH_UNIT_CEILING, usesFreePlayUnitLimit, type Board, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
 import { unitDefinitions, unitKinds, type ProductionTerrain, type UnitDefinition } from './units';
 
 export const propertyTerrainKinds = ['city', 'factory', 'airport', 'capital', 'port', 'supplyDepot'] as const;
@@ -87,13 +87,20 @@ export const UNIT_LIMIT_BOARD_SHARE = 0.25;
 
 /**
  * Per-side unit limit under rule version 3 (#119): a quarter of the board, at
- * least ten. Version 4 additionally caps it at 64. Counting every tile (sea included) keeps island maps playable.
- * Embarked cargo counts toward the limit.
+ * least ten. Version 4 caps it at 64, and free-play rules cap it at 32.
+ * Sea tiles and embarked cargo both count.
  */
 export function unitLimit(board: Board, ruleVersion: RuleVersion | undefined = CURRENT_RULE_VERSION): number {
   const scaled = Math.max(10, Math.floor(board.width * board.height * UNIT_LIMIT_BOARD_SHARE));
+  if (usesFreePlayUnitLimit({ ruleVersion })) return Math.min(NEW_MATCH_UNIT_CEILING, scaled);
   // Two capped armies stay inside the existing 128-unit interactive budget.
   return (ruleVersion ?? 0) >= BALANCED_RULE_VERSION ? Math.min(64, scaled) : scaled;
+}
+
+export function validFreePlayUnitCounts(board: Board, units: readonly { owner: PlayerId }[], ruleVersion: RuleVersion): boolean {
+  if (!usesFreePlayUnitLimit({ ruleVersion })) return true;
+  const limit = unitLimit(board, ruleVersion);
+  return units.filter(unit => unit.owner === 'red').length <= limit && units.filter(unit => unit.owner === 'blue').length <= limit;
 }
 
 /** Total owned production facilities, regardless of occupancy. */
