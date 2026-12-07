@@ -189,6 +189,10 @@
   min-width: 0;
   min-height: 44px;
 }
+.four-handicap-fields .four-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .four-handicap-preview {
   margin-top: 10px;
   overflow-wrap: anywhere;

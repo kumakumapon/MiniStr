@@ -4,6 +4,7 @@ import { test } from './helpers/engineTest';
 import { fourArmyBattleFixture } from './helpers/fourArmyBattleFixture';
 import { freezeSceneClock } from './helpers/sceneClock';
 import { normalResearchTestEntries } from './helpers/researchFixtures';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../../src/ai/fourArmyCpuVersion';
 import { fourArmySpectatorFixture } from '../../src/game/fourArmySpectator.fixture';
 import { researchReplayFixture } from '../../src/game/research.fixture';
 import { forkResearch } from '../../src/game/research';
@@ -29,6 +30,12 @@ test('applies and moves the previewed reinforcements for the smaller team on a n
   await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
   await page.locator('label:has(#four-team-mode)').click();
   await expect(page.locator('#four-handicap-status')).toHaveText('Teams are the same size');
+  await expect(page.locator('#four-handicap-mode option[value="auto"]')).toHaveCount(0);
+  await page.locator('#four-handicap-mode').selectOption('manual');
+  await page.locator('#four-handicap-units-army1').fill('-3');
+  const equalTeam = page.locator('[data-handicap-preview-team="army1"]');
+  await expect(equalTeam).toContainText('8 → 5');
+  await expect(equalTeam).toContainText('−');
   await page.locator('#four-team-preset').selectOption({ label: '3 vs 1' });
   await page.locator('#four-team-army1').selectOption('army2');
   await page.locator('#four-team-army4').selectOption('army1');
@@ -77,16 +84,20 @@ test('opens a daily coast as practice with independently editable grants and res
   const team = page.locator('[data-handicap-preview-team="army2"]');
   await expect(team).toContainText('6,000G → 10,500G');
   await expect(team).toContainText('Reinforcements 0/2');
+  await page.locator('#four-handicap-units-army2').fill('-2');
+  await expect(team).toContainText('4 → 3');
+  await expect(team).toContainText('Removed 1/2');
   await team.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('systems-alliance-handicap-practice-1280.png') });
+  await page.screenshot({ path: info.outputPath('systems-alliance-handicap-reduction-1280.png') });
   await page.locator('#four-handicap-gold-army2').fill('4750');
   await expect(team).toContainText('6,000G → 10,750G');
   await expect(page.locator('#four-handicap-gold-army2')).toBeFocused();
   await page.locator('#four-start').click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave'))).not.toBeNull();
   const saved = valueOf(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.autosave')!)));
-  expect(saved.archive.payload.map.match).toMatchObject({ dailyPractice: 'd4', handicap: { mode: 'manual', teams: { army2: { gold: 4750, units: 2 } } } });
+  expect(saved.archive.payload.map.match).toMatchObject({ dailyPractice: 'd4', handicap: { version: 2, mode: 'manual', teams: { army2: { gold: 4750, units: -2 } } } });
   expect(saved.archive.payload.state.players.army2.gold).toBe(10750);
+  expect(saved.archive.payload.state.units.filter((unit) => unit.owner === 'army2')).toHaveLength(3);
   await page.reload();
   await page.locator('#title-continue').click();
   await expect(page.locator('.four-map-heading h2')).toContainText(`Practice ${official}`);
@@ -202,7 +213,7 @@ test('selects the four-army presets and reopens the Cross Strait alliance on des
   await page.locator('[data-save-slot="0"]').click();
   const record = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.save.1') ?? 'null'));
   await expect.poll(record).toMatchObject({
-    cpuVersion: 'four-army-cpu-v14',
+    cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
     archive: { payload: { map: { match: { teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' }, allianceRules: 1 } } } },
   });
   await page.locator('[data-load-slot="0"]').click();

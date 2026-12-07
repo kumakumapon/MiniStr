@@ -9,7 +9,14 @@ const report = (names = projects) => ({
   errors: [],
 });
 test('retains unsharded and custom project/config/reporter invocations', () => {
-  for (const args of [[], ['--project=webkit'], ['--shard=1/2', '--grep', 'combat'], ['--shard=1/2', '--config=other.ts'], ['--shard=1/2', '--reporter=json']]) {
+  for (const args of [
+    [],
+    ['--project=webkit'],
+    ['--project=webkit', '--shard=1/2'],
+    ['--shard=1/2', '--grep', 'combat'],
+    ['--shard=1/2', '--config=other.ts'],
+    ['--shard=1/2', '--reporter=json'],
+  ]) {
     const calls = [];
     assert.equal(
       runBrowserTests(args, (argv) => {

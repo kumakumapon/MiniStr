@@ -117,7 +117,7 @@ describe('Ubuntu HTTPS mirrors', () => {
   it('runs the shared configuration before browser installation in the reusable CI', () => {
     const content = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const setup = content.indexOf('run: sudo bash scripts/use-ubuntu-https-mirror.sh');
-    const install = content.indexOf('run: npx playwright install --with-deps chromium firefox webkit');
+    const install = content.indexOf('run: npx playwright install --with-deps ${{ matrix.browser }}');
     expect(setup).toBeGreaterThan(-1);
     expect(install).toBeGreaterThan(setup);
   });

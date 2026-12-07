@@ -10,9 +10,10 @@ import { unitStats } from './units';
 export const MANUAL_HANDICAP_GOLD_LIMIT = 1_000_000;
 export interface HandicapAmount {
   gold: number;
+  /** Added units in v1, a signed change from the authored roster in v2. */
   units: number;
 }
-export type FourArmyHandicap = { version: 1; mode: 'auto' } | { version: 1; mode: 'manual'; teams: Partial<Record<FourArmyId, HandicapAmount>> };
+export type FourArmyHandicap = { version: 1; mode: 'auto' } | { version: 1 | 2; mode: 'manual'; teams: Partial<Record<FourArmyId, HandicapAmount>> };
 type TeamRoster = Pick<ExpandedBattle, 'participants' | 'teams'>;
 type Reinforcement = 'infantry' | 'recon';
 
@@ -26,16 +27,27 @@ export function unevenFourArmyTeams(match: TeamRoster): boolean {
   return match.participants.length >= 3 && new Set(fourArmyTeamGroups(match).map(({ members }) => members.length)).size > 1;
 }
 
+export function allowsManualFourArmyHandicap(match: TeamRoster): boolean {
+  const teams = fourArmyTeamGroups(match).length;
+  return match.participants.length >= 3 && teams >= 2 && teams < match.participants.length;
+}
+
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const whole = (v: unknown, max: number): boolean => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
+const whole = (v: unknown, min: number, max: number): boolean => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 export function validFourArmyHandicap(value: unknown, match: TeamRoster): value is FourArmyHandicap {
-  if (!record(value) || value.version !== 1 || !unevenFourArmyTeams(match)) return false;
-  if (value.mode === 'auto') return Object.keys(value).length === 2;
+  if (!record(value) || (value.version !== 1 && value.version !== 2)) return false;
+  if (value.version === 1 ? !unevenFourArmyTeams(match) : !allowsManualFourArmyHandicap(match)) return false;
+  if (value.mode === 'auto') return value.version === 1 && Object.keys(value).length === 2;
   if (value.mode !== 'manual' || Object.keys(value).length !== 3 || !record(value.teams)) return false;
   const teams = new Set<string>(fourArmyTeamGroups(match).map(({ team }) => team));
+  const minUnits = value.version === 1 ? 0 : -FOUR_ARMY_UNIT_CEILING;
   return Object.entries(value.teams).every(
     ([team, amount]) =>
-      teams.has(team) && record(amount) && Object.keys(amount).length === 2 && whole(amount.gold, MANUAL_HANDICAP_GOLD_LIMIT) && whole(amount.units, FOUR_ARMY_UNIT_CEILING),
+      teams.has(team) &&
+      record(amount) &&
+      Object.keys(amount).length === 2 &&
+      whole(amount.gold, 0, MANUAL_HANDICAP_GOLD_LIMIT) &&
+      whole(amount.units, minUnits, FOUR_ARMY_UNIT_CEILING),
   );
 }
 
@@ -72,7 +84,8 @@ export function fourArmyHandicapRequests(map: FourArmyMap, handicap?: FourArmyHa
     return {
       ...team,
       extraGold: automatic ? Math.min(difference * 3000, Math.max(0, Math.floor((largest.gold - team.gold) / 2000)) * 1000) : (manual?.gold ?? 0),
-      extraUnits: automatic ? difference * 2 : (manual?.units ?? 0),
+      extraUnits: automatic ? difference * 2 : Math.max(0, manual?.units ?? 0),
+      removeUnits: Math.max(0, -(manual?.units ?? 0)),
       budget: automatic ? Math.min(difference * 6000, Math.max(0, Math.floor((largest.value - team.value) / 2))) : Infinity,
       alreadySupported,
     };
@@ -134,14 +147,39 @@ function reinforcementCells(map: FourArmyMap, army: FourArmyId, occupied: Set<st
     });
 }
 
-/** Augment only a new map. The original deployment and the terrain remain available for canonical reconstruction. */
+function removeOpeningUnits(map: FourArmyMap, members: FourArmyId[], count: number) {
+  const loaded = new Set(map.units.flatMap((unit) => (unit.embarkedIn ? [unit.embarkedIn] : [])));
+  const removals = members.flatMap((army, site) => {
+    const roster = map.units.filter((unit) => unit.owner === army);
+    const capturer = roster.find((unit) => unitStats[unit.kind].capturePower > 0) ?? roster[0];
+    const transport = roster.find((unit) => unit.kind === 'landingShip' || unit.kind === 'transportHelicopter');
+    return roster
+      .filter((unit) => unit !== capturer && unit !== transport && !unit.embarkedIn && !loaded.has(unit.id))
+      .reverse()
+      .map((unit, index) => ({ id: unit.id, index, site }));
+  });
+  removals.sort((a, b) => a.index - b.index || a.site - b.site);
+  const removed = new Set(removals.slice(0, count).map(({ id }) => id));
+  map.units = map.units.filter((unit) => !removed.has(unit.id));
+}
+
+/** Apply setup adjustments to a newly generated opening, before any reserve is activated. */
 export function applyFourArmyHandicap(map: FourArmyMap): FourArmyMap {
   const match = map.match;
   if (!isExpandedBattle(match) || !match.handicap || !map.setup) return map;
   const requests = fourArmyHandicapRequests(map, match.handicap);
+  const sites = match.siteArmies ?? match.participants;
+  let nextUnitId = map.units.length + 1;
+  for (const request of requests) {
+    if (request.removeUnits)
+      removeOpeningUnits(
+        map,
+        sites.filter((army) => request.members.includes(army)),
+        request.removeUnits,
+      );
+  }
   const occupied = new Set(map.units.flatMap((unit) => (unit.position ? [positionKey(unit.position)] : [])));
   const bridges = new Set((map.bridges ?? []).map(({ position }) => positionKey(position)));
-  const sites = match.siteArmies ?? match.participants;
   const armyCounts = Object.fromEntries(match.participants.map((army) => [army, map.units.filter((unit) => unit.owner === army).length])) as Record<FourArmyId, number>;
   for (const request of requests) {
     const members = sites.filter((army) => request.members.includes(army));
@@ -164,7 +202,7 @@ export function applyFourArmyHandicap(map: FourArmyMap): FourArmyMap {
           if (budget < cost) continue;
           const position = placements[slot]!(kind);
           if (!position) continue;
-          map.units.push({ id: `u${map.units.length + 1}`, owner: army, position, kind, hp: 100, ammo, fuel, hasMoved: false, hasActed: false });
+          map.units.push({ id: `u${nextUnitId++}`, owner: army, position, kind, hp: 100, ammo, fuel, hasMoved: false, hasActed: false });
           occupied.add(positionKey(position));
           armyCounts[army]++;
           budget -= cost;

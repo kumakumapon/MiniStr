@@ -61,7 +61,8 @@ for (const { width, locale } of [
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath(`systems-v1525-three-${width}-${locale}.png`), animations: 'disabled' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
-    await page.reload();
+    // The battle card waits for the new title screen. Media loading need not finish before restoring a save.
+    await page.reload({ waitUntil: 'commit' });
     await page.locator('.title-map-card[data-map-id="skirmish"]').click();
     await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
     await tools(page);
