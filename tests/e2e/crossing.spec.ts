@@ -1,4 +1,4 @@
-import { openTitlePanel } from './helpers/titleNavigation';
+import { openEditorJson, openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { crossingScenarioData } from '../crossing.fixture';
 
@@ -14,6 +14,7 @@ for (const viewport of [
     await expect(page.locator('[data-map-id="river-withdrawal"]')).toBeVisible();
     await openTitlePanel(page, 'records');
     await page.locator('#title-editor').click();
+    await openEditorJson(page);
     await page.locator('#editor-json').fill(JSON.stringify(crossingScenarioData()));
     await page.locator('#editor-import').click();
     await page.locator('#editor-start').click();

@@ -82,7 +82,7 @@
 }
 .unit-action-menu[data-placement='bottom'] button,
 .unit-action-menu[data-placement='bottom'] select {
-  min-height: 42px;
+  min-height: 44px;
 }
 .unit-action-menu[data-stage='target'] {
   padding: 4px 7px;

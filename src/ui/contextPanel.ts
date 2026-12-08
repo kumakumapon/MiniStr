@@ -1,4 +1,5 @@
 import { getLocale } from './locale';
+import { escapeHtml } from './strings';
 
 const pageNames = {
   objectives: ['作戦目標', 'Objectives'],
@@ -12,17 +13,30 @@ type Section = keyof typeof pageNames;
 type Sections = Record<Section, string>;
 const sections = Object.keys(pageNames) as Section[];
 const name = (key: Section) => pageNames[key][getLocale() === 'en' ? 1 : 0];
+export const compactHudViewport = typeof window === 'undefined' ? undefined : window.matchMedia?.('(max-width: 760px) and (max-height: 740px)');
 
-export function renderContextPanel(prefix: string, pinned: string, content: Sections): string {
+export function renderContextPanel(prefix: string, pinned: string, content: Sections, options: { transport?: string; selection?: string } = {}): string {
   const title = getLocale() === 'en' ? 'Match information' : '対局情報';
   return `<div class="hud-sheet-heading"><strong>${title}</strong><button type="button" data-hud-close>${getLocale() === 'en' ? 'Close' : '閉じる'}</button></div>
-    <div class="hud-selection">${pinned}</div>
+    ${options.transport ? `<div class="hud-transport">${options.transport}</div>` : ''}
+    <p class="hud-selection-summary">${escapeHtml(options.selection ?? '')}</p>
+    <div class="hud-selection-slot"><div class="hud-selection">${pinned}</div></div>
     <nav class="hud-tabs" aria-label="${title}">${sections
       .filter((key) => key !== 'menu')
       .map((key) => `<button type="button" data-hud-page="${key}" aria-controls="${prefix}-hud-${key}">${name(key)}</button>`)
       .join('')}</nav>
     <div class="hud-pages">${sections.map((key) => `<section class="hud-page" data-hud-section="${key}" id="${prefix}-hud-${key}" tabindex="-1" aria-label="${name(key)}">${content[key]}</section>`).join('')}</div>`;
 }
+
+function layoutContextSelection(panel: HTMLElement): void {
+  const compact = !!compactHudViewport?.matches && panel.dataset.sheet === 'open';
+  const selection = panel.querySelector<HTMLElement>('.hud-selection');
+  const target = panel.querySelector(compact ? '[data-hud-section="units"]' : '.hud-selection-slot');
+  if (selection && target && selection.parentElement !== target) target.prepend(selection);
+  panel.toggleAttribute('data-compact-selection', compact);
+}
+
+compactHudViewport?.addEventListener('change', () => document.querySelectorAll<HTMLElement>('.hud-panel').forEach(layoutContextSelection));
 
 export function readContextPanel(root: ParentNode, reset = false) {
   const panel = reset ? null : root.querySelector<HTMLElement>('.hud-panel');
@@ -48,6 +62,7 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
   const sheet = (open: boolean) => {
     panel.dataset.sheet = open ? 'open' : 'closed';
     sheetTrigger?.setAttribute('aria-expanded', String(open));
+    layoutContextSelection(panel);
   };
   const mark = (section: string) => {
     panel.dataset.hudActive = section;
@@ -125,6 +140,7 @@ export function openContextSheet(panel: HTMLElement | null): void {
   if (!panel) return;
   panel.dataset.sheet = 'open';
   panel.dataset.hudTrigger = 'mobile';
+  layoutContextSelection(panel);
   panel.focus({ preventScroll: true });
   document.querySelector<HTMLElement>(panel.id.startsWith('four-') ? '#four-mobile-panel' : '#mobile-panel')?.setAttribute('aria-expanded', 'true');
 }

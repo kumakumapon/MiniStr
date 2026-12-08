@@ -1,4 +1,4 @@
-import { openTitlePanel } from './helpers/titleNavigation';
+import { openEditorJson, openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { crossingScenarioData } from '../crossing.fixture';
 import { createCampaignProgress, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, recordCampaignVictory } from '../../src/game/campaign';
@@ -124,6 +124,7 @@ test('bridge keyboard confirmation and saved state survive reload', async ({ pag
   await page.goto('/');
   await openTitlePanel(page, 'records');
   await page.locator('#title-editor').click();
+  await openEditorJson(page);
   await page.locator('#editor-json').fill(JSON.stringify(crossingScenarioData()));
   await page.locator('#editor-import').click();
   await page.locator('#editor-start').click();
@@ -305,6 +306,7 @@ test('editor resize rejects invalid dimensions and lists cropped hold objectives
   source.board.width = 32;
   source.board.height = 32;
   source.victoryConditions = [{ type: 'hold', positions: [{ x: 31, y: 31 }], turns: 2 }];
+  await openEditorJson(page);
   await page.locator('#editor-json').fill(JSON.stringify(source));
   await page.locator('#editor-import').click();
   await expect(page.locator('#editor-notice')).toContainText('JSONを反映しました');
@@ -335,6 +337,7 @@ test('dense 32×32 editor boards render within the interactive budget', async ({
     fill: 'plain',
     cells: Array.from({ length: 32 * 32 }, (_, index) => [index % 32, Math.floor(index / 32), 'forest']),
   };
+  await openEditorJson(page);
   await page.locator('#editor-json').fill(JSON.stringify(source));
   const started = await page.evaluate(() => performance.now());
   await page.locator('#editor-import').click();

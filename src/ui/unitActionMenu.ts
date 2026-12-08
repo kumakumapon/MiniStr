@@ -25,6 +25,7 @@ export interface UnitMenuModel {
   targets: readonly UnitMenuTarget[];
   capture?: Action & { progress: string };
   wait(): void;
+  cargo?: readonly Action[];
   other: readonly Action[];
 }
 
@@ -78,7 +79,6 @@ function revealControl(control: HTMLElement): void {
 
 export function unitTransportActions(root: ParentNode): Action[] {
   return [
-    ...unitHudActions(root, 'form[data-cargo-action] button[type="submit"]:enabled', revealControl),
     ...(
       [
         ['.embark', '搭載', 'Embark'],
@@ -89,6 +89,14 @@ export function unitTransportActions(root: ParentNode): Action[] {
       return control ? [{ label: text(ja, en), run: () => revealControl(control) }] : [];
     }),
   ];
+}
+
+export function unitCargoActions(root: ParentNode): Action[] {
+  return ['embarkCargo', 'deployCargo'].flatMap((mode) => {
+    const selector = `[data-cargo-open="${mode}"]`;
+    const entry = root.querySelector<HTMLButtonElement>(selector);
+    return entry ? [{ label: entry.textContent!.trim(), run: () => root.querySelector<HTMLButtonElement>(selector)?.click() }] : [];
+  });
 }
 
 export function captureActionCopy(property: string, before: number, after: number) {
@@ -229,8 +237,8 @@ export class UnitActionMenu {
     const close = button('close', text('閉じる', 'Close'));
     let contents = '';
     if (this.stage === 'actions') {
-      const waitOnly = !model.targets.length && !model.capture && !model.other.length;
-      contents = `<div class="unit-menu-primary">${model.targets.length ? button('target', text('攻撃', 'Attack')) : ''}${model.capture ? button('capture', model.capture.label) : ''}${button('wait', text('待機', 'Wait'))}</div>
+      const waitOnly = !model.targets.length && !model.capture && !model.other.length && !model.cargo?.length;
+      contents = `<div class="unit-menu-primary">${model.targets.length ? button('target', text('攻撃', 'Attack')) : ''}${model.capture ? button('capture', model.capture.label) : ''}${model.cargo?.map(({ label }, index) => button(`cargo-${index}`, label)).join('') ?? ''}${button('wait', text('待機', 'Wait'))}</div>
         ${model.capture ? `<p id="unit-capture-projection">${escapeHtml(model.capture.progress)}</p>` : ''}
         <p>${waitOnly ? text('この部隊は待機できます。', 'This unit can wait.') + ' ' : ''}${text('待機でこの部隊の行動を終了します。', 'Wait ends this unit’s action.')}</p>
         ${model.other.length ? `<details ${otherOpen ? 'open' : ''}><summary>${text('その他', 'Other actions')}</summary><div class="unit-menu-other">${model.other.map(({ label }, i) => button(`other-${i}`, label)).join('')}</div></details>` : ''}`;
@@ -343,6 +351,7 @@ export class UnitActionMenu {
     else if (action === 'wait') this.run(model.wait);
     else if (action === 'capture') this.run(model.capture?.run);
     else if (action === 'confirm') this.run(this.selectedTarget?.weapons[this.weapon]?.run);
+    else if (action?.startsWith('cargo-')) this.run(model.cargo?.[Number(action.slice(6))]?.run);
     else if (action?.startsWith('other-')) this.run(model.other[Number(action.slice(6))]?.run);
   };
 
