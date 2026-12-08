@@ -128,6 +128,7 @@ test.describe('compact screens', () => {
     expect((await page.locator('#board-viewport').boundingBox())!.y).toBeLessThan(390);
     await page.locator('#spectate-camera > summary').tap();
     await expect(page.locator('#spectate-locate-unit')).toBeVisible();
+    await expect(page.locator('#spectate-camera .spectate-deadline')).toContainText('rounds until decision');
     await page.locator('#spectate-camera > summary').tap();
     await page.screenshot({ path: info.outputPath('systems-compact-spectator-320.png') });
 
