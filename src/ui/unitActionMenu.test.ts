@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from './locale';
-import { captureActionCopy, captureResultCopy, placeUnitMenu, UnitActionMenu, unitHudActions, unitTransportActions, type UnitMenuModel } from './unitActionMenu';
+import { captureActionCopy, captureResultCopy, placeUnitMenu, UnitActionMenu, unitCargoActions, unitHudActions, unitTransportActions, type UnitMenuModel } from './unitActionMenu';
 
 const position = { x: 0, y: 0 };
 const focus = vi.fn();
@@ -136,19 +136,26 @@ describe('post-move action menu', () => {
 
     root.insertAdjacentHTML(
       'beforeend',
-      '<section class="hud-panel"><button data-hud-page="units">Units</button><section data-hud-section="units"><button class="embark">Board</button><form data-cargo-action="deployCargo"><select aria-label="Landing"><option>Coordinates</option></select><button type="submit">Deploy</button></form></section></section>',
+      '<section class="hud-panel"><button data-hud-page="units">Units</button><section data-hud-section="units"><button class="embark">Board</button><button class="disembark">Unload</button><button data-cargo-open="deployCargo">Launch</button></section></section>',
     );
     const opts = unitTransportActions(root);
-    expect(opts.map(({ label }) => label)).toEqual(['Deploy', 'Embark']);
+    expect(opts.map(({ label }) => label)).toEqual(['Embark', 'Disembark']);
     opts[0]!.run();
-    expect(document.activeElement).toBe(root.querySelector('select'));
     const existing = root.querySelector<HTMLButtonElement>('.embark')!;
-    opts[1]!.run();
     expect(document.activeElement).toBe(existing);
+    opts[1]!.run();
+    expect(document.activeElement).toBe(root.querySelector('.disembark'));
     const delegation = vi.fn();
     existing.onclick = delegation;
     unitHudActions(root, '.embark')[0]!.run();
     expect(delegation).toHaveBeenCalledOnce();
+
+    const launch = vi.fn();
+    root.querySelector<HTMLButtonElement>('[data-cargo-open]')!.onclick = launch;
+    open({ ...value, cargo: unitCargoActions(root) });
+    expect(button('cargo-0').closest('.unit-menu-primary')).not.toBeNull();
+    button('cargo-0').click();
+    expect(launch).toHaveBeenCalledOnce();
   });
 });
 

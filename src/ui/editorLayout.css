@@ -1,0 +1,143 @@
+.editor-overlay {
+  --editor-top: max(8px, env(safe-area-inset-top, 0px));
+  --editor-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  padding: var(--editor-top) max(8px, env(safe-area-inset-right, 0px)) var(--editor-bottom) max(8px, env(safe-area-inset-left, 0px));
+}
+
+.editor-overlay .editor-screen {
+  max-height: calc(100dvh - var(--editor-top) - var(--editor-bottom));
+}
+
+.editor-heading,
+.editor-heading-actions,
+.editor-paint-tools,
+.editor-play-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-heading {
+  justify-content: space-between;
+  margin-block-end: 8px;
+}
+
+.editor-heading h2 {
+  margin: 0;
+  font-size: clamp(1.05rem, 3.8vw, 1.75rem);
+}
+
+.editor-heading-actions button,
+.editor-paint-tools button,
+.editor-paint-tools select,
+.editor-toolbar select,
+.editor-extra select,
+.editor-disclosure summary,
+.editor-actions button {
+  min-height: 44px;
+}
+
+.editor-overlay .editor-workspace {
+  overflow: visible;
+}
+
+.editor-workspace[data-editor-tool='terrain'] [data-editor-unit-tool],
+.editor-workspace[data-editor-tool='unit'] [data-editor-terrain-tool],
+.editor-workspace[data-editor-tool='eraseUnit'] :is([data-editor-unit-tool], [data-editor-terrain-tool]) {
+  display: none;
+}
+
+.editor-toolbar label,
+.editor-fields,
+.editor-extra {
+  min-inline-size: 0;
+}
+
+.editor-toolbar select,
+.editor-paint-tools select,
+.editor-extra select {
+  width: 100%;
+  min-inline-size: 0;
+}
+
+.editor-paint-tools {
+  padding: 4px 7px;
+  background: #203128;
+}
+
+.editor-paint-tools label {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  color: #c3d6c7;
+  font-size: 0.75rem;
+}
+
+.editor-paint-tools select {
+  padding-inline: 5px;
+  color: inherit;
+  background: #101914;
+  border: 1px solid #587362;
+  border-radius: 4px;
+  font-size: 1rem;
+}
+
+.editor-board-viewport {
+  max-block-size: min(60dvh, 36rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 4px;
+}
+
+.editor-disclosure {
+  margin-block: 8px;
+  border-block-start: 1px solid #415b4d;
+}
+
+.editor-disclosure summary {
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.editor-disclosure .editor-layout,
+.editor-disclosure .editor-json {
+  margin-block-start: 0;
+}
+
+.editor-disclosure .editor-json {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block-start: 0;
+  border: 0;
+}
+
+.editor-json .editor-actions {
+  grid-column: auto;
+}
+
+.editor-play-actions {
+  justify-content: flex-start;
+  margin-block: 8px;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .editor-overlay .editor-screen {
+    padding: 8px;
+  }
+
+  .editor-overlay .editor-toolbar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .editor-paint-tools label {
+    flex: 1 1 85px;
+  }
+
+  .editor-paint-tools button {
+    max-inline-size: 100%;
+  }
+}

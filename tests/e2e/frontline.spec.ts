@@ -1,4 +1,4 @@
-import { openTitlePanel } from './helpers/titleNavigation';
+import { openEditorJson, openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { frontlineScenarioData } from '../frontline.fixture';
 import { MANUAL_SAVE_KEY } from '../../src/game/session';
@@ -15,6 +15,7 @@ for (const viewport of [
     await expect(page.locator('.title-map-card[data-map-id="supply-ridge"]')).toBeVisible();
     await openTitlePanel(page, 'records');
     await page.locator('#title-editor').click();
+    await openEditorJson(page);
     await page.locator('#editor-json').fill(JSON.stringify(frontlineScenarioData()));
     await page.locator('#editor-import').click();
     await page.locator('#editor-start').click();

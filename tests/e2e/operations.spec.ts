@@ -1,4 +1,4 @@
-import { openTitlePanel } from './helpers/titleNavigation';
+import { openEditorJson, openTitlePanel } from './helpers/titleNavigation';
 import { expect, test } from '@playwright/test';
 import { operationData } from '../../src/game/operations.fixture';
 import { unitStats } from '../../src/game/units';
@@ -15,6 +15,7 @@ for (const viewport of [
     await page.locator('#title-tactical-preset').uncheck(); // Keep this original-layout regression fixture.
     await openTitlePanel(page, 'records');
     await page.locator('#title-editor').click();
+    await openEditorJson(page);
     await page.locator('#editor-json').fill(JSON.stringify(operationData({ id: 'browser-withdrawal', name: '撤退の操作確認' })));
     await page.locator('#editor-import').click();
     await expect(page.locator('#editor-notice')).toContainText('JSONを反映しました');

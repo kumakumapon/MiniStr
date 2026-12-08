@@ -288,6 +288,37 @@
 .four-setup-options > .four-setup {
   margin-block: 12px;
 }
+.four-setup-section {
+  min-inline-size: 0;
+  border: 1px solid var(--four-line);
+  border-radius: 6px;
+  background: var(--four-panel);
+}
+.four-setup-section > summary {
+  min-height: 44px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.four-setup-section > summary span {
+  display: block;
+  color: var(--four-muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.four-setup-fields {
+  padding: 8px 10px;
+  min-inline-size: 0;
+}
+.four-setup-fields label,
+.four-setup-fields fieldset,
+.four-setup-fields select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.four-setup-fields select,
+.four-setup-fields input:not([type='checkbox'], [type='radio']) {
+  min-height: 44px;
+}
 #four-setup-confirm {
   margin-top: 4px;
 }

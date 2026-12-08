@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
+import { openTitlePanel } from './helpers/titleNavigation';
 
 for (const armies of [2, 4] as const) {
   for (const width of [1280, 390]) {
@@ -36,6 +37,12 @@ for (const armies of [2, 4] as const) {
         await panel.locator(`[data-hud-page="${key}"]`).click();
         await expect(panel.locator(`[data-hud-section="${key}"]`)).toHaveAttribute('aria-current', 'true');
       }
+      if (width === 390) {
+        const opener = match.locator(armies === 2 ? '#mobile-panel' : '#four-mobile-panel');
+        await panel.locator('[data-hud-close]').click();
+        await expect(opener).toBeFocused();
+        await expect(opener).toHaveAttribute('aria-expanded', 'false');
+      }
       await status.locator('[data-hud-menu]').click();
       await expect(panel.locator('[data-hud-section="menu"]')).toHaveAttribute('aria-current', 'true');
       await expect(panel.locator(armies === 2 ? '#diagnostics-export' : '#four-diagnostics')).toHaveCount(1);
@@ -48,6 +55,107 @@ for (const armies of [2, 4] as const) {
     });
   }
 }
+
+test.describe('compact screens', () => {
+  test.use({ hasTouch: true });
+
+  test('contains enlarged filters and keeps the board position while painting at 320px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '125%';
+    });
+    await page.locator('#title-catalog-filters > summary').tap();
+    await page.locator('#title-filter-clear').selectOption('uncleared');
+    await expect(page.locator('#title-filter-clear')).toHaveValue('uncleared');
+    const fields = page.locator('.catalog-filter-fields');
+    expect(
+      await fields.evaluate((node) => {
+        const width = node.getBoundingClientRect();
+        return [...node.querySelectorAll('label, select')].every((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.left >= width.left - 1 && rect.right <= width.right + 1;
+        });
+      }),
+    ).toBe(true);
+    await page.locator('#title-filter-reset').tap();
+    await expect(page.locator('#title-filter-clear')).toHaveValue('');
+    await page.screenshot({ path: info.outputPath('systems-catalog-filters-320.png') });
+
+    await openTitlePanel(page, 'records');
+    await page.locator('#title-editor').tap();
+    const jump = page.locator('#editor-go-board');
+    await expect(jump).toBeInViewport();
+    await expect(page.locator('#editor-json')).not.toBeVisible();
+    const board = page.locator('#editor-board-viewport');
+    expect((await board.boundingBox())!.y).toBeLessThan(300);
+    const tool = page.locator('#editor-tool');
+    await tool.selectOption('unit');
+    await expect(page.locator('#editor-unit-kind')).toBeVisible();
+    await tool.selectOption('eraseUnit');
+    await expect(page.locator('#editor-unit-kind')).not.toBeVisible();
+    await tool.selectOption('terrain');
+    await expect(page.locator('#editor-terrain')).toBeVisible();
+    await page.locator('#editor-settings > summary').tap();
+    await page.locator('#editor-width').fill('20');
+    await page.locator('#editor-height').fill('16');
+    await page.locator('#editor-resize').tap();
+    await jump.tap();
+    await expect(board).toBeFocused();
+    await page.locator('#editor-terrain').selectOption('forest');
+    const offsets = await board.evaluate((el) => {
+      el.scrollLeft = 54;
+      el.scrollTop = 54;
+      return [el.scrollLeft, el.scrollTop];
+    });
+    expect(offsets).toEqual([54, 54]);
+    const tile = board.locator('[data-editor-x="4"][data-editor-y="4"]');
+    await expect(tile).toBeInViewport();
+    await tile.tap();
+    await expect(tile).toHaveClass(/forest selected/);
+    await expect(tile).toBeFocused();
+    expect(await board.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual(offsets);
+    await expect(page.locator('#editor-notice')).toContainText('盤面を更新');
+    await page.screenshot({ path: info.outputPath('systems-editor-board-320.png') });
+  });
+
+  test('keeps pause and speed above the board and summarizes setup on a short phone', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+    await page.goto('/');
+    await page.locator('.title-map-card[data-map-id="canyon"]').tap();
+    await page.locator('label:has(input[name="match-mode"][value="spectate"])').tap();
+    await page.locator('#begin-operation').tap();
+    await page.locator('#spectate-toggle').tap();
+    await expect(page.locator('#spectate-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.hud-status #cpu-speed').selectOption('2');
+    await expect(page.locator('.hud-status #cpu-speed')).toHaveValue('2');
+    await expect(page.locator('#board-zoom-in')).toBeInViewport();
+    await expect(page.locator('#spectate-locate-unit')).not.toBeVisible();
+    expect((await page.locator('#board-viewport').boundingBox())!.y).toBeLessThan(390);
+    await page.locator('#spectate-camera > summary').tap();
+    await expect(page.locator('#spectate-locate-unit')).toBeVisible();
+    await expect(page.locator('#spectate-camera .spectate-deadline')).toContainText('rounds until decision');
+    await page.locator('#spectate-camera > summary').tap();
+    await page.screenshot({ path: info.outputPath('systems-compact-spectator-320.png') });
+
+    await page.goto('/');
+    await page.locator('.title-map-card[data-map-id="skirmish"]').tap();
+    await page.locator('#briefing-match-variants label:has(input[value="4"])').tap();
+    await page.locator('#four-setup-summary').tap();
+    const order = page.locator('#four-order-options');
+    await expect(order.locator('summary')).toContainText('Army 1');
+    await expect(page.locator('#four-order-0')).not.toBeVisible();
+    await order.locator('summary').tap();
+    await page.locator('#four-order-0').selectOption('army2');
+    await page.locator('#four-order-1').selectOption('army1');
+    await expect(order).toHaveAttribute('open', '');
+    await expect(order.locator('summary')).toContainText(/Army 2 → Army 1/);
+    await order.locator('summary').tap();
+    await expect(page.locator('#four-order-0')).not.toBeVisible();
+    await expect(page.locator('#four-start')).toBeInViewport();
+  });
+});
 
 for (const armies of [2, 3, 4] as const) {
   for (const locale of ['ja', 'en'] as const) {

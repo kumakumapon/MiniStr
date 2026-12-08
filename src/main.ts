@@ -2,7 +2,7 @@ import { fixedTeamFormat } from './ui/matchVariants';
 import { coastalFourSource } from './game/asymmetricFourSites';
 import { isFixedFourArmySource, startingSiteResources } from './game/asymmetricBattlefield';
 import { renderMatchActionBar, renderTurnProgress } from './ui/matchHud';
-import { bindContextPanel, openContextSheet, readContextPanel, renderContextPanel } from './ui/contextPanel';
+import { bindContextPanel, compactHudViewport, openContextSheet, readContextPanel, renderContextPanel } from './ui/contextPanel';
 import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetting } from './ui/actionSceneSettings';
 import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './ui/battleSceneSettings';
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
@@ -23,9 +23,10 @@ import { FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_
 import { validFreePlayUnitCounts } from './game/facilities';
 import { isSeaAirTransport } from './game/seaAirTransport';
 import { unitCost } from './game/units';
-import { readSeaAirCargo, renderSeaAirCargo } from './ui/seaAirCargo';
+import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, readCargoSheet, readSeaAirCargo, renderSeaAirCargo, showCargoError } from './ui/seaAirCargo';
+import './ui/seaAirCargo.css';
 import { classicUnitAttacks } from './ui/classicUnitAttacks';
-import { captureActionCopy, captureResultCopy, UnitActionMenu, unitHudActions, unitTransportActions } from './ui/unitActionMenu';
+import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitHudActions, unitTransportActions } from './ui/unitActionMenu';
 import './ui/unitActionMenu.css';
 import { propertyCaptureProgress } from './game/commands';
 import { renderLogisticsRoster, bindLogisticsRoster } from './ui/logisticsRoster';
@@ -163,6 +164,7 @@ import { renderMapPreview } from './ui/mapPreview';
 const mapPreviews = new WeakMap<object, string>();
 import { renderBriefingOverlay, renderCampaignOverlay, renderGameOverOverlay, renderHandoffOverlay, renderProductionCard, renderUnitActionCluster } from './ui/overlays';
 import './ui/contextPanel.css';
+import './ui/editorLayout.css';
 import { commandAllowed, cpuDifficultyFor, cpuShouldRun, cpuSkipAllowed, handoffAfterEndTurn, menuAllowed, parseMatchMode, autosaveAllowed, manualSaveTarget, matchSaveDeletionAllowed, showsWholeBoard, sideName, spectateContinues, SPECTATE_TURN_LIMIT, undoAllowed, viewerFor, type MatchContext, type MatchMode } from './ui/matchControl';
 import { deleteSaveSlot, getStorageUsage, listSaveSlots, loadGameFromSlot, saveGameToSlot, type SavedGame, type ScenarioTheme } from './game/classic';
 
@@ -1518,10 +1520,13 @@ function render(): void {
     if (activeElement.id) focusSelector = `#${activeElement.id}`;
     else if (activeElement.matches('.produce[data-kind]')) focusSelector = `${productionMenuOpen ? '#production-menu ' : ''}.produce[data-kind="${activeElement.dataset.kind}"]`;
     else if (activeElement.matches('.title-map-card[data-map-id]')) focusSelector = `.title-map-card[data-map-id="${activeElement.dataset.mapId}"]`;
+    else if (activeElement.matches('.editor-tile')) focusSelector = `.editor-tile[data-editor-x="${activeElement.dataset.editorX}"][data-editor-y="${activeElement.dataset.editorY}"]`;
     else if (activeElement.matches('.tile[data-x][data-y]')) focusSelector = `.tile[data-x="${activeElement.dataset.x}"][data-y="${activeElement.dataset.y}"]`;
   }
   const bridgeTargets = bridgePending ? new Set(bridgeDestinations(game, bridgePending.unitId).map(key)) : new Set<string>();
   const replayMode = replay !== undefined;
+  const spectating = !replayMode && matchMode === 'spectate';
+  const compactSpectating = spectating && !!compactHudViewport?.matches;
   const renderedGame = replay?.state ?? game;
   const displayedHuman = replay ? (replay.file.humanPlayer ?? 'red') : humanPlayer;
   musicPlayer.setArmy(screens.titleOpen && !replay ? titleState.musicPreviewArmy : renderedGame.activePlayer);
@@ -1773,7 +1778,7 @@ function render(): void {
   const unitQueuePanel = !replayMode ? `<section class="unit-queue-card" aria-labelledby="unit-queue-title"><div><p class="card-kicker">UNIT STATUS</p><h2 id="unit-queue-title">未行動部隊 <strong>${unactedUnits.length}</strong></h2></div>${unactedUnits.length ? `<ol>${unactedUnits.map(unit => `<li><button class="unit-queue-item" data-unit-id="${escapeHtml(unit.id)}" aria-label="${escapeHtml(unitNames[unit.kind])}、耐久 ${Number(unit.hp)}、マス ${Number(unit.position.x) + 1}、${Number(unit.position.y) + 1} を選択"><span class="${escapeHtml(unit.owner)}" aria-hidden="true">${escapeHtml(unitTokens[unit.kind])}</span>${escapeHtml(unitNames[unit.kind])} <em>${Number(unit.hp)}</em></button></li>`).join('')}</ol><button id="next-unit" class="save-action" ${canAct ? '' : 'disabled'}>次の未行動部隊 <kbd>N</kbd></button>` : '<p class="unit-queue-empty">未行動の自軍ユニットはありません。</p>'}</section>` : '';
   // Phones put the command panel a long scroll below the board, so the actions a
   // turn actually needs stay reachable in a bar fixed to the bottom of the screen.
-  const mobileActionBar = !replayMode
+  const mobileActionBar = !replayMode && !compactSpectating
     ? renderMatchActionBar([
       { id: 'mobile-next-unit', label: '未行動', icon: '▶', enabled: canAct && unactedUnits.length > 0, count: unactedUnits.length },
       { id: 'mobile-wait', label: '行動終了', icon: '✓', enabled: canWait },
@@ -1809,11 +1814,13 @@ function render(): void {
     return `<li>${escapeHtml(translateGameText(stage.title))} · ${escapeHtml(grade)}${roster.length ? ` · ${escapeHtml(roster.join('、'))}` : ''}</li>`;
   }).join('')}</ul></details>` : '';
   const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, northCorridorStages.length, campaignNotice, campaignCards, archive);
-  const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory) : "";
+  const editorSection = (id: string) => app.querySelector<HTMLDetailsElement>(id)?.open ?? !window.matchMedia?.('(max-width: 760px), (max-height: 500px)').matches;
+  const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory, {
+    settings: editorSection('#editor-settings'), json: editorSection('#editor-json-options'),
+  }) : '';
   const boardZoomControls = `<div class="board-zoom-controls" aria-label="盤面の拡大率"><button id="board-zoom-out" class="save-action" aria-label="盤面を縮小" title="盤面を縮小" ${boardZoomIndex === 0 ? 'disabled' : ''}>−</button><span aria-live="polite">${boardZoomPercent(boardZoomIndex)}%</span><button id="board-zoom-in" class="save-action" aria-label="盤面を拡大" title="盤面を拡大" ${boardZoomIndex === BOARD_ZOOM_LEVELS.length - 1 ? 'disabled' : ''}>＋</button></div>`;
   const boardUnitActions = matchMode === 'spectate' || replayMode ? '' : `<button type="button" id="open-unit-actions" class="save-action" aria-haspopup="dialog" ${canAct && canWait ? '' : 'disabled'}>${getLocale() === 'en' ? 'Actions' : '行動'}</button>`;
-  const spectateCameraControls = !replayMode && matchMode === 'spectate' && !screens.briefingOpen && !screens.titleOpen && !screens.campaignMenuOpen && !screens.editorOpen
-    ? renderSpectatorCamera(renderedGame, visible, spectateFollow, spectateLocatedUnitId, wholeBoardShown) : '';
+  const cameraExpanded = app.querySelector<HTMLDetailsElement>('#spectate-camera')?.open ?? !compactSpectating;
   // Spectating starts from the briefing and has nothing to pause once decided;
   // modal screens hide it so it is not reachable behind them.
   const spectateControl = !replayMode && matchMode === 'spectate' && !screens.briefingOpen && !screens.campaignMenuOpen && !screens.editorOpen && !renderedGame.winner && !renderedGame.draw
@@ -1829,6 +1836,12 @@ function render(): void {
   const wholeBoardControl = !replayMode && matchMode === 'spectate' && !screens.briefingOpen && !screens.campaignMenuOpen && !screens.editorOpen
     ? `<button id="spectate-whole-board" class="save-action" aria-pressed="${spectateWholeBoard}">${uiText.spectateWholeBoard}</button>`
     : '';
+  const spectatorCamera = spectating && !screens.briefingOpen && !screens.titleOpen && !screens.campaignMenuOpen && !screens.editorOpen
+    ? renderSpectatorCamera(renderedGame, visible, spectateFollow, spectateLocatedUnitId, wholeBoardShown) : '';
+  const deadline = escapeHtml(timingProgress(renderedTiming, renderedGame.turn));
+  const spectateCameraControls = compactSpectating && spectatorCamera
+    ? `<details id="spectate-camera" ${cameraExpanded ? 'open' : ''}><summary>${uiText.spectateCamera}</summary>${deadline ? `<p class="spectate-deadline">${deadline}</p>` : ''}${wholeBoardControl}${spectatorCamera}</details>`
+    : spectatorCamera;
   // The share-link confirmation is a dialog of its own, so the title steps aside while it shows.
   const shareDialogOpen = shareDialogVisible({
     hasPending: titleState.pendingShare !== undefined, titleOpen: screens.titleOpen, replayMode,
@@ -1918,7 +1931,7 @@ function render(): void {
     } : undefined,
   });
   const titleButton = `<button id="open-title" class="save-action" ${replayMode ? 'disabled' : ''}>${uiText.titleOpen}</button>`;
-  const matchOptions = `<label class="map-picker">戦域<select id="map" aria-label="戦域マップを選択" ${replayMode || campaignRun ? 'disabled' : ''}>${!availableScenarios().some(map => map.id === renderedMap.id) ? `<option data-user-content value="${escapeHtml(renderedMap.id)}" selected>${escapeHtml(scenarioDisplayName(renderedMap))}</option>` : ''}<optgroup label="組み込み">${[...maps, ...operationScenarios].map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).length ? `<optgroup label="カスタム">${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>` : ''}</select></label>${renderedRedDifficulty ? `<label class="map-picker">${uiText.spectateRedDifficulty}<select id="red-difficulty" aria-label="赤軍CPUの難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedRedDifficulty)}</select></label>` : ''}<label class="map-picker">${spectateDifficulties ? uiText.spectateBlueDifficulty : '難易度'}<select id="difficulty" aria-label="${spectateDifficulties ? '青軍CPU' : 'CPU'}の難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedDifficulty)}</select></label>${renderCpuSpeedControl(cpuSpeed, 'cpu-speed', replayMode)}<div class="save-controls">${titleButton}<button id="open-editor" class="save-action" ${replayMode ? 'disabled' : ''}>マップ編集</button><button id="open-campaign" class="save-action" ${replayMode ? 'disabled' : ''}>キャンペーン</button><button id="continue" class="save-action" ${replayMode || !hasSave() ? 'disabled' : ''}>続きから</button><button id="save" class="save-action" ${replayMode ? 'disabled' : ''}>${research ? (getLocale() === 'en' ? 'Save research' : '研究を手動保存') : manualSaveTarget(matchMode) === 'slot' ? uiText.spectateSaveToSlot : '手動セーブ'}</button><button id="delete-save" class="save-action" ${matchSaveDeletionAllowed(matchMode) ? '' : `title="${escapeHtml(uiText.spectateNoSaveDeletion)}"`} ${research || replayMode || !hasStoredSave() || !matchSaveDeletionAllowed(matchMode) ? 'disabled' : ''}>対局セーブ削除</button><button id="undo" class="save-action" ${canAct && undoAllowed(matchMode) && undoStack.length > 0 ? '' : 'disabled'}>1手戻す</button><button id="import-replay" class="save-action" ${replayMode ? 'disabled' : ''}>JSON取込</button><input id="replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="リプレイ・研究JSONファイルを選択"></div>`;
+  const matchOptions = `<label class="map-picker">戦域<select id="map" aria-label="戦域マップを選択" ${replayMode || campaignRun ? 'disabled' : ''}>${!availableScenarios().some(map => map.id === renderedMap.id) ? `<option data-user-content value="${escapeHtml(renderedMap.id)}" selected>${escapeHtml(scenarioDisplayName(renderedMap))}</option>` : ''}<optgroup label="組み込み">${[...maps, ...operationScenarios].map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).length ? `<optgroup label="カスタム">${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>` : ''}</select></label>${renderedRedDifficulty ? `<label class="map-picker">${uiText.spectateRedDifficulty}<select id="red-difficulty" aria-label="赤軍CPUの難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedRedDifficulty)}</select></label>` : ''}<label class="map-picker">${spectateDifficulties ? uiText.spectateBlueDifficulty : '難易度'}<select id="difficulty" aria-label="${spectateDifficulties ? '青軍CPU' : 'CPU'}の難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedDifficulty)}</select></label>${compactSpectating ? '' : renderCpuSpeedControl(cpuSpeed, 'cpu-speed', replayMode)}<div class="save-controls">${titleButton}<button id="open-editor" class="save-action" ${replayMode ? 'disabled' : ''}>マップ編集</button><button id="open-campaign" class="save-action" ${replayMode ? 'disabled' : ''}>キャンペーン</button><button id="continue" class="save-action" ${replayMode || !hasSave() ? 'disabled' : ''}>続きから</button><button id="save" class="save-action" ${replayMode ? 'disabled' : ''}>${research ? (getLocale() === 'en' ? 'Save research' : '研究を手動保存') : manualSaveTarget(matchMode) === 'slot' ? uiText.spectateSaveToSlot : '手動セーブ'}</button><button id="delete-save" class="save-action" ${matchSaveDeletionAllowed(matchMode) ? '' : `title="${escapeHtml(uiText.spectateNoSaveDeletion)}"`} ${research || replayMode || !hasStoredSave() || !matchSaveDeletionAllowed(matchMode) ? 'disabled' : ''}>対局セーブ削除</button><button id="undo" class="save-action" ${canAct && undoAllowed(matchMode) && undoStack.length > 0 ? '' : 'disabled'}>1手戻す</button><button id="import-replay" class="save-action" ${replayMode ? 'disabled' : ''}>JSON取込</button><input id="replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="リプレイ・研究JSONファイルを選択"></div>`;
   const soundControls = `<section class="sound-controls" aria-label="音量設定"><label><input id="sound-muted" type="checkbox" ${!soundSettings.muted ? 'checked' : ''}> 効果音</label><label>音量 <input id="sound-volume" type="range" min="0" max="100" value="${Math.round(soundSettings.volume * 100)}" aria-label="効果音の音量"></label>${renderMusicControls(musicSettings)}${renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy)}${renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy)}</section>`;
   const reconControl = !replayMode ? renderReconControl(renderedGame, me, canAct, reconTargeting) : '';
   const battlefieldTools = `${renderFrontlineControls(renderedGame, me, selected, canAct && !replayMode, showSupplyRange, fortifyPending)}${renderBridgeControls(renderedGame, me, selected, canAct && !replayMode, bridgePending)}${renderTacticalControls(renderedGame, me, selected, canAct && !replayMode)}`;
@@ -1926,21 +1939,23 @@ function render(): void {
     ? renderArmyPolicySummary(dailyLocked() ? defaultArmyPolicies() : cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '';
 
   const hudState = readContextPanel(app, boardCovered);
+  const cargoSheet = !boardCovered && readCargoSheet(app) || undefined;
   const hudPanel = concealed ? '' : renderContextPanel('classic',
-    `${unitBriefPanel}${selectedUnitActions}${transportAction}${seaAirCargo}${forecastCard}${evacuationAction}${tileInspectorPanel}`,
+    `${unitBriefPanel}${selectedUnitActions}${transportAction}${forecastCard}${evacuationAction}${tileInspectorPanel}`,
     {
       objectives: `${objectivePanel}${renderControlObjective(renderedGame, renderedMap)}${armyPolicySummary}`,
       units: `${unitQueuePanel}${renderLogisticsRoster(renderedGame, me, canAct && !replayMode, selected)}${reconControl}${battlefieldTools}`,
       production: `<div class="board-production-controls">${productionLauncher}</div>${renderProductionCard(productionTargetLine, productionSummary, production)}`,
       info: `${turnStatus}<div class="map-legend" aria-label="マップ凡例"><span><i class="legend-dot reachable-dot" aria-hidden="true">移</i>移動可能</span><span><i class="legend-dot danger-dot" aria-hidden="true">危</i>敵の攻撃危険域</span><span><i class="legend-dot enemy-move-dot" aria-hidden="true">敵移</i>選択敵の移動範囲</span>${wholeBoardShown ? '' : '<span><i class="legend-dot fog-dot" aria-hidden="true">?</i>未索敵</span>'}<span><i class="legend-unit ${me}-dot" aria-hidden="true">自</i>自軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, me)}）`}</span><span><i class="legend-unit ${foe}-dot" aria-hidden="true">敵</i>敵軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, foe)}）`}</span><span><i class="legend-facility" aria-hidden="true">拠</i>拠点（市・工・空・港・司・補）</span><span><i class="legend-dot facility-ready-dot" aria-hidden="true">産</i>生産可能</span></div>${renderTerrainLegend(renderedMap.theme, terrainLegendOpen)}${reconPanel}${analysisPanel}${cpuActivityPanel}<section class="intel-card"><p class="card-kicker">RESOURCES</p><div class="resource-row"><span>自軍資金</span><strong>${Number(renderedGame.players[me].gold)}<small>G</small></strong></div><div class="resource-row enemy"><span>敵軍資金</span><strong>${wholeBoardShown ? Number(renderedGame.players[foe].gold) : '不明'}<small>G</small></strong></div></section><section class="intel-card"><p class="card-kicker">RECON</p><div class="recon-count"><strong>${renderedGame.units.filter(unit => unit.owner === foe && isDeployedUnit(unit) && visible.has(key(unit.position)) && (wholeBoardShown || detectedContact(renderedGame, me, unit))).length}</strong><span>確認済み敵部隊</span></div></section><section class="commander-card ${escapeHtml(renderedGame.activePlayer)}"><img src="${commander.image}" alt="${commander.alt}" width="512" height="768" loading="lazy" decoding="async"><div><p>COMMANDER</p><h2>${commander.title}</h2><span>${commander.label}</span></div></section>${renderLearning(renderedGame, me, learning?.ok ? learning.value : emptyLearningProgress(), learningOpen)}<p class="command-tip">歩兵は中立・敵軍の都市、工場、空港、港湾、司令部で<strong>${getLocale() === 'en' ? 'capture' : '占領'}</strong>できます。生産先は盤面の空き「産」マスを選び、工場・空港・港湾から対応する部隊を生産します。輸送艦は歩兵を1部隊搭載し、別の島へ上陸させられます。</p>`,
       menu: `<div class="build-info">${renderLocalePicker()}v${escapeHtml(buildInfo.version)} · ${escapeHtml(buildInfo.sha.slice(0, 12))} <button id="diagnostics-export">診断情報を保存</button></div><section id="match-options" class="match-options command-bar" aria-label="${getLocale() === 'en' ? 'Match settings and saves' : '対局設定と保存'}" tabindex="-1">${matchOptions}</section>${soundControls}${turnSetting}${saveSlotManager}`,
-    });
+    }, { transport: seaAirCargo, selection: selectedUnit && isDeployedUnit(selectedUnit) && (selectedUnit.owner === me || visible.has(key(selectedUnit.position)) && detectedContact(renderedGame, me, selectedUnit))
+      ? `${unitNames[selectedUnit.kind]} · HP ${selectedUnit.hp}` : undefined });
   const restoreSpectatorControls = retainControls(app, ['#spectate-toggle', '#spectate-follow', '#spectate-whole-board']);
-  updateScreen(app, `<main class="game-shell">
+  updateScreen(app, `<main class="game-shell${spectating ? ' game-spectator' : ''}">
     ${localStorage.conflicted && !screens.titleOpen ? `<p role="alert">別のタブでデータが変更されました。書き込みを停止しています。バックアップ後に再読み込みしてください。<button id="storage-session-export">${getLocale() === 'en' ? 'Export current match' : '現在の対局を書き出す'}</button><button id="storage-reload">再読み込み</button></p>` : ''}
     ${!localStorage.persistent ? '<p class="storage-warning" role="alert">ブラウザーの保存領域を利用できません。このタブを閉じるとデータが失われます。バックアップをダウンロードしてください。</p>' : ''}
     <header class="command-bar match-command-bar hud-status">
-    <div class="turn-indicator ${escapeHtml(renderedGame.activePlayer)}"><span>${replayMode ? 'REPLAY' : cpuInProgress ? 'CPU THINKING' : campaignRun ? 'CAMPAIGN' : matchMode === 'spectate' ? 'SPECTATE' : (getLocale() === 'en' ? 'Round' : 'ラウンド')} ${Number(renderedGame.turn)}</span><strong>${cpuInProgress ? (matchMode === 'spectate' ? `${activeLabel} CPU 行動中` : 'CPU 行動中') : concealed ? `${activeLabel}の番` : activeLabel}</strong></div>${concealed ? '' : `<span class="hud-funds">${Number(renderedGame.players[me].gold)}G</span><span class="hud-deadline">${escapeHtml(timingProgress(renderedTiming, renderedGame.turn))}</span>`}<button id="match-options-link" class="save-action" data-hud-menu aria-controls="classic-hud-menu">${getLocale() === 'en' ? 'Menu' : 'メニュー'}</button>${cpuInProgress ? `<button id="skip-cpu" class="save-action" ${cpuSkipAllowed(matchContext()) ? '' : 'disabled'} title="${matchMode === 'spectate' ? 'CPU観戦中はスキップできません。CPU速度を変更できます。' : 'CPUの残りの行動を高速に進める'}">CPU をスキップ</button>` : ''}${spectateControl}${wholeBoardControl}<button id="end" class="end-turn" title="現在のターンを終了" aria-label="ターンを終了する" ${!canAct ? 'disabled' : ''}>ターン終了 <span aria-hidden="true">→</span></button></header>
+    <div class="turn-indicator ${escapeHtml(renderedGame.activePlayer)}"><span>${replayMode ? 'REPLAY' : cpuInProgress ? 'CPU THINKING' : campaignRun ? 'CAMPAIGN' : matchMode === 'spectate' ? 'SPECTATE' : (getLocale() === 'en' ? 'Round' : 'ラウンド')} ${Number(renderedGame.turn)}</span><strong>${cpuInProgress ? (matchMode === 'spectate' ? `${activeLabel} CPU 行動中` : 'CPU 行動中') : concealed ? `${activeLabel}の番` : activeLabel}</strong></div>${concealed ? '' : `<span class="hud-funds">${Number(renderedGame.players[me].gold)}G</span>${compactSpectating ? '' : `<span class="hud-deadline">${deadline}</span>`}`}<button id="match-options-link" class="save-action" data-hud-menu aria-controls="classic-hud-menu">${getLocale() === 'en' ? 'Menu' : 'メニュー'}</button>${cpuInProgress ? `<button id="skip-cpu" class="save-action" ${cpuSkipAllowed(matchContext()) ? '' : 'disabled'} title="${matchMode === 'spectate' ? 'CPU観戦中はスキップできません。CPU速度を変更できます。' : 'CPUの残りの行動を高速に進める'}">CPU をスキップ</button>` : ''}${spectateControl}${compactSpectating ? renderCpuSpeedControl(cpuSpeed, 'cpu-speed') : ''}${compactSpectating ? '' : wholeBoardControl}<button id="end" class="end-turn" title="現在のターンを終了" aria-label="ターンを終了する" ${!canAct ? 'disabled' : ''}>ターン終了 <span aria-hidden="true">→</span></button></header>
     ${scenarioLoadError ? `<p class="scenario-warning">組み込みシナリオの読み込みに失敗したため、緊急スカーミッシュで起動しています。${escapeHtml(scenarioLoadError)}</p>` : ''}
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
@@ -1985,6 +2000,7 @@ function render(): void {
   // Finish text/attribute writes before restoring scroll or measuring effects.
   localizeControls(app, app.querySelector<HTMLElement>('.board'));
   restoreScroll();
+  bindSeaAirCargo(app, app.querySelector('main[inert]') ? undefined : cargoSheet);
   if (!boardCovered && coveredBoardScroll) {
     const viewport = app.querySelector<HTMLElement>('#board-viewport');
     if (viewport && (!coveredScrollRetained || viewport !== coveredBoardScroll.viewport)) {
@@ -2039,7 +2055,12 @@ function render(): void {
         const fallback = app.querySelector<HTMLElement>('#production-facility:not(:disabled), #production-menu-close');
         (target && !('disabled' in target && target.disabled) ? target : fallback)?.focus({ preventScroll: true });
       });
-    } else window.setTimeout(() => focusRestoreGuard.isCurrent(focusTicket, renderGeneration) && document.querySelector<HTMLElement>(activeTacticalScene ? (matchMode === 'spectate' && !replay ? '#spectate-scene-pause' : 'attacker' in activeTacticalScene ? '#battle-scene-skip' : '#tactical-scene-skip') : gameOverOverlay ? '#result-title' : editorOverlay ? '#editor-close' : campaignOverlay ? '#campaign-close' : titleOverlay ? titleFocus ?? (titleState.panel === 'home' ? '#title-heading' : '#title-panel-heading') : concealed ? '#handoff-start' : shareDialog ? (previousProductionFocus?.startsWith('#share-link-') ? previousProductionFocus : '#share-link-cancel') : briefingFocus ?? '#briefing-title')?.focus({ preventScroll: !!briefing }), 0);
+    } else window.setTimeout(() => {
+      if (!focusRestoreGuard.isCurrent(focusTicket, renderGeneration)) return;
+      const editorFocus = editorOverlay && previousProductionFocus ? app.querySelector('.editor-screen')?.querySelector<HTMLElement>(previousProductionFocus) : null;
+      const target = editorFocus ?? document.querySelector<HTMLElement>(activeTacticalScene ? (matchMode === 'spectate' && !replay ? '#spectate-scene-pause' : 'attacker' in activeTacticalScene ? '#battle-scene-skip' : '#tactical-scene-skip') : gameOverOverlay ? '#result-title' : editorOverlay ? '#editor-close' : campaignOverlay ? '#campaign-close' : titleOverlay ? titleFocus ?? (titleState.panel === 'home' ? '#title-heading' : '#title-panel-heading') : concealed ? '#handoff-start' : shareDialog ? (previousProductionFocus?.startsWith('#share-link-') ? previousProductionFocus : '#share-link-cancel') : briefingFocus ?? '#briefing-title');
+      target?.focus({ preventScroll: !!briefing || !!editorOverlay });
+    }, 0);
   }
   else if (focusSelector) {
     const previousSelector = focusSelector;
@@ -2580,6 +2601,11 @@ function render(): void {
     pendingMultiplayerRecord = undefined; titleState.setNotice(''); focusSelector = '#title-import-replay'; render();
   });
   if (screens.editorOpen) {
+    app.querySelector('#editor-go-board')?.addEventListener('click', () => {
+      const board = app.querySelector<HTMLElement>('#editor-board-viewport');
+      board?.scrollIntoView({ block: 'start', inline: 'nearest' });
+      board?.focus({ preventScroll: true });
+    });
     // Keep the existing compact editor markup while adding the production rule
     // as a real form control. The value is part of the exported scenario data.
     const editorFields = app.querySelector<HTMLElement>('.editor-fields');
@@ -2655,7 +2681,12 @@ function render(): void {
       if (editor.data.victoryConditions.length <= 1) return;
       commitEditor({ ...editor, data: { ...editor.data, victoryConditions: editor.data.victoryConditions.slice(0, -1) } }); render();
     });
-    field<HTMLSelectElement>('#editor-tool').onchange = () => { editor = { ...editor, tool: field<HTMLSelectElement>('#editor-tool').value as ScenarioEditorState['tool'] }; };
+    field<HTMLSelectElement>('#editor-tool').onchange = () => {
+      const tool = field<HTMLSelectElement>('#editor-tool').value;
+      if (tool !== 'terrain' && tool !== 'unit' && tool !== 'eraseUnit') return;
+      editor = { ...editor, tool };
+      app.querySelector<HTMLElement>('.editor-workspace')!.dataset.editorTool = tool;
+    };
     field<HTMLSelectElement>('#editor-terrain').onchange = () => { editor = { ...editor, terrain: field<HTMLSelectElement>('#editor-terrain').value as TerrainKind }; };
     field<HTMLSelectElement>('#editor-owner').onchange = () => { const value = field<HTMLSelectElement>('#editor-owner').value; editor = { ...editor, owner: value === '' ? undefined : value as PlayerId }; };
     field<HTMLSelectElement>('#editor-unit-kind').onchange = () => { editor = { ...editor, unitKind: field<HTMLSelectElement>('#editor-unit-kind').value as UnitKind }; };
@@ -2678,6 +2709,7 @@ function render(): void {
     field<HTMLInputElement>('#editor-victory-target').oninput = updateVictory;
     app.querySelectorAll<HTMLButtonElement>('.editor-tile').forEach(tile => tile.addEventListener('click', () => {
       commitEditor(paintEditor(editor, { x: Number(tile.dataset.editorX), y: Number(tile.dataset.editorY) }, paintMode));
+      focusSelector = `.editor-tile[data-editor-x="${tile.dataset.editorX}"][data-editor-y="${tile.dataset.editorY}"]`;
       editorNotice = '盤面を更新しました。'; render();
     }));
     document.querySelector<HTMLButtonElement>('#editor-export')?.addEventListener('click', () => {
@@ -2826,8 +2858,14 @@ function render(): void {
       event.preventDefault();
       if (!canCommand()) return;
       const command = readSeaAirCargo(form);
-      if (!command || command.transportId !== selected) return;
-      dispatch(command, true);
+      if (!command || command.transportId !== selected || !selectedUnit || !isDeployedUnit(selectedUnit)) return;
+      const before = game.units;
+      if (!dispatch(command, true)) { showCargoError(form, translateText(message)); return; }
+      finishSeaAirCargo(form);
+      message = cargoResultMessage(command, before, game.units);
+      focusedPosition = selectedUnit.position;
+      focusSelector = boardTileSelector(focusedPosition);
+      preventBoardFocusScroll = true;
       render();
     }));
     app.querySelectorAll<HTMLButtonElement>('.disembark').forEach(button => button.addEventListener('click', guardCommand(() => {
@@ -3058,6 +3096,7 @@ function render(): void {
             run: () => { attackClassicUnit(enemy.id, forecast.attackWeapon); render(); },
           })),
         })),
+        cargo: unitCargoActions(app),
         other: [
           ...unitHudActions(app, '.merge:enabled, #tactical-ambush:enabled, #tactical-dive:enabled, #bridge-unit:enabled, .bridge-destroy:enabled, #evacuate-unit:enabled'),
           ...unitHudActions(app, '#fortify-unit:enabled', control => {
@@ -3389,6 +3428,9 @@ window.addEventListener('resize', () => {
   const previous = boardZoomIndex;
   syncBoardZoom((replay?.state ?? game).board.width);
   if (boardZoomIndex !== previous) render();
+});
+compactHudViewport?.addEventListener('change', () => {
+  if (!fourArmyScreen?.active && !replay && matchMode === 'spectate' && screens.current === 'battle') render();
 });
 window.addEventListener('keydown', event => {
   if (fourArmyScreen?.active) return;

@@ -9,3 +9,8 @@ export async function openTitlePanel(page: Page, panel: 'home' | 'settings' | 'r
   if (current !== 'home') await page.locator('#title-home-back').click();
   if (panel !== 'home') await page.locator(`#title-open-${panel}`).click();
 }
+
+export async function openEditorJson(page: Page): Promise<void> {
+  const details = page.locator('#editor-json-options');
+  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+}
