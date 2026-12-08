@@ -89,6 +89,13 @@ test.describe('compact screens', () => {
     await expect(page.locator('#editor-json')).not.toBeVisible();
     const board = page.locator('#editor-board-viewport');
     expect((await board.boundingBox())!.y).toBeLessThan(300);
+    const tool = page.locator('#editor-tool');
+    await tool.selectOption('unit');
+    await expect(page.locator('#editor-unit-kind')).toBeVisible();
+    await tool.selectOption('eraseUnit');
+    await expect(page.locator('#editor-unit-kind')).not.toBeVisible();
+    await tool.selectOption('terrain');
+    await expect(page.locator('#editor-terrain')).toBeVisible();
     await page.locator('#editor-settings > summary').tap();
     await page.locator('#editor-width').fill('20');
     await page.locator('#editor-height').fill('16');

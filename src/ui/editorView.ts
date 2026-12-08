@@ -59,7 +59,7 @@ export function renderEditorView(
         <h2 id="editor-title">最小マップエディタ</h2>
         <div class="editor-heading-actions"><button id="editor-go-board" class="save-action">${english ? 'Go to board' : '盤面へ'}</button><button id="editor-close" class="save-action">閉じる</button></div>
       </header>
-      <section class="editor-workspace" data-editor-tool="${editor.tool}">
+      <section class="editor-workspace" data-editor-tool="${escapeHtml(editor.tool)}">
         ${toolbar}${renderEditorPaintTools(paintMode, editorHistory)}
         <div id="editor-board-viewport" class="editor-board-viewport" tabindex="-1" aria-label="${english ? 'Editor board' : '編集盤面'}">
           <div data-ui-copy class="editor-board" style="grid-template-columns:repeat(${Number(editor.data.board.width)},minmax(32px,1fr))">${editorBoard}</div>

@@ -2682,8 +2682,10 @@ function render(): void {
       commitEditor({ ...editor, data: { ...editor.data, victoryConditions: editor.data.victoryConditions.slice(0, -1) } }); render();
     });
     field<HTMLSelectElement>('#editor-tool').onchange = () => {
-      editor = { ...editor, tool: field<HTMLSelectElement>('#editor-tool').value as ScenarioEditorState['tool'] };
-      app.querySelector<HTMLElement>('.editor-workspace')!.dataset.editorTool = editor.tool;
+      const tool = field<HTMLSelectElement>('#editor-tool').value;
+      if (tool !== 'terrain' && tool !== 'unit' && tool !== 'eraseUnit') return;
+      editor = { ...editor, tool };
+      app.querySelector<HTMLElement>('.editor-workspace')!.dataset.editorTool = tool;
     };
     field<HTMLSelectElement>('#editor-terrain').onchange = () => { editor = { ...editor, terrain: field<HTMLSelectElement>('#editor-terrain').value as TerrainKind }; };
     field<HTMLSelectElement>('#editor-owner').onchange = () => { const value = field<HTMLSelectElement>('#editor-owner').value; editor = { ...editor, owner: value === '' ? undefined : value as PlayerId }; };
