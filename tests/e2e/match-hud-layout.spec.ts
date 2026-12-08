@@ -37,6 +37,12 @@ for (const armies of [2, 4] as const) {
         await panel.locator(`[data-hud-page="${key}"]`).click();
         await expect(panel.locator(`[data-hud-section="${key}"]`)).toHaveAttribute('aria-current', 'true');
       }
+      if (width === 390) {
+        const opener = match.locator(armies === 2 ? '#mobile-panel' : '#four-mobile-panel');
+        await panel.locator('[data-hud-close]').click();
+        await expect(opener).toBeFocused();
+        await expect(opener).toHaveAttribute('aria-expanded', 'false');
+      }
       await status.locator('[data-hud-menu]').click();
       await expect(panel.locator('[data-hud-section="menu"]')).toHaveAttribute('aria-current', 'true');
       await expect(panel.locator(armies === 2 ? '#diagnostics-export' : '#four-diagnostics')).toHaveCount(1);

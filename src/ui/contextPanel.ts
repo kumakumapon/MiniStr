@@ -58,10 +58,10 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
   if (!panel || !pages) return;
   const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-hud-page]'));
   const regions = Array.from(pages.querySelectorAll<HTMLElement>('.hud-page'));
-  const sheetTrigger = root.querySelector<HTMLElement>('#mobile-panel, #four-mobile-panel');
+  const sheetTrigger = () => root.querySelector<HTMLElement>('#mobile-panel, #four-mobile-panel');
   const sheet = (open: boolean) => {
     panel.dataset.sheet = open ? 'open' : 'closed';
-    sheetTrigger?.setAttribute('aria-expanded', String(open));
+    sheetTrigger()?.setAttribute('aria-expanded', String(open));
     layoutContextSelection(panel);
   };
   const mark = (section: string) => {
@@ -123,8 +123,10 @@ export function bindContextPanel(root: HTMLElement, state: ReturnType<typeof rea
   const dismiss = () => {
     sheet(false);
     if (regions.some((region) => region.dataset.hudSection === 'menu' && region.getAttribute('aria-current') === 'true')) activate('objectives');
-    const trigger = panel.dataset.hudTrigger === 'menu' ? menu : panel.dataset.hudTrigger === 'info' ? showInfo : sheetTrigger;
-    (trigger ?? sheetTrigger ?? showInfo ?? menu)?.focus({ preventScroll: true });
+    // The multiplayer action bar is rendered after binding the panel and can be replaced during play.
+    const mobile = sheetTrigger();
+    const trigger = panel.dataset.hudTrigger === 'menu' ? menu : panel.dataset.hudTrigger === 'info' ? showInfo : mobile;
+    (trigger ?? mobile ?? showInfo ?? menu)?.focus({ preventScroll: true });
     delete panel.dataset.hudTrigger;
   };
   if (close) close.onclick = dismiss;
