@@ -20,7 +20,8 @@ export function isTouchBoardClick(event: MouseEvent): boolean {
     if (event.timeStamp >= touchEnd && event.timeStamp - touchEnd <= touchClickDelay) return true;
   }
   if ((event as PointerEvent).pointerType === 'touch') return true;
-  return event.detail > 0 && !!window.matchMedia?.('(pointer: coarse)').matches;
+  const compact = window.innerWidth <= 900 || window.innerHeight <= 500;
+  return compact && event.detail > 0 && !!window.matchMedia?.('(pointer: coarse)').matches;
 }
 
 /** One listener per event, even when a large board retains its tiles across renders. */

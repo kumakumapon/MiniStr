@@ -68,7 +68,9 @@ it('reads a tap followed by a WebKit mouse click only for the touched tile', () 
   expect(handlers.click).toHaveLastReturnedWith(false);
 });
 
-it('distinguishes coarse pointer compatibility clicks from keyboard activation', () => {
+it('uses the coarse-pointer fallback on compact viewports and preserves desktop mouse input', () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: true })),
@@ -77,6 +79,10 @@ it('distinguishes coarse pointer compatibility clicks from keyboard activation',
     const compatibilityClick = Object.assign(new MouseEvent('click', { detail: 1 }), { pointerType: 'mouse' });
     expect(isTouchBoardClick(compatibilityClick)).toBe(true);
     expect(isTouchBoardClick(new MouseEvent('click'))).toBe(false);
+
+    vi.stubGlobal('innerWidth', 1280);
+    expect(isTouchBoardClick(compatibilityClick)).toBe(false);
+    expect(isTouchBoardClick(Object.assign(new MouseEvent('click'), { pointerType: 'touch' }))).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }

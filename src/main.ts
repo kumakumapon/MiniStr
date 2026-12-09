@@ -3108,7 +3108,7 @@ function render(): void {
     if (!canAct || localStorage.conflicted || boardCovered || editorOverlay || shareDialog || productionMenuOpen || reconTargeting || bridgePending || fortifyPending
       || !canWait || unloadingPassenger || activeLoading || !selectedUnit || !isDeployedUnit(selectedUnit)) unitActionMenu.close();
     else {
-      if (window.matchMedia('(max-width: 760px)').matches) closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
+      if (window.matchMedia?.('(max-width: 760px)').matches) closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
       const view = renderedGame;
       const capture = canCapture && selectedTerrain ? propertyCaptureProgress(selectedTerrain, selectedUnit) : undefined;
       const loadout = weaponsForUnit(selectedUnit.kind, view);
