@@ -35,7 +35,7 @@ function surroundedExit(): ScenarioData {
         ['tank', 10, 3],
         ['tank', 9, 8],
         ['infantry', 6, 1],
-        ['artillery', 6, 10],
+        ['artillery', 4, 11],
       ]),
     ],
   };
@@ -68,6 +68,7 @@ function coastalPorts(): ScenarioData {
   });
   return {
     ...coast,
+    firstPlayerBonus: 1000,
     briefing:
       '北岸と南岸の中立港 (7, 3)・(10, 10) を争う。両軍の手番終了後、所有する目標港ごとに1点を獲得する。常駐部隊は不要。12点に到達すると勝利し、同時到達は高得点側が勝利、同点は継続する。拠点の所有と得点は両軍に公開。歩兵を街道から両岸へ進め、港の補給と艦砲で占領を支援せよ。',
     board: terrain.board(),

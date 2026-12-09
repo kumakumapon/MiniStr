@@ -353,7 +353,7 @@ button, select, .tile { touch-action: manipulation; }
   .game-shell .board :is(.enemy-move-marker + .danger-marker, .danger-marker) { inset: auto 1px 1px auto; }
 }
 @media (max-width: 760px) {
-  #app:has(> .unit-action-menu[data-placement="bottom"]) .game-shell .hud-panel[data-sheet="closed"] { visibility: hidden; }
+  #app:has(> .unit-action-menu[data-placement="bottom"]) .game-shell .hud-panel[data-sheet="closed"] #unit-brief { visibility: hidden; }
 }
 
 /* Phase 7.5: reclaim the phone's first screen so the board is visible without scrolling. The keyboard walkthrough stays in the accessibility tree for `aria-describedby`, but a touch device has no use for its four lines of text, and the turn readout shares a row with the end-turn button instead of stacking. */

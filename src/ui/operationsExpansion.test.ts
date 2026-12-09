@@ -28,14 +28,20 @@ describe('operations UI surfaces', () => {
   it('makes objective ownership and round scoring public without including hidden units', () => {
     const scenario = scenarioById('control-coast')!,
       state = createScenarioInitialState(scenario);
+    const control = scenario.victoryConditions.find((condition) => condition.type === 'control')!;
+    expect(control.positions).toHaveLength(2);
+    const north = control.positions[0]!,
+      south = control.positions[1]!;
     expect(renderControlObjective(state, scenario)).toContain('中立');
     state.board = structuredClone(state.board);
-    state.board.terrain[5]![6]!.owner = 'red';
-    state.board.terrain[6]![9]!.owner = 'blue';
-    expect(renderControlObjective({ ...state, controlScores: { red: 3, blue: 4 } }, scenario)).toContain('赤 3 ／ 青 4');
-    expect(renderControlObjective(state, scenario)).toContain('青軍');
+    state.board.terrain[north.y]![north.x]!.owner = 'red';
+    state.board.terrain[south.y]![south.x]!.owner = 'blue';
+    const markup = renderControlObjective({ ...state, controlScores: { red: 3, blue: 4 } }, scenario);
+    expect(markup).toContain('赤 3 ／ 青 4');
+    expect(markup).toContain(`(${north.x + 1}, ${north.y + 1})：赤軍`);
+    expect(markup).toContain(`(${south.x + 1}, ${south.y + 1})：青軍`);
     expect(renderControlObjective(state, scenarioById('skirmish')!)).toBe('');
-    expect(renderControlObjective(state, scenario)).not.toContain('b1');
+    expect(markup).not.toContain('b1');
   });
   it('renders optional challenges, exact condition summaries, corrupt recovery and escaped notices', () => {
     const result = record(),
