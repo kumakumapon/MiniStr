@@ -41,7 +41,7 @@ it('takes a dry perimeter tile when friendly units queue on the marsh causeway',
   expect(applyFourArmyCommand(state, flank).ok).toBe(true);
 });
 
-it.each([16, HIGHLAND_HOMELAND_LAYOUT_VERSION])('keeps the v16 southern group choice on Four Homelands layout %i', (layoutVersion) => {
+it.each([16, HIGHLAND_HOMELAND_LAYOUT_VERSION] as const)('keeps the v16 southern group choice on Four Homelands layout %i', (layoutVersion) => {
   const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion, ending: 'standard', setupVersion: 2, rules: { version: 2, tactics: true } }));
   let state = value(createFourArmyState(map));
   while (state.round.round < 6 || active(state) !== 'army4') state = endTurn(state);
