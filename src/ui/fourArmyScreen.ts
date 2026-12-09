@@ -40,7 +40,7 @@ import {
 import { battlefieldTheme, renderStartingSites } from './startingSites';
 import { renderFourArmyHandicap } from './fourArmyHandicap';
 import { renderMatchActionBar, renderTurnProgress } from './matchHud';
-import { compactHudViewport, openContextSheet, readContextPanel } from './contextPanel';
+import { closeContextSheet, compactHudViewport, openContextSheet, readContextPanel } from './contextPanel';
 import { arrangeFourArmyHud } from './fourArmyHud';
 import type { FourArmyFileResult } from '../game/fourArmySpectatorProtocol';
 import {
@@ -91,9 +91,19 @@ import type { WeaponSlot } from '../game/units';
 import { renderUnitBrief } from './unitBrief';
 import { renderProductionCard, renderUnitActionCluster } from './overlays';
 import { fourArmyHumanChoices, type FourArmyHumanChoice, type FourArmyHumanAction } from './fourArmyHuman';
+import { fourArmyLoadingOrders, type FourArmyLoadingOrder } from './fourArmyTransport';
 import { unitCost, unitStats } from '../game/units';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, readCargoSheet, readSeaAirCargo, renderSeaAirCargo, showCargoError } from './seaAirCargo';
+import {
+  bindSeaAirCargo,
+  cargoResultMessage,
+  finishSeaAirCargo,
+  readCargoSheet,
+  readTransportCargo,
+  renderSeaAirCargo,
+  renderTransportLoadingConfirmation,
+  showCargoError,
+} from './seaAirCargo';
 import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuCompatible, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
 import type { FourArmyCheckpoint } from '../game/fourArmyArchive';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
@@ -130,7 +140,7 @@ import { terrainNames, unitNames, weaponNames } from './labels';
 import { weaponsForUnit } from '../game/weapons';
 import { propertyCaptureProgress } from '../game/commands';
 import { isDeployedUnit } from '../game/types';
-import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitTransportActions, type UnitMenuTarget } from './unitActionMenu';
+import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitHudActions, type UnitMenuTarget } from './unitActionMenu';
 import { downloadJson } from './download';
 import { renderStorageWriterNotice, type StorageWriterState } from './storageWriter';
 import {
@@ -231,6 +241,7 @@ export class FourArmyScreen {
 
   private humanSource?: Position;
   private humanAction?: FourArmyHumanAction;
+  private loadingOrders: FourArmyLoadingOrder[] = [];
   private weaponSlot?: WeaponSlot;
   private production?: Position;
   private choicesKey = '';
@@ -418,7 +429,7 @@ export class FourArmyScreen {
     this.root.addEventListener('submit', (event) => {
       if (!(event.target instanceof HTMLFormElement) || !event.target.matches('[data-cargo-action]')) return;
       event.preventDefault();
-      const order = readSeaAirCargo(event.target);
+      const order = readTransportCargo(event.target);
       if (order && this.humanArmy) void this.applyHuman({ action: order.type, command: { ...order, actor: this.humanArmy } }, event.target);
     });
     this.root.addEventListener('input', (e) => {
@@ -571,10 +582,12 @@ export class FourArmyScreen {
     return !!state && state.outcome.type === 'ongoing' && fourArmyHumanArmies(this.controllers).some((a) => state.alive.includes(a) || this.awaitingArrival(state, a));
   }
   private clearHuman(): void {
+    this.closeTransportConfirmation();
     this.unitActionMenu.close();
     this.humanSource = undefined;
     this.humanAction = undefined;
     this.humanChoices = [];
+    this.loadingOrders = [];
     this.choicesKey = '';
     this.threat = undefined;
     this.threatKey = '';
@@ -1169,9 +1182,9 @@ export class FourArmyScreen {
       },
     } as FourArmySpectatorSave;
   }
-  private captureCheckpoint(): void {
-    if (this.session && this.count > 0 && this.count % FOUR_ARMY_CHECKPOINT_INTERVAL === 0 && this.checkpoints.at(-1)?.position !== this.count)
-      this.checkpoints.push({ position: this.count, state: this.session.state });
+  private captureCheckpoint(position = this.count, state?: FourArmyState): void {
+    if (this.session && position > 0 && position % FOUR_ARMY_CHECKPOINT_INTERVAL === 0 && this.checkpoints.at(-1)?.position !== position)
+      this.checkpoints.push({ position, state: state ?? this.session.state });
   }
   private turnKey(state: FourArmyState): string {
     return `${state.round.round}:${state.round.index}:${state.round.order[state.round.index]}`;
@@ -1326,7 +1339,7 @@ export class FourArmyScreen {
         !!this.replay || fourArmyHumanArmies(this.controllers).length !== 1 || state.outcome.type !== 'ongoing' || !this.humanArmy || !state.alive.includes(this.humanArmy);
     if (undo) {
       undo.disabled = !this.humanTurn || this.busy || !this.undoHistory.length || this.deps.conflicted();
-      undo.textContent = text('1手戻す', 'Undo one command') + ` (${this.undoHistory.length})`;
+      undo.textContent = text('1手戻す', 'Undo one action') + ` (${this.undoHistory.length})`;
     }
     const result =
       renderFourArmyResult(state, this.controllers, position, !!this.replay, this.deps.conflicted()) +
@@ -1367,7 +1380,7 @@ export class FourArmyScreen {
     this.cell = boardTileSize(zoom);
     this.selected = { ...selected };
     if (unit?.position) this.humanSource = { ...unit.position };
-    this.notice = text('1手戻しました。情報取得・戦闘・CPU進行をまたいでは戻せません。', 'One command undone. Undo cannot cross discoveries, combat or CPU progress.');
+    this.notice = text('1手戻しました。情報取得・戦闘・CPU進行をまたいでは戻せません。', 'Last action undone. Undo cannot cross discoveries, combat or CPU progress.');
     this.shell();
     this.locate();
   }
@@ -1556,6 +1569,15 @@ export class FourArmyScreen {
   }
   private async click(button: HTMLButtonElement): Promise<void> {
     const id = button.id;
+    if (button.hasAttribute('data-cargo-board-unload')) {
+      const choice = this.humanChoices.find((candidate) => candidate.action === 'disembark' || candidate.action === 'deployCargo');
+      if (choice) await this.selectHumanAction(choice);
+      return;
+    }
+    if (id === 'four-cancel-transport-target') {
+      this.cancelTransportTarget();
+      return;
+    }
     if (id === 'four-diagnostics') {
       this.deps.exportDiagnostics?.();
       return;
@@ -2199,6 +2221,7 @@ export class FourArmyScreen {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (this.production) this.closeProduction();
+      else if (this.humanAction === 'disembark' || this.humanAction === 'deployCargo') this.cancelTransportTarget();
       else if (this.humanTurn) {
         this.clearHuman();
         this.paint();
@@ -2621,9 +2644,13 @@ export class FourArmyScreen {
           COMMAND_SPEEDS.map(String),
           String(this.speed),
           COMMAND_SPEEDS.map((s) => s + '×'),
-        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-unit-actions" aria-haspopup="dialog" hidden disabled>${text('行動', 'Actions')}</button><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one command')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible commands in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
+        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-unit-actions" aria-haspopup="dialog" hidden disabled>${text('行動', 'Actions')}</button><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one action')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible actions in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
     if (this.phase === 'watch') {
       this.mobileMarkup = '';
+      this.query('.four-map-heading .four-buttons')?.insertAdjacentHTML(
+        'beforeend',
+        `<button type="button" id="four-cancel-transport-target" class="save-action" hidden>${text('展開を取り消す', 'Cancel deployment')}</button>`,
+      );
       this.query('#four-command-panel')?.insertAdjacentHTML(
         'beforeend',
         `<section class="sound-controls" aria-label="${text('演出設定', 'Animation settings')}">${sceneSettings}</section>`,
@@ -2815,6 +2842,7 @@ export class FourArmyScreen {
       })
       .join('');
     const board = this.query<HTMLElement>('#four-board')!;
+    this.query<HTMLButtonElement>('#four-cancel-transport-target')!.hidden = this.humanAction !== 'disembark' && this.humanAction !== 'deployCargo';
     const boardKey = [
       this.count,
       this.replay?.position ?? 'live',
@@ -2837,7 +2865,8 @@ export class FourArmyScreen {
       const supplyObservation = this.showSupply && this.view !== 'all' ? observeFourArmy(state, this.view) : undefined;
       const supply = supplyObservation?.ok ? supplyRange(fourArmyPlanningView(supplyObservation.value), 'red') : undefined;
       const theme = this.map?.match?.sourceMapId === 'wide-homelands' ? (row: number) => (row >= 23 ? 'desert' : 'coastal') : this.terrainTheme;
-      this.boardView.update(board, fourArmyBoardCells(display, this.selected, this.humanSource, choices, this.humanAction, this.threat, supply, theme), 'four-army');
+      const boarding = this.humanAction ? undefined : new Set(this.loadingOrders.map(({ target }) => `${target.x},${target.y}`));
+      this.boardView.update(board, fourArmyBoardCells(display, this.selected, this.humanSource, choices, this.humanAction, this.threat, supply, theme, boarding), 'four-army');
       this.boardModelKey = boardKey;
     }
     this.boardInput.update(this.query<HTMLElement>('#four-board'), {
@@ -2913,6 +2942,11 @@ export class FourArmyScreen {
     }
     const at = (p: Position | undefined) => p?.x === this.selected.x && p.y === this.selected.y;
     const target = this.session.state.units.find((u) => at(u.position) && u.owner === this.humanArmy);
+    const boarding = !this.humanAction && target ? this.loadingOrders.find((order) => order.command.transportId === target.id) : undefined;
+    if (boarding) {
+      this.offerTransportLoading(boarding);
+      return;
+    }
     const choice = this.humanAction
       ? this.humanChoices.find((c) => c.action === this.humanAction && at(c.target))
       : (this.attackChoice() ?? this.humanChoices.find((c) => c.action === 'move' && at(c.target)));
@@ -2936,10 +2970,70 @@ export class FourArmyScreen {
 
   private async selectHumanAction(choice: FourArmyHumanChoice): Promise<void> {
     if (choice.target) {
+      if (choice.action === 'disembark' || choice.action === 'deployCargo') {
+        if (!this.humanTurn || this.busy || this.deps.conflicted()) return;
+        this.unitActionMenu.close();
+        closeContextSheet(this.query<HTMLElement>('#four-command-panel'));
+        if (this.humanSource) this.selected = { ...this.humanSource };
+        this.notice = text('盤面に色が付いた展開先を選んでください。', 'Choose a highlighted destination on the board.');
+      }
       this.humanAction = choice.action;
       this.paint();
       this.focusTile();
     } else await this.applyHuman(choice);
+  }
+  private cancelTransportTarget(): void {
+    this.humanAction = undefined;
+    if (this.humanSource) this.selected = { ...this.humanSource };
+    this.notice = text('展開先の選択を取り消しました。', 'Deployment canceled.');
+    this.paint();
+    this.focusTile();
+  }
+
+  private closeTransportConfirmation(): void {
+    const dialog = this.query<HTMLDialogElement>('#four-transport-confirmation');
+    dialog?.close?.();
+    dialog?.remove();
+  }
+
+  private offerTransportLoading(order: FourArmyLoadingOrder): void {
+    const view = this.observationCache?.projection;
+    const session = this.session;
+    const position = this.count;
+    if (!view || !session || !this.humanTurn || this.busy || this.deps.conflicted() || this.query('#four-transport-confirmation')) return;
+    if (position + (order.move ? 2 : 1) > FOUR_ARMY_COMMAND_LIMIT) return;
+    const passengerId = order.command.type === 'embark' ? order.command.unitId : order.command.unitIds[0];
+    const passenger = view.units.find((unit) => unit.id === passengerId);
+    const transport = view.units.find((unit) => unit.id === order.command.transportId);
+    if (!passenger?.position || !transport?.position) return;
+    this.unitActionMenu.close();
+    this.root.insertAdjacentHTML('beforeend', renderTransportLoadingConfirmation(view, passenger, transport, order.move?.destination, 'four-transport-confirmation'));
+    const dialog = this.query<HTMLDialogElement>('#four-transport-confirmation')!;
+    const select = (tile: Position) => {
+      this.closeTransportConfirmation();
+      this.selected = { ...tile };
+      this.humanSource = { ...tile };
+      this.weaponSlot = undefined;
+      this.paint();
+      this.focusTile();
+    };
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      select(passenger.position!);
+    });
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.stopPropagation();
+    });
+    dialog.querySelector('[data-transport-cancel]')!.addEventListener('click', () => select(passenger.position!));
+    dialog.querySelector('[data-select-transport]')!.addEventListener('click', () => select(transport.position!));
+    dialog.querySelector('form')!.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.closeTransportConfirmation();
+      if (this.session === session && this.count === position) void this.applyTransportLoading(order);
+    });
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    dialog.querySelector<HTMLButtonElement>('[data-transport-cancel]')?.focus({ preventScroll: true });
   }
   private actionName(action: FourArmyHumanAction): string {
     const names: Record<FourArmyHumanAction, [string, string]> = {
@@ -3039,7 +3133,10 @@ export class FourArmyScreen {
     }
     const actions = new Map<FourArmyHumanAction, FourArmyHumanChoice>();
     for (const choice of this.humanChoices) {
-      if (!['move', 'attack-primary', 'attack-secondary', 'produce', 'endTurn', 'wait', 'capture'].includes(choice.action) && !actions.has(choice.action))
+      if (
+        !['move', 'attack-primary', 'attack-secondary', 'produce', 'endTurn', 'wait', 'capture', 'embark', 'disembark', 'embarkCargo', 'deployCargo'].includes(choice.action) &&
+        !actions.has(choice.action)
+      )
         actions.set(choice.action, choice);
     }
     this.unitActionMenu.update({
@@ -3058,7 +3155,18 @@ export class FourArmyScreen {
           }
         : undefined,
       targets: [...targets.values()],
-      cargo: unitCargoActions(this.root),
+      cargo: [
+        ...this.loadingOrders.map((order) => {
+          const transport = view.units.find((candidate) => candidate.id === order.command.transportId)!;
+          const name = names.get(transport.id) ?? unitNames[transport.kind];
+          return {
+            label: order.move ? text(`${name}へ移動して搭載`, `Move and load onto ${name}`) : text(`${name}に搭載`, `Load onto ${name}`),
+            run: () => this.offerTransportLoading(order),
+          };
+        }),
+        ...unitCargoActions(this.root),
+        ...unitHudActions(this.root, '[data-cargo-board-unload]:enabled'),
+      ],
       other: [
         ...[...actions].map(([action, choice]) => ({
           label: action === 'dive' ? (unit.submerged ? text('浮上', 'Surface') : text('潜航', 'Submerge')) : this.actionName(action),
@@ -3066,7 +3174,6 @@ export class FourArmyScreen {
             void this.selectHumanAction(choice);
           },
         })),
-        ...unitTransportActions(this.root),
       ],
     });
   }
@@ -3099,10 +3206,12 @@ export class FourArmyScreen {
     const cacheKey = canAct ? `${this.count}:${source?.x},${source?.y}` : '';
     if (!cacheKey) {
       this.humanChoices = [];
+      this.loadingOrders = [];
       this.choicesKey = '';
     } else if (cacheKey !== this.choicesKey) {
       // No selection means only the turn control is available; facilities have their own menu.
       this.humanChoices = fourArmyHumanChoices(observed.value, source ?? { x: -1, y: -1 });
+      this.loadingOrders = unit ? fourArmyLoadingOrders(observed.value, unit.id, projection).filter((order) => !order.move || this.count + 2 <= FOUR_ARMY_COMMAND_LIMIT) : [];
       this.choicesKey = cacheKey;
     }
     const displayedUnit = display.units.find((u) => u.id === unit?.id) ?? display.units.find((u) => u.position?.x === this.selected.x && u.position.y === this.selected.y);
@@ -3148,6 +3257,7 @@ export class FourArmyScreen {
             canAct,
             new Set(observed.value.units.filter((candidate) => candidate.owner === this.humanArmy).map((candidate) => candidate.id)),
             'four',
+            true,
           )
         : '';
     if (this.cargoMarkup !== cargo) {
@@ -3183,7 +3293,7 @@ export class FourArmyScreen {
         html += `<p>${text('陸戦統合戦術', 'Land tactics')} · ${weatherAt(projection) === 'rain' ? text('雨：視界−1', 'Rain: vision −1') : text('晴れ', 'Clear')} · ${text('同時射撃・ZOC', 'Simultaneous fire, ZOC')}${unit?.ambush !== undefined ? ' · ' + text('待伏せ準備中', 'Ambush prepared') : ''}</p>`;
 
       const actions = this.humanChoices.map((choice, i) => {
-        if (['move', 'attack-primary', 'attack-secondary', 'produce', 'endTurn'].includes(choice.action)) return '';
+        if (['move', 'attack-primary', 'attack-secondary', 'produce', 'endTurn', 'disembark', 'deployCargo'].includes(choice.action)) return '';
         if (this.humanChoices.findIndex((c) => c.action === choice.action) !== i) return '';
         return `<button class="capture" data-human-choice="${i}" data-human-action="${choice.action}">${escapeHtml(this.actionName(choice.action))}</button>`;
       });
@@ -3352,6 +3462,43 @@ export class FourArmyScreen {
       this.focusTile();
     }
   }
+  private selectOwnedUnitTile(unitId: string): void {
+    const unit = this.session?.state.units.find((candidate) => candidate.id === unitId && candidate.owner === this.humanArmy);
+    if (!unit?.position) return;
+    this.selected = { ...unit.position };
+    this.humanSource = { ...unit.position };
+  }
+
+  private async applyTransportLoading(order: FourArmyLoadingOrder): Promise<void> {
+    if (!this.session || !this.humanTurn || this.busy || this.deps.conflicted() || this.count + (order.move ? 2 : 1) > FOUR_ARMY_COMMAND_LIMIT) return;
+    const before = this.session.state;
+    const experience = this.experience;
+    const position = this.count;
+    const source = this.humanSource;
+    this.pause(undefined, false);
+    const applied = this.session.submitTransportLoading(order);
+    if (!applied) {
+      this.humanSource = source;
+      if (source) this.selected = { ...source };
+      this.notice = text('搭載できません。盤面を確認してください。', 'Unable to load. Check the board.');
+      this.paint();
+      this.focusTile();
+      return;
+    }
+    if (applied.steps.every((step) => canUndoFourArmyCommand(step.before, step.command, step.after, this.controllers)))
+      this.undoHistory.push({ position, state: before, experience });
+    else this.undoHistory.clear();
+    applied.steps.forEach((step, index) => this.captureCheckpoint(position + index + 1, step.after));
+    if (applied.loaded) {
+      this.selectOwnedUnitTile(order.command.transportId);
+      closeContextSheet(this.query<HTMLElement>('#four-command-panel'));
+      this.notice = cargoResultMessage(order.command, before.units, this.session.state.units);
+    } else {
+      this.selectOwnedUnitTile(order.move!.unitId);
+      this.notice = text('敵部隊との接触で移動が中断され、搭載できませんでした。', 'Enemy contact interrupted the move. The unit did not board.');
+    }
+    await this.finishHumanCommand(true);
+  }
   private async applyHuman(choice: FourArmyHumanChoice, cargoForm?: HTMLFormElement): Promise<void> {
     if (!choice || !this.session || !this.humanTurn || this.busy || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.deps.conflicted()) return;
     if (
@@ -3405,12 +3552,18 @@ export class FourArmyScreen {
         this.notice = captureResultCopy(terrainNames[captured.kind], captured.owner === command.actor, captured.capturePoints ?? 20);
       }
     }
-    if (cargoForm && (command.type === 'embarkCargo' || command.type === 'deployCargo')) {
-      finishSeaAirCargo(cargoForm);
+    const transport = command.type === 'embark' || command.type === 'disembark' || command.type === 'embarkCargo' || command.type === 'deployCargo';
+    if (transport) {
+      if (cargoForm) finishSeaAirCargo(cargoForm);
+      closeContextSheet(this.query<HTMLElement>('#four-command-panel'));
+      this.selectOwnedUnitTile(command.transportId);
       this.notice = cargoResultMessage(command, before.units, this.session.state.units);
     }
+    await this.finishHumanCommand(transport);
+  }
+  private async finishHumanCommand(focus: boolean): Promise<void> {
     this.paint();
-    if (cargoForm) this.focusTile();
+    if (focus) this.focusTile();
     if (this.tacticalScene.active) {
       const generation = this.generation;
       while (this.tacticalScene.active) {
@@ -3419,7 +3572,8 @@ export class FourArmyScreen {
       }
       this.paint();
     }
-    const state = this.session.state;
+    const state = this.session?.state;
+    if (!state) return;
     if (fourArmyHumanArmies(this.controllers).length > 0 && !fourArmyHumanArmies(this.controllers).some((a) => state.alive.includes(a))) {
       this.notice = text('自軍が脱落しました。残りの対局を観戦できます。', 'Your army was eliminated. You can watch the remaining match.');
       this.paint();

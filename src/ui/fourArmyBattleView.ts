@@ -42,6 +42,7 @@ export function fourArmyBoardCells(
   threat?: ThreatPreview,
   supply?: ReadonlySet<string>,
   theme: ScenarioTheme | ((row: number) => ScenarioTheme) = 'temperate',
+  boarding?: ReadonlySet<string>,
 ): string[] {
   const units = new Map(display.units.filter((u) => u.position).map((u) => [positionKey(u.position!), u]));
   const reachable = new Set(choices.filter((c) => c.action === (action ?? 'move') && c.target).map((c) => positionKey(c.target!)));
@@ -53,6 +54,8 @@ export function fourArmyBoardCells(
         unit = units.get(key),
         seen = !display.visible || display.visible.has(key);
       const selected = source?.x === x && source.y === y;
+      const loading = boarding?.has(key);
+      const unloading = reachable.has(key) && (action === 'disembark' || action === 'deployCargo');
       const classes = [
         'tile',
         tile.kind,
@@ -60,6 +63,8 @@ export function fourArmyBoardCells(
         !seen ? 'fog' : '',
         selected ? 'selected' : '',
         reachable.has(key) ? 'reachable' : '',
+        loading ? 'embark-target' : '',
+        unloading ? 'cargo-board-target' : '',
         attacks.has(key) ? 'four-attack-target' : '',
         threat?.attack.has(key) ? 'enemy-attack-zone' : '',
         threat?.movement.has(key) ? 'enemy-move-zone' : '',
@@ -69,7 +74,8 @@ export function fourArmyBoardCells(
       const bridge = crossings.get(key);
       const vertical = bridge === 'vertical';
       const road = tile.kind === 'road' ? roadMask(display.board, x, y, crossings) : undefined;
-      const label = `(${x + 1}, ${y + 1}) ${terrainNames[tile.kind]}${bridge ? (getLocale() === 'en' ? ' · Bridge' : ' · 橋') : ''}${tile.owner ? ' · ' + fourArmyName(tile.owner) : ''}${!seen ? (getLocale() === 'en' ? ' · Unseen' : ' · 未索敵') : ''}${unit ? ' · ' + fourArmyName(unit.owner) + ' ' + unitNames[unit.kind] + ' HP ' + unit.hp : ''}${unit?.submerged ? (getLocale() === 'en' ? ' · Submerged contact' : ' · 潜航中（探知済み）') : ''}${seen ? ' · ' + (getLocale() === 'en' ? 'Defense ' : '防御 ') + defenseStars({ kind: tile.kind }) : ''}${seen && tile.capturePoints !== undefined ? ' · ' + (getLocale() === 'en' ? 'Capture remaining ' : '占領残値 ') + tile.capturePoints : ''}${reachable.has(key) ? (getLocale() === 'en' ? ' · Reachable' : ' · 移動可能') : ''}${attacks.has(key) ? (getLocale() === 'en' ? ' · Attack target' : ' · 攻撃対象') : ''}${threat?.attack.has(key) ? (getLocale() === 'en' ? ' · Danger' : ' · 危険域') : ''}${unit?.hasActed ? (getLocale() === 'en' ? ' · Acted' : ' · 行動済み') : ''}`;
+      const cargoLabel = loading ? (getLocale() === 'en' ? ' · Boarding target' : ' · 搭載対象') : unloading ? (getLocale() === 'en' ? ' · Deployment target' : ' · 展開先') : '';
+      const label = `(${x + 1}, ${y + 1}) ${terrainNames[tile.kind]}${bridge ? (getLocale() === 'en' ? ' · Bridge' : ' · 橋') : ''}${tile.owner ? ' · ' + fourArmyName(tile.owner) : ''}${!seen ? (getLocale() === 'en' ? ' · Unseen' : ' · 未索敵') : ''}${unit ? ' · ' + fourArmyName(unit.owner) + ' ' + unitNames[unit.kind] + ' HP ' + unit.hp : ''}${unit?.submerged ? (getLocale() === 'en' ? ' · Submerged contact' : ' · 潜航中（探知済み）') : ''}${seen ? ' · ' + (getLocale() === 'en' ? 'Defense ' : '防御 ') + defenseStars({ kind: tile.kind }) : ''}${seen && tile.capturePoints !== undefined ? ' · ' + (getLocale() === 'en' ? 'Capture remaining ' : '占領残値 ') + tile.capturePoints : ''}${reachable.has(key) ? (getLocale() === 'en' ? ' · Reachable' : ' · 移動可能') : ''}${attacks.has(key) ? (getLocale() === 'en' ? ' · Attack target' : ' · 攻撃対象') : ''}${threat?.attack.has(key) ? (getLocale() === 'en' ? ' · Danger' : ' · 危険域') : ''}${unit?.hasActed ? (getLocale() === 'en' ? ' · Acted' : ' · 行動済み') : ''}${cargoLabel}`;
       const fort = seen && display.fortifications?.some((site) => site.position.x === x && site.position.y === y);
       const rank = unit ? experienceRank(unit.experience) : 0;
       const facility = facilities[tile.kind];

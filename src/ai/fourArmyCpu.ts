@@ -78,13 +78,14 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
 
 /** Routine production target. Emergency reinforcements may use the remaining legal slots. */
 export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
-  const fullProduction = version === 'four-army-cpu-v15' || version === 'four-army-cpu-v16';
+  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17';
+  const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
   const scale = difficulty === 'easy' ? 0.45 : difficulty === 'normal' && !normalUsesLimit ? 0.7 : 1;
   const scaledLimit = Math.max(4, Math.floor(rosterLimit * scale));
   // Reinforced compact armies keep at least the familiar 12-slot target.
-  return version === 'four-army-cpu-v16' && count >= 3 && difficulty === 'normal' ? Math.min(rosterLimit, Math.max(compactGoal, scaledLimit)) : scaledLimit;
+  return reinforcedProduction && count >= 3 && difficulty === 'normal' ? Math.min(rosterLimit, Math.max(compactGoal, scaledLimit)) : scaledLimit;
 }
 
 /** One deterministic decision; only sanitized observations enter this function or the Worker. */
@@ -92,7 +93,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16';
+  const wetlandStrategy = cpuVersion === 'four-army-cpu-v17';
+  const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16' || wetlandStrategy;
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
   const decisive = cpuVersion === 'four-army-cpu-v13' || coordination;
   const revisedLandings = cpuVersion === 'four-army-cpu-v12' || decisive;
@@ -141,6 +143,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const rosterLimit = fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? unitLimit(view.board, 12), actor, o.setupVersion);
   const timedMatch = improved && isExpandedBattle(o.match) && o.match.roundLimit !== undefined ? o.match : undefined;
   const source = catalogStrategy && isExpandedBattle(o.match) ? o.match.sourceMapId : undefined;
+  const wetlandAdvance = wetlandStrategy && source === 'marsh' && o.match?.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION;
   const opposingSites = fullProduction && (source === 'outpost' || source === 'frontier') ? o.match!.participants.filter((army) => !alliedArmies(o.match, army, actor)) : [];
   const minority = opposingSites.length === 3 && opposingSites.every((army) => alliedArmies(o.match, opposingSites[0]!, army));
   const home = o.capitals[actor];
@@ -327,6 +330,16 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           : goals;
   const supportedLanding = straitCampaign || homelandCampaign || frontierAssault || (continentalDefense && coastalOffensive);
   const occupied = supportedLanding || minority ? new Set(view.units.filter(isDeployedUnit).map((unit) => positionKey(unit.position))) : undefined;
+  // Preserve the opening assignments and price visible queues once the armies pursue a remaining rival.
+  const wetlandPursuit = wetlandAdvance && passAssault && (o.alive.length === 2 || o.round.round >= 18);
+  const traffic = wetlandPursuit
+    ? new Map(
+        view.units
+          .filter(isDeployedUnit)
+          .filter((unit) => isGroundUnit(unit.kind))
+          .map((unit) => [positionKey(unit.position), unit.owner === 'red' ? 3 : 2]),
+      )
+    : undefined;
   const danger = (u: Unit, p: Position): number => {
     const moved = { ...u, position: p };
     return enemies.reduce((sum, e) => {
@@ -500,7 +513,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (improved && needsFourArmyRecovery(view, u)) ||
         (stagingRepair && homeDistance <= 4) ||
         (homePressure && homeDistance <= 6 && u.hp < 60));
-    const distance = returning ? homeDistances! : crossingDistances(view, u.kind, targets);
+    const distance = returning ? homeDistances! : crossingDistances(view, u.kind, targets, Infinity, isGroundUnit(u.kind) ? traffic : undefined);
     const currentDistance = distance.get(positionKey(u.position)) ?? Infinity;
     const clearingLane = alliancePlan?.occupiedLane(u, u.position) && !repairing && !returning && !cargo;
     const destinations = reachablePositionsForPlayer(view, u.id, 'red')
@@ -537,6 +550,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (frontierAssault && !captureUnit && !cargo && hostileHomes.some((home) => manhattanDistance(home, p) === 0)) score -= 700;
       if ((centralPower || encirclement) && passAssault && unitStats[u.kind].capturePower > 0 && !returning && Number.isFinite(currentDistance) && d < currentDistance)
         score += (encirclement ? 110 : 220) * (currentDistance - d);
+      if (wetlandPursuit && captureUnit && !returning && threats < u.hp && Number.isFinite(currentDistance) && d < currentDistance) score += 25 * (currentDistance - d);
       if (assaultTarget && !returning && Number.isFinite(currentDistance) && d < currentDistance) score += 60 * (currentDistance - d);
       if (assault && unitStats[u.kind].capturePower > 0 && hostileHomes.some((h) => h.x === p.x && h.y === p.y)) score += 1400;
       if (canal && hold && !returning && unitStats[u.kind].capturePower > 0 && d < currentDistance && Number.isFinite(currentDistance)) score += 35 * (currentDistance - d);

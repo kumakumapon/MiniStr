@@ -1336,6 +1336,10 @@ export const englishResources: readonly (readonly [string, string])[] = [
   ['損失{0}・残存HP{1}', 'Losses: {0} · Remaining HP: {1}'],
   ['今回：損失{0}・残存HP{1}', 'This match: {0} losses, {1} remaining HP'],
   ['峠の突破', 'Ridge Pass'],
+  [
+    '峠を越えた先の町をどちらか一つ占領し、地上部隊で3手番連続保持せよ。敵司令部の占領や敵軍の全滅でも勝利する。',
+    'Capture either town beyond the ridge and hold it with ground units for three consecutive turns. Capturing the enemy headquarters or eliminating the enemy army also wins.',
+  ],
   ['河川防衛線', 'River Defense'],
   ['沿岸上陸', 'Coastal Landing'],
   ['補給路遮断', 'Supply Interdiction'],

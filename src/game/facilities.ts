@@ -1,5 +1,5 @@
 import { tacticalEnabled } from './tactics';
-import { isDeployedUnit, CURRENT_RULE_VERSION, BALANCED_RULE_VERSION, NEW_MATCH_UNIT_CEILING, usesFreePlayUnitLimit, type Board, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
+import { isDeployedUnit, CURRENT_RULE_VERSION, BALANCED_RULE_VERSION, NEW_MATCH_UNIT_CEILING, usesDecisionRules, usesFreePlayUnitLimit, type Board, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
 import { unitDefinitions, unitKinds, type ProductionTerrain, type UnitDefinition } from './units';
 
 export const propertyTerrainKinds = ['city', 'factory', 'airport', 'capital', 'port', 'supplyDepot'] as const;
@@ -95,6 +95,11 @@ export function unitLimit(board: Board, ruleVersion: RuleVersion | undefined = C
   if (usesFreePlayUnitLimit({ ruleVersion })) return Math.min(NEW_MATCH_UNIT_CEILING, scaled);
   // Two capped armies stay inside the existing 128-unit interactive budget.
   return (ruleVersion ?? 0) >= BALANCED_RULE_VERSION ? Math.min(64, scaled) : scaled;
+}
+
+/** Production counts every friendly unit, including cargo, under the recorded rules. */
+export function hasProductionCapacity(state: GameState, player: PlayerId): boolean {
+  return !usesDecisionRules(state) || state.units.filter(unit => unit.owner === player).length < unitLimit(state.board, state.ruleVersion);
 }
 
 export function validFreePlayUnitCounts(board: Board, units: readonly { owner: PlayerId }[], ruleVersion: RuleVersion): boolean {

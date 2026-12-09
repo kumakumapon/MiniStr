@@ -20,14 +20,21 @@ function waterSites(state: GameState): readonly Position[] {
 const routing = new WeakMap<GameState, boolean>();
 const distances = new WeakMap<GameState, Map<string, ReadonlyMap<string, number>>>();
 
-/** Reverse weighted distances on public terrain. Occupants and private logistics are never read. */
-export function crossingDistances(state: GameState, kind: UnitKind, targets: readonly Position[], limit = Infinity): ReadonlyMap<string, number> {
+/** Reverse weighted distances on public terrain, optionally pricing units the caller can see. */
+export function crossingDistances(
+  state: GameState,
+  kind: UnitKind,
+  targets: readonly Position[],
+  limit = Infinity,
+  observedTraffic?: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
   let cache = distances.get(state);
   if (!cache) {
     cache = new Map();
     distances.set(state, cache);
   }
-  const key = `${kind}:${limit}:${targets.map(positionKey).join(';')}`;
+  const route = `${kind}:${limit}:${targets.map(positionKey).join(';')}`;
+  const key = observedTraffic ? `${route}:${[...observedTraffic].map(([tile, cost]) => `${tile}=${cost}`).join(';')}` : route;
   const previous = cache.get(key);
   if (previous) return previous;
   const costs = new Map<string, number>();
@@ -39,7 +46,8 @@ export function crossingDistances(state: GameState, kind: UnitKind, targets: rea
     }
   for (let at = 0; at < queue.length; at++) {
     const current = queue[at]!;
-    const nextCost = costs.get(positionKey(current))! + unitMovementCost(state, current, kind);
+    const tile = positionKey(current);
+    const nextCost = costs.get(tile)! + unitMovementCost(state, current, kind) + (observedTraffic?.get(tile) ?? 0);
     if (nextCost > limit) continue;
     for (const next of [
       { x: current.x - 1, y: current.y },

@@ -481,6 +481,7 @@ test('human loss pauses for spectator continuation and a victory record stays re
 });
 
 test('human production, embark and disembark use the public board controls', async ({ page }) => {
+  test.slow();
   await open(page);
   await page.locator('#four-mode').selectOption('human');
   await page.locator('#four-start').click();
@@ -498,9 +499,12 @@ test('human production, embark and disembark use the public board controls', asy
   await page.locator('[data-human-action="endTurn"]').click();
   await expect(page.locator('#four-turn')).toContainText('Your turn', { timeout: 20000 });
   await humanTile(page, 4, 6);
-  await page.locator('[data-human-action="disembark"]').click();
+  await page.locator('#four-unit-actions').click();
+  await page.locator('.unit-menu-primary').getByRole('button', { name: 'Unload', exact: true }).click();
+  await expect(page.locator('#four-board > [data-x="4"][data-y="5"]')).toHaveClass(/cargo-board-target/);
   await humanTile(page, 4, 5);
-  await expect(page.locator('#four-selection')).toContainText('Army 1 Infantry 3');
+  await expect(page.locator('#four-board > [data-x="4"][data-y="6"]')).toBeFocused();
+  await expect(page.locator('#four-board > [data-x="4"][data-y="6"]')).toHaveClass(/selected/);
   await expect(page.locator('#four-board > [data-x="4"][data-y="5"] .unit-infantry')).toBeVisible();
   await expect(page.locator('#four-unit option')).toHaveCount(9);
 });

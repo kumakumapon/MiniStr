@@ -1,11 +1,11 @@
 import { forecastCombat } from '../game/combat';
 import { visibleEnemies } from '../game/fog';
-import { idleProductionFacilities } from '../game/facilities';
+import { hasProductionCapacity, idleProductionFacilities } from '../game/facilities';
 import { scenarioForState } from '../game/maps';
 import { adjacentCells, groundUnit, tacticalEnabled, weatherAt } from '../game/tactics';
 import { manhattanDistance, terrainAt } from '../game/terrain';
 import { isDeployedUnit, type GameState, type PlayerId } from '../game/types';
-import { transportCapacity, unitStats, type WeaponSlot } from '../game/units';
+import { transportCapacity, unitCost, unitStats, type WeaponSlot } from '../game/units';
 import { weaponAmmo, weaponsForUnit } from '../game/weapons';
 import type { CpuAction } from './rules';
 
@@ -45,17 +45,19 @@ export function chooseTacticalAction(state: GameState, player: PlayerId, defensi
       if (slot >= 0) return { type: 'ambush', unitId: unit.id, weaponSlot: slot as WeaponSlot };
     }
   }
-  if (!tacticalEnabled(state, 'submarines')) return;
+  if (!tacticalEnabled(state, 'submarines') || !hasProductionCapacity(state, player)) return;
   const facilities = idleProductionFacilities(state, player, scenarioForState(state)?.productionRules).filter((f) => f.kind === 'port');
   const port = facilities[0];
   if (!port) return;
   const escorts = own.filter((u) => u.kind === 'destroyer').length;
   const needsEscort = own.some((u) => u.kind === 'landingShip' && state.units.some((c) => c.embarkedIn === u.id)) || enemies.some((e) => e.kind === 'submarine');
-  if (!escorts && needsEscort && state.players[player].gold >= unitStats.destroyer.cost) return { type: 'produce', factory: port.position, kind: 'destroyer' };
+  if (!escorts && needsEscort && port.kinds.includes('destroyer') && state.players[player].gold >= unitCost('destroyer', state.ruleVersion))
+    return { type: 'produce', factory: port.position, kind: 'destroyer' };
   if (
     escorts > 0 &&
     !own.some((u) => u.kind === 'submarine') &&
-    state.players[player].gold >= unitStats.submarine.cost &&
+    port.kinds.includes('submarine') &&
+    state.players[player].gold >= unitCost('submarine', state.ruleVersion) &&
     adjacentCells(port.position).some((p) => terrainAt(state.board, p)?.kind === 'sea')
   )
     return { type: 'produce', factory: port.position, kind: 'submarine' };

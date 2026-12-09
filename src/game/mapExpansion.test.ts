@@ -20,6 +20,7 @@ import {
   scenarioForState,
   scenarioHistory,
   scenarioDefinitionToData,
+  tacticalScenario,
   unitLimit,
   unitStats,
   usesDecisionRules,
@@ -91,6 +92,45 @@ describe('expanded battlefields', () => {
     for (const y of [6, 8]) {
       expect(board.terrain[y]!.slice(9, 14).map((tile) => tile.kind)).toEqual(['road', 'city', 'road', 'city', 'road']);
     }
+  });
+
+  it('shortens the northern factory approach only for new combined-tactics industrial matches', () => {
+    const source = scenarioById('industrial')!;
+    const previous = tacticalScenario(source, false);
+    const current = tacticalScenario(source);
+    const northernInfantry = { owner: 'blue', kind: 'infantry', y: 5 };
+    expect(previous.initialUnits).toContainEqual({ ...northernInfantry, x: 14 });
+    expect(previous.initialUnits).toEqual(source.initialUnits);
+    expect(current.initialUnits).toContainEqual({ ...northernInfantry, x: 13 });
+    expect(current.board).toEqual(previous.board);
+    expect(createScenarioInitialState(current).players.red.gold - createScenarioInitialState(previous).players.red.gold).toBe(500);
+    expect(tacticalScenario(previous)).toBe(previous);
+
+    const initial = createScenarioInitialState(previous);
+    const commands: GameCommand[] = [{ type: 'endTurn' }];
+    const storage = { setItem: () => {}, getItem: () => null, removeItem: () => {} };
+    const saved = valueOf(saveGame(storage, 'old', { mapId: previous.id, difficulty: 'normal', initialState: initial, gameState: endTurn(initial), commands }));
+    const restored = valueOf(parseSavedGame(JSON.stringify(saved)));
+    expect(createScenarioInitialState(scenarioForState(restored.initialState)!)).toEqual(initial);
+
+    const round: GameCommand[] = [...commands, ...commands];
+    const replay = valueOf(
+      createReplay({
+        mapId: previous.id,
+        difficulty: 'normal',
+        initialState: initial,
+        commands: [
+          ...[9, 12, 15, 18].flatMap<GameCommand>((x) => [{ type: 'move', unitId: 'r1', destination: { x, y: 6 } }, ...round]),
+          { type: 'move', unitId: 'r1', destination: { x: 18, y: 7 } },
+          { type: 'capture', unitId: 'r1' },
+          ...round,
+          { type: 'capture', unitId: 'r1' },
+        ],
+      }),
+    );
+    const replayed = valueOf(parseReplay(JSON.stringify(replay)));
+    expect(replayed.initialState).toEqual(initial);
+    expect(replayed.finalState).toEqual(replay.finalState);
   });
 });
 

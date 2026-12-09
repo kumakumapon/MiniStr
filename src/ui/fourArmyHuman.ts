@@ -5,6 +5,7 @@ import { reachablePositionsForPlayer } from '../game/commands';
 import { forecastCombat } from '../game/combat';
 import { productionKindsForRule } from '../game/facilities';
 import { isSeaAirTransport } from '../game/seaAirTransport';
+import { transportUnloadingOrders } from '../game/transportOrders';
 import type { FourArmyCommand, FourArmyObservation } from '../game/fourArmyEngine';
 import type { Position } from '../game/types';
 
@@ -89,6 +90,10 @@ export function fourArmyHumanChoices(o: FourArmyObservation, selected: Position)
         add('destroyBridge', { actor, type: 'destroyBridge', unitId: unit.id, destination }, destination);
       }
       if (!isSeaAirTransport(view, unit)) add('disembark', { actor, type: 'disembark', transportId: unit.id, destination }, destination);
+    }
+    if (isSeaAirTransport(view, unit)) {
+      const cargo = view.units.filter((candidate) => candidate.embarkedIn === unit.id);
+      if (cargo.length === 1) for (const { command, position } of transportUnloadingOrders(view, unit, cargo[0]!)) add(command.type, { ...command, actor }, position);
     }
   }
   const tile = view.board.terrain[selected.y]?.[selected.x];

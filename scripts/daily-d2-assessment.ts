@@ -22,11 +22,11 @@ if (
   !Number.isInteger(shards) ||
   shard < 0 ||
   shard >= shards ||
-  (generation !== 'd2' && generation !== 'd5') ||
+  (generation !== 'd2' && generation !== 'd5' && generation !== 'd6') ||
   (tacticsMode !== 'on' && tacticsMode !== 'off') ||
   [...selectedTemplates].some((template) => !dailyD2Templates.some((name) => name === template))
 ) {
-  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards] [d2|d5] [template,...] [on|off]');
+  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards] [d2|d5|d6] [template,...] [on|off]');
 }
 
 interface GoalTile {
@@ -52,10 +52,10 @@ function recordGoalTiles(game: GameState, goals: Iterable<GoalTile>, before = ga
 
 for (let day = shard; day < days; day += shards) {
   const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
-  const conditions = dailyConditions(date, generation);
+  const conditions = dailyConditions(date, generation === 'd6' ? 'd5' : generation);
   if (!conditions.ok || conditions.value.generation === 'd1') throw Error(date);
   const { template, role, size } = conditions.value;
-  if (!selectedTemplates.has(template)) continue;
+  if (!selectedTemplates.has(template) || (generation === 'd6' && template !== 'ridge-pass')) continue;
   const generated = dailyScenario(date, generation);
   if (!generated.ok) throw Error(date + ' ' + generated.error);
   const scenario = tacticsMode === 'on' ? tacticalScenario(generated.value, false) : generated.value;
@@ -64,6 +64,9 @@ for (let day = shard; day < days; day += shards) {
   const goalTiles = new Map<string, GoalTile>();
   const firstAttack: Partial<Record<PlayerId, number>> = {};
   const firstDisembark: Partial<Record<PlayerId, number>> = {};
+  const ridge = Math.floor(scenario.board.width / 2);
+  const redCapitalX = template === 'ridge-pass' ? scenario.board.terrain.flat().findIndex((tile) => tile.kind === 'capital' && tile.owner === 'red') % scenario.board.width : -1;
+  let firstRedRidgeCrossing: number | undefined;
   for (const player of ['red', 'blue'] as const) {
     for (const goal of objectives[player]) {
       const tiles =
@@ -95,6 +98,13 @@ for (let day = shard; day < days; day += shards) {
     if (!next.ok) throw Error(date + ' ' + next.error);
     if (command.type === 'attack') firstAttack[game.activePlayer] ??= game.turn;
     if (command.type === 'disembark') firstDisembark[game.activePlayer] ??= game.turn;
+    if (redCapitalX >= 0 && firstRedRidgeCrossing === undefined && game.activePlayer === 'red' && command.type === 'move') {
+      const unit = next.value.units.find(({ id }) => id === command.unitId);
+      if (unit && isDeployedUnit(unit) && (unitCategory[unit.kind] === 'soft' || unitCategory[unit.kind] === 'armor')) {
+        const reachedFarSide = redCapitalX < ridge ? unit.position.x >= ridge + 2 : unit.position.x <= ridge - 2;
+        if (reachedFarSide) firstRedRidgeCrossing = game.turn;
+      }
+    }
     recordGoalTiles(next.value, goalTiles.values(), game);
     game = next.value;
     orders++;
@@ -116,6 +126,7 @@ for (let day = shard; day < days; day += shards) {
       decisionRound: scenario.decisionRound,
       firstAttack,
       firstDisembark,
+      firstRedRidgeCrossing,
       goalTiles: [...goalTiles.values()],
       redObjective: objectives.red.map((goal) => ({ type: goal.type, ...getConditionProgress(game, goal, 'red') })),
     }),

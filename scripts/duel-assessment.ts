@@ -3,10 +3,12 @@ import {
   applyGameCommand,
   createScenarioInitialState,
   decisionStanding,
+  FREE_PLAY_RULE_VERSION,
   isGameOver,
   loadScenarioDefinitions,
   scenarioById,
   scenarioDefinitionToData,
+  scenarioHistory,
   tacticalScenario,
   victoryReason,
   type GameState,
@@ -24,7 +26,8 @@ const difficulty = (name: string): CpuDifficulty => {
 };
 const redDifficulty = difficulty(red);
 const blueDifficulty = difficulty(blue);
-if (!seedList || (profile !== undefined && profile !== 'study')) throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id] [study]');
+if (!seedList || (profile !== undefined && profile !== 'study' && profile !== 'opening'))
+  throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id] [study|opening]');
 const seeds = seedList.split(',').map((input) => {
   const seed = Number(input);
   if (!/^\d+$/.test(input) || !Number.isSafeInteger(seed) || seed > 0xffffffff) throw Error('Invalid battle seed');
@@ -36,6 +39,23 @@ const variants: { name: string; scenario: ScenarioDefinition; reserveRedRepairs?
   { name: 'standard', scenario: source },
   { name: 'tactical', scenario: tacticalScenario(source) },
 ];
+if (profile === 'opening') {
+  if (mapId === 'siege') {
+    const data = scenarioDefinitionToData(source);
+    data.initialUnits = data.initialUnits.map((unit) => (unit.owner === 'red' && unit.kind === 'infantry' && unit.x === 6 && unit.y === 10 ? { ...unit, x: 8, y: 5 } : unit));
+    data.secondPlayerBonus = 3000;
+    const loaded = loadScenarioDefinitions([data]);
+    if (!loaded.ok) throw Error(loaded.error);
+    const candidate = loaded.value[0]!;
+    variants.push({ name: 'standard-northern-opening', scenario: candidate }, { name: 'tactical-northern-opening', scenario: tacticalScenario(candidate) });
+  } else if (mapId === 'industrial') {
+    variants.push({ name: 'tactical-archived', scenario: tacticalScenario(source, false) });
+  } else {
+    const archived = scenarioHistory(mapId).at(-1);
+    if (!archived) throw Error(`No previous opening for ${mapId}`);
+    variants.push({ name: 'standard-archived', scenario: archived }, { name: 'tactical-archived', scenario: tacticalScenario(archived) });
+  }
+}
 if (profile === 'study') {
   const fixedLayoutTactics = tacticalScenario(source, false);
   // Non-authored operations can change terrain in the default tactical mode.
@@ -68,7 +88,7 @@ for (const seed of seeds) {
   for (const { name, scenario: definition, reserveRedRepairs, varyWeather } of variants) {
     const scenario = varyWeather ? { ...definition, battleSeed: seed } : definition;
     const tactics = name.startsWith('tactical');
-    let state: GameState = { ...createScenarioInitialState(scenario), ruleVersion: LOGISTICS_RULE_VERSION, rngSeed: seed };
+    let state: GameState = { ...createScenarioInitialState(scenario), ruleVersion: profile === 'opening' ? FREE_PLAY_RULE_VERSION : LOGISTICS_RULE_VERSION, rngSeed: seed };
     if (reserveRedRepairs) {
       if (state.activePlayer !== 'red') throw Error('Expected red to take the first turn');
       const result = applyGameCommand(state, { type: 'repairReserve', amount: 1_000_000 });
@@ -76,6 +96,7 @@ for (const seed of seeds) {
       state = result.value;
     }
     let commands = 0;
+    const peakUnits = { red: scenario.initialUnits.filter((unit) => unit.owner === 'red').length, blue: scenario.initialUnits.filter((unit) => unit.owner === 'blue').length };
     const landings: Record<string, number> = {};
     const captureRounds: Record<string, number> = {};
     const supply = { red: 0, blue: 0 };
@@ -85,7 +106,11 @@ for (const seed of seeds) {
       const action = chooseCpuAction(state, state.activePlayer === 'red' ? redDifficulty : blueDifficulty);
       const next = applyGameCommand(state, action);
       if (!next.ok) throw Error(`Illegal CPU action at seed ${seed} round ${state.turn}: ${next.error}`);
-      if (action.type === 'disembark') {
+      if (action.type === 'produce') {
+        const side = state.activePlayer;
+        peakUnits[side] = Math.max(peakUnits[side], next.value.units.filter((unit) => unit.owner === side).length);
+      }
+      if (action.type === 'disembark' || action.type === 'deployCargo') {
         const transport = state.units.find((unit) => unit.id === action.transportId);
         if (transport) {
           const key = `${transport.owner}:${transport.kind}`;
@@ -132,6 +157,7 @@ for (const seed of seeds) {
         reason: victoryReason(state, scenario) ?? (state.draw ? 'draw' : 'cutoff'),
         round: state.turn,
         commands,
+        peakUnits,
         landings,
         captureRounds,
         supply,
