@@ -1,7 +1,7 @@
 import { authoredArrival } from './fourArmyArrival';
 import type { FourArmyReservation } from './fourArmyMobilization';
 import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, supportsAuthoredReservations } from './asymmetricFourSites';
-import { createAsymmetricLayout, isAsymmetricSource, siteTeam } from './asymmetricBattlefield';
+import { createAsymmetricLayout, isAsymmetricSource, isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
 import {
@@ -50,6 +50,7 @@ export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId']
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
   if (source === 'encirclement') return 7;
   if (source === 'crown') return 6;
+  if (isRidgeOrWetland(source)) return RIDGE_AND_WETLAND_LAYOUT_VERSION;
   if (isAsymmetricSource(source)) return 5;
   // Layout 3 protects the northern neutral facilities from simultaneous flank pressure.
   return count === 3 && (source === 'skirmish' || source === 'outpost') ? 3 : 2;

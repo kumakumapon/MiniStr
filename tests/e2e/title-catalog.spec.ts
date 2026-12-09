@@ -11,6 +11,12 @@ for (const locale of ['ja', 'en'] as const) {
     await expect(page.locator('#title-category-battle')).toBeFocused();
     await expect(page.locator('#title-category-battle')).toHaveAttribute('aria-selected', 'true');
     await catalog.locator('summary').click();
+    const green = catalog.locator('[data-map-id="skirmish"]');
+    await expect(green.locator('.title-map-name')).toHaveText(locale === 'ja' ? '緑の国境' : 'Green Border');
+    const outposts = catalog.locator('[data-map-id="outpost-assault"], [data-map-id="outpost"]');
+    await expect(outposts.locator('.title-map-name')).toHaveText(
+      locale === 'ja' ? ['前哨基地強襲・改', '中央都市の争奪'] : ['Outpost Assault Revised', 'Contest for the Central Towns'],
+    );
     await page.locator('#title-filter-armies').selectOption('4');
     await page.locator('#title-filter-size').selectOption('wide');
     const result = catalog.locator('.title-map-card');
@@ -33,7 +39,9 @@ for (const locale of ['ja', 'en'] as const) {
     await page.locator('#title-filter-reset').click();
     await expect(page.locator('#title-category-battle')).toHaveAttribute('aria-selected', 'true');
     await page.locator('#title-filter-armies').selectOption('3');
-    await catalog.locator('[data-map-id="skirmish"]').click();
+    await expect(green.locator('.title-map-name')).toHaveText(locale === 'ja' ? '緑の平原' : 'Green Plains');
+    await green.click();
+    await expect(page.locator('#briefing-title')).toHaveText(locale === 'ja' ? '緑の平原' : 'Green Plains');
     await expect(page.locator('#four-variants input:checked')).toHaveValue('3');
     await page.locator('#four-close').click();
     await expect(catalog.locator('[data-map-id="skirmish"]')).toBeFocused();

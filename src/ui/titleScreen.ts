@@ -19,7 +19,7 @@ import type { ScreenController } from './screenController';
 import { renderMapGenerator, type GeneratorForm } from './standaloneSystems';
 import { uiText } from './strings';
 import type { TitleMapCard } from './overlays';
-import { armyCountOptions, multiplayerSize, multiplayerVariant, type ArmyCount, type MultiplayerMap } from './matchVariants';
+import { armyCountOptions, multiplayerName, multiplayerSize, multiplayerVariant, type ArmyCount, type MultiplayerMap } from './matchVariants';
 import { defaultCatalogFilters, type CatalogFormat } from './titleCatalog';
 
 export function multiplayerCatalogFormat(map: MultiplayerMap, preview?: (count: ArmyCount) => string): CatalogFormat {
@@ -29,6 +29,7 @@ export function multiplayerCatalogFormat(map: MultiplayerMap, preview?: (count: 
     armies: armyCountOptions(map),
     ...multiplayerSize(map),
     terrain,
+    name: multiplayerName(map),
     multiplayer: true,
     preview,
     victory:
@@ -165,6 +166,16 @@ export class TitleState {
 type OperationCatalog = Parameters<typeof renderOperationRecords>[0];
 type DailyCatalog = Parameters<typeof renderDailyCard>[0]['catalog'];
 
+function titleBattlefieldOrder(scenarios: readonly ScenarioDefinition[]): readonly ScenarioDefinition[] {
+  const centralTowns = scenarios.findIndex(({ id }) => id === 'outpost');
+  const outpostAssault = scenarios.findIndex(({ id }) => id === 'outpost-assault');
+  if (centralTowns < 0 || outpostAssault <= centralTowns) return scenarios;
+  const ordered = [...scenarios];
+  const [assault] = ordered.splice(outpostAssault, 1);
+  ordered.splice(centralTowns, 0, assault!);
+  return ordered;
+}
+
 /**
  * Values the title needs from the rest of the app, collected by the caller for
  * one redraw. The functions are the parts that are costly or read storage, so
@@ -212,7 +223,7 @@ export function buildTitleOverlay(context: TitleOverlayContext): string {
       !titleVisible || state.panel !== 'home'
         ? []
         : [
-            ...context.scenarios().map((map): TitleMapCard => {
+            ...titleBattlefieldOrder(context.scenarios()).map((map): TitleMapCard => {
               const custom = ![...maps, ...operationScenarios].some((builtIn) => builtIn.id === map.id);
               const variant = multiplayerVariant(map.id);
               const cleared = context.operationCatalog?.records.some((record) => record.scenarioId === map.id && record.revision === operationRevision(map));

@@ -321,6 +321,41 @@ button, select, .tile { touch-action: manipulation; }
 }
 [inert] .mobile-action-bar { opacity: .45; pointer-events: none; }
 
+#mobile-end-confirmation { width: min(360px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 16px; color: #f4f0e5; border: 1px solid #8d9f8d; border-radius: 8px; background: #14251f; }
+#mobile-end-confirmation::backdrop { background: #08110ec9; }
+#mobile-end-confirmation h2 { margin: 0; font-size: 1.125rem; }
+#mobile-end-confirmation p { margin: 10px 0 16px; color: #cfdfd2; font-size: .9rem; }
+#mobile-end-confirmation form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#mobile-end-confirmation button { width: 100%; min-height: 44px; font-size: .85rem; }
+
+@media (max-width: 900px) {
+  .game-shell .mobile-action-bar { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(80px, 1.45fr); padding-block: 4px max(4px, env(safe-area-inset-bottom)); }
+  .game-shell .mobile-action { min-height: 44px; padding: 4px 2px; gap: 2px 4px; }
+  .game-shell .mobile-action span { font-size: .8rem; }
+  .game-shell #mobile-end { white-space: nowrap; }
+  .game-shell #mobile-end [aria-hidden] { display: none; }
+  .game-shell .hud-board-tools > button, .game-shell .board-zoom-controls > button { min-width: 40px; min-height: 40px; }
+  .game-shell .hud-page details > summary, #app > .unit-action-menu[data-placement="bottom"] summary { min-height: 40px; padding-block: 10px; cursor: pointer; }
+  .game-shell .turn-setting label { min-height: 44px; align-items: center; cursor: pointer; }
+  .game-shell .turn-setting input { margin: 0; }
+}
+@media (max-width: 900px) and (pointer: coarse) {
+  .game-shell:has(#mobile-end) .hud-status #end { display: none; }
+  .game-shell:has(#mobile-end) .hud-status { min-height: 0; padding-block: 3px; }
+  .game-shell:not(.game-spectator):has(#mobile-end) .hud-status:not(:has(#skip-cpu)) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px 8px; }
+  .game-shell:has(#mobile-end) .hud-deadline { font-size: .72rem; line-height: 1.2; }
+  .game-shell .board .cargo-marker { inset: 0 0 auto auto; }
+  .game-shell .board .tile:has(.cargo-marker) .selected-marker { inset: auto auto 1px 1px; }
+  .game-shell .board .reachable-marker, .game-shell .board .danger-marker { width: 12px; height: 12px; font-size: .5rem; }
+  .game-shell .board[data-zoom="50"] :is(.reachable-marker, .danger-marker) { width: 9px; height: 9px; font-size: .375rem; }
+  .game-shell .board .reachable-marker { inset: 2px 2px auto auto; }
+  .game-shell .board .enemy-move-marker { inset: 1px 1px auto auto; }
+  .game-shell .board :is(.enemy-move-marker + .danger-marker, .danger-marker) { inset: auto 1px 1px auto; }
+}
+@media (max-width: 760px) {
+  #app:has(> .unit-action-menu[data-placement="bottom"]) .game-shell .hud-panel[data-sheet="closed"] { visibility: hidden; }
+}
+
 /* Phase 7.5: reclaim the phone's first screen so the board is visible without scrolling. The keyboard walkthrough stays in the accessibility tree for `aria-describedby`, but a touch device has no use for its four lines of text, and the turn readout shares a row with the end-turn button instead of stacking. */
 @media (max-width: 640px) {
   .board-instructions { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

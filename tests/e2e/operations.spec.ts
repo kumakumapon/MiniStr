@@ -70,11 +70,28 @@ for (const viewport of [
     const pageWidth = await page.evaluate(() => ({ width: window.innerWidth, scroll: document.documentElement.scrollWidth }));
     expect(pageWidth.scroll).toBeLessThanOrEqual(pageWidth.width + 1);
   });
+
+  test(`previews the coastal operation and its port objectives at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await page.locator('#title-category-mission').click();
+    const card = page.locator('.title-map-card[data-map-id="control-coast"]');
+    await card.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(card.locator('.map-preview-property[x="6.22"][y="2.22"]')).toBeVisible();
+    await expect(card.locator('.map-preview-property[x="9.22"][y="9.22"]')).toBeVisible();
+    await card.click();
+    await expect(page.locator('#briefing-title')).toHaveText('沿岸拠点の争奪');
+    await expect(page.locator('.briefing-overview')).toContainText('北岸と南岸の中立港');
+    const preview = page.locator('.briefing-preview');
+    await expect(preview.locator('.briefing-objective')).toHaveCount(2);
+    await expect(preview.locator('.map-preview-property[x="6.22"][y="2.22"]')).toBeVisible();
+    await preview.screenshot({ path: testInfo.outputPath(`systems-coastal-objectives-${width}.png`) });
+  });
 }
 
 test('offers both authored operations and protects the escort loadout', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.title-map-card[data-map-id="fighting-withdrawal"]')).toContainText('撤退路を開け');
+  await expect(page.locator('.title-map-card[data-map-id="fighting-withdrawal"]')).toContainText('追撃を振り切れ');
   await page.locator('.title-map-card[data-map-id="convoy-escort"]').click();
   await page.locator('#briefing-advanced > summary').click();
   await page.locator('#briefing-deployment summary').click();

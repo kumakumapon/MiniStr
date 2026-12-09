@@ -180,6 +180,25 @@ test('shows the d2 role and starts the same challenge with fixed settings on a p
   await expect(page.locator('#map')).toHaveValue('daily-d2-20261204-river-defense');
 });
 
+test('shows the d5 coastal engagement on the card and at match start in English on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00Z'));
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const card = page.locator('.daily-card');
+  await expect(card).toContainText('D5-20270115-meeting');
+  await expect(card).toContainText('Coastal Meeting Engagement');
+  await card.screenshot({ path: info.outputPath('systems-daily-d5-mobile.png') });
+  await page.locator('#daily-start').click();
+  await expect(page.locator('#briefing-title')).toHaveText('Coastal Meeting Engagement');
+  await expect(page.getByText('Use the coastal roads and ports to capture the enemy headquarters or eliminate the enemy army.', { exact: true })).toBeVisible();
+  await expect(page.locator('.daily-briefing')).toContainText('D5-20270115-meeting');
+  await page.locator('#begin-operation').click();
+  await expect(page.locator('.battlefield-heading h2')).toHaveText('Coastal Meeting Engagement');
+  await expect(page.locator('#map')).toHaveValue('daily-d5-20270115-meeting');
+});
+
 for (const [date, armies] of [
   ['2026-12-02', 3],
   ['2026-12-03', 4],

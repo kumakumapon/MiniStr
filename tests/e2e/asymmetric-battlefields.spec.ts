@@ -7,6 +7,7 @@ import { initialFourArmyExperience, advanceFourArmyExperience, fourArmyExperienc
 import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
 import type { GameResult } from '../../src/game/types';
 import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
+import { RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../../src/game/asymmetricBattlefield';
 test.describe.configure({ mode: 'parallel' });
 for (const [source, name, count] of [
   ['canyon', '峡谷の関門', 3],
@@ -64,7 +65,7 @@ for (const [source, name, count] of [
     const map = save.value.archive.payload.map;
     expect(map.match).toMatchObject({
       sourceMapId: source,
-      layoutVersion: 5,
+      layoutVersion: source === 'canyon' || source === 'marsh' ? RIDGE_AND_WETLAND_LAYOUT_VERSION : 5,
       siteArmies: Array.from({ length: count }, (_, i) => 'army' + (i === 0 ? count : i === count - 1 ? 1 : i + 1)),
       initialOrder: Array.from({ length: count }, (_, i) => 'army' + (i + 1)),
     });

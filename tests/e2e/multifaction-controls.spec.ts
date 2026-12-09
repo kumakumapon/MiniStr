@@ -349,7 +349,7 @@ for (const { width, locale } of [
     await expect(page.locator('#four-alliance-error')).toHaveCount(0);
     await start.press('Enter');
     await expect(page.locator('#four-view')).toHaveValue('all');
-    await expect(page.locator('.four-map-heading h2')).toHaveText(locale === 'ja' ? '前哨基地強襲' : 'Outpost Assault');
+    await expect(page.locator('.four-map-heading h2')).toHaveText(locale === 'ja' ? '中央都市の争奪' : 'Contest for the Central Towns');
     await expect(page.locator('#four-army-info > *')).toHaveCount(3);
     await expect(page.locator('#four-toggle')).toHaveAttribute('aria-pressed', 'false');
   });
@@ -457,7 +457,7 @@ test('one map card opens standard and multiplayer variants without replacing the
   await card.click();
   await expect(page.locator('#briefing-match-variants input[value="standard"]')).toBeChecked();
   await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
-  await expect(page.locator('#briefing-title')).toContainText('前哨基地強襲');
+  await expect(page.locator('#briefing-title')).toContainText('中央都市の争奪');
   await expect(page.locator('#four-start-summary')).toContainText('30ラウンド判定');
   await page.locator('#four-variants label:has(input[value="standard"])').click();
   await expect(page.locator('#briefing-match-variants input:checked')).toBeFocused();

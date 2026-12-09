@@ -89,6 +89,74 @@ test('starts sea and air practice while keeping the basic training entry', async
   await expect(page.locator('#unit-action-menu [data-unit-order="wait"]')).toBeVisible();
 });
 
+test.describe('touch practice at 390px', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('keeps the practice board in view and confirms the turn in the app', async ({ page }, info) => {
+    let nativeConfirmations = 0;
+    page.on('dialog', async (dialog) => {
+      nativeConfirmations++;
+      await dialog.dismiss();
+    });
+    await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+    await page.goto('/');
+    await page.locator('#title-sea-air-training').tap();
+    await page.locator('#begin-operation').tap();
+    const viewport = page.locator('#board-viewport');
+    expect(await viewport.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    const endTurn = page.locator('#mobile-end');
+    await expect(page.locator('#end')).toBeHidden();
+    await expect(endTurn).toHaveAccessibleName('End turn');
+    const height = (await endTurn.boundingBox())!.height;
+    expect(height).toBeGreaterThanOrEqual(40);
+    expect(height).toBeLessThan(54);
+    await page.locator('#board-zoom-in').tap();
+    expect(await viewport.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    await page.locator('#board-zoom-out').tap();
+    await endTurn.tap();
+    const confirmation = page.getByRole('dialog', { name: 'End turn' });
+    await expect(confirmation).toContainText(/friendly units have not acted/);
+    await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.screenshot({ path: info.outputPath('systems-sea-air-practice-mobile-confirmation.png') });
+    await confirmation.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(confirmation).toHaveCount(0);
+    await expect(endTurn).toBeFocused();
+    await expect(page.locator('.turn-indicator')).toHaveClass(/\bred\b/);
+    await endTurn.tap();
+    await confirmation.getByRole('button', { name: 'End turn' }).tap();
+    await expect(confirmation).toHaveCount(0);
+    expect(nativeConfirmations).toBe(0);
+    await expect(page.locator('.turn-indicator')).toHaveClass(/\bblue\b/);
+  });
+
+  test('previews the attack before a tapped enemy takes damage', async ({ page }, info) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('ministr.locale', 'en');
+      localStorage.setItem('ministr.battleScene.settings', '{"twoArmy":false,"multiArmy":false}');
+    });
+    await page.goto('/');
+    await page.locator('#title-training').tap();
+    await page.locator('#begin-operation').tap();
+    await page.locator('.tile[data-x="3"][data-y="1"]').tap();
+    const defender = page.locator('.tile[data-x="4"][data-y="1"]');
+    const menu = page.locator('#unit-action-menu');
+    await defender.tap();
+    await expect(menu).toHaveAttribute('data-stage', 'forecast');
+    await expect(menu).toContainText('Predicted damage');
+    await expect(page.locator('#unit-brief')).toBeHidden();
+    await expect(defender.locator('.unit small')).toHaveText('100');
+    await page.screenshot({ path: info.outputPath('systems-basic-practice-mobile-attack-preview.png') });
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveAttribute('data-stage', 'target');
+    await expect(defender.locator('.unit small')).toHaveText('100');
+    await defender.tap();
+    await menu.getByRole('button', { name: 'Confirm attack' }).tap();
+    await expect(menu).toHaveCount(0);
+    await expect(page.locator('.status-message')).toHaveText('Attack completed.');
+    await expect(defender.locator('.unit small')).not.toHaveText('100');
+  });
+});
+
 test('prepares the convoy with sea and air forces and resumes its recorded opening', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   const initial = createCampaignProgress('2026-12-05T00:00:00.000Z', NORTH_CORRIDOR_ID);

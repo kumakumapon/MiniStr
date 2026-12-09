@@ -1,4 +1,5 @@
 import { EXPANDED_TERRAIN_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -180,7 +181,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const encirclement = timedMatch?.sourceMapId === 'encirclement';
   const centralPower = timedMatch?.sourceMapId === 'crown' && timedMatch.layoutVersion === 6;
   const passMatch =
-    timedMatch && (centralPower || (timedMatch.layoutVersion === 5 && (timedMatch.sourceMapId === 'canyon' || timedMatch.sourceMapId === 'marsh'))) ? timedMatch : undefined;
+    timedMatch && (centralPower || (isRidgeOrWetland(timedMatch.sourceMapId) && (timedMatch.layoutVersion === 5 || timedMatch.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION)))
+      ? timedMatch
+      : undefined;
   const threeWay = passMatch?.participants.length === 3;
   // Each site has one pursuer while all participants are alive, including the exposed central site.
   const openingOrder = passMatch && (threeWay || centralPower) && o.alive.length === passMatch.participants.length ? passMatch.initialOrder : undefined;

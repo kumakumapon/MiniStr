@@ -16,6 +16,8 @@ import {
   reachablePositions,
   replayCommands,
   saveGame,
+  scenarioById,
+  scenarioForState,
   scenarioHistory,
   scenarioDefinitionToData,
   unitLimit,
@@ -25,6 +27,7 @@ import {
   type GameCommand,
   type GameState,
 } from './index';
+import { valueOf } from './operations.fixture';
 
 describe('expanded battlefields', () => {
   it('expands every existing battlefield and keeps initial units on legal terrain', () => {
@@ -60,6 +63,34 @@ describe('expanded battlefields', () => {
     const scenario = maps.find((map) => map.id === 'outpost')!;
     expect(scenario.turnLimit).toBeUndefined();
     expect(scenario.defeatConditions).toEqual(scenario.victoryConditions);
+    expect(scenario.name).toBe('中央都市の争奪');
+    const old = scenarioHistory('outpost').at(-1)!;
+    expect(scenario.board).toEqual(old.board);
+    expect(scenario.initialUnits).toEqual(old.initialUnits);
+  });
+
+  it('puts a supply island in a wide, two-sided channel with ships and aircraft on both sides', () => {
+    const scenario = scenarioById('admiralty')!;
+    const { terrain } = scenario.board;
+    for (const y of [0, 3, 5, 9, 11, 14]) expect(terrain[y]!.slice(9, 14).every((tile) => tile.kind === 'sea')).toBe(true);
+    expect(terrain[7]!.slice(9, 14).map((tile) => tile.kind)).toEqual(['sea', 'sea', 'port', 'city', 'sea']);
+    for (const side of ['red', 'blue']) {
+      const kinds = scenario.initialUnits.filter((unit) => unit.owner === side).map((unit) => unit.kind);
+      expect(kinds).toEqual(expect.arrayContaining(['battleship', 'fighter', 'landingShip']));
+    }
+  });
+
+  it('clusters four neutral factories and connects the central streets around the neutral headquarters', () => {
+    const industrial = scenarioById('industrial')!;
+    const district = industrial.board.terrain.slice(4, 10).flatMap((row) => row.slice(9, 13));
+    expect(district.filter((tile) => tile.kind === 'factory' && !tile.owner)).toHaveLength(4);
+    expect(district.filter((tile) => tile.kind === 'city' && !tile.owner).length).toBeGreaterThanOrEqual(3);
+    const { board } = scenarioById('siege')!;
+    expect(board.terrain[7]![11]).toMatchObject({ kind: 'capital' });
+    expect(board.terrain[7]![11]!.owner).toBeUndefined();
+    for (const y of [6, 8]) {
+      expect(board.terrain[y]!.slice(9, 14).map((tile) => tile.kind)).toEqual(['road', 'city', 'road', 'city', 'road']);
+    }
   });
 });
 
@@ -77,15 +108,16 @@ describe('balanced opening rules', () => {
   it.each([-1, 0.5, 1000001, '1000'])('rejects an invalid compensation value %s', (bonus) => {
     expect(loadScenarioDefinitions([{ ...scenarioDefinitionToData(maps[0]!), secondPlayerBonus: bonus }]).ok).toBe(false);
   });
-  it('gives blue its matching scoring turn, compares scores, and continues ties', () => {
-    const scenario = maps.find((map) => map.id === 'industrial')!;
-    const scored = { ...createScenarioInitialState(scenario), turn: 14, scores: { red: 18, blue: 17 } };
+  it.each([18, 20])('gives blue its matching scoring turn at a %i-point goal, compares scores, and continues ties', (target) => {
+    const scenario = target === 18 ? scenarioHistory('industrial').at(-1)! : scenarioById('industrial')!;
+    expect(scenario.victoryConditions).toContainEqual({ type: 'score', target });
+    const scored = { ...createScenarioInitialState(scenario), turn: 14, scores: { red: target, blue: target - 1 } };
     expect(withEvaluatedWinner(scored).winner).toBeUndefined();
     const blue = endTurn(scored);
     expect(blue.winner).toBeUndefined();
     expect(endTurn(blue).winner).toBe('red');
-    expect(endTurn({ ...blue, scores: { red: 18, blue: 18 } }).winner).toBeUndefined();
-    expect(endTurn({ ...blue, scores: { red: 18, blue: 19 } }).winner).toBe('blue');
+    expect(endTurn({ ...blue, scores: { red: target, blue: target } }).winner).toBeUndefined();
+    expect(endTurn({ ...blue, scores: { red: target, blue: target + 1 } }).winner).toBe('blue');
     expect(withEvaluatedWinner({ ...scored, ruleVersion: DECISION_RULE_VERSION }).winner).toBe('red');
     expect(scenario.defeatConditions).toEqual(scenario.victoryConditions);
   });
@@ -120,6 +152,35 @@ describe('balanced opening rules', () => {
 describe('old small-map persistence', () => {
   const commands: GameCommand[] = [{ type: 'endTurn' }, { type: 'endTurn' }];
   const withoutSnapshot = (state: GameState) => ({ ...state, scenarioSnapshot: undefined });
+
+  it.each(['admiralty', 'industrial', 'siege'])('uses the previous %s board for restored saves, replays, and same-condition starts', (id) => {
+    const old = scenarioHistory(id).at(-1)!;
+    const current = scenarioById(id)!;
+    expect(current.board).not.toEqual(old.board);
+    const initial = createScenarioInitialState(old);
+    const played = valueOf(replayCommands(initial, commands));
+    const storage = { setItem: () => {}, getItem: () => null, removeItem: () => {} };
+    const saved = valueOf(saveGame(storage, 'old', { mapId: id, difficulty: 'normal', initialState: initial, gameState: played, commands }));
+    const restored = valueOf(parseSavedGame(JSON.stringify({ ...saved, initialState: withoutSnapshot(initial), gameState: withoutSnapshot(played) })));
+    expect(restored.gameState).toEqual(played);
+    expect(createScenarioInitialState(scenarioForState(restored.initialState)!)).toEqual(initial);
+
+    const factory = id === 'admiralty' ? { x: 1, y: 0 } : { x: 3, y: 7 };
+    const replayCommandsList: GameCommand[] =
+      id === 'industrial'
+        ? [
+            ...[9, 12, 15, 18].flatMap<GameCommand>((x) => [{ type: 'move', unitId: 'r1', destination: { x, y: 6 } }, ...commands]),
+            { type: 'move', unitId: 'r1', destination: { x: 18, y: 7 } },
+            { type: 'capture', unitId: 'r1' },
+            ...commands,
+            { type: 'capture', unitId: 'r1' },
+          ]
+        : [{ type: 'produce', factory, kind: 'infantry' }, ...Array.from<GameCommand>({ length: old.decisionRound! * 2 }).fill({ type: 'endTurn' })];
+    const replay = valueOf(createReplay({ mapId: id, difficulty: 'normal', initialState: initial, commands: replayCommandsList }));
+    const replayed = valueOf(parseReplay(JSON.stringify({ ...replay, initialState: withoutSnapshot(initial), finalState: withoutSnapshot(replay.finalState) })));
+    expect(replayed.initialState).toEqual(initial);
+    expect(replayed.finalState).toEqual(replay.finalState);
+  });
 
   it.each(legacyBuiltInScenarioData.map((map) => map.id))('restores a pre-snapshot save and replay of %s', (id) => {
     const old = scenarioHistory(id)[0]!;

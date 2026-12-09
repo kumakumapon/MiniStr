@@ -58,3 +58,13 @@ export function defaultBoardZoomIndex(viewportWidth: number, boardWidth: number)
   while (index < MAXIMUM_DEFAULT_INDEX && boardWidth * boardTileSize(index + 1) + BOARD_VIEWPORT_GUTTER <= viewportWidth) index += 1;
   return index;
 }
+
+/** Start the island exercise with every column in view, keeping manual zoom available. */
+export function seaAirPracticeZoomIndex(windowWidth: number, boardWidth: number): number {
+  const viewportWidth = boardAreaWidth(windowWidth);
+  let index = defaultBoardZoomIndex(viewportWidth, boardWidth);
+  if (windowWidth > COMPACT_BREAKPOINT || !viewportWidth) return index;
+  // The board's border and the battlefield frame take space inside this area.
+  while (index > 0 && boardWidth * boardTileSize(index) + BOARD_VIEWPORT_GUTTER > viewportWidth) index--;
+  return index;
+}

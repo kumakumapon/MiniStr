@@ -1,9 +1,16 @@
 import type { Position } from '../game/types';
 
 export interface BoardHandlers {
-  click(position: Position): void;
+  click(position: Position, event: MouseEvent): void;
   key(event: KeyboardEvent, position: Position): void;
   focus(position: Position): void;
+}
+
+/** Some touch browsers still dispatch a MouseEvent for a compatibility click. */
+export function isTouchBoardClick(event: MouseEvent): boolean {
+  const pointerType = (event as PointerEvent).pointerType;
+  if (pointerType) return pointerType === 'touch';
+  return event.detail > 0 && !!window.matchMedia?.('(pointer: coarse)').matches;
 }
 
 /** One listener per event, even when a large board retains its tiles across renders. */
@@ -18,9 +25,9 @@ export class BoardInput {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return;
     return { x, y };
   }
-  private click = (event: Event) => {
+  private click = (event: MouseEvent) => {
     const p = this.position(event);
-    if (p) this.handlers?.click(p);
+    if (p) this.handlers?.click(p, event);
   };
   private key = (event: KeyboardEvent) => {
     const p = this.position(event);

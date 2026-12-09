@@ -1,4 +1,4 @@
-import type { DailyGeneration } from '../game/dailyChallenge';
+import { isDailyGeneration, type DailyGeneration } from '../game/dailyChallenge';
 import { generateSymmetricMap } from '../game/mapGenerator';
 import type { GameResult, PlayerId } from '../game';
 import { MAX_CUSTOM_SCENARIOS, type ScenarioDefinition } from '../game/maps';
@@ -137,7 +137,7 @@ export function bindTitleEvents(app: HTMLElement, deps: TitleEventDeps): void {
   app.querySelectorAll<HTMLButtonElement>('[data-daily-delete]').forEach((button) =>
     button.addEventListener('click', () => {
       const generation = button.dataset.dailyGeneration;
-      if (generation === 'd1' || generation === 'd2' || generation === 'd3' || generation === 'd4') deps.dailyRecords.delete(button.dataset.dailyDelete ?? '', generation);
+      if (isDailyGeneration(generation)) deps.dailyRecords.delete(button.dataset.dailyDelete ?? '', generation);
     }),
   );
   app.querySelector<HTMLDetailsElement>('#title-generator')?.addEventListener('toggle', (event) => {

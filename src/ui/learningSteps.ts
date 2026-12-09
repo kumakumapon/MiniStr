@@ -1,4 +1,4 @@
-import { operationScenarios, scenarioForState, type GameState, type PlayerId } from '../game/classic';
+import { operationScenarios, scenarioForState, TACTICAL_RULE_VERSION, type GameState, type PlayerId } from '../game/classic';
 import type { LearningProgress } from '../game/learningLog';
 import { operationRevision } from '../game/operationRecords';
 import { tacticalScenario } from '../game/tacticalMaps';
@@ -87,8 +87,8 @@ export function learningSteps(state: GameState, viewer: PlayerId, p: LearningPro
       step(
         '搭載から降車まで',
         'Load and unload',
-        '歩兵を輸送車の隣へ移動して搭載します。輸送車を進めるのは次の自軍手番です。空いている隣接陸地へ降車します。移動後に降車できない旧ルールでは次のターンを待ちます。',
-        'Load infantry from beside a transport. Move the transport on your next turn, then unload onto adjacent empty land. Under older rules, wait until the next turn after moving the transport.',
+        `歩兵を選んで輸送車を選択し、搭載を確定します。次の自軍手番で輸送車を移動し、「降車」を選んで盤面の色が付いたマスを選びます。${(state.ruleVersion ?? 0) < TACTICAL_RULE_VERSION ? 'この対局では移動後、次の自軍手番まで降車を待ちます。' : ''}`,
+        `Select the infantry, choose the transport and confirm loading. Move the transport on your next turn, then choose Unload and select a highlighted tile.${(state.ruleVersion ?? 0) < TACTICAL_RULE_VERSION ? ' In this match, wait one more turn after moving the transport.' : ''}`,
         p.disembark,
       ),
     ];

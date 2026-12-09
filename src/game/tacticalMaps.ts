@@ -3,6 +3,7 @@ import { isAuthoredDuel } from './asymmetricDuels';
 import { revisedClassicBriefing } from './revisedClassicMaps';
 import { peninsulaNeckId } from './peninsulaNeck';
 import { wideFrontId } from './wideOperations';
+import { isThemedOperation } from './themedOperations';
 import { combinedTactics, type TacticalOptions } from './tactics';
 
 const variants = new WeakMap<ScenarioDefinition, ScenarioDefinition>();
@@ -20,6 +21,7 @@ export function tacticalScenario(source: ScenarioDefinition, reviseLayout = true
     source.id !== peninsulaNeckId &&
     source.id !== wideFrontId &&
     !isAuthoredDuel(source.id) &&
+    !isThemedOperation(source.id, source.briefing) &&
     !revisedClassicBriefing(source.id, source.briefing)
   ) {
     const { width: w, height: h } = source.board;

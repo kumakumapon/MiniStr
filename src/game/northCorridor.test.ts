@@ -13,7 +13,16 @@ import {
   saveCampaignProgress,
 } from './campaign';
 import { createCampaignScenario, isNorthCorridorDeployment } from './campaignOperations';
-import { availableScenarios, createScenarioInitialState, legacyCampaignBase, northCorridorScenarioById, saveCustomScenario, scenarioById, scenarioDefinitionToData } from './maps';
+import {
+  availableScenarios,
+  createScenarioInitialState,
+  legacyCampaignBase,
+  northCorridorScenarioById,
+  saveCustomScenario,
+  scenarioById,
+  scenarioDefinitionToData,
+  scenarioHistory,
+} from './maps';
 import { valueOf } from './operations.fixture';
 import { applyGameCommand, parseSavedGame, saveGame, type GameCommand } from './session';
 import { movementCost } from './terrain';
@@ -79,9 +88,10 @@ test.each([...campaignStages.map((stage) => [stage.scenarioId, false] as const),
     if (previous) {
       const current = scenarioById(id)!;
       expect([board.width, board.height]).toEqual([previous.board.width, previous.board.height]);
-      expect(current.victoryConditions).toEqual(previous.victoryConditions);
-      expect(current.defeatConditions).toEqual(previous.defeatConditions);
-      expect(current.turnLimit).toEqual(previous.turnLimit);
+      const frozenObjectives = id === 'industrial' ? scenarioHistory(id).at(-1)! : current;
+      expect(frozenObjectives.victoryConditions).toEqual(previous.victoryConditions);
+      expect(frozenObjectives.defeatConditions).toEqual(previous.defeatConditions);
+      expect(frozenObjectives.turnLimit).toEqual(previous.turnLimit);
       expect(availableScenarios().filter((map) => map.id === id)).toEqual([current]);
     }
   },

@@ -1,6 +1,7 @@
 import type { Position } from '../game/types';
 import { positionKey, samePosition } from '../game/terrain';
 import { openContextSheet } from './contextPanel';
+import { isTouchBoardClick } from './boardInput';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
 
@@ -145,10 +146,11 @@ export class UnitActionMenu {
     return !!this.panel?.contains(document.activeElement);
   }
 
-  open(id: string): void {
+  open(id: string, attackTarget?: Position): void {
     this.id = id;
-    this.stage = 'actions';
-    this.target = undefined;
+    this.stage = attackTarget ? 'forecast' : 'actions';
+    this.target = attackTarget;
+    this.weapon = 0;
     this.focusPending = true;
   }
 
@@ -312,13 +314,16 @@ export class UnitActionMenu {
     });
   };
 
-  private chooseTile(tile: HTMLElement): void {
-    if (this.stage === 'actions' || this.stage === 'forecast') {
+  private chooseTile(tile: HTMLElement, touch = false): void {
+    if ((this.stage === 'actions' && !touch) || this.stage === 'forecast') {
       this.close(true);
       return;
     }
     const chosen = this.model!.targets.find(({ position }) => positionKey(position) === `${tile.dataset.x},${tile.dataset.y}`);
-    if (!chosen) return;
+    if (!chosen) {
+      if (this.stage === 'actions') this.close(true);
+      return;
+    }
     this.target = chosen.position;
     this.weapon = 0;
     this.show('forecast');
@@ -375,9 +380,13 @@ export class UnitActionMenu {
     if (!(event.target instanceof Element) || this.panel?.contains(event.target)) return;
     const tile = this.boardTile(event.target);
     if (tile) {
+      if (this.stage === 'actions' && tile.classList.contains('embark-target')) {
+        this.close();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      this.chooseTile(tile);
+      this.chooseTile(tile, isTouchBoardClick(event));
     } else {
       // Explicit buttons and inputs in the existing HUD still perform their own actions.
       this.close(!event.target.closest('button, input, select, textarea, label, summary, a, [tabindex]'));
@@ -397,6 +406,10 @@ export class UnitActionMenu {
     }
     const tile = this.boardTile(event.target);
     if (tile && (event.key === 'Enter' || event.key === ' ')) {
+      if (this.stage === 'actions' && tile.classList.contains('embark-target')) {
+        this.close();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       this.chooseTile(tile);

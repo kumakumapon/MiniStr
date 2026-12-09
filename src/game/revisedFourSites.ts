@@ -297,8 +297,8 @@ export const revisedFourSites = {
   'wide-homelands': {
     title: ['広域・四つの国土', 'Four Homelands Wide'],
     briefing: [
-      '北の山岳、西の平原と大河、東の沿岸、南の砂漠が広がる32×32の個人戦。各地方の工場・港・補給所と、河川の渡河点を活用する。',
-      'A 32×32 free-for-all across northern mountains, western plains, eastern shores and southern desert. Use regional industry, harbors and depots as you advance.',
+      '北の山岳、西の平原と大河、東の沿岸、南の平原と補給所が広がる32×32の個人戦。各地方の工場・港・補給所と、河川の渡河点を活用する。',
+      'A 32×32 free-for-all across northern mountains, western plains and a river, eastern shores, and southern plains with supply depots. Use regional factories, harbors, depots, and river crossings as you advance.',
     ],
     theme: 'coastal',
     armyCounts: [4],
@@ -306,7 +306,7 @@ export const revisedFourSites = {
       ['北・山岳と三つの峠', 'North · mountains and three passes'],
       ['西・平原の工業地帯と大河', 'West · plains and river industry'],
       ['東・沿岸の港と沖の島', 'East · ports and offshore islands'],
-      ['南・砂漠の街道と補給所', 'South · desert highways and depots'],
+      ['南・平原の街道と補給所', 'South · highways and depots on the plains'],
     ],
     terrain: rows(32, 32, (x, y) => {
       if (x === 14 && y === 3) return 'A';

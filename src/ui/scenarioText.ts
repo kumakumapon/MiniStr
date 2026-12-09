@@ -3,12 +3,31 @@ import { seaAirTraining } from '../game/training';
 import { revisedClassicBriefing } from '../game/revisedClassicMaps';
 import { generatedHeight } from '../game/mapGenerator';
 import { campaignOperations } from '../game/campaignOperations';
+import { dailyConditionsForScenario } from '../game/dailyChallenge';
+import { dailyTerrainTitle } from '../game/dailyTerrainD5';
 import { maps, operationScenarios, scenarioHistory, trainingScenario, type ScenarioDefinition, type VictoryCondition } from '../game/maps';
+import { isThemedOperation } from '../game/themedOperations';
 import { describeVictoryCondition } from '../game/victory';
 import { getLocale, translateGameText } from './locale';
 
 const builtIns = [...maps, ...operationScenarios, trainingScenario, ...[...maps, ...operationScenarios].flatMap((scenario) => scenarioHistory(scenario.id))];
 const chapterCopy = [...northCorridorChapters, northCorridorSeaAirConvoy, seaAirTraining];
+
+// Presentation-only corrections keep recorded operation versions and campaign snapshots intact.
+const correctedTitles: Readonly<Record<string, readonly [ja: string, en: string]>> = {
+  'north-corridor-fortress': ['二稜要塞', 'Twin Ridge Fortress'],
+  'north-corridor-works': ['南部の二工区', 'The Two Southern Works'],
+  'fighting-withdrawal': ['追撃を振り切れ', 'Outrun the Pursuit'],
+  'tactics-supply': ['戦術演習・都市の確保', 'Tactical Exercise: Securing a City'],
+};
+const themedBriefings: Readonly<Record<string, string>> = {
+  'supply-ridge':
+    'A two-lane pass through the central ridge connects both supply depots. Hold the depot at (8, 6) with ground units for eight consecutive turns. Blue wins by capturing and holding that depot for two turns. The deadline is 60 rounds. At the start of a turn, depots replenish fuel and all weapon ammunition for ground units on or adjacent to the depot. They provide no repairs, income, or production. Engineers that have neither moved nor acted may fortify a plain tile for 500G, up to four per army. Fortifications grant friendly ground units one defense star and disappear when enemy ground units enter. Keep a capturing unit if you change the deployment, and provide reconnaissance and artillery support.',
+  'encirclement-breakout':
+    'Blue surrounds Red from the north and south, with tanks guarding the two eastern passes. Evacuate two of the three designated units at the eastern exits at (15, 5) and (15, 8). Clear the passes with your vanguard and resupply during the breakout. A unit that has moved may still evacuate if it has not acted. You lose if fewer than two designated units can escape.',
+  'control-coast':
+    'Contest the neutral ports on the north and south shores at (7, 3) and (10, 10). Each objective port you own earns one point after both armies finish a round. No garrison is required. Reach 12 points to win. If both sides reach 12 together, the higher score wins and ties continue. Ownership and scores are public. Move infantry along the highways to both shores and support the capture with port supplies and naval gunfire.',
+};
 
 function generatedMetadata(scenario: ScenarioDefinition) {
   const match = /^generated-v([123])-(frontline-)?(16|20|24|32)-(none|coast|ocean)-([A-Za-z0-9_-]{1,24})$/.exec(scenario.id);
@@ -30,22 +49,34 @@ function generatedMetadata(scenario: ScenarioDefinition) {
   };
 }
 
+function isNaturalDailyTitle(id: string, name: string): boolean {
+  const daily = dailyConditionsForScenario(id);
+  return !!daily && daily.generation !== 'd1' && dailyTerrainTitle(daily.generation, daily.template) === name;
+}
+
 /** Translate known app-provided metadata without modifying its saved definition. */
 export function scenarioDisplayName(scenario: ScenarioDefinition): string {
   const name = scenario.tacticalOptions ? scenario.name.replace(/ \/ Tactical v[12]$/, '') : scenario.name;
+  if (isNaturalDailyTitle(scenario.id, name)) return translateGameText(name);
   const chapter = chapterCopy.find(({ data }) => data.id === scenario.id && data.name === name);
-  if (getLocale() === 'en' && chapter) return chapter.english[0];
   const canonical = builtIns.filter((entry) => entry.id === scenario.id);
+  const corrected = correctedTitles[scenario.id];
+  if (corrected && (chapter?.data.briefing === scenario.briefing || canonical.some((entry) => entry.name === name && entry.briefing === scenario.briefing)))
+    return corrected[getLocale() === 'en' ? 1 : 0];
+  if (getLocale() === 'en' && chapter) return chapter.english[0];
   const operation = campaignOperations[scenario.id];
   return canonical.some((entry) => entry.name === name) || operation?.title === name || generatedMetadata(scenario)?.name === name ? translateGameText(name) : name;
 }
 
 export function scenarioDisplayBriefing(scenario: ScenarioDefinition): string {
   if (getLocale() === 'en') {
+    if (isNaturalDailyTitle(scenario.id, scenario.name)) return translateGameText(scenario.briefing);
     const chapter = chapterCopy.find(({ data }) => data.id === scenario.id && data.briefing === scenario.briefing);
     if (chapter) return chapter.english[1];
     const revised = revisedClassicBriefing(scenario.id, scenario.briefing);
     if (revised) return revised;
+    const themed = themedBriefings[scenario.id];
+    if (themed && isThemedOperation(scenario.id, scenario.briefing)) return themed;
   }
   const canonical = builtIns.filter((entry) => entry.id === scenario.id);
   const operation = campaignOperations[scenario.id];
@@ -53,6 +84,10 @@ export function scenarioDisplayBriefing(scenario: ScenarioDefinition): string {
   const generated = generatedMetadata(scenario);
   if (getLocale() === 'en' && generated?.briefing === scenario.briefing) return generated.english;
   if (!canonical.some((entry) => entry.briefing === scenario.briefing) && orders !== scenario.briefing) return scenario.briefing;
+  if (scenario.id === 'control-crossroads')
+    return getLocale() === 'en'
+      ? translateGameText(scenario.briefing).replace('Control the designated cities', 'Control the designated cities along the main road')
+      : scenario.briefing.replace('指定都市', '幹線沿いの指定都市');
   if (getLocale() === 'en') return translateGameText(scenario.briefing);
   return scenario.briefing
     .replace(/指定部隊 ([rb]\d+(?:・[rb]\d+)*) のうち/g, (_, ids: string) => `指定の${ids.split('・').length}部隊のうち`)

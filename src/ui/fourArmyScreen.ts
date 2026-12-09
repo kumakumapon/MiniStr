@@ -2384,6 +2384,7 @@ export class FourArmyScreen {
         : (fixedTeamFormat(this.setupMap, armies) ?? (this.setupIsAlliance ? text('同盟戦', 'Alliance match') : text('個人戦', 'Free-for-all')));
 
     const { openingMap, opening, handicap, preview, roster } = this.setupBattlefieldPreview();
+    const openingMatch = openingMap.ok ? openingMap.value.match : undefined;
     const practice = this.setupDailyPractice;
     const mapName = [this.mapName(this.setupMap), practice ? `${text('練習対局', 'Practice match')} · ${practice.code}` : ''].filter(Boolean).join(' · ');
     let capacity = '';
@@ -2435,7 +2436,7 @@ export class FourArmyScreen {
     const overview = `<p id="four-start-summary" class="briefing-copy"><strong>${this.heading}</strong><br>${width} × ${height} · ${controls} · ${format} · ${ending} · <span id="four-unit-limit">${capacity}</span></p>
       <label class="four-mode-choice">${text('対局方式', 'Mode')}<select id="four-mode">${options(['spectator', 'human', 'custom'], this.setupMode, [text('CPU観戦', 'Watch CPUs'), text('対CPU', 'Play against CPUs'), text('交代プレイ・軍別設定', 'Local play / army setup')])}</select></label>
       ${variant}
-      ${this.allianceSetup(openingMap.ok && isExpandedBattle(openingMap.value.match) ? openingMap.value.match : undefined)}
+      ${this.allianceSetup(isExpandedBattle(openingMatch) ? openingMatch : undefined)}
       ${humans.length ? '' : this.setupDisclosure('four-spectator-options', text('観戦設定', 'Spectator settings'), `${text('速度', 'Speed')} ${presentation.speed}× · ${zoom}`, renderBriefingPresentation(presentation, 'four-setup'))}
       ${armies >= 3 ? endingPicker : ''}
       ${handicap.controls}
@@ -2449,14 +2450,14 @@ export class FourArmyScreen {
             )
           : this.setupMap === 'delayed-power' && this.setupReservations
             ? text('地点ごとの割当と参入条件で開戦します。', 'The match follows the selected sites and arrival schedule.')
-            : multiplayerBriefing(this.setupMap)
+            : multiplayerBriefing(this.setupMap, openingMatch?.layoutVersion)
       }</p>
-      ${this.setupObjectives(humans.length > 0, openingMap.ok ? openingMap.value.match : undefined)}
+      ${this.setupObjectives(humans.length > 0, openingMatch)}
       ${roster}`;
     const actions = `${titleAction}<button id="four-close" class="save-action">${closeLabel}</button>
       ${this.session ? `<button id="four-return" class="save-action">${text('進行中の対局へ戻る', 'Return to match')}</button>` : ''}
       <button id="four-start" class="end-turn briefing-start" aria-describedby="four-start-summary${this.allianceError ? ' four-alliance-error' : ''}">${uiText.beginOperation} <span aria-hidden="true">→</span></button>`;
-    const forces = `<label>${text('マップ', 'Map')}<select id="four-map" ${practice ? 'disabled' : ''}>${options(multiplayerMaps, this.setupMap, [text('小型：緑の国境 18×14', 'Compact: Green Border 18×14'), text('小型：前哨基地強襲 18×14', 'Compact: Outpost Assault 18×14'), this.mapName('canyon'), this.mapName('marsh'), this.mapName('river'), this.mapName('tundra'), text('水域：交差海峡 17×15', 'Water: Cross Strait 17×15'), text('広域：新・四方の前線 32×32', 'Wide: New Four Fronts 32×32'), text('四方の前線 32×32（固定4軍）', 'Four Fronts 32×32 (fixed 4 armies)'), this.mapName('crown'), this.mapName('encirclement'), ...authoredFourSources.map((map) => this.mapName(map))])}</select></label>${!practice && this.setupMap !== 'wide' ? this.participantForm() : ''}${armies === 2 ? endingPicker : ''}<label>${text('ゲーム規則', 'Rules')}<select id="four-rules" ${practice ? 'disabled' : ''}>${options(['expanded', 'classic'], this.expandedRules ? 'expanded' : 'classic', [text('偵察・設営・兵站指示', 'Recon, engineering and logistics'), text('従来の4軍規則', 'Original four-army rules')])}</select></label>${!practice && this.expandedRules ? `<label><input id="four-tactics" type="checkbox" ${this.tacticalRules ? 'checked' : ''}>${text('統合戦術：同時射撃・待伏せ・地形・天候・ZOC・潜航', 'Combined tactics: simultaneous fire, ambush, cover, weather, ZOC and diving')}</label>` : ''}<label>${text('seed', 'Seed')}<input id="four-seed" inputmode="numeric" maxlength="10" value="${escapeHtml(String(practice?.seed ?? this.seed))}" ${practice ? 'readonly' : ''}></label>${deployment || coordination ? `<div class="four-buttons">${deployment}${coordination}</div>` : ''}<p id="four-opening-copy">${opening}</p>`;
+    const forces = `<label>${text('マップ', 'Map')}<select id="four-map" ${practice ? 'disabled' : ''}>${options(multiplayerMaps, this.setupMap, [`${text('小型', 'Compact')} · ${this.mapName('compact')} 18×14`, `${text('小型', 'Compact')} · ${this.mapName('outpost')} 18×14`, this.mapName('canyon'), this.mapName('marsh'), this.mapName('river'), this.mapName('tundra'), text('水域：交差海峡 17×15', 'Water: Cross Strait 17×15'), text('広域：新・四方の前線 32×32', 'Wide: New Four Fronts 32×32'), text('四方の前線 32×32（固定4軍）', 'Four Fronts 32×32 (fixed 4 armies)'), this.mapName('crown'), this.mapName('encirclement'), ...authoredFourSources.map((map) => this.mapName(map))])}</select></label>${!practice && this.setupMap !== 'wide' ? this.participantForm() : ''}${armies === 2 ? endingPicker : ''}<label>${text('ゲーム規則', 'Rules')}<select id="four-rules" ${practice ? 'disabled' : ''}>${options(['expanded', 'classic'], this.expandedRules ? 'expanded' : 'classic', [text('偵察・設営・兵站指示', 'Recon, engineering and logistics'), text('従来の4軍規則', 'Original four-army rules')])}</select></label>${!practice && this.expandedRules ? `<label><input id="four-tactics" type="checkbox" ${this.tacticalRules ? 'checked' : ''}>${text('統合戦術：同時射撃・待伏せ・地形・天候・ZOC・潜航', 'Combined tactics: simultaneous fire, ambush, cover, weather, ZOC and diving')}</label>` : ''}<label>${text('seed', 'Seed')}<input id="four-seed" inputmode="numeric" maxlength="10" value="${escapeHtml(String(practice?.seed ?? this.seed))}" ${practice ? 'readonly' : ''}></label>${deployment || coordination ? `<div class="four-buttons">${deployment}${coordination}</div>` : ''}<p id="four-opening-copy">${opening}</p>`;
     const startOrder = `<fieldset><legend>${text('手番順', 'Turn order')}</legend><div class="four-order">${this.order.map((a, i) => `<label>${i + 1}<select id="four-order-${i}" data-order="${i}">${options(this.setupArmies, a, this.setupArmies.map(armyName))}</select></label>`).join('')}</div></fieldset>`;
     const armySettings = `${this.settingsForm()}<p class="four-hint">${text('各軍を人間／CPUに設定できます。複数人操作では交代時に視界を保護します。設定変更は一時停止します。', 'Configure each army as Human or CPU. Local handoffs protect each army’s view. Setting changes pause play.')}</p>`;
     const settings = `<div id="four-storage"></div><p id="four-notice" role="status"></p>

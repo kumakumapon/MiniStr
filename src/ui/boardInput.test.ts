@@ -14,7 +14,7 @@ it('delegates descendant clicks, keyboard events and focus with numeric coordina
   tile.firstElementChild!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   tile.focus();
-  expect(handlers.click).toHaveBeenCalledExactlyOnceWith({ x: 1, y: 2 });
+  expect(handlers.click).toHaveBeenCalledExactlyOnceWith({ x: 1, y: 2 }, expect.any(MouseEvent));
   expect(handlers.key).toHaveBeenCalledWith(expect.objectContaining({ key: 'ArrowDown' }), { x: 1, y: 2 });
   expect(handlers.focus).toHaveBeenCalledExactlyOnceWith({ x: 1, y: 2 });
 });

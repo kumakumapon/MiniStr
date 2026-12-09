@@ -1,18 +1,32 @@
 import { chooseCpuAction } from '../src/ai/rules';
 import { applyGameCommand, createScenarioInitialState, isGameOver, victoryReason } from '../src/game';
 import { dailyConditions, dailyScenario, DAILY_D2_START, isDailyDate } from '../src/game/dailyChallenge';
+import { dailyD2Templates } from '../src/game/dailyTerrainD2';
+import { tacticalScenario } from '../src/game/classic';
 import { positionKey, samePosition } from '../src/game/terrain';
 import { isDeployedUnit, type GameState, type PlayerId, type Position, type TerrainKind } from '../src/game/types';
 import { unitCategory } from '../src/game/units';
 import { getConditionProgress } from '../src/game/victory';
 
-const [from = DAILY_D2_START, daysText = '44', shardText = '0', shardsText = '1'] = process.argv.slice(2);
+const [from = DAILY_D2_START, daysText = '44', shardText = '0', shardsText = '1', generation = 'd2', templates = '', tacticsMode = 'off'] = process.argv.slice(2);
 const days = Number(daysText),
   shard = Number(shardText),
   shards = Number(shardsText);
 const start = Date.parse(from + 'T00:00:00Z');
-if (!isDailyDate(from) || !Number.isSafeInteger(days) || days < 1 || !Number.isInteger(shard) || !Number.isInteger(shards) || shard < 0 || shard >= shards) {
-  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards]');
+const selectedTemplates = templates === '' ? new Set<string>(dailyD2Templates) : new Set(templates.split(','));
+if (
+  !isDailyDate(from) ||
+  !Number.isSafeInteger(days) ||
+  days < 1 ||
+  !Number.isInteger(shard) ||
+  !Number.isInteger(shards) ||
+  shard < 0 ||
+  shard >= shards ||
+  (generation !== 'd2' && generation !== 'd5') ||
+  (tacticsMode !== 'on' && tacticsMode !== 'off') ||
+  [...selectedTemplates].some((template) => !dailyD2Templates.some((name) => name === template))
+) {
+  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards] [d2|d5] [template,...] [on|off]');
 }
 
 interface GoalTile {
@@ -38,12 +52,13 @@ function recordGoalTiles(game: GameState, goals: Iterable<GoalTile>, before = ga
 
 for (let day = shard; day < days; day += shards) {
   const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
-  const generated = dailyScenario(date, 'd2');
-  const conditions = dailyConditions(date, 'd2');
-  if (!generated.ok) throw Error(date + ' ' + generated.error);
-  if (!conditions.ok || conditions.value.generation !== 'd2') throw Error(date);
+  const conditions = dailyConditions(date, generation);
+  if (!conditions.ok || conditions.value.generation === 'd1') throw Error(date);
   const { template, role, size } = conditions.value;
-  const scenario = generated.value;
+  if (!selectedTemplates.has(template)) continue;
+  const generated = dailyScenario(date, generation);
+  if (!generated.ok) throw Error(date + ' ' + generated.error);
+  const scenario = tacticsMode === 'on' ? tacticalScenario(generated.value, false) : generated.value;
   const objectives = { red: scenario.victoryConditions, blue: scenario.defeatConditions };
   let game = createScenarioInitialState(scenario);
   const goalTiles = new Map<string, GoalTile>();
@@ -87,6 +102,8 @@ for (let day = shard; day < days; day += shards) {
   console.log(
     JSON.stringify({
       date,
+      generation,
+      tacticsMode,
       template,
       role,
       size,
