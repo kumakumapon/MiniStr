@@ -4,6 +4,7 @@ import { moveUnit } from '../game/commands';
 import { tacticalOk as ok } from '../game/tactics.fixture';
 import { applyGameCommand } from '../game/session';
 import { tacticalUnit as unit, tacticalState as state } from '../game/tactics.fixture';
+import { FREE_PLAY_RULE_VERSION } from '../game/types';
 import { chooseTacticalAction } from './tactics';
 import { chooseCpuAction } from './rules';
 
@@ -77,6 +78,28 @@ describe('public tactical CPU planning', () => {
     expect(chooseTacticalAction(s, 'red', false)).toEqual({ type: 'produce', factory: { x: 1, y: 2 }, kind: 'submarine' });
     s.units.push({ ...unit('submarine', 'red', 1, 4, 'sub'), hasActed: true });
     expect(chooseTacticalAction(s, 'red', false)).toBeUndefined();
+  });
+  it.each(['destroyer', 'submarine'] as const)('stops %s production at the hard unit cap and resumes when a slot opens', (kind) => {
+    const transport = { ...unit('landingShip', 'red', 2, 2), hasMoved: true, hasActed: true };
+    const cargo = { ...unit('infantry', 'red', 0, 0, 'cargo'), position: undefined, embarkedIn: 'r1' };
+    const ships = Array.from({ length: 30 }, (_, i) => ({
+      ...unit(i === 0 && kind === 'submarine' ? 'destroyer' : 'landingShip', 'red', i % 14, 4 + Math.floor(i / 14), `reserve-${i}`),
+      hasMoved: true,
+      hasActed: true,
+    }));
+    const s = state([transport, cargo, ...ships, unit('infantry', 'blue', 13, 8)]);
+    s.ruleVersion = FREE_PLAY_RULE_VERSION;
+    s.board = createBoard(14, 10, { kind: 'sea' });
+    s.board.terrain[2]![1] = { kind: 'port', owner: 'red' };
+    s.board.terrain[8]![13] = { kind: 'plain' };
+    s.players.red.gold = 20000;
+    const order = { type: 'produce', factory: { x: 1, y: 2 }, kind } as const;
+    expect(applyGameCommand(s, order)).toMatchObject({ ok: false, error: 'Unit limit reached' });
+    expect(chooseTacticalAction(s, 'red', false)).toBeUndefined();
+    expect(chooseCpuAction(s, 'normal')).not.toMatchObject({ type: 'produce' });
+    s.units.splice(s.units.length - 2, 1);
+    expect(chooseTacticalAction(s, 'red', false)).toEqual(order);
+    expect(applyGameCommand(s, order).ok).toBe(true);
   });
   it('does not plan submarine production without a safe sea exit, port, feature or funds', () => {
     const s = state([unit('destroyer', 'red', 2, 2)]);

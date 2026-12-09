@@ -24,13 +24,19 @@ const surroundings = ({ x, y }: Position): Position[] => [
 ];
 
 /** Offer only destinations available on the player's observed board. Prefer the least-cost boarding tile. */
-export function transportLoadingOrders(state: GameState, passenger: Unit): TransportLoadingOrder[] {
+export function transportLoadingOrders(state: GameState, passenger: Unit, knownBoard?: { ownUnitIds: ReadonlySet<string> }): TransportLoadingOrder[] {
   if (!isDeployedUnit(passenger) || passenger.owner !== state.activePlayer || passenger.hasActed || isGameOver(state)) return [];
   const transports = state.units.filter(
-    (unit) => isDeployedUnit(unit) && unit.owner === passenger.owner && !unit.hasActed && !unit.hasMoved && canCarryUnit(unit.kind, passenger.kind, state.ruleVersion),
+    (unit) =>
+      isDeployedUnit(unit) &&
+      unit.owner === passenger.owner &&
+      (!knownBoard || knownBoard.ownUnitIds.has(unit.id)) &&
+      !unit.hasActed &&
+      !unit.hasMoved &&
+      canCarryUnit(unit.kind, passenger.kind, state.ruleVersion),
   );
   if (!transports.length) return [];
-  const observed = knownCargoBoard(state, passenger.owner);
+  const observed = knownBoard ? state : knownCargoBoard(state, passenger.owner);
   let costs: ReadonlyMap<string, number> | undefined;
   return transports.flatMap((transport) => {
     const command: LoadingCommand = isSeaAirTransport(state, transport)

@@ -1,4 +1,4 @@
-import { loadScenarioDefinitions, scenarioDefinitionToData, type ScenarioDefinition } from './maps';
+import { loadScenarioDefinitions, scenarioById, scenarioDefinitionToData, type ScenarioDefinition } from './maps';
 import { isAuthoredDuel } from './asymmetricDuels';
 import { revisedClassicBriefing } from './revisedClassicMaps';
 import { peninsulaNeckId } from './peninsulaNeck';
@@ -14,6 +14,11 @@ export function tacticalScenario(source: ScenarioDefinition, reviseLayout = true
   if (reviseLayout && !options && variants.has(source)) return variants.get(source)!;
   const data = scenarioDefinitionToData(source);
   data.tacticalOptions = { ...(options ?? combinedTactics) };
+  if (reviseLayout && source === scenarioById('industrial') && !options) {
+    // Give blue infantry a shorter route to the northern factories in combined tactics.
+    data.initialUnits = data.initialUnits.map((unit) => (unit.owner === 'blue' && unit.kind === 'infantry' && unit.x === 14 && unit.y === 5 ? { ...unit, x: 13 } : unit));
+    data.firstPlayerBonus = 500;
+  }
   // Keep authored routes and properties across tactical rulesets.
   if (
     reviseLayout &&

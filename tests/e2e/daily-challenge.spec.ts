@@ -199,6 +199,24 @@ test('shows the d5 coastal engagement on the card and at match start in English 
   await expect(page.locator('#map')).toHaveValue('daily-d5-20270115-meeting');
 });
 
+test('starts the revised ridge pass with both footholds and an English briefing on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00Z'));
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await expect(page.locator('.daily-card')).toContainText('D6-20261225-ridge-pass');
+  await page.locator('#daily-start').click();
+  await expect(page.locator('#briefing-title')).toHaveText('Ridge Pass');
+  await expect(page.getByText('Capture either town beyond the ridge and hold it with ground units for three consecutive turns.', { exact: false })).toBeVisible();
+  const preview = page.locator('.briefing-preview');
+  await expect(preview.locator('.briefing-objective')).toHaveCount(2);
+  await preview.screenshot({ path: info.outputPath('systems-daily-d6-ridge-mobile.png') });
+  await page.locator('#begin-operation').click();
+  await expect(page.locator('.battlefield-heading h2')).toHaveText('Ridge Pass');
+  await expect(page.locator('#map')).toHaveValue('daily-d6-20261225-ridge-pass');
+});
+
 for (const [date, armies] of [
   ['2026-12-02', 3],
   ['2026-12-03', 4],

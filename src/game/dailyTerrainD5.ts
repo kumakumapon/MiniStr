@@ -5,7 +5,7 @@ import { loadScenarioDefinitions, scenarioDefinitionToData, type ScenarioDefinit
 import { positionKey } from './terrain';
 import type { GameResult, Position, TerrainKind } from './types';
 
-export function dailyTerrainTitle(generation: 'd2' | 'd5', template: DailyD2Template): string {
+export function dailyTerrainTitle(generation: 'd2' | 'd5' | 'd6', template: DailyD2Template): string {
   return generation === 'd5' && template === 'meeting' ? '沿岸遭遇戦' : DAILY_D2_TEMPLATES[template].title[0];
 }
 

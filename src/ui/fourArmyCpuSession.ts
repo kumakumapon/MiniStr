@@ -4,8 +4,17 @@ import { normalizeFourArmyControllers, type FourArmyControllers } from '../game/
 import { type FourArmyId } from '../game/fourArmyFoundation';
 import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, isObservedFourArmyCommand, type FourArmyCpuSettings } from '../ai/fourArmyCpu';
 import { applyFourArmyCommandWithCombat, isFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyState } from '../game/fourArmyEngine';
+import { samePosition } from '../game/terrain';
 import { FourArmyCpuPlanner } from './fourArmyCpuPlanner';
+import { fourArmyLoadingOrders, type FourArmyLoadingOrder } from './fourArmyTransport';
 import { FOUR_ARMY_CPU_VERSION, isFourArmyCpuCompatible, isFourArmyCpuVersion, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
+
+interface CommittedHumanStep {
+  before: FourArmyState;
+  command: FourArmyCommand;
+  after: FourArmyState;
+  combat?: CombatSummary<FourArmyId>;
+}
 
 /** Authoritative UI-thread owner. One step applies at most one current, legal command. */
 export class FourArmyCpuSession {
@@ -95,10 +104,45 @@ export class FourArmyCpuSession {
     const before = this.current;
     const next = applyFourArmyCommandWithCombat(this.current, command);
     if (!next.ok) return false;
-    this.current = next.value;
-    this.history.push(structuredClone(command));
-    if (this.onCommit) this.onCommit(structuredClone(before), structuredClone(command), structuredClone(this.current), next.combat ? structuredClone(next.combat) : undefined);
+    this.commitHumanStep({ before, command, after: next.value, combat: next.combat });
     return true;
+  }
+  private commitHumanStep({ before, command, after, combat }: CommittedHumanStep): void {
+    this.current = after;
+    this.history.push(structuredClone(command));
+    this.onCommit?.(structuredClone(before), structuredClone(command), structuredClone(after), combat ? structuredClone(combat) : undefined);
+  }
+  /** Publish a confirmed loading plan as ordinary record entries. A hidden contact can stop its move. */
+  submitTransportLoading(order: FourArmyLoadingOrder): { steps: CommittedHumanStep[]; loaded: boolean } | undefined {
+    const { actor, transportId } = order.command;
+    if (this.stopped || this.current.paused || this.controllers[actor] !== 'human') return;
+    const passengerId = order.command.type === 'embark' ? order.command.unitId : order.command.unitIds[0];
+    if (!passengerId) return;
+    const observed = observeFourArmy(this.current, actor);
+    if (!observed.ok) return;
+    const plan = fourArmyLoadingOrders(observed.value, passengerId).find((candidate) => candidate.command.transportId === transportId);
+    if (!plan || !!plan.move !== !!order.move || (plan.move && order.move && !samePosition(plan.move.destination, order.move.destination))) return;
+
+    const steps: CommittedHumanStep[] = [];
+    let before = this.current;
+    let loaded = false;
+    if (plan.move) {
+      const moved = applyFourArmyCommandWithCombat(before, plan.move);
+      if (!moved.ok) return;
+      steps.push({ before, command: plan.move, after: moved.value, combat: moved.combat });
+      before = moved.value;
+    }
+    const passenger = before.units.find((unit) => unit.id === passengerId);
+    if (!plan.move || (passenger?.position && samePosition(passenger.position, plan.move.destination))) {
+      const boarded = applyFourArmyCommandWithCombat(before, plan.command);
+      if (!boarded.ok) return;
+      steps.push({ before, command: plan.command, after: boarded.value });
+      loaded = true;
+    }
+
+    this.pause();
+    for (const step of steps) this.commitHumanStep(step);
+    return { steps, loaded };
   }
   async step(): Promise<FourArmyCommand | undefined> {
     if (!this.running || this.stopped || this.current.paused || this.current.outcome.type !== 'ongoing') return undefined;

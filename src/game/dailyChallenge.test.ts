@@ -7,6 +7,7 @@ import {
   dailyConditionsForScenario,
   DAILY_D2_START,
   DAILY_D5_START,
+  DAILY_D6_START,
   dailyDateKey,
   dailyDateOfScenarioId,
   dailyMatchOf,
@@ -23,7 +24,7 @@ import {
   scheduledDaily,
   type DailyRecord,
 } from './dailyChallenge';
-import { DAILY_D2_TEMPLATES } from './dailyTerrainD2';
+import { DAILY_D2_TEMPLATES, dailyD2Templates } from './dailyTerrainD2';
 import { createDeploymentScenario, deploymentSlots } from './deployment';
 import { inspectGeneratedMap } from './mapGenerator';
 import {
@@ -44,6 +45,7 @@ import { applyGameCommand, loadGame, MANUAL_SAVE_KEY, saveGame, type GameCommand
 import { positionKey } from './terrain';
 import { BRIDGE_RULE_VERSION, CURRENT_RULE_VERSION, type GameState } from './types';
 import { unitStats } from './units';
+import { victoryReason } from './victory';
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -570,7 +572,7 @@ describe('daily d5', () => {
     expect(must(scheduledDaily('2026-12-22')).code).toBe('D5-20261222-port-seizure');
     expect(must(scheduledDaily('2026-12-23')).generation).toBe('d3');
     const prior = must(dailyScenario('2026-12-25', 'd2'));
-    const current = must(dailyScenario('2026-12-25'));
+    const current = must(dailyScenario('2026-12-25', 'd5'));
     expect(dailyMatchOf(createScenarioInitialState(prior))?.code).toBe('D2-20261225-ridge-pass');
     expect(dailyMatchOf(createScenarioInitialState(current))?.code).toBe('D5-20261225-ridge-pass');
     expect(dailyConditionsForScenario('daily-d5-20261220-ridge-pass')).toBeUndefined();
@@ -595,7 +597,7 @@ describe('daily d5', () => {
       const date = dailyDateKey(new Date(start + day * 86_400_000));
       const conditions = must(dailyConditions(date, 'd5'));
       if (conditions.generation !== 'd5') throw Error(date);
-      const scenario = must(dailyScenario(date));
+      const scenario = must(dailyScenario(date, 'd5'));
       const { board } = scenario;
       expect(dailyConditionsForScenario(scenario.id), date).toEqual(conditions);
       const { template } = conditions;
@@ -670,4 +672,88 @@ describe('daily d5', () => {
     must(deleteDailyRecord(storage, date, 'd5'));
     expect(must(loadDailyRecords(storage)).records.map(({ generation }) => generation)).toEqual(['d2']);
   });
+});
+
+describe('daily d6 Ridge Pass', () => {
+  it('changes only the new Ridge Pass rotation and reconstructs the old identifier', () => {
+    expect(must(scheduledDaily(DAILY_D6_START)).code).toBe('D6-20261225-ridge-pass');
+    expect(must(scheduledDaily('2027-01-05')).generation).toBe('d3');
+    expect(must(scheduledDaily('2027-03-01')).generation).toBe('d4');
+    expect(must(dailyConditions('2026-12-26')).generation).toBe('d5');
+    expect(dailyConditions('2026-12-14', 'd6').ok).toBe(false);
+    expect(dailyConditions('2026-12-26', 'd6').ok).toBe(false);
+    expect(dailyConditionsForScenario('daily-d6-20261225-high-ground')).toBeUndefined();
+    expect(parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [record('2026-12-26', { generation: 'd6' })] })).ok).toBe(false);
+    const old = must(dailyScenario(DAILY_D6_START, 'd5'));
+    expect(dailyMatchOf(createScenarioInitialState(old))?.code).toBe('D5-20261225-ridge-pass');
+  });
+
+  it('freezes the first two scheduled d6 definitions', () => {
+    for (const [date, digest] of Object.entries({ '2026-12-25': '6484ad04', '2027-01-27': '62d34d72' })) {
+      expect(fnv(canonicalOperationValue(scenarioDefinitionToData(must(dailyScenario(date, 'd6'))))), date).toBe(digest);
+    }
+  });
+
+  it('keeps both passes and offers separate defended hold targets on the far side', () => {
+    const start = Date.parse(DAILY_D6_START);
+    for (let days = 0; days < 132; days += dailyD2Templates.length) {
+      const date = dailyDateKey(new Date(start + days * 86_400_000));
+      const before = must(dailyScenario(date, 'd5'));
+      const after = must(dailyScenario(date));
+      const { board } = after;
+      const ridge = Math.floor(board.width / 2);
+      const blueCapitalIndex = board.terrain.flat().findIndex((tile) => tile.kind === 'capital' && tile.owner === 'blue');
+      const blueSide = Math.sign((blueCapitalIndex % board.width) - ridge);
+      const holds = after.victoryConditions.filter((condition) => condition.type === 'hold');
+      expect(holds, date).toHaveLength(2);
+      expect(
+        holds.map(({ positions }) => positions[0]!.y).sort((a, b) => a - b),
+        date,
+      ).toEqual([2, board.height - 3]);
+      for (const hold of holds) {
+        expect(hold, date).toMatchObject({ groundOnly: true, requireOwnership: true, turns: 3 });
+        expect(hold.positions, date).toHaveLength(1);
+        const { x, y } = hold.positions[0]!;
+        expect(Math.sign(x - ridge), date).toBe(blueSide);
+        expect(board.terrain[y]![x]!.kind, date).toBe('city');
+        expect(board.terrain[y]![x]!.owner, date).toBeUndefined();
+        expect(
+          after.initialUnits.some((unit) => unit.owner === 'blue' && unit.x === x + blueSide && unit.y === y),
+          date,
+        ).toBe(true);
+        expect(
+          board.terrain[y]!.slice(ridge - 1, ridge + 2).every((tile) => tile.kind !== 'mountain'),
+          date,
+        ).toBe(true);
+      }
+      expect(
+        after.victoryConditions.filter(({ type }) => type !== 'hold'),
+        date,
+      ).toEqual(before.victoryConditions);
+      expect(after.defeatConditions, date).toEqual(before.defeatConditions);
+      expect(after.battleSeed, date).toBe(before.battleSeed);
+      expect(after.turnLimit, date).toBe(before.turnLimit);
+      expect(dailyMatchOf(createScenarioInitialState(after))?.generation, date).toBe('d6');
+    }
+  });
+
+  it('wins by holding a town and retains the result through save and replay', () => {
+    const scenario = must(dailyScenario(DAILY_D6_START));
+    const { initial, final, commands } = playOut(scenario, 'normal', 'normal');
+    expect(final.winner).toBe('red');
+    expect(victoryReason(final, scenario)).toBe('hold');
+    const storage = memoryStorage();
+    must(saveGame(storage, MANUAL_SAVE_KEY, { mapId: scenario.id, difficulty: 'normal', initialState: initial, commands, gameState: final }));
+    const resumed = must(loadGame(storage)!);
+    expect(resumed.gameState).toEqual(final);
+    const replay = must(createReplay({ mapId: scenario.id, difficulty: 'normal', initialState: initial, commands }));
+    expect(must(parseReplay(must(serializeReplay(replay)))).finalState).toEqual(final);
+    const victory = must(dailyVictory(resumed.initialState, resumed.gameState, resumed.commands, context));
+    expect(victory.code).toBe('D6-20261225-ridge-pass');
+    must(saveDailyVictory(storage, { ...victory.record, generation: 'd5' }));
+    must(saveDailyVictory(storage, victory.record));
+    expect(must(loadDailyRecords(storage)).records.map(({ generation }) => generation)).toEqual(['d5', 'd6']);
+    must(deleteDailyRecord(storage, DAILY_D6_START, 'd6'));
+    expect(must(loadDailyRecords(storage)).records.map(({ generation }) => generation)).toEqual(['d5']);
+  }, 30_000);
 });

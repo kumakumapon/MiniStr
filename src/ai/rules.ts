@@ -21,11 +21,11 @@ import { usesBridgeRules, usesFrontlineRules, usesFiniteSupplyRules, usesSeaAirR
 import { forecastCombat, terrainDefenseReduction } from '../game/combat';
 import { observeLogistics } from '../game/fog';
 import { endTurn, reachablePositionsForPlayer } from '../game/commands';
-import { canProduceUnit, isUnitKindAvailable, isPropertyTerrainKind, productionKindsForRule, unitLimit } from '../game/facilities';
+import { canProduceUnit, hasProductionCapacity, isUnitKindAvailable, isPropertyTerrainKind, productionKindsForRule } from '../game/facilities';
 import { visibleEnemies as getVisibleEnemies } from '../game/fog';
 import { scenarioForState, type EvacuationCondition } from '../game/maps';
 import { manhattanDistance, unitMovementCost, terrainAt } from '../game/terrain';
-import { isDeployedUnit, usesDecisionRules, usesOperationsRules, usesModernRules, usesReconRules, type Board, type DeployedUnit, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from '../game/types';
+import { isDeployedUnit, usesOperationsRules, usesModernRules, usesReconRules, type Board, type DeployedUnit, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from '../game/types';
 import { affordableRepair, fixedSupplyAvailable, resupplyAvailable, isGroundUnit, isServiceTile, REPAIR_HP_PER_TURN } from '../game/logistics';
 import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitCost, unitStats } from '../game/units';
 import { freeCargoSlots } from '../game/seaAirTransport';
@@ -323,7 +323,7 @@ function atForceLimit(state: GameState, player: PlayerId, config: CpuDifficultyC
 
 function productionAction(state: GameState, player: PlayerId, config: CpuDifficultyConfig, context: CpuPlanningContext): CpuAction | undefined {
   // The rule-version-3 unit limit binds every order, including the exempt ones below.
-  if (usesDecisionRules(state) && state.units.filter(unit => unit.owner === player).length >= unitLimit(state.board, state.ruleVersion)) return undefined;
+  if (!hasProductionCapacity(state, player)) return undefined;
   const { targets } = context;
   const hasRemoteInfantry = orderedUnits(state, player)
     .filter(unit => isEmbarkableUnit(unit.kind))

@@ -1,5 +1,5 @@
 import { authoredArmyCounts, authoredFourSources, isAuthoredFourSource } from '../src/game/asymmetricFourSites';
-import { isFixedFourArmySource } from '../src/game/asymmetricBattlefield';
+import { isFixedFourArmySource, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../src/game/asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
 import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
 import { createFourArmyState, applyFourArmyCommand, observeFourArmy, type FourArmyCommand } from '../src/game/fourArmyEngine';
@@ -8,10 +8,11 @@ import { defaultFourArmyCpuSettings, chooseFourArmyCpuCommand } from '../src/ai/
 import { isFourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
 import { crossingDistances } from '../src/ai/crossing';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
-import { positionKey } from '../src/game/terrain';
+import { manhattanDistance, positionKey } from '../src/game/terrain';
 import { fourArmyOrders } from './fourArmyAssessment';
 import { fourArmyRoster, hasDefenseDeadline } from '../src/game/smallBattle';
 import { latestFourArmySetup } from '../src/game/fourArmySetup';
+import { isGroundUnit } from '../src/game/logistics';
 
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
@@ -126,12 +127,14 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
           const pressure = fourArmyRoster(ids, () => 0),
             firstFactory = fourArmyRoster<number | null>(ids, () => null);
           const delivered = new Set<string>();
+          const landingReplenishments = fourArmyRoster(ids, () => 0);
           const landingCaptures = fourArmyRoster(ids, () => 0);
           const firstLanding = fourArmyRoster<{ round: number; position: Position } | null>(ids, () => null);
           const capitalCaptures = fourArmyRoster(ids, () => 0);
           const production = fourArmyRoster(ids, () => 0);
           const replenished = fourArmyRoster(ids, () => 0);
           const objectiveStreak = fourArmyRoster(ids, () => 0);
+          const marshRoutes = fourArmyRoster(ids, () => ({ causeway: 0, perimeter: 0 }));
           const firstObjectiveCapture = { army: null as FourArmyId | null, round: 0 };
           const fallbackReasons: Record<string, number> = {};
           let firstElimination: { army: FourArmyId; round: number; actor: FourArmyId; command: FourArmyCommand['type']; capitalOwner?: FourArmyId } | undefined;
@@ -160,7 +163,10 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               const units = new Map(state.units.filter((unit) => unit.owner === nextActor).map((unit) => [unit.id, unit]));
               for (const unit of after.units.filter((item) => item.owner === nextActor)) {
                 const old = units.get(unit.id);
-                if (old && (unit.hp > old.hp || (unit.fuel ?? 0) > (old.fuel ?? 0) || (unit.ammo ?? 0) > (old.ammo ?? 0))) replenished[nextActor]++;
+                if (old && (unit.hp > old.hp || (unit.fuel ?? 0) > (old.fuel ?? 0) || (unit.ammo ?? 0) > (old.ammo ?? 0))) {
+                  replenished[nextActor]++;
+                  if (delivered.has(unit.id)) landingReplenishments[nextActor]++;
+                }
               }
             }
             if (!firstElimination && after.eliminations.length) {
@@ -168,14 +174,33 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               const { x, y } = after.capitals[army];
               firstElimination = { army, round, actor, command: command.type, capitalOwner: after.board.terrain[y]![x]!.owner };
             }
-            if (command.type === 'disembark') {
-              landed.add(actor);
+            if (command.type === 'disembark' || command.type === 'deployCargo') {
               const transport = state.units.find((u) => u.id === command.transportId);
-              const cargo = state.units.find((u) => u.embarkedIn === command.transportId);
               const fleets = source !== 'ocean-alliance' || sites.indexOf(actor) < 2;
-              if (cargo && transport && (transport.kind === 'landingShip' || transport.kind === 'transportHelicopter')) {
-                firstLanding[actor] ??= { round: state.round.round, position: command.destination };
-                if (fleets) delivered.add(cargo.id);
+              for (const unit of after.units) {
+                if (!unit.position || !state.units.some((before) => before.id === unit.id && before.embarkedIn === transport?.id && !!before.embarkedIn)) continue;
+                landed.add(actor);
+                if (transport?.kind === 'landingShip' || transport?.kind === 'transportHelicopter') {
+                  firstLanding[actor] ??= { round: state.round.round, position: unit.position };
+                  if (fleets) delivered.add(unit.id);
+                }
+              }
+            }
+            if (stage === 'theme' && source === 'marsh' && map.match!.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION && command.type === 'move') {
+              const unit = after.units.find((candidate) => candidate.id === command.unitId);
+              const from = state.units.find((candidate) => candidate.id === command.unitId)?.position;
+              const to = unit?.position;
+              if (unit && from && to && isGroundUnit(unit.kind) && manhattanDistance(from, to) > 0) {
+                if (to.y === 7 && to.x >= 4 && to.x <= 13) marshRoutes[actor].causeway++;
+                else if (
+                  to.y >= 2 &&
+                  to.y <= 11 &&
+                  to.x >= 4 &&
+                  to.x <= 13 &&
+                  (to.x === 4 || to.x === 13 || to.y === 2 || to.y === 11) &&
+                  after.board.terrain[to.y]![to.x]!.kind !== 'swamp'
+                )
+                  marshRoutes[actor].perimeter++;
               }
             }
             if (command.type === 'capture') {
@@ -231,6 +256,8 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
               landed: [...landed],
               firstLanding,
               landingCaptures,
+              landingReplenishments,
+              ...(source === 'marsh' && stage === 'theme' && map.match!.layoutVersion >= 22 ? { marshRoutes } : {}),
               capitalCaptures,
               production,
               replenished,

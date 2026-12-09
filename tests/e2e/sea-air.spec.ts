@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
+import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../../src/game/expandedBattleMap';
+import { fourArmyControllers } from '../../src/game/fourArmyControl';
+import { applyFourArmyCommand, createFourArmyState, type FourArmyCommand } from '../../src/game/fourArmyEngine';
+import { advanceFourArmyExperience, fourArmyExperienceManifest, initialFourArmyExperience } from '../../src/game/fourArmyExperience';
+import { FOUR_ARMY_IDS } from '../../src/game/fourArmyFoundation';
+import { COASTAL_AIR_SETUP } from '../../src/game/fourArmySetup';
+import { parseFourArmySpectatorSave, serializeFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
 import type { ScenarioData } from '../../src/game/maps';
+import type { GameResult } from '../../src/game/types';
+
+function value<T>(result: GameResult<T>): T {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+}
 
 const scenario: ScenarioData = {
   id: 'sea-air-cargo',
@@ -186,6 +200,106 @@ for (const count of [3, 4])
 test.describe('touch transport sheets', () => {
   test.use({ hasTouch: true });
 
+  for (const count of [3, 4] as const) {
+    test(`moves and boards in ${count}-army play with one undo and compatible saves`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const map = value(
+        createExpandedBattleMap({
+          sourceMapId: 'strait',
+          participants: FOUR_ARMY_IDS.slice(0, count),
+          layoutVersion: latestExpandedBattleLayout('strait', count),
+          setupVersion: COASTAL_AIR_SETUP,
+          rules: { version: 2, tactics: true },
+        }),
+      );
+      const passengerId = count === 3 ? 'u1' : 'u4';
+      const origin = count === 3 ? { x: 9, y: 3 } : { x: 6, y: 5 };
+      const commands: FourArmyCommand[] = [];
+      let state = value(createFourArmyState(map));
+      let experience = initialFourArmyExperience(state, 0);
+      const apply = (command: FourArmyCommand) => {
+        const before = state;
+        state = value(applyFourArmyCommand(state, command));
+        commands.push(command);
+        experience = advanceFourArmyExperience(experience, before, command, state, commands.length);
+      };
+      apply({ actor: 'army1', type: 'move', unitId: passengerId, destination: origin });
+      do {
+        apply({ actor: state.round.order[state.round.index]!, type: 'endTurn' });
+      } while (state.round.order[state.round.index] !== 'army1');
+
+      const controllers = fourArmyControllers(['army1']);
+      const original = value(
+        serializeFourArmySpectatorSave({
+          format: 'ministr-four-army-configurable',
+          schemaVersion: 6,
+          cpuVersion: 'four-army-cpu-v16',
+          controllers,
+          controlHistory: { initial: controllers, events: [] },
+          experience: fourArmyExperienceManifest(experience),
+          name: 'Boarding practice',
+          savedAt: '2026-12-09T00:00:00.000Z',
+          settings: defaultFourArmyCpuSettings(),
+          view: 'army1',
+          speed: 4,
+          archive: { format: 'ministr-four-army-save', schemaVersion: 5, ruleset: 'four-army-v5', payload: { map, state, commands } },
+        }),
+      );
+      await page.addInitScript((record) => {
+        localStorage.setItem('ministr.locale', 'en');
+        localStorage.setItem('ministr.fourArmy.autosave', record);
+      }, original);
+      await page.goto('/');
+      await page.locator('#title-continue').tap();
+      await expect(page.locator('#four-turn')).toContainText('Your turn');
+
+      const root = page.locator('#four-army-screen');
+      const passenger = page.locator(`#four-board [data-x="${origin.x}"][data-y="${origin.y}"]`);
+      const ship = page.locator('#four-board .unit-landingShip.army1').first().locator('..');
+      const panel = page.locator('#four-mobile-panel');
+      const closePanel = page.locator('#four-command-panel [data-hud-close]');
+      const confirmation = page.locator('#four-transport-confirmation');
+      const load = confirmation.getByRole('button', { name: 'Move and load', exact: true });
+      await passenger.tap();
+      await expect(ship).toHaveClass(/embark-target/);
+      await ship.tap();
+      await expect(confirmation).toContainText('Boarding tile');
+      await confirmation.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await expect(passenger).toBeFocused();
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length));
+      await page.locator('#four-unit-actions').tap();
+      await page
+        .locator('.unit-menu-primary')
+        .getByRole('button', { name: /Move and load onto/ })
+        .tap();
+      await load.tap();
+      await expect(ship).toBeFocused();
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length + 2));
+
+      await panel.tap();
+      await page.locator('#four-undo').tap();
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length));
+      await closePanel.tap();
+      await passenger.tap();
+      await ship.tap();
+      await load.tap();
+      await root.locator('[data-hud-menu]').tap();
+      await page.locator('.four-tools > summary').tap();
+      await page.locator('[data-save-slot="0"]').tap();
+      await expect(page.locator('#four-notice')).toHaveText('Saved to the four-army slot.');
+      const saved = value(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1')!)));
+      expect(saved.archive.payload.commands.slice(-2).map((command) => command.type)).toEqual(['move', 'embarkCargo']);
+      expect(saved.archive.payload.state.units.find((unit) => unit.id === passengerId)?.embarkedIn).toBe('u2');
+      await page.locator('[data-load-slot="0"]').tap();
+      await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.');
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length + 2));
+      if (await closePanel.isVisible()) await closePanel.tap();
+      await ship.tap();
+      await expect(page.locator('#four-cargo strong').first()).toContainText('Cargo 2/2');
+    });
+  }
+
   for (const locale of ['ja', 'en'] as const) {
     test(`fits the carrier sheet, preserves choices on rotation, and loads two units in ${locale}`, async ({ page }, info) => {
       await page.setViewportSize({ width: 320, height: 568 });
@@ -283,13 +397,16 @@ test.describe('touch transport sheets', () => {
     await ship.tap();
     await page.locator('#four-mobile-panel').tap();
     const dock = page.locator('#four-cargo');
-    const land = dock.locator('[data-cargo-open="deployCargo"]');
+    const land = dock.locator('[data-cargo-board-unload]');
     await expect(land).toBeInViewport();
     await land.tap();
+    await expect(page.locator('#four-command-panel')).toHaveAttribute('data-sheet', 'closed');
+    await expect(page.locator('.cargo-board-target').first()).toBeVisible();
+    await page.locator('#four-cancel-transport-target').tap();
+    await expect(page.locator('.cargo-board-target')).toHaveCount(0);
+    await expect(ship).toBeFocused();
+    await page.locator('#four-mobile-panel').tap();
     const sheet = dock.locator('dialog');
-    await expect(sheet.locator('form:visible h2')).toHaveText('輸送艦から上陸');
-    await sheet.locator('form:visible [data-cargo-close]').tap();
-    await expect(land).toBeFocused();
     const load = dock.locator('[data-cargo-open="embarkCargo"]');
     await expect(load).toBeInViewport();
     await load.tap();
@@ -314,18 +431,15 @@ test.describe('touch transport sheets', () => {
     const ship = page.locator('#four-board .unit-landingShip.army1').first().locator('..');
     await ship.tap();
     await page.locator('#four-unit-actions').tap();
-    await page.locator('.unit-menu-primary [data-unit-order="cargo-1"]').tap();
-    const sheet = page.locator('#four-cargo-sheet');
-    const land = sheet.getByRole('button', { name: 'Land selected units' });
-    await expect(land).toBeDisabled();
-    const destination = sheet.locator('select');
-    const first = (await destination.locator('option').nth(1).getAttribute('value'))!;
-    const [x, y] = first.split(',');
+    await page.locator('.unit-menu-primary').getByRole('button', { name: 'Land', exact: true }).tap();
+    const destination = page.locator('#four-board .cargo-board-target').first();
+    await expect(destination).toBeVisible();
+    const x = await destination.getAttribute('data-x');
+    const y = await destination.getAttribute('data-y');
     const deployed = page.locator(`#four-board .tile[data-x="${x}"][data-y="${y}"] .unit-infantry.army1`);
     await expect(deployed).toHaveCount(0);
-    await destination.selectOption(first);
     await page.screenshot({ path: info.outputPath('systems-landing-ship-deploy-360.png') });
-    await land.tap();
+    await destination.tap();
     await expect(deployed).toHaveCount(1);
     await expect(ship).toBeFocused();
     await expect(page.locator('#four-cargo strong').first()).toContainText('Cargo 0/2');

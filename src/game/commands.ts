@@ -9,7 +9,7 @@ import { applyDamageVariance, forecastCombat } from './combat';
 import { consumeWeaponAmmo, rearmUnit, weaponAmmo, weaponsForUnit } from './weapons';
 import type { WeaponSlot } from './units';
 import { nextRandom } from './rng';
-import { canProduceUnit, isPropertyTerrainKind, unitLimit } from './facilities';
+import { canProduceUnit, hasProductionCapacity, isPropertyTerrainKind } from './facilities';
 import { visibleEnemies, visiblePositions } from './fog';
 import { scenarioForState } from './maps';
 import { decisionRound, decisionWinner, updateScenarioProgress, updateScenarioScores, withEvaluatedWinner } from './victory';
@@ -17,7 +17,7 @@ import { experienceAfterCombat } from './experience';
 import { applyModernUpkeep } from './logistics';
 import { canEvacuateUnit, isEvacuationTarget } from './evacuation';
 import { updateControlScores } from './control';
-import { BALANCED_RULE_VERSION, isDeployedUnit, otherPlayer, usesDecisionRules, usesModernRules, usesDualWeapons, type GameResult, type GameState, type PlayerId, type Position, type Terrain, type Unit, type UnitKind } from './types';
+import { BALANCED_RULE_VERSION, isDeployedUnit, otherPlayer, usesModernRules, usesDualWeapons, type GameResult, type GameState, type PlayerId, type Position, type Terrain, type Unit, type UnitKind } from './types';
 
 const fail = <T = GameState>(error: string): GameResult<T> => ({ ok: false, error });
 const succeed = <T>(value: T): GameResult<T> => ({ ok: true, value });
@@ -233,8 +233,7 @@ export function produceUnit(state: GameState, facility: Position, kind: UnitKind
   if (!terrain || terrain.owner !== state.activePlayer || !canProduceUnit(terrain.kind, kind, productionRule, state.ruleVersion))
     return fail('An owned compatible production facility is required');
   if (unitAt(state, facility)) return fail('Production facility is occupied');
-  if (usesDecisionRules(state) && state.units.filter(unit => unit.owner === state.activePlayer).length >= unitLimit(state.board, state.ruleVersion))
-    return fail('Unit limit reached');
+  if (!hasProductionCapacity(state, state.activePlayer)) return fail('Unit limit reached');
   const stats = unitStats[kind];
   const cost = unitCost(kind, state.ruleVersion);
   if (state.players[state.activePlayer].gold < cost) return fail('Insufficient funds');

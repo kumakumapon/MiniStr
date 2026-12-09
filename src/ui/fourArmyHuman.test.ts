@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fourArmyHumanChoices } from './fourArmyHuman';
 import { FourArmyCpuSession } from './fourArmyCpuSession';
-import { FOUR_ARMY_CPU_VERSION } from '../ai/fourArmyCpuVersion';
+import { fourArmyLoadingOrders } from './fourArmyTransport';
+import { FOUR_ARMY_CPU_VERSION, FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
 import { defaultFourArmyCpuSettings } from '../ai/fourArmyCpu';
 import { fourCpuMap, fourCpuUnit } from '../ai/fourArmyCpu.fixture';
-import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy, replayFourArmyCommands, type FourArmyState } from '../game/fourArmyEngine';
+import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
 import type { GameResult } from '../game/types';
 const value = <T>(r: GameResult<T>): T => {
   if (!r.ok) throw Error(r.error);
@@ -19,11 +22,68 @@ const session = (s: FourArmyState) =>
       throw Error('no worker');
     },
     defaultFourArmyCpuSettings(),
-    FOUR_ARMY_CPU_VERSION,
+    s.match ? FOUR_ARMY_LATEST_CPU_VERSION : FOUR_ARMY_CPU_VERSION,
     'army1',
   );
 
 describe('human commands from observations', () => {
+  it('publishes movement and boarding as ordinary replay commands and rejects a stale loading plan without movement', () => {
+    const map = fourCpuMap();
+    map.units.push(fourCpuUnit('apc', 'army1', { x: 4, y: 1 }, 'apc'));
+    const s = value(createFourArmyState(map));
+    const order = fourArmyLoadingOrders(value(observeFourArmy(s, 'army1')), 'u1')[0]!;
+    expect(order?.move?.destination).toEqual({ x: 3, y: 1 });
+    const human = session(s);
+    const counts: number[] = [];
+    human.onCommit = () => counts.push(human.commandCount);
+    expect(human.submitTransportLoading(order)?.loaded).toBe(true);
+    expect(counts).toEqual([1, 2]);
+    expect(human.commands).toEqual([order.move, order.command]);
+    expect(human.state.units.find((u) => u.id === 'u1')).toMatchObject({ embarkedIn: 'apc' });
+    expect([...replayFourArmyCommands(s, human.commands)].at(-1)).toEqual(human.state);
+    human.stop();
+
+    const changed = session(s);
+    const wait = { actor: 'army1', type: 'wait', unitId: 'apc' } as const;
+    expect(changed.submit(wait)).toBe(true);
+    expect(changed.submitTransportLoading(order)).toBeUndefined();
+    expect(changed.commands).toEqual([wait]);
+    expect(changed.state).toEqual(value(applyFourArmyCommand(s, wait)));
+    changed.stop();
+  });
+
+  it('does not expose hidden contacts before confirming airborne loading and records only the interrupted move', () => {
+    const map = value(
+      createExpandedBattleMap({
+        sourceMapId: 'strait',
+        participants: FOUR_ARMY_IDS.slice(0, 3),
+        layoutVersion: latestExpandedBattleLayout('strait', 3),
+        rules: { version: 2, tactics: true },
+      }),
+    );
+    const s = value(createFourArmyState(map));
+    s.extensions!.weatherSeed = 0;
+    s.board.terrain[2]![5] = { kind: 'plain' };
+    s.board.terrain[2]![9] = { kind: 'sea' };
+    s.units = [
+      fourCpuUnit('fighter', 'army1', { x: 0, y: 2 }, 'fighter'),
+      fourCpuUnit('carrier', 'army1', { x: 9, y: 2 }, 'carrier'),
+      fourCpuUnit('blocker', 'army2', { x: 5, y: 2 }),
+      fourCpuUnit('third', 'army3', s.capitals.army3),
+    ];
+    const seen = value(observeFourArmy(s, 'army1'));
+    expect(seen.units.some((u) => u.id === 'blocker')).toBe(false);
+    const order = fourArmyLoadingOrders(seen, 'fighter')[0]!;
+    expect(order?.move?.destination).toEqual({ x: 8, y: 2 });
+    const human = session(s);
+    expect(human.submitTransportLoading(order)?.loaded).toBe(false);
+    expect(human.commands).toEqual([order.move]);
+    expect(human.state.units.find((u) => u.id === 'fighter')).toMatchObject({ position: { x: 4, y: 2 }, hasMoved: true });
+    expect(human.state.units.find((u) => u.id === 'carrier')).toEqual(s.units[1]);
+    expect([...replayFourArmyCommands(s, human.commands)].at(-1)).toEqual(human.state);
+    human.stop();
+  });
+
   it('keeps hidden enemy changes out of highlights and commits an unknown contact by the shared engine', () => {
     const a = initial(),
       b = structuredClone(a);

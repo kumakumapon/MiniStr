@@ -19,11 +19,13 @@ export function cargoDestinationLabel(state: GameState, { x, y }: Position): str
   return `${terrain ? `${terrainNames[terrain.kind]} ` : ''}(${x + 1}, ${y + 1})`;
 }
 
-export function renderTransportLoadingConfirmation(state: GameState, passenger: Unit, transport: Unit, destination?: Position): string {
+export function renderTransportLoadingConfirmation(state: GameState, passenger: Unit, transport: Unit, destination?: Position, id = 'transport-load-confirmation'): string {
   const boarding = destination ? text('移動して搭載', 'Move and load') : text('搭載', 'Load');
   const names = `${unitNames[passenger.kind]} → ${unitNames[transport.kind]}`;
-  return `<dialog id="transport-load-confirmation" class="cargo-dialog" aria-labelledby="transport-load-title"><form>
-    <header><h2 id="transport-load-title">${boarding}</h2><p>${escapeHtml(names)}</p></header>
+  const dialogId = escapeHtml(id);
+  const titleId = id === 'transport-load-confirmation' ? 'transport-load-title' : `${dialogId}-title`;
+  return `<dialog id="${dialogId}" class="cargo-dialog" aria-labelledby="${titleId}"><form>
+    <header><h2 id="${titleId}">${boarding}</h2><p>${escapeHtml(names)}</p></header>
     ${destination ? `<div class="cargo-rows"><p>${text('搭載前の移動先', 'Boarding tile')} ${escapeHtml(cargoDestinationLabel(state, destination))}</p></div>` : ''}
     <footer><button type="button" data-transport-cancel class="save-action">${text('取消', 'Cancel')}</button><button type="submit" class="end-turn">${boarding}</button>
     <button type="button" data-select-transport class="save-action">${text('輸送部隊を選択', 'Select transport')}</button></footer>
