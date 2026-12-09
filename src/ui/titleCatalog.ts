@@ -20,6 +20,7 @@ export interface CatalogFormat {
   width: number;
   height: number;
   terrain: 'land' | 'water';
+  name?: string;
   multiplayer?: boolean;
   preview?: (count: ArmyCount) => string;
   victory?: string;
@@ -66,7 +67,7 @@ function renderCard(map: TitleMapCard, formats: CatalogFormat[], filters: Catalo
   const victory = alternate ? (chosen.victory ?? map.victory) : map.victory;
   const timing = (alternate ? chosen.timing : map.timing) ?? timingSummary({ deadline: map.turnLimit });
   return `<li class="title-map-entry"><button type="button" class="title-map-card" data-map-id="${escapeHtml(map.id)}" ${map.selected ? 'aria-current="true"' : ''} ${multiCount ? `data-catalog-armies="${Number(multiCount)}"` : ''}>
-    ${preview}<span class="title-map-name">${escapeHtml(map.name)}${map.custom ? `<em>${uiText.titleCustom}</em>` : ''}</span>
+    ${preview}<span class="title-map-name">${escapeHtml(chosen.name ?? map.name)}${map.custom ? `<em>${uiText.titleCustom}</em>` : ''}</span>
     <span class="title-map-facts"><span class="catalog-armies">${range}</span><span>${sizes}</span><span>${terrain}${map.theme ? ' · ' + escapeHtml(map.theme) : ''}</span>${rules ? `<span class="catalog-rule">${escapeHtml(rules)}</span>` : ''}</span>
     <span class="title-map-victory">${escapeHtml(victory)}</span><span class="catalog-clear">${clearLabel(map.clear)}</span>
     <span class="catalog-timing">${escapeHtml(funds)}${escapeHtml(timing)}</span>

@@ -216,6 +216,46 @@ const layouts = {
   },
 } as const;
 
+export const RIDGE_AND_WETLAND_LAYOUT_VERSION = 22;
+export const isRidgeOrWetland = (source: unknown): source is 'canyon' | 'marsh' => source === 'canyon' || source === 'marsh';
+
+// Slot D becomes a neutral town in a three-army match. Keep the same three
+// passes and causeway when changing the number of armies.
+const themedLayouts = {
+  canyon: [
+    '.......####.......',
+    '.......####.......',
+    '......A====.......',
+    '....======c===.+..',
+    '....+..####.......',
+    '.....c.####...+...',
+    '...+..=+==+=......',
+    '...====f==f====...',
+    '...B...####...C...',
+    '.......###........',
+    '......+=c===+.....',
+    '....c...##D..c....',
+    '.......####...+...',
+    '.......####.......',
+  ],
+  marsh: [
+    '..................',
+    '......+...........',
+    '....===cA=====....',
+    '....=~~~..~~~=....',
+    '...+=~~~.~~~~=....',
+    '....c~~~~~~~~f+...',
+    '....=~~~~~~~~=....',
+    '...B====f=====C...',
+    '....=~~~~~~~~=....',
+    '....f~~~~.~~~c+...',
+    '...+=~~~..~~~=....',
+    '....=====Dc===....',
+    '...........+......',
+    '..................',
+  ],
+} as const;
+
 const ground: Record<string, FourArmyTerrain['kind']> = {
   w: 'sea',
   b: 'sea',
@@ -257,6 +297,8 @@ const standardSite: SiteResources = {
     ['city', 0, -1],
   ],
 };
+const supportedNorthernSite: SiteResources = { ...standardSite, gold: 11000, units: [...standardSite.units, ['infantry', 0, 0]] };
+const supportedLeveeSite: SiteResources = { ...standardSite, gold: 9000, units: [...standardSite.units, ['infantry', 0, 0]] };
 const centralSite: SiteResources = {
   gold: 8000,
   units: [
@@ -308,6 +350,10 @@ export function siteTeam(source: ExpandedBattle['sourceMapId'], sites: readonly 
 
 export function startingSiteResources(source: AsymmetricSource, site: number, layoutVersion?: number): SiteResources {
   if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).sites[site]!;
+  if (layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION && isRidgeOrWetland(source)) {
+    if (site === 0) return supportedNorthernSite;
+    if (source === 'marsh' && site === 3) return supportedLeveeSite;
+  }
   if (site !== 0) return standardSite;
   return source === 'encirclement' ? hegemonSite : source === 'crown' ? centralSite : standardSite;
 }
@@ -362,9 +408,11 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
         ? crownRows
         : source === 'tundra'
           ? layouts.tundra[3]
-          : layoutVersion === 4 && source !== 'river'
-            ? historicalLayouts[source][count]
-            : layouts[source][count];
+          : isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION
+            ? themedLayouts[source]
+            : layoutVersion === 4 && source !== 'river'
+              ? historicalLayouts[source][count]
+              : layouts[source][count];
   const bridges: NonNullable<FourArmyMap['bridges']> = [];
   const homes = {} as FourArmyMap['capitals'];
   const terrain = rows.map((row, y) =>

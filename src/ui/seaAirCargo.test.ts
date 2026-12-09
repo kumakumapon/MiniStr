@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createBoard, createGameState } from '../game/state';
 import type { Unit } from '../game/types';
 import { setLocale } from './locale';
-import { readSeaAirCargo, renderSeaAirCargo } from './seaAirCargo';
+import { readSeaAirCargo, readTransportCargo, renderSeaAirCargo } from './seaAirCargo';
 
 const base = { ...createGameState(createBoard(5, 5)), ruleVersion: 15 as const };
 const carrier: Unit = { id: 'carrier', owner: 'red', kind: 'carrier', position: { x: 2, y: 2 }, hp: 100, hasMoved: false, hasActed: false, supplyStock: 125 };
@@ -46,4 +46,18 @@ it('renders each aircraft with separate supplies and sends only the selected lau
   expect(renderSeaAirCargo({ ...state, ruleVersion: 16 }, carrier, false)).not.toContain('物資');
   delete form.dataset.transportId;
   expect(readSeaAirCargo(form)).toBeUndefined();
+});
+
+it('uses the same loading sheet for a one-slot APC and exposes a board action to unload', () => {
+  const apc: Unit = { ...carrier, kind: 'apc' };
+  const infantry: Unit = { ...fighter, kind: 'infantry' };
+  const state = { ...base, units: [apc, infantry] };
+  document.body.innerHTML = renderSeaAirCargo(state, apc, true, undefined, 'classic', true);
+  const form = document.querySelector<HTMLFormElement>('[data-cargo-action="embarkCargo"]')!;
+  form.querySelector<HTMLInputElement>('input')!.checked = true;
+  expect(readTransportCargo(form)).toEqual({ type: 'embark', transportId: apc.id, unitId: infantry.id });
+  const loaded = { ...state, units: [apc, { ...infantry, position: undefined, embarkedIn: apc.id }] };
+  document.body.innerHTML = renderSeaAirCargo(loaded, apc, true, undefined, 'classic', true);
+  expect(document.querySelector('[data-cargo-board-unload]')?.textContent).toBe('降車');
+  expect(document.querySelector('[data-cargo-action="deployCargo"] select')).toBeNull();
 });

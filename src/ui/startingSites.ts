@@ -1,6 +1,14 @@
 import { authoredBattlefield, isAuthoredFourSource } from '../game/asymmetricFourSites';
 import { armyEmblem } from './fourArmyEmblems';
-import { asymmetricBoard, isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource, startingSiteResources } from '../game/asymmetricBattlefield';
+import {
+  asymmetricBoard,
+  isAsymmetricSource,
+  isFixedFourArmySource,
+  isRidgeOrWetland,
+  RIDGE_AND_WETLAND_LAYOUT_VERSION,
+  type AsymmetricSource,
+  startingSiteResources,
+} from '../game/asymmetricBattlefield';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyControllers } from '../game/fourArmyControl';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
@@ -53,6 +61,20 @@ const copy = {
     ['南の土手・中央への道路', 'Southern levee · road to the center'],
   ],
 } as const;
+const themedSites = {
+  canyon: [
+    ['北・広い峠への西口', 'North · western approach to the broad pass'],
+    ['西・中央街道と南の峠への進路', 'West · access to the central highway and southern pass'],
+    ['東・中央街道につながる山麓', 'East · foothills leading to the central highway'],
+    ['南・狭い峠の東口', 'South · eastern approach to the narrow pass'],
+  ],
+  marsh: [
+    ['北・湿地北縁の周回路', 'North · dry road along the northern edge'],
+    ['西・堤道の西口', 'West · western entrance to the causeway'],
+    ['東・堤道の東口', 'East · eastern entrance to the causeway'],
+    ['南・湿地南縁の周回路', 'South · dry road along the southern edge'],
+  ],
+} as const;
 export function battlefieldTheme(source: unknown) {
   return isAuthoredFourSource(source)
     ? authoredBattlefield(source).theme
@@ -94,8 +116,8 @@ function siteFunds(gold: number, en: boolean): string {
   return `<dt>${en ? 'Starting funds' : '初期資金'}</dt><dd>${gold.toLocaleString(en ? 'en-US' : 'ja-JP')}G</dd>`;
 }
 
-function siteResources(source: AsymmetricSource, site: number, en: boolean, army: FourArmyId, opening?: FourArmyMap): string {
-  const { gold, units, facilities } = startingSiteResources(source, site);
+function siteResources(source: AsymmetricSource, site: number, en: boolean, army: FourArmyId, layoutVersion: number, opening?: FourArmyMap): string {
+  const { gold, units, facilities } = startingSiteResources(source, site, layoutVersion);
   const roster = opening ? opening.units.filter((unit) => unit.owner === army).map((unit) => unit.kind) : units.map(([kind]) => kind);
   const properties = opening
     ? opening.board.terrain
@@ -143,10 +165,12 @@ export function renderStartingSites(
   const authored = isAsymmetricSource(source);
   const match = opening?.match;
   const open = isExpandedBattle(match) && match.variant === 'open';
+  const layoutVersion = isExpandedBattle(match) ? match.layoutVersion : latestExpandedBattleLayout(source === 'compact' ? 'skirmish' : source, armies.length);
   const names = armies.map((army, i) => {
     if (open && source === 'tundra') return cardinalNames[i]![loc];
     if (open && source === 'delayed-power' && i === 3) return en ? 'South · southern approach' : '南・南部の進路';
-    if (isAuthoredFourSource(source)) return authoredBattlefield(source).regions[i]![loc];
+    if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).regions[i]![loc];
+    if (isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION) return themedSites[source][i]![loc];
     if (authored) return copy[source][i]![loc];
     if (armies.length === 3) return cardinalNames[i]![loc];
     const { x, y } = homes[army];
@@ -198,13 +222,13 @@ export function renderStartingSites(
         mode === 'custom' && isActive(army)
           ? `<label>${en ? 'Controller' : '操作担当'}<select id="four-controller-${army}" data-controller="${army}"><option value="human" ${controllers[army] === 'human' ? 'selected' : ''}>${en ? 'Human' : '人間'}</option><option value="cpu" ${controllers[army] === 'cpu' ? 'selected' : ''}>CPU</option></select></label>`
           : '';
-      const fixed = isFixedFourArmySource(source);
+      const showsSiteResources = isFixedFourArmySource(source) || (isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION);
       const assets = !isActive(army)
         ? ''
         : forces && opening && army === selectedArmy
-          ? renderBriefingLoadout(forces, army, fixed ? siteFunds(opening.players[army].gold, en) : '') + renderBriefingAvailability(forces, army)
-          : fixed
-            ? siteResources(source, i, en, army, opening)
+          ? renderBriefingLoadout(forces, army, showsSiteResources ? siteFunds(opening.players[army].gold, en) : '') + renderBriefingAvailability(forces, army)
+          : showsSiteResources
+            ? siteResources(source, i, en, army, layoutVersion, opening)
             : '';
       const count = isActive(army) ? opening?.units.filter((unit) => unit.owner === army).length : undefined;
       const limit = isActive(army) && opening?.setup ? fourArmyUnitLimit(match, opening.setup.unitLimitPerArmy, army, opening.setup.version) : undefined;

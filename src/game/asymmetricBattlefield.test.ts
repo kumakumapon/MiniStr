@@ -10,6 +10,7 @@ import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../ai/four
 import { FourArmyReplay } from '../ui/fourArmyReplay';
 import { terrainRules } from './terrain';
 import { battleWinners, isSmallBattle } from './smallBattle';
+import { RIDGE_AND_WETLAND_LAYOUT_VERSION } from './asymmetricBattlefield';
 import type { GameResult, Position } from './types';
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
@@ -23,9 +24,9 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
     const map = value(createExpandedBattleMap({ sourceMapId, participants, siteArmies, order }));
     const normal = value(createExpandedBattleMap({ sourceMapId, participants }));
     expect(map.order).toEqual(order);
-    expect(map.match).toMatchObject({ layoutVersion: 5, siteArmies, initialOrder: order });
+    expect(map.match).toMatchObject({ layoutVersion: RIDGE_AND_WETLAND_LAYOUT_VERSION, siteArmies, initialOrder: order });
     expect(Object.keys(map.players).sort()).toEqual(participants);
-    expect(map.units).toHaveLength(count * 4);
+    expect(map.units).toHaveLength(count * 4 + 1 + Number(sourceMapId === 'marsh' && count === 4));
     const targets = map.board.terrain.flatMap((r, y) => r.flatMap((tile, x) => (['capital', 'city', 'factory'].includes(tile.kind) ? [{ x, y }] : [])));
     const neighbors = (p: Position) => [
       { x: p.x + 1, y: p.y },
@@ -36,8 +37,9 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
     for (const [i, a] of siteArmies.entries()) {
       const home = map.capitals[a];
       expect(home).toEqual(normal.capitals[participants[i]!]);
-      expect(map.players[a].gold).toBe(6000);
-      expect(map.units.filter((u) => u.owner === a).map((u) => u.kind)).toEqual(['infantry', 'infantry', 'recon', 'tank']);
+      const gold = i === 0 ? 11000 : sourceMapId === 'marsh' && i === 3 ? 9000 : 6000;
+      expect(map.players[a].gold).toBe(gold);
+      expect(map.units.filter((u) => u.owner === a).map((u) => u.kind)).toEqual(['infantry', 'infantry', 'recon', 'tank', ...(gold > 6000 ? ['infantry'] : [])]);
       expect(
         map.board.terrain
           .flat()
@@ -68,7 +70,7 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
       }
     }
   });
-  it.each([4, 5] as const)('layout %i rebuilds saved, replayed and rematched starts and refuses changed assignments and terrain', async (layoutVersion) => {
+  it.each([4, 5, RIDGE_AND_WETLAND_LAYOUT_VERSION] as const)('layout %i preserves save, replay and rematch and rejects tampering', async (layoutVersion) => {
     const participants = ['army1', 'army3', 'army4'] as const,
       siteArmies = ['army4', 'army1', 'army3'] as const,
       order = ['army3', 'army4', 'army1'] as const;
@@ -122,6 +124,24 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
     ])
       expect(isSmallBattle({ ...map.match, ...patch })).toBe(false);
   });
+});
+
+it.each([3, 4])('keeps the ridge and its three crossings in the %i-army canyon', (count) => {
+  const { board } = value(createExpandedBattleMap({ sourceMapId: 'canyon', participants: FOUR_ARMY_IDS.slice(0, count) }));
+  expect(board.terrain.flat().filter((tile) => tile.kind === 'mountain').length).toBeGreaterThanOrEqual(30);
+  const openings = board.terrain.flatMap((row, y) => (row.slice(8, 10).every((tile) => Number.isFinite(terrainRules[tile.kind].movement.tank)) ? [y] : []));
+  expect(openings).toEqual([2, 3, 6, 7, 10]);
+  expect(board.terrain[7]!.slice(8, 10).every((tile) => tile.kind === 'road')).toBe(true);
+});
+
+it.each([3, 4])('keeps a wetland, a causeway and dry perimeter routes in the %i-army marsh', (count) => {
+  const { board } = value(createExpandedBattleMap({ sourceMapId: 'marsh', participants: FOUR_ARMY_IDS.slice(0, count) }));
+  const marsh = board.terrain.flat().filter((tile) => tile.kind === 'swamp').length;
+  expect(marsh).toBeGreaterThanOrEqual(50);
+  expect(marsh).toBeLessThanOrEqual(70);
+  const crossings = board.terrain.flatMap((row, y) => (y >= 3 && y <= 10 && row.slice(5, 13).every((tile) => tile.kind !== 'swamp') ? [y] : []));
+  expect(crossings).toEqual([7]);
+  for (const y of [2, 11]) expect(board.terrain[y]!.slice(4, 14).every((tile) => tile.kind !== 'swamp')).toBe(true);
 });
 it('keeps original presets strict and the authored layouts open only to 3 or 4 independent armies', () => {
   expect(createExpandedBattleMap({ sourceMapId: 'canyon', participants: ['army2', 'army4'] }).ok).toBe(false);

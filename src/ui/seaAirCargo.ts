@@ -1,40 +1,59 @@
-import { deployCargo, embarkCargo, isSeaAirTransport, knownCargoBoard } from '../game/seaAirTransport';
-import type { GameCommand } from '../game/session';
+import { isSeaAirTransport } from '../game/seaAirTransport';
+import { applyGameCommand } from '../game/session';
 import { supplyStock } from '../game/supplyStock';
-import { isDeployedUnit, usesFiniteSupplyRules, type GameState, type Unit } from '../game/types';
+import { transportUnloadingOrders, type LoadingCommand, type UnloadingCommand } from '../game/transportOrders';
+import { isDeployedUnit, TACTICAL_RULE_VERSION, usesFiniteSupplyRules, type GameState, type Position, type Unit } from '../game/types';
 import { transportCapacity, unitStats } from '../game/units';
 import { weaponAmmo, weaponsForUnit } from '../game/weapons';
-import { unitNames } from './labels';
+import { terrainNames, unitNames } from './labels';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
 
-type CargoCommand = Extract<GameCommand, { type: 'embarkCargo' | 'deployCargo' }>;
-type CargoMode = CargoCommand['type'];
+type CargoCommand = LoadingCommand | UnloadingCommand;
+type CargoMode = 'embarkCargo' | 'deployCargo';
 const text = (ja: string, en: string) => (getLocale() === 'en' ? en : ja);
 const countSelection = (selected: number, available: number) => text(`選択 ${selected}／空き ${available}`, `Selected ${selected} / ${available} free`);
 
-export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: boolean, ownIds?: ReadonlySet<string>, prefix = 'classic'): string {
-  if (!isSeaAirTransport(state, transport) || !isDeployedUnit(transport)) return '';
-  const cargo = state.units.filter((unit) => unit.embarkedIn === transport.id && (!ownIds || ownIds.has(unit.id)));
+export function cargoDestinationLabel(state: GameState, { x, y }: Position): string {
+  const terrain = state.board.terrain[y]?.[x];
+  return `${terrain ? `${terrainNames[terrain.kind]} ` : ''}(${x + 1}, ${y + 1})`;
+}
+
+export function renderTransportLoadingConfirmation(state: GameState, passenger: Unit, transport: Unit, destination?: Position): string {
+  const boarding = destination ? text('移動して搭載', 'Move and load') : text('搭載', 'Load');
+  const names = `${unitNames[passenger.kind]} → ${unitNames[transport.kind]}`;
+  return `<dialog id="transport-load-confirmation" class="cargo-dialog" aria-labelledby="transport-load-title"><form>
+    <header><h2 id="transport-load-title">${boarding}</h2><p>${escapeHtml(names)}</p></header>
+    ${destination ? `<div class="cargo-rows"><p>${text('搭載前の移動先', 'Boarding tile')} ${escapeHtml(cargoDestinationLabel(state, destination))}</p></div>` : ''}
+    <footer><button type="button" data-transport-cancel class="save-action">${text('取消', 'Cancel')}</button><button type="submit" class="end-turn">${boarding}</button>
+    <button type="button" data-select-transport class="save-action">${text('輸送部隊を選択', 'Select transport')}</button></footer>
+  </form></dialog>`;
+}
+
+export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: boolean, ownIds?: ReadonlySet<string>, prefix = 'classic', boardOrders = false): string {
+  const seaAir = isSeaAirTransport(state, transport);
   const capacity = transportCapacity(transport.kind, state.ruleVersion);
+  if ((!seaAir && !boardOrders) || !capacity || !isDeployedUnit(transport)) return '';
+  const cargo = state.units.filter((unit) => unit.embarkedIn === transport.id && (!ownIds || ownIds.has(unit.id)));
   const transportId = escapeHtml(transport.id);
   const ready = enabled && !transport.hasActed && transport.owner === state.activePlayer;
-  const preview = ready ? knownCargoBoard(state, transport.owner) : state;
   const free = capacity - cargo.length;
   const loading = ready && !transport.hasMoved && free > 0;
-  const candidates = loading ? state.units.filter((unit) => (!ownIds || ownIds.has(unit.id)) && embarkCargo(state, transport.id, [unit.id]).ok) : [];
-  const { x, y } = transport.position;
-  const destinations = [
-    { x: x - 1, y },
-    { x: x + 1, y },
-    { x, y: y - 1 },
-    { x, y: y + 1 },
-  ];
+  const candidates = loading
+    ? state.units.filter(
+        (unit) =>
+          (!ownIds || ownIds.has(unit.id)) &&
+          applyGameCommand(state, seaAir ? { type: 'embarkCargo', transportId: transport.id, unitIds: [unit.id] } : { type: 'embark', unitId: unit.id, transportId: transport.id })
+            .ok,
+      )
+    : [];
   const aircraft = transport.kind === 'carrier';
   const stock = aircraft && usesFiniteSupplyRules(state) ? ` · ${text('物資', 'Stock')} ${supplyStock(transport)} / 300` : '';
   const id = `${prefix}-cargo-sheet`;
-  const launch = aircraft ? text('発艦', 'Launch') : text('上陸', 'Land');
-  const name = aircraft ? text('空母', 'Carrier') : text('輸送艦', 'Landing ship');
+  const launch = aircraft ? text('発艦', 'Launch') : seaAir || transport.kind === 'landingShip' ? text('上陸', 'Land') : text('降車', 'Unload');
+  const name = seaAir ? (aircraft ? text('空母', 'Carrier') : text('輸送艦', 'Landing ship')) : unitNames[transport.kind];
+  const boardUnload = boardOrders && cargo.length === 1;
+  const loadEntry = enabled && (seaAir || candidates.length > 0);
   const activity =
     !enabled || transport.owner !== state.activePlayer
       ? text('この手番は輸送命令を出せません。', 'Transport orders are unavailable this turn.')
@@ -47,10 +66,10 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
       const ammo = weaponsForUnit(unit.kind, state)
         .map((weapon, slot) => `${weaponAmmo(unit, slot as 0 | 1)}/${weapon.ammo}`)
         .join(' · ');
-      const choices = ready ? destinations.filter((destination) => deployCargo(preview, transport.id, [{ unitId: unit.id, destination }]).ok) : [];
+      const choices = ready ? transportUnloadingOrders(state, transport, unit) : [];
       if (choices.length) canDeploy = true;
       return `<li><strong>${index + 1}. ${escapeHtml(unitNames[unit.kind])}</strong> · HP ${unit.hp} · ${text('燃料', 'Fuel')} ${unit.fuel ?? unitStats[unit.kind].fuel}/${unitStats[unit.kind].fuel}${ammo ? ` · ${text('弾薬', 'Ammo')} ${ammo}` : ''}
-      ${choices.length ? `<label>${aircraft ? text('発艦先', 'Launch destination') : text('上陸先', 'Landing destination')} <select name="${escapeHtml(unit.id)}"><option value="">${text('搭載を維持', 'Keep aboard')}</option>${choices.map((p) => `<option value="${p.x},${p.y}">(${p.x + 1}, ${p.y + 1})</option>`).join('')}</select></label>` : ''}</li>`;
+      ${choices.length && !boardUnload ? `<label>${aircraft ? text('発艦先', 'Launch destination') : text('上陸先', 'Landing destination')} <select name="${escapeHtml(unit.id)}"><option value="">${text('搭載を維持', 'Keep aboard')}</option>${choices.map(({ position }) => `<option value="${position.x},${position.y}">${escapeHtml(cargoDestinationLabel(state, position))}</option>`).join('')}</select></label>` : ''}</li>`;
     })
     .join('');
   const loadReason =
@@ -63,8 +82,16 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
   const deployReason =
     cargo.length === 0
       ? text('搭載中の部隊がありません。', 'There are no units aboard.')
-      : activity || text('展開できる隣接マスがありません。', 'No adjacent destination is available.');
-  const panel = (action: CargoMode, title: string, rows: string, submit: string) => `<form hidden data-cargo-action="${action}" data-transport-id="${transportId}">
+      : activity ||
+        (!seaAir && transport.hasMoved && (state.ruleVersion ?? 0) < TACTICAL_RULE_VERSION
+          ? text('この対局では、移動後は次の自軍手番に展開できます。', 'In this match, wait until the next turn to deploy after moving.')
+          : text('展開できる隣接マスがありません。', 'No adjacent destination is available.'));
+  const panel = (
+    action: CargoMode,
+    title: string,
+    rows: string,
+    submit: string,
+  ) => `<form hidden data-cargo-action="${action}" data-transport-id="${transportId}"${seaAir ? '' : ' data-basic-cargo'}>
     <header><h2 tabindex="-1" id="${id}-${action}">${title}</h2>
     ${action === 'embarkCargo' ? `<p data-cargo-selected aria-live="polite">${countSelection(0, free)}</p>` : `<p>${text('搭載', 'Cargo')} ${cargo.length}/${capacity}${stock}</p>`}</header>
     <div class="cargo-rows">${rows}<p data-cargo-error role="status" hidden></p></div>
@@ -75,11 +102,17 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
     : `<p>${loadReason}</p>`;
   const deployRows = `${cargo.length ? `<ul>${passengers}</ul>` : ''}${canDeploy ? '' : `<p>${deployReason}</p>`}`;
   return `<section class="sea-air-cargo"><strong>${text('搭載', 'Cargo')} ${cargo.length}/${capacity} · ${text('空き枠', 'Free slots')} ${free}</strong>
-    <div class="cargo-entry-buttons">${enabled ? `<button type="button" class="save-action" data-cargo-open="embarkCargo" aria-haspopup="dialog" aria-controls="${id}">${text('搭載', 'Load')}</button>` : ''}
-    ${enabled || cargo.length ? `<button type="button" class="save-action" data-cargo-open="deployCargo" aria-haspopup="dialog" aria-controls="${id}">${launch}</button>` : ''}</div>
+    <div class="cargo-entry-buttons">${loadEntry ? `<button type="button" class="save-action" data-cargo-open="embarkCargo" aria-haspopup="dialog" aria-controls="${id}">${text('搭載', 'Load')}</button>` : ''}
+    ${
+      boardUnload && canDeploy
+        ? `<button type="button" class="save-action" data-cargo-board-unload>${launch}</button>`
+        : (enabled || cargo.length) && (seaAir || cargo.length > 0)
+          ? `<button type="button" class="save-action" data-cargo-open="deployCargo" aria-haspopup="dialog" aria-controls="${id}">${launch}</button>`
+          : ''
+    }</div>
     <dialog class="cargo-dialog" id="${id}" data-cargo-dialog data-cargo-slots="${free}">
-    ${panel('embarkCargo', text(`${name}に搭載`, `Load ${name.toLowerCase()}`), loadRows, text('選択した部隊を搭載', 'Load selected units'))}
-    ${panel('deployCargo', text(`${name}から${launch}`, aircraft ? 'Launch from carrier' : 'Land from landing ship'), deployRows, aircraft ? text('選択した機体を発艦', 'Launch selected aircraft') : text('選択した部隊を上陸', 'Land selected units'))}
+    ${panel('embarkCargo', escapeHtml(text(`${name}に搭載`, `Load ${name.toLowerCase()}`)), loadRows, text('選択した部隊を搭載', 'Load selected units'))}
+    ${panel('deployCargo', escapeHtml(text(`${name}から${launch}`, aircraft ? 'Launch from carrier' : seaAir ? 'Land from landing ship' : `Unload ${name.toLowerCase()}`)), deployRows, aircraft ? text('選択した機体を発艦', 'Launch selected aircraft') : text('選択した部隊を上陸', 'Land selected units'))}
     </dialog>
   </section>`;
 }
@@ -93,7 +126,7 @@ export function readCargoSheet(root: ParentNode): CargoSheetState | undefined {
   return {
     mode: form.dataset.cargoAction as CargoMode,
     transportId: form.dataset.transportId!,
-    command: readSeaAirCargo(form),
+    command: readTransportCargo(form),
     fromEntry: dialog.dataset.fromEntry === 'true',
     scroll: form.querySelector('.cargo-rows')?.scrollTop ?? 0,
   };
@@ -129,7 +162,10 @@ export function bindSeaAirCargo(root: HTMLElement, previous?: CargoSheetState): 
     error.hidden = true;
     error.textContent = '';
     const saved = state?.command;
-    if (saved?.type === 'embarkCargo') for (const box of form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) box.checked = saved.unitIds.includes(box.value);
+    if (saved?.type === 'embarkCargo' || saved?.type === 'embark') {
+      const units = saved.type === 'embark' ? [saved.unitId] : saved.unitIds;
+      for (const box of form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) box.checked = units.includes(box.value);
+    }
     if (saved?.type === 'deployCargo')
       for (const select of form.querySelectorAll<HTMLSelectElement>('select')) {
         const destination = saved.deployments.find(({ unitId }) => unitId === select.name)?.destination;
@@ -174,12 +210,19 @@ export function showCargoError(form: HTMLFormElement, error: string): void {
 export function cargoResultMessage(command: CargoCommand, before: readonly Pick<Unit, 'embarkedIn'>[], after: readonly Pick<Unit, 'embarkedIn'>[]): string {
   const aboard = (units: readonly Pick<Unit, 'embarkedIn'>[]) => units.filter((unit) => unit.embarkedIn === command.transportId).length;
   const change = aboard(after) - aboard(before);
-  if (command.type === 'embarkCargo') return text(`${change}部隊を搭載しました。`, `Loaded ${change} units.`);
+  if (command.type === 'embarkCargo' || command.type === 'embark') return text(`${change}部隊を搭載しました。`, `Loaded ${change} units.`);
   if (change === 0) return text('展開先で未発見の敵に接触しました。部隊は搭載を維持します。', 'A hidden contact blocked deployment. The units remain aboard.');
   return text(`${-change}部隊を展開しました。`, `Deployed ${-change} units.`);
 }
 
-export function readSeaAirCargo(form: HTMLFormElement): CargoCommand | undefined {
+export function readTransportCargo(form: HTMLFormElement): CargoCommand | undefined {
+  if (!form.hasAttribute('data-basic-cargo')) return readSeaAirCargo(form);
+  const transportId = form.dataset.transportId;
+  const units = new FormData(form).getAll('unitId');
+  return transportId && units.length === 1 && typeof units[0] === 'string' ? { type: 'embark', transportId, unitId: units[0] } : undefined;
+}
+
+export function readSeaAirCargo(form: HTMLFormElement): Extract<CargoCommand, { type: 'embarkCargo' | 'deployCargo' }> | undefined {
   const transportId = form.dataset.transportId;
   if (!transportId) return;
   const data = new FormData(form);

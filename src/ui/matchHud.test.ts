@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from './locale';
 import { renderMatchActionBar, renderTurnProgress } from './matchHud';
-import { armyCountLabel, classicVariant, multiplayerCardId, multiplayerName, multiplayerOnlyMaps, multiplayerSize, multiplayerVariant, renderMatchVariants } from './matchVariants';
+import {
+  armyCountLabel,
+  classicVariant,
+  multiplayerBriefing,
+  multiplayerCardId,
+  multiplayerName,
+  multiplayerOnlyMaps,
+  multiplayerSize,
+  multiplayerVariant,
+  renderMatchVariants,
+} from './matchVariants';
 
 afterEach(() => {
   setLocale('ja');
@@ -55,6 +65,14 @@ describe('shared match screen controls', () => {
     document.body.innerHTML = renderMatchVariants('outpost-assault', 'standard', 'variants');
     expect(radios().map((radio) => radio.value)).toEqual(['standard', '3', '4']);
     expect(radios().find((radio) => radio.checked)?.value).toBe('standard');
+  });
+
+  it('describes the layout selected for a new battle or a frozen daily practice', () => {
+    setLocale('en');
+    expect(multiplayerBriefing('canyon')).toContain('broad northern pass');
+    expect(multiplayerBriefing('canyon', 5)).toContain('detours along the hills');
+    expect(multiplayerBriefing('marsh')).toContain('causeway');
+    expect(multiplayerBriefing('marsh', 5)).toContain('Scattered swamps');
   });
 
   it('renders only the supplied command controls and escapes display content', () => {

@@ -123,16 +123,23 @@ for (const width of [1280, 390])
         await page.setViewportSize({ width, height: 844 });
         await resume(page, savedOperation(scenario, commands), locale);
         await tile(page, 3, 2).click();
-        await page.locator('.disembark[data-x="3"][data-y="1"]').click();
+        await page.locator('#open-unit-actions').click();
+        const unload = kind === 'landingShip' ? (locale === 'en' ? 'Land' : '上陸') : locale === 'en' ? 'Unload' : '降車';
+        await page.locator('#unit-action-menu').getByRole('button', { name: unload, exact: true }).click();
+        const destination = tile(page, 3, 1);
+        await expect(destination).toHaveClass(/cargo-board-target/);
+        await destination.click();
         await page.locator('#save').click();
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
+        expect(saved.commands.at(-1)).toEqual({ type: 'disembark', transportId: 'r2', destination: { x: 3, y: 1 } });
         expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r1')).toMatchObject({ position: { x: 3, y: 1 }, hasMoved: true, hasActed: true });
         expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r2')).toMatchObject({ hasMoved: true, hasActed: true });
         await page.reload();
         await page.locator('#title-continue').click();
         await expect(tile(page, 3, 1).locator('.unit.red')).toHaveCount(1);
         await tile(page, 3, 2).click();
-        await expect(page.locator('.disembark')).toHaveCount(0);
+        await expect(page.locator('#open-unit-actions')).toBeDisabled();
+        await expect(page.locator('[data-cargo-board-unload], .cargo-board-target')).toHaveCount(0);
       });
     }
 

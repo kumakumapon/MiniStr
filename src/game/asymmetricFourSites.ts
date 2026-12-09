@@ -565,8 +565,8 @@ const oceanAlliance = authoredFourSites['ocean-alliance'];
 const inlandOceanCapital: Battlefield = {
   ...oceanAlliance,
   briefing: [
-    '北島と南島の輸送艦は歩兵を搭載して開戦する。大陸西は内陸の司令部を長射程砲で守り、大陸東は街道と港から応援できる。固定2対2で、最後の生存チームが勝利する。',
-    'The northern and southern islands begin with infantry aboard transports. The western mainland defends its inland headquarters with rockets. The eastern army can reinforce it by road or sea. The last surviving team wins this fixed two-versus-two match.',
+    '北島と南島の輸送艦は歩兵を搭載して開戦する。大陸西の司令部は長射程砲で守られ、大陸東からは街道と港を使って援軍を送れる。固定2対2で、最後の生存チームが勝利する。',
+    'The northern and southern islands begin with infantry aboard transports. Rockets guard the western mainland headquarters, which the eastern army can reinforce by road or sea. The last surviving team wins this fixed two-versus-two match.',
   ],
   terrain: replaceTerrain(oceanAlliance.terrain, [
     [3, 6, '='],
@@ -633,6 +633,19 @@ const homelandBeachhead: Battlefield = {
     },
   ],
 };
+export const HIGHLAND_HOMELAND_LAYOUT_VERSION = 23;
+const homelandHighlands: Battlefield = {
+  ...homelandBeachhead,
+  terrain: [
+    '.....=.....#######',
+    '..A========.+B.###',
+    '..==....#..+..+###',
+    '...=c..#...#...+##',
+    '..=======c====.###',
+    '...=...==..=.####.',
+    ...homelandBeachhead.terrain.slice(6),
+  ],
+};
 const canal = authoredFourSites['canal-crossroads'];
 const easternCanal: Battlefield = {
   ...canal,
@@ -667,6 +680,7 @@ const defendedDelayed: Battlefield = {
 /** Site resources are versioned because they are part of the replay origin. */
 export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
   if (source === 'ocean-alliance' && layoutVersion === 15) return inlandOceanCapital;
+  if (source === 'four-homelands' && layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION) return homelandHighlands;
   if (source === 'four-homelands' && layoutVersion === 16) return homelandBeachhead;
   if (source === 'four-homelands' && layoutVersion === 12) return supportedHomelands;
   if (source === 'canal-crossroads' && layoutVersion === 13) return easternCanal;
@@ -679,7 +693,7 @@ export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: n
 const authoredLayouts = {
   'ocean-alliance': [8, 15],
   'sandwiched-alliance': [8],
-  'four-homelands': [8, 12, 16],
+  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
   'outpost-assault': [17],

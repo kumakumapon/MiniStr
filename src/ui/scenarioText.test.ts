@@ -70,13 +70,36 @@ describe('scenario display localization', () => {
       ...maps,
       ...operationScenarios,
       trainingScenario,
-      ...maps.flatMap((entry) => scenarioHistory(entry.id)),
+      ...[...maps, ...operationScenarios].flatMap((entry) => scenarioHistory(entry.id)),
       ...northCorridorStages.map((stage) => northCorridorScenarioById(stage.scenarioId)!),
     ]) {
       const snapshot = JSON.stringify(scenarioDefinitionToData(scenario));
       expect(scenarioDisplayName(scenario), scenario.id).not.toMatch(japanese);
       expect(scenarioDisplayBriefing(scenario), scenario.id).not.toMatch(japanese);
       expect(JSON.stringify(scenarioDefinitionToData(scenario))).toBe(snapshot);
+    }
+  });
+
+  it('corrects published operation names and routes while keeping the saved copy intact', () => {
+    const cases = [
+      [northCorridorScenarioById('north-corridor-fortress')!, '二稜要塞', 'Twin Ridge Fortress'],
+      [northCorridorScenarioById('north-corridor-works')!, '南部の二工区', 'The Two Southern Works'],
+      [operationScenarios.find(({ id }) => id === 'fighting-withdrawal')!, '追撃を振り切れ', 'Outrun the Pursuit'],
+      [operationScenarios.find(({ id }) => id === 'tactics-supply')!, '戦術演習・都市の確保', 'Tactical Exercise: Securing a City'],
+    ] as const;
+    const crossroads = operationScenarios.find(({ id }) => id === 'control-crossroads')!;
+    for (const [locale, column] of [
+      ['ja', 1],
+      ['en', 2],
+    ] as const) {
+      setLocale(locale);
+      for (const entry of cases) {
+        const scenario = entry[0];
+        const snapshot = scenarioDefinitionToData(scenario);
+        expect(scenarioDisplayName(scenario)).toBe(entry[column]);
+        expect(scenarioDefinitionToData(scenario)).toEqual(snapshot);
+      }
+      expect(scenarioDisplayBriefing(crossroads)).toContain(locale === 'ja' ? '幹線沿いの指定都市' : 'cities along the main road');
     }
   });
 

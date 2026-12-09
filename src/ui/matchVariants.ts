@@ -1,5 +1,5 @@
 import { authoredArmyCounts, authoredBattlefield, authoredFourSources, isAuthoredFourSource } from '../game/asymmetricFourSites';
-import { isAsymmetricSource, isFixedFourArmySource, type AsymmetricSource } from '../game/asymmetricBattlefield';
+import { isAsymmetricSource, isFixedFourArmySource, isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION, type AsymmetricSource } from '../game/asymmetricBattlefield';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import { expandedBattleDimensions, isExpandedBattle, type SmallBattle } from '../game/smallBattle';
 import { getLocale, localized } from './locale';
@@ -18,8 +18,8 @@ const names = localized(
     tundra: '凍土の防衛線',
     canyon: '峡谷の関門',
     marsh: '湿地の突破',
-    compact: '緑の国境',
-    outpost: '前哨基地強襲',
+    compact: '緑の平原',
+    outpost: '中央都市の争奪',
     strait: '交差海峡',
     frontier: '新・四方の前線',
     wide: '四方の前線',
@@ -31,8 +31,8 @@ const names = localized(
     tundra: 'Frozen Defense Line',
     canyon: 'Canyon Checkpoint',
     marsh: 'Marsh Breakthrough',
-    compact: 'Green Border',
-    outpost: 'Outpost Assault',
+    compact: 'Green Plains',
+    outpost: 'Contest for the Central Towns',
     strait: 'Cross Strait',
     frontier: 'New Four Fronts',
     wide: 'Four Fronts',
@@ -43,10 +43,10 @@ const briefings = localized(
   {
     encirclement: '北の覇権国は工場2か所と空港を持ち、山脈の3つの峠を守る。西・東・南の3軍は包囲同盟として通常視界を共有し、それぞれの峠から北へ進む。',
     crown: '中央は複数の都市と放射状の道路を持ち、三方が開けています。外縁の三国は森や山を背に、中央へ進路を取れます。',
-    compact: '各軍の司令部の近くに工場と都市があります。近くの拠点から前線を広げます。',
-    outpost: '森に囲まれた工場と、中央に集まる都市をめぐって争います。',
-    canyon: '中央へ向かう街道と、山沿いの迂回路があります。峠を越える進路を出発地点から選びます。',
-    marsh: '湿地を横切る近道と、外周の乾いた道では部隊の進みやすさが異なります。',
+    compact: '平原では四方に進軍できます。各軍の司令部近くにある工場と都市から前線を広げます。',
+    outpost: '各軍は同格で開戦します。中央に集まる都市と、森の近くにある工場を争います。前哨基地の攻守を楽しむなら「前哨基地強襲・改」を選べます。',
+    canyon: '南北に延びる山壁が戦域を分けます。北の広い峠、中央の街道、南の狭い峠から進みます。',
+    marsh: '中央の湿地帯を貫く堤道が近道です。部隊によっては外周の乾いた道に回ると進軍しやすくなります。',
     river: '各岸の司令部から川に向かって進みます。橋を押さえると対岸の拠点へ進めます。',
     tundra: '北の守備軍に対し、西と東の攻撃軍がチームを組んで両側の峠から進みます。',
     strait: '入り江と岬が続く海峡です。位置によって陸地と航路の幅が異なります。各軍は港から出発し、橋と航路を使い分けます。',
@@ -57,10 +57,10 @@ const briefings = localized(
     encirclement:
       'The northern hegemon has two factories and an airport behind three mountain passes. The western, eastern and southern armies form an alliance, share ordinary vision and advance north along separate approaches.',
     crown: 'The central power holds more cities and radial roads, with three exposed approaches. Three border powers can advance from the shelter of woods and mountains.',
-    compact: 'Factories and cities stand near each headquarters. Expand the front from these nearby properties.',
-    outpost: 'Fight for the factories near the woods and the cluster of cities at the center.',
-    canyon: 'Choose a starting site along the central highway or a route around the mountain ridge.',
-    marsh: 'The shortcut across the wetlands and the dry perimeter road favor different approaches.',
+    compact: 'Advance across open plains from the factories and towns near each headquarters.',
+    outpost: 'All armies begin on equal terms. Fight for central towns and factories near the woods. For an attack on a defended outpost, choose Outpost Assault Revised.',
+    canyon: 'A north–south ridge divides the battlefield. Cross at the broad northern pass, along the central highway, or through the narrow southern pass.',
+    marsh: 'A causeway cuts across the central marsh. Some units travel more easily along the dry perimeter roads.',
     river: 'Advance from the banks toward the river. Control a bridge to reach properties on the opposite bank.',
     tundra: 'The western and eastern attackers advance through the passes together against the northern defender.',
     strait: 'Bays and headlands form a strait with channels of different widths. Each army starts at a port and can advance by bridge or by sea.',
@@ -68,7 +68,18 @@ const briefings = localized(
     wide: 'A diagonal ridge separates western wetlands from eastern roads and woods. Advance from the four corners through the passes and valleys.',
   },
 );
-export const multiplayerBriefing = (map: MultiplayerMap): string => (isAuthoredFourSource(map) ? authoredBattlefield(map).briefing[displayLanguage()] : briefings[map]);
+const historicalThemeBriefings = localized(
+  { canyon: '中央へ向かう街道と、山沿いの迂回路があります。出発地点から進路を選びます。', marsh: '沼地と道路が点在します。足の速い部隊は道路から前線へ進めます。' },
+  {
+    canyon: 'Choose between roads toward the center and detours along the hills.',
+    marsh: 'Scattered swamps and roads shape the approaches. Faster units can advance along the roads.',
+  },
+);
+export function multiplayerBriefing(map: MultiplayerMap, layoutVersion?: number): string {
+  if (isAuthoredFourSource(map)) return authoredBattlefield(map, layoutVersion).briefing[displayLanguage()];
+  if (isRidgeOrWetland(map) && layoutVersion !== undefined && layoutVersion < RIDGE_AND_WETLAND_LAYOUT_VERSION) return historicalThemeBriefings[map];
+  return briefings[map];
+}
 
 const independentMaps = ['strait', 'frontier', 'wide', 'crown', 'encirclement'] as const;
 export const multiplayerOnlyMaps = [...independentMaps, ...authoredFourSources.filter((source) => source !== 'outpost-assault')] as const;

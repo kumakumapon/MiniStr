@@ -28,6 +28,92 @@ const scenario: ScenarioData = {
   defeatConditions: [{ type: 'eliminate' }],
 };
 
+test.describe('board transport in the practice missions', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  for (const sea of [false, true]) {
+    test(`${sea ? 'lands at the neutral port' : 'unloads an APC'} after two own turns`, async ({ page }, info) => {
+      test.slow();
+      await page.addInitScript((english) => {
+        localStorage.setItem('ministr.locale', english ? 'en' : 'ja');
+        localStorage.setItem('ministr.confirmEndTurnWithUnacted', 'false');
+        localStorage.setItem('ministr.actionScene.settings', '{"twoArmy":false,"multiArmy":false}');
+        localStorage.setItem('ministr.battleScene.settings', '{"twoArmy":false,"multiArmy":false}');
+      }, sea);
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveAttribute('lang', sea ? 'en' : 'ja');
+      await page.locator(sea ? '#title-sea-air-training' : '#title-training').tap();
+      await page.locator('#begin-operation').tap();
+      const tile = (x: number, y: number) => page.locator(`.board .tile[data-x="${x}"][data-y="${y}"]`);
+      const infantry = sea ? tile(2, 4) : tile(0, 1);
+      const transport = sea ? tile(3, 4) : tile(1, 1);
+      await infantry.tap();
+      await expect(transport).toHaveClass(/embark-target/);
+      await transport.tap();
+      const loading = page.locator('#transport-load-confirmation');
+      await expect(loading).toBeVisible();
+      await loading.getByRole('button', { name: sea ? 'Load' : '搭載', exact: true }).tap();
+      await expect(loading).toHaveCount(0);
+      await expect(transport).toHaveClass(/selected/);
+      await expect(transport.locator('.cargo-marker')).toBeVisible();
+      await expect(page.locator('#command-panel')).toHaveAttribute('data-sheet', 'closed');
+      const end = page.locator('#mobile-end');
+      await end.tap();
+      await expect(end).toBeEnabled({ timeout: 15_000 });
+      await transport.tap();
+      const moved = sea ? tile(4, 4) : tile(1, 2);
+      await moved.tap();
+      await page
+        .locator('#unit-action-menu')
+        .getByRole('button', { name: sea ? 'Land' : '降車', exact: true })
+        .tap();
+      const landing = sea ? tile(5, 4) : tile(0, 2);
+      await expect(landing).toHaveClass(/cargo-board-target/);
+      await page.screenshot({ path: info.outputPath(sea ? 'systems-sea-practice-landing.png' : 'systems-basic-practice-unload.png') });
+      await landing.tap();
+      await expect(landing.locator('.unit-infantry.red')).toBeVisible();
+      await expect(moved).toHaveClass(/selected/);
+      await expect(moved.locator('.cargo-marker')).toHaveCount(0);
+      await expect(page.locator('.cargo-board-target')).toHaveCount(0);
+      await expect(page.locator('#command-panel')).toHaveAttribute('data-sheet', 'closed');
+    });
+  }
+  test('moves to a carrier and boards in three taps with one undo checkpoint', async ({ page }) => {
+    const setup: ScenarioData = {
+      ...scenario,
+      board: { ...scenario.board, cells: [...scenario.board.cells, [4, 2, 'sea']] },
+      initialUnits: scenario.initialUnits.map((unit) => (unit.kind === 'carrier' ? { ...unit, x: 4 } : unit)),
+    };
+    await page.addInitScript((definition) => {
+      localStorage.setItem('ministr.locale', 'en');
+      localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [definition], history: [] }));
+    }, setup);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.locator('.title-map-card[data-map-id="sea-air-cargo"]').tap();
+    await page.locator('#begin-operation').tap();
+    const fighter = page.locator('.board .tile[data-x="1"][data-y="2"]');
+    const carrier = page.locator('.board .tile[data-x="4"][data-y="2"]');
+    await fighter.tap();
+    await carrier.tap();
+    const confirm = page.locator('#transport-load-confirmation');
+    await expect(confirm).toContainText('Boarding tile Sea (4, 3)');
+    await confirm.getByRole('button', { name: 'Move and load' }).tap();
+    await expect(carrier.locator('.cargo-marker')).toBeVisible();
+    await page.locator('#match-options-link').tap();
+    await page.locator('#save').tap();
+    const commands = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual') ?? '{}').commands);
+    await expect.poll(commands).toEqual([
+      { type: 'move', unitId: 'r2', destination: { x: 3, y: 2 } },
+      { type: 'embarkCargo', transportId: 'r1', unitIds: ['r2'] },
+    ]);
+    await page.locator('#undo').tap();
+    await expect(carrier.locator('.cargo-marker')).toHaveCount(0);
+    await expect(fighter.locator('.unit-fighter')).toBeVisible();
+    await expect(page.locator('#undo')).toBeDisabled();
+  });
+});
+
 test('boards two aircraft, resumes, and launches only the selected carrier slot', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.addInitScript((scenario) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, clampBoardZoomIndex, defaultBoardZoomIndex, parseBoardZoomIndex } from './boardZoom';
+import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, clampBoardZoomIndex, defaultBoardZoomIndex, parseBoardZoomIndex, seaAirPracticeZoomIndex } from './boardZoom';
 
 const zoomFor = (windowWidth: number, boardWidth: number) =>
   BOARD_ZOOM_LEVELS[defaultBoardZoomIndex(boardAreaWidth(windowWidth), boardWidth)];
@@ -36,6 +36,12 @@ describe('board zoom', () => {
   it('never shrinks tiles below full size by default, even for a wide board on a phone', () => {
     expect(zoomFor(390, 14)).toBe(1);
     expect(boardTileSize(defaultBoardZoomIndex(boardAreaWidth(390), 14))).toBe(44);
+  });
+
+  it('fits the sea and air exercise to narrow screens with the closest supported zoom', () => {
+    expect(boardZoomPercent(seaAirPracticeZoomIndex(390, 11))).toBe(50);
+    expect(boardZoomPercent(seaAirPracticeZoomIndex(450, 11))).toBe(75);
+    expect(seaAirPracticeZoomIndex(1280, 11)).toBe(defaultBoardZoomIndex(boardAreaWidth(1280), 11));
   });
 
   it('enlarges a board that has room to spare, stopping at 150%', () => {

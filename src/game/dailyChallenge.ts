@@ -1,4 +1,5 @@
 import { DAILY_D2_TEMPLATES, dailyD2Scenario, dailyD2Templates, type DailyD2Template, type DailyRole } from './dailyTerrainD2';
+import { dailyD5Scenario } from './dailyTerrainD5';
 import { parseBoundedJson } from './jsonBoundary';
 import { generateSymmetricMap, type MapGenerationOptions } from './mapGenerator';
 import { loadScenarioDefinitions, scenarioDefinitionToData, scenarioForState, type ScenarioDefinition } from './maps';
@@ -15,10 +16,12 @@ import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, SEA_AIR_RULE_VERSION,
 export const DAILY_RECORDS_KEY = 'ministr.daily.records';
 export const MAX_DAILY_RECORDS = 60;
 export const MAX_DAILY_RECORD_BYTES = 32_000;
-export const DAILY_GENERATIONS = ['d1', 'd2', 'd3', 'd4'] as const;
+export const DAILY_GENERATIONS = ['d1', 'd2', 'd3', 'd4', 'd5'] as const;
 export const DAILY_D2_START = '2026-12-01';
 export const DAILY_COASTAL_START = '2026-12-14';
+export const DAILY_D5_START = '2026-12-21';
 export type DailyGeneration = (typeof DAILY_GENERATIONS)[number];
+export const isDailyGeneration = (value: unknown): value is DailyGeneration => DAILY_GENERATIONS.some((generation) => generation === value);
 export type DailyPreset = 'standard' | 'frontline';
 
 export type DailyConditions = {
@@ -28,7 +31,7 @@ export type DailyConditions = {
   sea: MapGenerationOptions['sea'];
   seed: string;
   code: string;
-} & ({ generation: 'd1'; preset: DailyPreset } | { generation: 'd2'; preset: 'natural'; template: DailyD2Template; role: DailyRole });
+} & ({ generation: 'd1'; preset: DailyPreset } | { generation: 'd2' | 'd5'; preset: 'natural'; template: DailyD2Template; role: DailyRole });
 export interface DailyRecord {
   date: string;
   generation: DailyGeneration;
@@ -106,20 +109,26 @@ function fnv1a(text: string): number {
   return hash >>> 0;
 }
 
-const dailyGeneration = (date: string): DailyConditions['generation'] => (typeof date === 'string' && date >= DAILY_D2_START ? 'd2' : 'd1');
+function dailyGeneration(date: string): DailyConditions['generation'] {
+  if (typeof date !== 'string') return 'd1';
+  if (date >= DAILY_D5_START) return 'd5';
+  return date >= DAILY_D2_START ? 'd2' : 'd1';
+}
 
 export function dailyConditions(date: string, generation: DailyConditions['generation'] = dailyGeneration(date)): GameResult<DailyConditions> {
   if (!isDailyDate(date)) return fail('日付が不正です。');
-  if (generation !== 'd1' && generation !== 'd2') return fail('日替わりの版が不正です。');
-  const hash = fnv1a(`daily-${generation}:${date}`);
+  if (generation !== 'd1' && generation !== 'd2' && (generation !== 'd5' || date < DAILY_D5_START)) return fail('日替わりの版が不正です。');
+  // d5 uses the same dimensions and opening as the d2 board for that date.
+  const hash = fnv1a(`daily-${generation === 'd5' ? 'd2' : generation}:${date}`);
   const compact = date.replaceAll('-', '');
-  if (generation === 'd2') {
+  if (generation !== 'd1') {
     const day = Math.trunc(Date.parse(date) / 86400000);
     const template = dailyD2Templates[day % dailyD2Templates.length]!;
     const { role, form } = DAILY_D2_TEMPLATES[template];
     const size = ([16, 20, 24, 32] as const)[(hash >>> 12) % 4]!;
     const sea = form === 'ocean' ? 'ocean' : form === 'ridge' || form === 'river' ? 'none' : 'coast';
-    return { ok: true, value: { generation, date, size, sea, preset: 'natural', template, role, seed: `D2-${compact}`, code: `D2-${compact}-${template}` } };
+    const seed = `D2-${compact}`;
+    return { ok: true, value: { generation, date, size, sea, preset: 'natural', template, role, seed, code: `${generation.toUpperCase()}-${compact}-${template}` } };
   }
   const [size, sea, preset] = DAILY_TABLE_D1[((hash ^ (hash >>> 16)) >>> 0) % DAILY_TABLE_D1.length]!;
   return { ok: true, value: { generation, date, size, sea, preset, seed: `D${compact}`, code: `D1-${compact}-v${preset === 'frontline' ? 3 : 2}` } };
@@ -156,6 +165,7 @@ export function dailyScenario(date: string, generation: DailyConditions['generat
   const conditions = dailyConditions(date, generation);
   if (!conditions.ok) return conditions;
   if (conditions.value.generation === 'd2') return dailyD2Scenario(conditions.value);
+  if (conditions.value.generation === 'd5') return dailyD5Scenario(conditions.value);
   const { size, sea, seed, preset } = conditions.value;
   const generated = generateSymmetricMap({ size, sea, seed, ...(preset === 'frontline' ? { preset } : {}) });
   if (!generated.ok) return generated;
@@ -164,15 +174,16 @@ export function dailyScenario(date: string, generation: DailyConditions['generat
 }
 
 const idPattern = /^generated-v(2|3-frontline)-(\d+)-(none|coast|ocean)-D(\d{8})$/;
-const d2Id = /^daily-d2-(\d{8})-([a-z-]+)$/;
+const naturalId = /^daily-(d2|d5)-(\d{8})-([a-z-]+)$/;
 const expandedDate = (digits: string) => `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
 
 /** Read the origin's generation so that saved d1 matches keep their frozen data. */
 export function dailyConditionsForScenario(id: string): DailyConditions | undefined {
-  const second = d2Id.exec(id);
-  if (second) {
-    const result = dailyConditions(expandedDate(second[1]!), 'd2');
-    return result.ok && result.value.generation === 'd2' && result.value.template === second[2] ? result.value : undefined;
+  const natural = naturalId.exec(id);
+  if (natural) {
+    const generation = natural[1] === 'd5' ? 'd5' : 'd2';
+    const result = dailyConditions(expandedDate(natural[2]!), generation);
+    return result.ok && result.value.generation !== 'd1' && result.value.template === natural[3] ? result.value : undefined;
   }
   const match = idPattern.exec(id);
   if (!match) return undefined;
@@ -246,7 +257,7 @@ export function dailyVictory(
         ruleVersion: initial.ruleVersion,
         bestTurns: outcome.value.turns,
         bestLosses: outcome.value.losses,
-        ...(match.generation === 'd2' && match.role === 'defend'
+        ...(match.generation !== 'd1' && match.role === 'defend'
           ? { bestRemainingHp: final.units.filter((unit) => unit.owner === 'red').reduce((hp, unit) => hp + unit.hp, 0) }
           : {}),
         updatedAt: now.toISOString(),
@@ -266,15 +277,16 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
   const records: DailyRecord[] = [];
   for (const raw of value.records) {
     if (!isRecord(raw)) return fail('日替わりチャレンジの記録の項目が不正です。');
-    const definition = isDailyDate(raw.date) && raw.generation === 'd2' ? dailyConditions(raw.date, 'd2') : undefined;
-    const defense = definition?.ok && definition.value.generation === 'd2' && definition.value.role === 'defend';
+    const definition = isDailyDate(raw.date) && (raw.generation === 'd2' || raw.generation === 'd5') ? dailyConditions(raw.date, raw.generation) : undefined;
+    const defense = definition?.ok && definition.value.generation !== 'd1' && definition.value.role === 'defend';
     if (!onlyKeys(raw, ['date', 'generation', 'ruleVersion', 'bestTurns', 'bestLosses', 'updatedAt', ...(defense ? ['bestRemainingHp'] : [])]))
       return fail('日替わりチャレンジの記録の項目が不正です。');
     if (
       !isDailyDate(raw.date) ||
       (raw.generation === 'd3' && (!dailyMultiConditions(raw.date) || raw.ruleVersion !== 14)) ||
       (raw.generation === 'd4' && (!dailyCoastalConditions(raw.date) || raw.ruleVersion !== SEA_AIR_RULE_VERSION)) ||
-      !DAILY_GENERATIONS.includes(raw.generation as DailyGeneration) ||
+      (raw.generation === 'd5' && !definition?.ok) ||
+      !isDailyGeneration(raw.generation) ||
       !ruleVersions.includes(raw.ruleVersion as never) ||
       !Number.isSafeInteger(raw.bestTurns) ||
       (raw.bestTurns as number) < 1 ||

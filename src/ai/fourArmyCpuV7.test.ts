@@ -153,7 +153,7 @@ describe('CPU v7 recovery, support and observed production', () => {
 });
 
 it('takes a reachable enemy headquarters in a short four-way pass assault', () => {
-  const map = value(createExpandedBattleMap({ sourceMapId: 'canyon' }));
+  const map = value(createExpandedBattleMap({ sourceMapId: 'canyon', layoutVersion: 5 }));
   let state = value(createFourArmyState(map));
   while (state.round.round < 6 || state.round.order[state.round.index] !== 'army1') {
     state = value(applyFourArmyCommand(state, { actor: state.round.order[state.round.index]!, type: 'endTurn' }));
@@ -192,7 +192,7 @@ it('changes a three-army pass assault target with the initial order while keepin
     ['army1', 'army2', 'army3'],
     ['army1', 'army3', 'army2'],
   ] as const) {
-    const map = value(createExpandedBattleMap({ sourceMapId: 'canyon', participants: ['army1', 'army2', 'army3'], order }));
+    const map = value(createExpandedBattleMap({ sourceMapId: 'canyon', layoutVersion: 5, participants: ['army1', 'army2', 'army3'], order }));
     let state = value(createFourArmyState(map));
     while (state.round.round < 9 || state.round.order[state.round.index] !== 'army1')
       state = value(applyFourArmyCommand(state, { type: 'endTurn', actor: state.round.order[state.round.index]! }));

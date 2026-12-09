@@ -14,6 +14,7 @@ type Sections = Record<Section, string>;
 const sections = Object.keys(pageNames) as Section[];
 const name = (key: Section) => pageNames[key][getLocale() === 'en' ? 1 : 0];
 export const compactHudViewport = typeof window === 'undefined' ? undefined : window.matchMedia?.('(max-width: 760px) and (max-height: 740px)');
+const mobileSheetViewport = typeof window === 'undefined' ? undefined : window.matchMedia?.('(max-width: 760px) and (pointer: coarse)');
 
 export function renderContextPanel(prefix: string, pinned: string, content: Sections, options: { transport?: string; selection?: string } = {}): string {
   const title = getLocale() === 'en' ? 'Match information' : '対局情報';
@@ -29,7 +30,7 @@ export function renderContextPanel(prefix: string, pinned: string, content: Sect
 }
 
 function layoutContextSelection(panel: HTMLElement): void {
-  const compact = !!compactHudViewport?.matches && panel.dataset.sheet === 'open';
+  const compact = (!!compactHudViewport?.matches || (panel.id === 'command-panel' && !!mobileSheetViewport?.matches)) && panel.dataset.sheet === 'open';
   const selection = panel.querySelector<HTMLElement>('.hud-selection');
   const target = panel.querySelector(compact ? '[data-hud-section="units"]' : '.hud-selection-slot');
   if (selection && target && selection.parentElement !== target) target.prepend(selection);
@@ -37,6 +38,7 @@ function layoutContextSelection(panel: HTMLElement): void {
 }
 
 compactHudViewport?.addEventListener('change', () => document.querySelectorAll<HTMLElement>('.hud-panel').forEach(layoutContextSelection));
+mobileSheetViewport?.addEventListener('change', () => document.querySelectorAll<HTMLElement>('#command-panel.hud-panel').forEach(layoutContextSelection));
 
 export function readContextPanel(root: ParentNode, reset = false) {
   const panel = reset ? null : root.querySelector<HTMLElement>('.hud-panel');
@@ -145,4 +147,13 @@ export function openContextSheet(panel: HTMLElement | null): void {
   layoutContextSelection(panel);
   panel.focus({ preventScroll: true });
   document.querySelector<HTMLElement>(panel.id.startsWith('four-') ? '#four-mobile-panel' : '#mobile-panel')?.setAttribute('aria-expanded', 'true');
+}
+
+/** A board action may replace the sheet and decide where focus goes next. */
+export function closeContextSheet(panel: HTMLElement | null): void {
+  if (panel?.dataset.sheet !== 'open') return;
+  panel.dataset.sheet = 'closed';
+  delete panel.dataset.hudTrigger;
+  layoutContextSelection(panel);
+  panel.ownerDocument.getElementById(panel.id.startsWith('four-') ? 'four-mobile-panel' : 'mobile-panel')?.setAttribute('aria-expanded', 'false');
 }

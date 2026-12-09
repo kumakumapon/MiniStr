@@ -1,8 +1,8 @@
 import { fixedTeamFormat } from './ui/matchVariants';
 import { coastalFourSource } from './game/asymmetricFourSites';
 import { isFixedFourArmySource, startingSiteResources } from './game/asymmetricBattlefield';
-import { renderMatchActionBar, renderTurnProgress } from './ui/matchHud';
-import { bindContextPanel, compactHudViewport, openContextSheet, readContextPanel, renderContextPanel } from './ui/contextPanel';
+import { confirmMobileEndTurn, renderMatchActionBar, renderTurnProgress } from './ui/matchHud';
+import { bindContextPanel, closeContextSheet, compactHudViewport, openContextSheet, readContextPanel, renderContextPanel } from './ui/contextPanel';
 import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetting } from './ui/actionSceneSettings';
 import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './ui/battleSceneSettings';
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
@@ -18,19 +18,19 @@ import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, fou
 import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerName, multiplayerOnlyMaps, multiplayerSize, multiplayerVariant, renderMatchVariants } from './ui/matchVariants';
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
-import { BoardInput } from './ui/boardInput';
+import { BoardInput, isTouchBoardClick } from './ui/boardInput';
 import { FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesFreePlayUnitLimit, usesSeaAirRules } from './game/types';
 import { validFreePlayUnitCounts } from './game/facilities';
-import { isSeaAirTransport } from './game/seaAirTransport';
+import { resolveTransportLoading, transportLoadingOrders, transportUnloadingOrders, type TransportLoadingOrder, type UnloadingCommand } from './game/transportOrders';
 import { unitCost } from './game/units';
-import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, readCargoSheet, readSeaAirCargo, renderSeaAirCargo, showCargoError } from './ui/seaAirCargo';
+import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, readCargoSheet, readTransportCargo, renderSeaAirCargo, renderTransportLoadingConfirmation, showCargoError } from './ui/seaAirCargo';
 import './ui/seaAirCargo.css';
 import { classicUnitAttacks } from './ui/classicUnitAttacks';
-import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitHudActions, unitTransportActions } from './ui/unitActionMenu';
+import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitHudActions } from './ui/unitActionMenu';
 import './ui/unitActionMenu.css';
 import { propertyCaptureProgress } from './game/commands';
 import { renderLogisticsRoster, bindLogisticsRoster } from './ui/logisticsRoster';
-import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles, unitMovementCost } from './game/classic';
+import { observedCommand, tacticalScenario, tacticalEnabled, detectedContact, TACTICAL_RULE_VERSION, zocTiles } from './game/classic';
 import { DEFAULT_TACTICAL_PRESET, renderTacticalControls } from './ui/tactics';
 import { BoardView } from './ui/boardView';
 import { installAudioRecovery } from './ui/audioRecovery';
@@ -128,12 +128,12 @@ async function changeLocale(value: string | null, current = () => true): Promise
   return true;
 }
 
-import { isEmbarkableUnit, isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
+import { isMergeableUnit, otherPlayer, transportCapacity } from './game/classic';
 import { allProducibleUnitKinds, applyGameCommand, AUTO_SAVE_KEY, availableScenarios, campaignStages, countProductionFacilities, createCampaignProgress, createReplay, createScenarioEditor, createScenarioInitialState, decisionStanding, deleteSaves, experienceRank, enemyThreatPreview, exportScenarioEditorJson, getConditionProgress, gradeCampaignBattle, hasSavedGame, hasStoredSaveData, idleProductionFacilities, importScenarioEditorJson, isCampaignScenarioUnlocked, isDeployedUnit, isUnitKindAvailable, isPropertyTerrainKind, loadCampaignProgress, loadCustomScenarios, loadGame, MANUAL_SAVE_KEY, maps, MAX_REPLAY_BYTES, parseReplay, productionKindsForRule, productionRules, reachablePositionsForPlayer, saveCampaignProgress, saveCustomScenario, saveGame, scenarioById, scenarioLoadError, serializeReplay, summarizeRepairs, unitLimit, usesDecisionRules, usesFiniteSupplyRules, victoryReason, type CampaignGradeResult, type DeployedUnit, type GameCommand, type GameState, type PlayerId, type Position, type ProductionRule, type ReplayFile, type ScenarioEditorState, type TerrainKind, type UnitKind, type VictoryCondition, unitStats, visibleEnemies, visibleEnemyThreats, visiblePositions } from './game/classic';
 import { type CpuDifficulty } from './ai';
 import { nextBoardPosition } from './ui/boardNavigation';
 import { renderCpuSpeedControl } from './ui/cpuSpeed';
-import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, defaultBoardZoomIndex } from './ui/boardZoom';
+import { BOARD_ZOOM_LEVELS, boardAreaWidth, boardTileSize, boardZoomPercent, defaultBoardZoomIndex, seaAirPracticeZoomIndex } from './ui/boardZoom';
 import { parseMatchZoom, type MatchPresentation } from './ui/briefingPresentation';
 import type { ExpandedBattle } from './game/smallBattle';
 import { rankNames, rankStars, terrainNames, unitNames, unitTokens, unitWeaponName } from './ui/labels';
@@ -248,6 +248,8 @@ function closeProductionMenu(): void {
 }
 let initialState = structuredClone(game);
 let commandHistory: GameCommand[] = [];
+let loadingConfirmation: { state: GameState; order: TransportLoadingOrder; passengerId: string } | undefined;
+let unloadingTarget: { state: GameState; transportId: string; passengerId: string } | undefined;
 let insightCache: { initial: GameState; commands: readonly GameCommand[]; history: BattleHistory } | undefined;
 function historyFor(initial: GameState, commands: readonly GameCommand[]): BattleHistory {
   if (!insightCache || insightCache.initial !== initial || insightCache.commands !== commands) insightCache = { initial, commands, history: new BattleHistory(initial, commands) };
@@ -695,7 +697,10 @@ function refreshFocusedTileViews(): void {
 
 /** Re-applies the width-derived default zoom unless the player has set it themselves. */
 function syncBoardZoom(boardWidth: number): void {
-  if (boardZoomAuto) boardZoomIndex = defaultBoardZoomIndex(boardAreaWidth(window.innerWidth), boardWidth);
+  if (!boardZoomAuto) return;
+  boardZoomIndex = (replay?.state ?? game).scenarioId === SEA_AIR_TRAINING_ID
+    ? seaAirPracticeZoomIndex(window.innerWidth, boardWidth)
+    : defaultBoardZoomIndex(boardAreaWidth(window.innerWidth), boardWidth);
 }
 
 function setMatchZoom(zoom: MatchPresentation['zoom']): void {
@@ -820,11 +825,20 @@ function finishCampaignBattle(): void {
 }
 function dispatch(command: GameCommand, undoable = false): boolean {
   if (replay) return false;
-  const before = game;
   const result = applyGameCommand(game, command);
   if (!result.ok) { message = commandErrorMessage(result.error); return false; }
-  if (undoable && undoAllowed(matchMode) && game.activePlayer === viewer()) undoStack.push({ state: game, commandCount: commandHistory.length });
-  game = result.value;
+  if (undoable) checkpointUndo();
+  publishCommand(command, result.value);
+  return true;
+}
+
+function checkpointUndo(): void {
+  if (undoAllowed(matchMode) && game.activePlayer === viewer()) undoStack.push({ state: game, commandCount: commandHistory.length });
+}
+
+function publishCommand(command: GameCommand, next: GameState): void {
+  const before = game;
+  game = next;
   if (matchMode === 'spectate') {
     spectateLastAction = showsWholeBoard(matchMode, spectateWholeBoard, false) || observedCommand(before, game, command, viewer()) ? spectatorActionPosition(before, game, command) : undefined;
     if (spectateFollow && spectateLastAction && !cpuSkipRequested) centerSpectatorOn(spectateLastAction);
@@ -863,7 +877,6 @@ function dispatch(command: GameCommand, undoable = false): boolean {
     }
   }
   finishCampaignBattle();
-  return true;
 }
 
 /** Keep CPU activity useful without naming units or places the player could not see. */
@@ -1552,6 +1565,19 @@ function render(): void {
   const analysis = !boardCovered && wholeBoardShown ? history.analysis(historyIndex, 'all') : undefined;
   const analysisPanel = renderBattleAnalysis(analysis?.ok ? analysis.value : undefined, analysisMetric, analysisOpen);
   const selectedUnit = renderedGame.units.find(unit => unit.id === selected);
+  if (unloadingTarget && (unloadingTarget.state !== renderedGame || unloadingTarget.transportId !== selected)) unloadingTarget = undefined;
+  if (loadingConfirmation && (loadingConfirmation.state !== renderedGame || loadingConfirmation.passengerId !== selected)) loadingConfirmation = undefined;
+  const cargoReady = !boardCovered && !replayMode && canAct && selectedUnit?.owner === me;
+  const loadingOrders = cargoReady && selectedUnit
+    ? renderMemo.get(renderedGame, `loading:${selectedUnit.id}`, () => transportLoadingOrders(renderedGame, selectedUnit)) : [];
+  const loadingByTransport = new Map(loadingOrders.map(order => [order.command.transportId, order]));
+  const unloadingPassenger = cargoReady && unloadingTarget?.state === renderedGame && unloadingTarget.transportId === selectedUnit?.id
+    ? renderedGame.units.find(unit => unit.id === unloadingTarget?.passengerId) : undefined;
+  const unloadingOrders = unloadingPassenger && selectedUnit ? transportUnloadingOrders(renderedGame, selectedUnit, unloadingPassenger) : [];
+  const unloadingPositions = new Set(unloadingOrders.map(({ position }) => key(position)));
+  const activeLoading = cargoReady && loadingConfirmation?.state === renderedGame ? loadingConfirmation.order : undefined;
+  const loadTransport = activeLoading && renderedGame.units.find(unit => unit.id === activeLoading.command.transportId);
+  const loadingOverlay = loadTransport && selectedUnit ? renderTransportLoadingConfirmation(renderedGame, selectedUnit, loadTransport, activeLoading?.move?.destination) : '';
   const movable = !boardCovered && !replayMode && selectedUnit?.owner === me && !selectedUnit.hasMoved && !selectedUnit.hasActed
     ? renderMemo.get(renderedGame, `move:${me}:${selectedUnit.id}`, () => new Set(reachablePositionsForPlayer(renderedGame, selectedUnit.id, me).map(key))) : new Set<string>();
   const focusedUnit = renderedGame.units.find(unit => isDeployedUnit(unit) && key(unit.position) === key(focusedPosition));
@@ -1595,6 +1621,8 @@ function render(): void {
     const hidden = !visible.has(positionKey);
     const isSelected = selected !== undefined && unit?.id === selected;
     const isReachable = movable.has(positionKey);
+    const isTransport = !!unit && loadingByTransport.has(unit.id);
+    const isUnloadingDestination = unloadingPositions.has(positionKey);
     const enemyMovement = previewedEnemyThreat.movement.has(positionKey);
     const enemyAttack = previewedEnemyThreat.attack.has(positionKey);
     const movementDanger = isReachable && knownEnemyThreats.has(positionKey);
@@ -1603,7 +1631,8 @@ function render(): void {
     const flags = [hidden, isSelected, isReachable, enemyMovement, enemyAttack, movementDanger,
       productionReady, isFacilityTarget, bridgeTargets.has(positionKey), supplyTiles.has(positionKey),
       zones.has(positionKey), focusedPosition.x === x && focusedPosition.y === y,
-      !replayMode && matchMode === 'spectate' && !!spectateLastAction && key(spectateLastAction) === positionKey]
+      !replayMode && matchMode === 'spectate' && !!spectateLastAction && key(spectateLastAction) === positionKey,
+      isTransport, isUnloadingDestination]
       .reduce((mask, flag, bit) => mask | (flag ? 1 << bit : 0), 0);
     return tileMarkupCache.get(renderedGame, tileIdentity, y * renderedGame.board.width + x, flags, () => {
       const remembered = contactsByPosition.get(positionKey);
@@ -1616,7 +1645,7 @@ function render(): void {
       const terrainLabelKey = `${terrain.kind}:${propertyOwner}:${capturePoints}`;
       if (!terrainLabels.has(terrainLabelKey)) terrainLabels.set(terrainLabelKey, escapeHtml(translateGameText(isProperty ? `${terrainName}${propertyOwner ? `（${propertyOwner === me ? '自軍' : '敵軍'}）` : '（中立）'}${capturePoints !== undefined ? `、占領値 ${escapeHtml(capturePointsLabel(capturePoints))}` : ''}${facilityDetail}` : terrainName)));
       const propertyLabel = terrainLabels.get(terrainLabelKey)!;
-      const cargo = unit && transportCapacity(unit.kind) > 0 ? cargoByTransport.get(unit.id) : undefined;
+      const cargo = unit && transportCapacity(unit.kind, renderedGame.ruleVersion) > 0 && (unit.kind !== 'carrier' || unit.owner === me || wholeBoardShown) ? cargoByTransport.get(unit.id) : undefined;
       // Fuel data stays private: only warn about the player's own units, never
       // expose an enemy's exact reserve through a visible tile.
       const fuelTurns = unit && isDeployedUnit(unit) && unit.owner === me ? fuelTurnsRemaining(unit) : undefined;
@@ -1648,12 +1677,14 @@ function render(): void {
         enemyMovement ? '選択中の敵ユニットの移動範囲' : '',
         enemyAttack ? '選択中の敵ユニットの攻撃危険域' : '',
         movementDanger ? '敵の攻撃危険域' : '',
+        isTransport ? (getLocale() === 'en' ? 'Board transport' : '搭載先') : '',
+        isUnloadingDestination ? (getLocale() === 'en' ? 'Deploy here' : '展開先') : '',
         isFacilityTarget ? '生産先に選択中' : productionReady ? '生産可能' : '',
         contact ? reconContactLabel(contact) : '',
         hidden ? '未索敵' : '',
       ].filter(Boolean).map(translateText);
       const stateMarker = `${exitPositions.has(positionKey) ? '<span class="objective-marker evacuation-exit" aria-hidden="true">脱</span>' : objectivePositions.has(positionKey) ? '<span class="objective-marker" aria-hidden="true">目</span>' : ''}${unit && !hidden && missionTargets.has(unit.id) ? '<span class="mission-unit-marker" aria-hidden="true">任</span>' : ''}${isSelected ? '<span class="tile-state-marker selected-marker" aria-hidden="true">選</span>' : ''}${isReachable ? '<span class="tile-state-marker reachable-marker" aria-hidden="true">移</span>' : ''}${productionReady ? '<span class="tile-state-marker facility-ready-marker" aria-hidden="true">産</span>' : ''}${enemyMovement ? '<span class="tile-state-marker enemy-move-marker" aria-hidden="true">敵移</span>' : ''}${(enemyAttack || movementDanger) ? '<span class="tile-state-marker danger-marker" aria-hidden="true">危</span>' : ''}`;
-      return `<button data-ui-copy ${!canAct ? 'disabled' : ''} class="tile ${!replayMode && matchMode === 'spectate' && spectateLastAction && key(spectateLastAction) === positionKey ? 'spectate-current' : ''} ${escapeHtml(terrain.kind)} ${bridgeTargets.has(positionKey) ? 'bridge-target' : ''} ${supplyTiles.has(positionKey) ? 'supply-coverage' : ''} ${isSelected ? 'selected' : ''} ${isReachable ? 'reachable' : ''} ${enemyMovement ? 'enemy-move-zone' : ''} ${enemyAttack ? 'enemy-attack-zone' : ''} ${movementDanger ? 'movement-danger' : ''} ${isFacilityTarget ? 'facility-target' : ''} ${hidden ? 'fog' : ''}" data-x="${x}" data-y="${y}" data-zoc="${zones.has(positionKey)}" data-terrain="${escapeHtml(terrain.kind)}" tabindex="${focusedPosition.x === x && focusedPosition.y === y ? '0' : '-1'}" title="${propertyLabel}${unitLabel ? ` — ${unitLabel}` : ''}${statuses.length ? ` — ${escapeHtml(statuses.join('、'))}` : ''}" aria-label="${propertyLabel}${hasBridge(renderedGame, { x, y }) ? '、仮設橋（位置は公開）' : ''}${bridgeTargets.has(positionKey) ? '、架橋可能' : ''}${unitLabel ? `、${unitLabel}` : ''}${supplyTiles.has(positionKey) ? '、自軍補給範囲' : ''}${!hidden && renderedGame.fortifications?.some(site => key(site.position) === positionKey) ? '、防御陣地' : ''}${statuses.length ? `、${escapeHtml(statuses.join('、'))}` : ''}">${terrainArt}${bridgeMarker(renderedGame, { x, y })}${stateMarker}${fortificationAt(renderedGame, { x, y }, visible)}${facility}${label}</button>`;
+      return `<button data-ui-copy ${!canAct ? 'disabled' : ''} class="tile ${!replayMode && matchMode === 'spectate' && spectateLastAction && key(spectateLastAction) === positionKey ? 'spectate-current' : ''} ${escapeHtml(terrain.kind)} ${bridgeTargets.has(positionKey) ? 'bridge-target' : ''} ${supplyTiles.has(positionKey) ? 'supply-coverage' : ''} ${isSelected ? 'selected' : ''} ${isReachable ? 'reachable' : ''} ${enemyMovement ? 'enemy-move-zone' : ''} ${enemyAttack ? 'enemy-attack-zone' : ''} ${movementDanger ? 'movement-danger' : ''} ${isTransport ? 'embark-target' : ''} ${isUnloadingDestination ? 'cargo-board-target' : ''} ${isFacilityTarget ? 'facility-target' : ''} ${hidden ? 'fog' : ''}" data-x="${x}" data-y="${y}" data-zoc="${zones.has(positionKey)}" data-terrain="${escapeHtml(terrain.kind)}" tabindex="${focusedPosition.x === x && focusedPosition.y === y ? '0' : '-1'}" title="${propertyLabel}${unitLabel ? ` — ${unitLabel}` : ''}${statuses.length ? ` — ${escapeHtml(statuses.join('、'))}` : ''}" aria-label="${propertyLabel}${hasBridge(renderedGame, { x, y }) ? '、仮設橋（位置は公開）' : ''}${bridgeTargets.has(positionKey) ? '、架橋可能' : ''}${unitLabel ? `、${unitLabel}` : ''}${supplyTiles.has(positionKey) ? '、自軍補給範囲' : ''}${!hidden && renderedGame.fortifications?.some(site => key(site.position) === positionKey) ? '、防御陣地' : ''}${statuses.length ? `、${escapeHtml(statuses.join('、'))}` : ''}">${terrainArt}${bridgeMarker(renderedGame, { x, y })}${stateMarker}${fortificationAt(renderedGame, { x, y }, visible)}${facility}${label}</button>`;
     }, history);
   }));
   const production = producibleUnits.filter(kind => (kind !== 'submarine' || tacticalEnabled(renderedGame, 'submarines')) && isUnitKindAvailable(kind, renderedGame.ruleVersion) && (!productionMenuOpen || !targetFacility || targetFacility.kinds.includes(kind))).map(kind => {
@@ -1695,24 +1726,16 @@ function render(): void {
     ? `<section class="capture-card merge-card"><p class="card-kicker">UNIT ACTION</p><strong>${escapeHtml(unitNames[selectedUnit!.kind])}を合流</strong><span>隣接する同種部隊を1部隊にまとめます。耐久・補給値を合算し、選択中の部隊が行動済みになります。</span>${mergeTargets.map(unit => `<button class="merge" data-target-id="${escapeHtml(unit.id)}">${escapeHtml(unitNames[unit.kind])}（${Number(unit.position!.x) + 1}, ${Number(unit.position!.y) + 1}）と合流</button>`).join('')}</section>`
     : '';
   const selectedUnitActions = renderUnitActionCluster([captureAction, waitAction, mergeAction]);
-  const embarkTargets = selectedUnit?.owner === renderedGame.activePlayer && isDeployedUnit(selectedUnit) && isEmbarkableUnit(selectedUnit.kind) && !selectedUnit.hasActed
-    ? renderedGame.units.filter((unit) => isDeployedUnit(unit) && !isSeaAirTransport(renderedGame, unit) && transportCapacity(unit.kind) > 0 && unit.owner === selectedUnit.owner
-      && !unit.hasMoved && !unit.hasActed && adjacent(selectedUnit.position, unit.position)
-      && !renderedGame.units.some(candidate => candidate.embarkedIn === unit.id))
-    : [];
-  const cargo = selectedUnit && isDeployedUnit(selectedUnit) && !isSeaAirTransport(renderedGame, selectedUnit) && transportCapacity(selectedUnit.kind) > 0 ? renderedGame.units.find(unit => unit.embarkedIn === selectedUnit.id) : undefined;
-  const landingTargets = selectedUnit?.owner === renderedGame.activePlayer && isDeployedUnit(selectedUnit) && transportCapacity(selectedUnit.kind) > 0
-    && (!selectedUnit.hasMoved || (renderedGame.ruleVersion ?? 0) >= TACTICAL_RULE_VERSION) && !selectedUnit.hasActed && cargo
-    ? [{ x: selectedUnit.position.x + 1, y: selectedUnit.position.y }, { x: selectedUnit.position.x - 1, y: selectedUnit.position.y }, { x: selectedUnit.position.x, y: selectedUnit.position.y + 1 }, { x: selectedUnit.position.x, y: selectedUnit.position.y - 1 }]
-      .filter(position => {
-        const terrain = renderedGame.board.terrain[position.y]?.[position.x];
-        return terrain?.kind !== undefined && Number.isFinite(unitMovementCost(renderedGame, position, cargo!.kind)) && !renderedGame.units.some(unit => isDeployedUnit(unit) && (unit.owner === me || visibleEnemies(renderedGame, me).some(e => e.id === unit.id)) && key(unit.position) === key(position));
-      })
-    : [];
-  const transportAction = !replayMode && (embarkTargets.length || cargo)
-    ? `<section class="transport-card"><p class="card-kicker">TRANSPORT OPERATION</p><strong>${cargo ? `${escapeHtml(unitNames[cargo.kind])}を搭載中` : '輸送部隊への搭載'}</strong><span>${cargo ? '隣接する空の陸地を選んで降車させます。' : '隣接する空の輸送部隊を選んで搭載します。'}</span>${embarkTargets.map(unit => `<button class="transport-action embark" data-transport-id="${escapeHtml(unit.id)}">${escapeHtml(unitNames[unit.kind])}に搭載</button>`).join('')}${landingTargets.map(position => `<button class="transport-action disembark" data-x="${Number(position.x)}" data-y="${Number(position.y)}">(${Number(position.x) + 1}, ${Number(position.y) + 1}) に降車</button>`).join('')}${cargo && landingTargets.length === 0 ? '<em class="transport-note">降車できる隣接陸地がありません。</em>' : ''}</section>`
-    : '';
-  const seaAirCargo = !boardCovered && selectedUnit?.owner === me ? renderSeaAirCargo(renderedGame, selectedUnit, canAct && !replayMode) : '';
+  const transportAction = loadingOrders.length ? `<section class="cargo-entry-buttons">${loadingOrders.map(order => {
+    const transport = renderedGame.units.find(unit => unit.id === order.command.transportId)!;
+    const name = unitNames[transport.kind];
+    const label = getLocale() === 'en' ? `${order.move ? 'Move and load' : 'Load'} onto ${name}`
+      : `${name}に${order.move ? '移動して搭載' : '搭載'}`;
+    return `<button type="button" class="save-action embark" data-transport-id="${escapeHtml(transport.id)}">${escapeHtml(label)}</button>`;
+  }).join('')}</section>` : '';
+  const seaAirCargo = !boardCovered && selectedUnit?.owner === me ? renderSeaAirCargo(renderedGame, selectedUnit, canAct && !replayMode, undefined, 'classic', true) : '';
+  const cancelUnloading = unloadingPassenger && unloadingOrders.length
+    ? `<button id="cancel-cargo-unload" type="button" class="save-action">${getLocale() === 'en' ? 'Cancel deployment' : '展開を取り消す'}</button>` : '';
   const evacuationAction = !replayMode && selectedUnit?.owner === me && isEvacuationTarget(renderedGame, selectedUnit.id, me)
     ? `<section class="transport-card evacuation-card"><p class="card-kicker">撤退操作</p><strong>作戦対象 ${escapeHtml(unitNames[selectedUnit.kind])}</strong><p>脱出地点「脱」へ移動し、未行動の状態で撤退してください。搭載部隊は先に降車させます。</p><button id="evacuate-unit" class="end-turn" ${canAct && canEvacuateUnit(renderedGame, selectedUnit.id) ? '' : 'disabled'}>脱出地点から撤退</button></section>` : '';
   const indirectFireBlocked = !replayMode && selectedUnit?.owner === renderedGame.activePlayer
@@ -1960,7 +1983,7 @@ function render(): void {
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
     ${replay ? `<section class="replay-toolbar" aria-label="リプレイ再生コントロール"><div><p class="card-kicker">REPLAY</p><strong aria-live="polite">${Number(replay.index)} / ${replay.file.commands.length} 手</strong></div><button id="replay-toggle" class="end-turn" aria-label="${replay.playing ? 'リプレイを一時停止' : replay.index >= replay.file.commands.length ? 'リプレイを最初から再生' : 'リプレイを再生'}" ${replay.file.commands.length === 0 ? 'disabled' : ''}>${replay.playing ? '一時停止' : replay.index >= replay.file.commands.length ? 'もう一度再生' : '再生'}</button><button id="replay-step" class="save-action" ${replay.playing || replay.index >= replay.file.commands.length ? 'disabled' : ''}>1手送り</button><label class="replay-speed">速度<select id="replay-speed" aria-label="リプレイ再生速度">${COMMAND_SPEEDS.map(speed => `<option value="${speed}" ${speed === replay!.speed ? 'selected' : ''}>${speed}x</option>`).join('')}</select></label>${renderReplayNavigation(replay.index, replay.file.commands.length, replay.viewpoint, replay.timeline)}${renderResearchFork(replay, researchPolicy, researchForkPending)}<button id="replay-exit" class="save-action">リプレイを終了</button></section>` : ''}
-    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
+    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}${cancelUnloading}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
   </section>${mobileActionBar}`}</main>`, !concealed);
   bindContextPanel(app, hudState);
   // Keep each complete overlay at its own HTML boundary instead of mixing
@@ -1982,6 +2005,7 @@ function render(): void {
   if (activeTacticalScene && 'attacker' in activeTacticalScene) app.querySelector('.battle-scene')?.insertAdjacentHTML('beforeend', renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy, 'overlay'));
   else if (activeTacticalScene) app.querySelector('.action-scene')?.insertAdjacentHTML('beforeend', renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy, 'overlay'));
   app.insertAdjacentHTML('beforeend', productionOverlay);
+  app.insertAdjacentHTML('beforeend', loadingOverlay);
   if (localStorage.persistent) {
     const notice = renderStorageWriterNotice(storageWriter.state);
     if (notice) {
@@ -2001,6 +2025,22 @@ function render(): void {
   localizeControls(app, app.querySelector<HTMLElement>('.board'));
   restoreScroll();
   bindSeaAirCargo(app, app.querySelector('main[inert]') ? undefined : cargoSheet);
+  const loadingDialog = app.querySelector<HTMLDialogElement>('#transport-load-confirmation');
+  if (loadingDialog && activeLoading && !app.querySelector('main[inert]')) {
+    const cancel = () => { loadingConfirmation = undefined; if (selectedUnit?.position) focusedPosition = selectedUnit.position; focusSelector = boardTileSelector(focusedPosition); render(); };
+    loadingDialog.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
+    loadingDialog.querySelector('[data-transport-cancel]')?.addEventListener('click', cancel);
+    loadingDialog.querySelector('[data-select-transport]')?.addEventListener('click', () => {
+      if (!loadTransport?.position) return;
+      loadingConfirmation = undefined;
+      selected = loadTransport.id;
+      message = `${unitNames[loadTransport.kind]}を選択しました。`;
+      focusBoardPosition(loadTransport.position);
+    });
+    loadingDialog.querySelector('form')?.addEventListener('submit', event => { event.preventDefault(); confirmClassicLoading(activeLoading); });
+    loadingDialog.showModal();
+    loadingDialog.querySelector<HTMLButtonElement>('[data-transport-cancel]')?.focus({ preventScroll: true });
+  }
   if (!boardCovered && coveredBoardScroll) {
     const viewport = app.querySelector<HTMLElement>('#board-viewport');
     if (viewport && (!coveredScrollRetained || viewport !== coveredBoardScroll.viewport)) {
@@ -2746,13 +2786,13 @@ function render(): void {
     });
   }
   boardInput.update(app.querySelector<HTMLElement>('.board'), replayMode || boardCovered ? undefined : {
-    click(position) {
+    click(position, event) {
       focusedPosition = position;
       focusSelector = boardTileSelector(position);
       // Focus the connected tile before redraws invalidate layout. A replaced
       // board still uses the existing post-render fallback below.
       focusIfChanged(app.querySelector<HTMLElement>(boardTileSelector(position)), { preventScroll: true });
-      act(position);
+      act(position, isTouchBoardClick(event));
       if (!unitActionMenu.ownsFocus && !bridgePending?.destination && !productionMenuOpen) {
         focusIfChanged(app.querySelector<HTMLElement>(boardTileSelector(focusedPosition)), { preventScroll: true });
       }
@@ -2830,7 +2870,7 @@ function render(): void {
     // The fixed bar mirrors existing controls rather than owning any new rule.
     document.querySelector<HTMLButtonElement>('#mobile-capture')?.addEventListener('click', captureSelected);
     document.querySelector<HTMLButtonElement>('#mobile-next-unit')?.addEventListener('click', guardCommand(selectNextUnactedUnit));
-    document.querySelector<HTMLButtonElement>('#mobile-end')?.addEventListener('click', guardCommand(endPlayerTurn));
+    document.querySelector<HTMLButtonElement>('#mobile-end')?.addEventListener('click', guardCommand(() => endPlayerTurn(true)));
     document.querySelector<HTMLButtonElement>('#mobile-panel')?.addEventListener('click', () => {
       const panel = app.querySelector<HTMLElement>('#command-panel');
       openContextSheet(panel);
@@ -2849,31 +2889,24 @@ function render(): void {
     }));
     document.querySelector<HTMLButtonElement>('#tactical-dive')?.addEventListener('click', guardCommand(() => { if (selected) dispatch({ type: 'dive', unitId: selected }, true); render(); }));
     app.querySelectorAll<HTMLButtonElement>('.embark').forEach(button => button.addEventListener('click', guardCommand(() => {
-      if (selected && dispatch({ type: 'embark', unitId: selected, transportId: button.dataset.transportId! }, true)) {
-        message = 'ユニットを輸送部隊に搭載しました。輸送部隊は次のターンから移動できます。'; selected = undefined;
-      }
-      render();
+      const order = loadingByTransport.get(button.dataset.transportId ?? '');
+      if (!order) return;
+      if (order.move) offerClassicLoading(order);
+      else confirmClassicLoading(order);
     })));
     app.querySelectorAll<HTMLFormElement>('[data-cargo-action]').forEach(form => form.addEventListener('submit', event => {
       event.preventDefault();
       if (!canCommand()) return;
-      const command = readSeaAirCargo(form);
-      if (!command || command.transportId !== selected || !selectedUnit || !isDeployedUnit(selectedUnit)) return;
+      const command = readTransportCargo(form);
+      if (!command || command.transportId !== selected) return;
       const before = game.units;
       if (!dispatch(command, true)) { showCargoError(form, translateText(message)); return; }
       finishSeaAirCargo(form);
-      message = cargoResultMessage(command, before, game.units);
-      focusedPosition = selectedUnit.position;
-      focusSelector = boardTileSelector(focusedPosition);
-      preventBoardFocusScroll = true;
+      finishClassicCargo(command.transportId, cargoResultMessage(command, before, game.units));
       render();
     }));
-    app.querySelectorAll<HTMLButtonElement>('.disembark').forEach(button => button.addEventListener('click', guardCommand(() => {
-      if (selected && dispatch({ type: 'disembark', transportId: selected, destination: { x: Number(button.dataset.x), y: Number(button.dataset.y) } }, true)) {
-        message = game.units.some(u => u.embarkedIn === selected) ? (getLocale() === 'en' ? 'A hidden contact blocked unloading. The passenger remains aboard; the action is spent.' : '降車先で未発見の敵に接触しました。搭載を維持し、行動を終了します。') : '搭載ユニットを降車させました。'; selected = undefined;
-      }
-      render();
-    })));
+    app.querySelector<HTMLButtonElement>('[data-cargo-board-unload]')?.addEventListener('click', guardCommand(beginClassicUnloading));
+    app.querySelector<HTMLButtonElement>('#cancel-cargo-unload')?.addEventListener('click', cancelClassicUnloading);
   }
   document.querySelector<HTMLInputElement>('#title-tactical-preset')?.addEventListener('change', event => { tacticalPreset = (event.currentTarget as HTMLInputElement).checked; render(); });
   document.querySelector<HTMLButtonElement>('#restart')?.addEventListener('click', guardMenu(() => {
@@ -2997,7 +3030,7 @@ function render(): void {
     game = {
       ...game,
       ruleVersion: selectedMap.id === 'training'
-        ? finiteSupplies ? CURRENT_RULE_VERSION : BRIDGE_RULE_VERSION
+        ? finiteSupplies ? TACTICAL_RULE_VERSION : BRIDGE_RULE_VERSION
         : standaloneSeaAirRules(usesFreePlayUnitLimit(game)),
     };
     initialState = structuredClone(game);
@@ -3073,8 +3106,9 @@ function render(): void {
   }));
   if (unitActionMenu.unitId) {
     if (!canAct || localStorage.conflicted || boardCovered || editorOverlay || shareDialog || productionMenuOpen || reconTargeting || bridgePending || fortifyPending
-      || !canWait || !selectedUnit || !isDeployedUnit(selectedUnit)) unitActionMenu.close();
+      || !canWait || unloadingPassenger || activeLoading || !selectedUnit || !isDeployedUnit(selectedUnit)) unitActionMenu.close();
     else {
+      if (window.matchMedia?.('(max-width: 760px)').matches) closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
       const view = renderedGame;
       const capture = canCapture && selectedTerrain ? propertyCaptureProgress(selectedTerrain, selectedUnit) : undefined;
       const loadout = weaponsForUnit(selectedUnit.kind, view);
@@ -3096,14 +3130,13 @@ function render(): void {
             run: () => { attackClassicUnit(enemy.id, forecast.attackWeapon); render(); },
           })),
         })),
-        cargo: unitCargoActions(app),
+        cargo: [...unitHudActions(app, '.embark:enabled, [data-cargo-board-unload]:enabled'), ...unitCargoActions(app)],
         other: [
           ...unitHudActions(app, '.merge:enabled, #tactical-ambush:enabled, #tactical-dive:enabled, #bridge-unit:enabled, .bridge-destroy:enabled, #evacuate-unit:enabled'),
           ...unitHudActions(app, '#fortify-unit:enabled', control => {
             app.querySelector<HTMLButtonElement>('[data-hud-open]')?.click();
             control.click();
           }),
-          ...unitTransportActions(app),
         ],
       }, !!activeTacticalScene);
     }
@@ -3128,6 +3161,7 @@ function handleBoardKey(event: KeyboardEvent, position: Position): void {
     return;
   }
   if (event.key === 'Escape' && bridgePending) { event.preventDefault(); event.stopPropagation(); bridgePending = undefined; focusSelector = '#bridge-unit'; render(); return; }
+  if (event.key === 'Escape' && unloadingTarget?.state === game) { event.preventDefault(); event.stopPropagation(); cancelClassicUnloading(); return; }
   if (event.key === 'Escape' && selected) {
     event.preventDefault();
     selected = undefined;
@@ -3152,9 +3186,20 @@ function selectNextUnactedUnit(): void {
   render();
 }
 
-function endPlayerTurn(): void {
+function endPlayerTurn(mobile = false): void {
   const remaining = unactedOwnUnits(game, viewer());
-  if (confirmEndTurnWithUnacted && remaining.length > 0 && !window.confirm(translateText(`未行動の自軍ユニットが ${remaining.length} 部隊あります。ターンを終了しますか？`))) return;
+  if (confirmEndTurnWithUnacted && remaining.length > 0) {
+    if (mobile) {
+      const turnState = game;
+      confirmMobileEndTurn(app, remaining.length, () => { if (game === turnState && canCommand()) finishPlayerTurn(); });
+      return;
+    }
+    if (!window.confirm(translateText(`未行動の自軍ユニットが ${remaining.length} 部隊あります。ターンを終了しますか？`))) return;
+  }
+  finishPlayerTurn();
+}
+
+function finishPlayerTurn(): void {
   if (dispatch({ type: 'endTurn' })) {
     selected = undefined;
     selectedFacility = undefined;
@@ -3190,8 +3235,15 @@ function beginHandoffTurn(): void {
   render();
 }
 
-function act(position: Position): void {
+function act(position: Position, touch: boolean): void {
   if (!canCommand()) return;
+  if (unloadingTarget?.state === game && unloadingTarget.transportId === selected) {
+    const transport = game.units.find(unit => unit.id === unloadingTarget?.transportId);
+    const passenger = game.units.find(unit => unit.id === unloadingTarget?.passengerId);
+    const order = transport && passenger && transportUnloadingOrders(game, transport, passenger).find(candidate => key(candidate.position) === key(position));
+    if (order) unloadClassicCargo(order.command);
+    return;
+  }
   if (bridgePending) {
     const error = bridgeError(game, bridgePending.unitId, position);
     if (error) message = error;
@@ -3215,11 +3267,20 @@ function act(position: Position): void {
   if (target?.owner === foe && (!visible.has(key(position)) || !detectedContact(game, me, target))) {
     if (!moveSelectedUnit(position)) message = 'その地点へは移動できません。';
   } else if (target?.owner === game.activePlayer) {
+    const passenger = game.units.find(unit => unit.id === selected);
+    const order = passenger && renderMemo.get(game, `loading:${passenger.id}`, () => transportLoadingOrders(game, passenger)).find(candidate => candidate.command.transportId === target.id);
+    if (order) { offerClassicLoading(order); return; }
     if (selected === target.id && !target.hasActed) unitActionMenu.open(target.id);
     selected = target.id;
     message = `${escapeHtml(unitNames[target.kind])}を選択しました。`;
   } else if (target?.owner === foe && selected && selectedUnitIsOwn()) {
-    attackClassicUnit(target.id);
+    if (!touch) attackClassicUnit(target.id);
+    else {
+      const attacker = game.units.find(unit => unit.id === selected);
+      const attacks = renderMemo.get(game, `action-attacks:${selected}`, () => classicUnitAttacks(game, attacker));
+      if (attacks.some(({ enemy }) => enemy.id === target.id)) unitActionMenu.open(selected, position);
+      else message = getLocale() === 'en' ? 'This unit cannot attack that target.' : 'この部隊はその敵を攻撃できません。';
+    }
   } else if (target?.owner === foe) {
     selected = target.id;
     message = `${escapeHtml(unitNames[target.kind])}の移動範囲と攻撃危険域を表示しています。`;
@@ -3238,6 +3299,72 @@ function act(position: Position): void {
     message = '生産先の指定を解除しました。';
   }
   render();
+}
+
+function offerClassicLoading(order: TransportLoadingOrder): void {
+  if (!selected) return;
+  unitActionMenu.close();
+  loadingConfirmation = { state: game, order, passengerId: selected };
+  render();
+}
+
+function confirmClassicLoading(order: TransportLoadingOrder): void {
+  if (!canCommand()) return;
+  loadingConfirmation = undefined;
+  const before = game.units;
+  const result = resolveTransportLoading(game, order);
+  if (!result.ok) { message = commandErrorMessage(result.error); render(); return; }
+  checkpointUndo();
+  for (const { command, after } of result.value.steps) publishCommand(command, after);
+  if (result.value.loaded) finishClassicCargo(order.command.transportId, cargoResultMessage(order.command, before, game.units));
+  else {
+    const passenger = game.units.find(unit => unit.id === selected);
+    if (passenger && isDeployedUnit(passenger)) {
+      focusedPosition = passenger.position;
+      focusSelector = boardTileSelector(focusedPosition);
+    } else selected = undefined;
+    message = getLocale() === 'en' ? 'Enemy contact interrupted the move. The unit did not board.' : '敵部隊との接触で移動が中断され、搭載できませんでした。';
+  }
+  render();
+}
+
+function beginClassicUnloading(): void {
+  const transport = game.units.find(unit => unit.id === selected);
+  const passenger = transport && game.units.find(unit => unit.embarkedIn === transport.id);
+  if (!transport || !passenger || !transportUnloadingOrders(game, transport, passenger).length) return;
+  closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
+  unitActionMenu.close();
+  unloadingTarget = { state: game, transportId: transport.id, passengerId: passenger.id };
+  message = getLocale() === 'en' ? 'Choose a highlighted destination on the board.' : '盤面で縁取りされた展開先を選んでください。';
+  if (transport.position) focusSelector = boardTileSelector(transport.position);
+  render();
+}
+
+function cancelClassicUnloading(): void {
+  unloadingTarget = undefined;
+  message = getLocale() === 'en' ? 'Deployment canceled.' : '展開先の選択を取り消しました。';
+  focusSelector = boardTileSelector(focusedPosition);
+  render();
+}
+
+function unloadClassicCargo(command: UnloadingCommand): void {
+  const before = game.units;
+  unloadingTarget = undefined;
+  if (dispatch(command, true)) finishClassicCargo(command.transportId, cargoResultMessage(command, before, game.units));
+  render();
+}
+
+function finishClassicCargo(transportId: string, notice: string): void {
+  closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
+  unitActionMenu.close();
+  selected = transportId;
+  message = notice;
+  const transport = game.units.find(unit => unit.id === transportId);
+  if (transport && isDeployedUnit(transport)) {
+    focusedPosition = transport.position;
+    focusSelector = boardTileSelector(focusedPosition);
+    preventBoardFocusScroll = true;
+  }
 }
 
 function selectedUnitIsOwn(): boolean {

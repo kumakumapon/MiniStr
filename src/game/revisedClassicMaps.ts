@@ -488,7 +488,12 @@ const designs: Record<string, readonly [TerrainKind, Design]> = {
   ],
 };
 
-const classicEnglish = new Map<string, { briefing: string; english: string }>();
+const classicEnglish = new Map<string, string>();
+
+function recordBriefing(id: string, briefing: string, english: string): string {
+  classicEnglish.set(`${id}\0${briefing}`, english);
+  return briefing;
+}
 
 export function reviseClassicMaps(previous: readonly ScenarioData[]): ScenarioData[] {
   return previous.map((scenario) => {
@@ -498,10 +503,9 @@ export function reviseClassicMaps(previous: readonly ScenarioData[]): ScenarioDa
     const board = authoredTerrain(scenario.board.width, scenario.board.height, fill);
     const { briefing, english, red, blue, openingBonus } = draw(board);
     if (scenario.id === 'canyon') board.cells(scenario.board.cells.filter((cell) => cell[3] !== undefined));
-    classicEnglish.set(scenario.id, { briefing, english });
     return {
       ...scenario,
-      briefing,
+      briefing: recordBriefing(scenario.id, briefing, english),
       board: board.board(),
       initialUnits: scenario.id === 'canyon' ? scenario.initialUnits : [...stationedUnits('red', red), ...stationedUnits('blue', blue)],
       secondPlayerBonus: openingBonus,
@@ -509,7 +513,105 @@ export function reviseClassicMaps(previous: readonly ScenarioData[]): ScenarioDa
   });
 }
 
+const industrialScore = [{ type: 'score', target: 20 }, { type: 'captureCapital' }] as const;
+
+/** New starts use these themes. Historical layouts are still built by reviseClassicMaps. */
+export function themeClassicMaps(previous: readonly ScenarioData[]): ScenarioData[] {
+  return previous.map((scenario) => {
+    if (scenario.id === 'outpost') {
+      const briefing = recordBriefing(
+        scenario.id,
+        '中央の二つの都市を争う。西の幹線や南の尾根沿いの中立工場を押さえ、敵司令部の占領か敵部隊の全滅を目指す。',
+        'Contest the two central towns. Secure neutral factories on the western highway or along the southern ridge, then capture enemy headquarters or eliminate its forces.',
+      );
+      return { ...scenario, name: '中央都市の争奪', briefing };
+    }
+    if (scenario.id === 'forest-ambush') {
+      const briefing = recordBriefing(
+        scenario.id,
+        '赤軍は森の南の平地に工場2か所を持ち、森を貫く東西2本の細道から北へ進む。青軍は北の平野に都市と空港を持ち、偵察で森の出口を見張って東西の街道から増援できる。敵司令部の占領か敵部隊の全滅で勝利。',
+        'Red starts with two factories on the plains south of the forest and can advance north along either woodland lane. Blue has cities and an airport on the northern plain, where scouting and an east–west highway cover both exits. Capture enemy headquarters or eliminate its forces.',
+      );
+      return { ...scenario, briefing };
+    }
+    if (scenario.id !== 'siege' && scenario.id !== 'industrial' && scenario.id !== 'admiralty') return scenario;
+
+    const board = authoredTerrain(scenario.board.width, scenario.board.height, scenario.board.fill);
+    board.cells(scenario.board.cells);
+    if (scenario.id === 'siege') {
+      for (const x of [9, 11, 13]) board.area('road', x, 5, x, 9);
+      for (const y of [6, 8]) board.area('road', 8, y, 14, y);
+      board.cells([
+        [9, 7, 'factory'],
+        [11, 7, 'capital'],
+        [13, 7, 'factory'],
+        [10, 6, 'city'],
+        [12, 6, 'city'],
+        [10, 8, 'city'],
+        [12, 8, 'city'],
+      ]);
+      const briefing = recordBriefing(
+        scenario.id,
+        '中央市街の道路網を抜け、北の環状路か南の外郭から敵首都へ迫る。中立司令部は足掛かりとなるが、首都占領の対象は敵の初期司令部。',
+        'Advance through the central city, then approach the enemy capital via the northern ring road or the southern perimeter. The neutral headquarters is a foothold. The capture objective is the enemy’s starting headquarters.',
+      );
+      const initialUnits = scenario.initialUnits.map((unit) => (unit.owner === 'blue' && unit.kind === 'apc' ? { ...unit, kind: 'tank' as const } : unit));
+      return { ...scenario, board: board.board(), initialUnits, briefing };
+    }
+    if (scenario.id === 'industrial') {
+      for (const x of [10, 12]) board.area('road', x, 4, x, 9);
+      for (const y of [4, 7, 9]) board.area('road', 9, y, 13, y);
+      board.cells([
+        [9, 7, 'city'],
+        [11, 4, 'factory'],
+        [12, 6, 'factory'],
+        [11, 9, 'factory'],
+        [11, 12, 'city'],
+        [10, 6, 'city'],
+        [12, 8, 'city'],
+      ]);
+      const briefing = recordBriefing(
+        scenario.id,
+        '北の貨物道と南の外周路から中央工業地区へ入り、4つの中立工場と都市を争う。占領と撃破で20点を目指し、ラウンド終了時に判定する。同点なら続行。',
+        'Enter the central industrial district via the northern freight road or southern perimeter and contest its four neutral factories and towns. Capturing properties or destroying units earns points. Reach 20 points by the end of a round, with play continuing on a tie.',
+      );
+      return { ...scenario, board: board.board(), briefing, victoryConditions: industrialScore, defeatConditions: industrialScore, secondPlayerBonus: 500 };
+    }
+
+    board.area('sea', 9, 0, 13, 14);
+    board.area('plain', 11, 6, 12, 8);
+    board.cells([
+      [8, 1, 'port', 'red'],
+      [14, 13, 'port', 'blue'],
+      [8, 5, 'port'],
+      [14, 9, 'port'],
+      [11, 7, 'port'],
+      [12, 7, 'city'],
+    ]);
+    const initialUnits = [
+      ...scenario.initialUnits,
+      ...stationedUnits('red', [
+        ['battleship', 10, 3],
+        ['fighter', 3, 1],
+        ['landingShip', 9, 1],
+        ['infantry', 8, 2],
+      ]),
+      ...stationedUnits('blue', [
+        ['battleship', 12, 11],
+        ['fighter', 18, 13],
+        ['landingShip', 13, 13],
+        ['infantry', 14, 12],
+      ]),
+    ];
+    const briefing = recordBriefing(
+      scenario.id,
+      '広い海峡で戦艦と航空機を連携させ、中央島の補給港を押さえながら輸送艦を護衛して敵岸に上陸する。後攻の青軍には補償資金が2,500G加算される。',
+      'Coordinate battleships and aircraft across the strait. Secure the central island’s supply port and escort landing ships to the enemy shore. Blue receives 2,500G in opening compensation for going second.',
+    );
+    return { ...scenario, board: board.board(), initialUnits, briefing, secondPlayerBonus: 2500 };
+  });
+}
+
 export function revisedClassicBriefing(id: string, briefing: string): string | undefined {
-  const text = classicEnglish.get(id);
-  return text?.briefing === briefing ? text.english : undefined;
+  return classicEnglish.get(`${id}\0${briefing}`);
 }

@@ -10,7 +10,6 @@ import { createReplay, parseReplay, serializeReplay } from './replay';
 import { learningSteps } from '../ui/learningSteps';
 import { v146CatalogHashes } from './v146Catalog.fixture';
 import { valueOf } from './operations.fixture';
-import { wideFrontId } from './wideOperations';
 import type { GameState } from './types';
 
 const setups: Record<string, GameCommand[]> = {
@@ -38,7 +37,7 @@ it('preserves every released v1.4.6 scenario definition, including initial force
       old.map((map) => [
         map.id,
         createHash('sha256')
-          .update(canonicalOperationValue(scenarioDefinitionToData(map.id === wideFrontId ? scenarioHistory(wideFrontId)[0]! : (legacyCampaignBase(map.id) ?? map))))
+          .update(canonicalOperationValue(scenarioDefinitionToData(legacyCampaignBase(map.id) ?? scenarioHistory(map.id)[0] ?? map)))
           .digest('hex'),
       ]),
     ),

@@ -69,7 +69,7 @@ test('a blocked multiplayer chunk leaves the briefing usable and a reload restor
   await page.reload();
   await page.locator('[data-map-id="skirmish"]').click();
   await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
-  await expect(page.locator('#four-army-screen #briefing-title')).toHaveText('緑の国境');
+  await expect(page.locator('#four-army-screen #briefing-title')).toHaveText('緑の平原');
 });
 
 test('loads multiplayer save verification only for a backup that contains a multiplayer record', async ({ page }) => {

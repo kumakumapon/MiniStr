@@ -11,19 +11,35 @@ import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { positionKey } from '../src/game/terrain';
 import { fourArmyOrders } from './fourArmyAssessment';
 import { fourArmyRoster, hasDefenseDeadline } from '../src/game/smallBattle';
+import { latestFourArmySetup } from '../src/game/fourArmySetup';
 
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
   return result.value;
 };
-const [stage = 'validation', part = '0', parts = '1', seedText, sourceList = 'canyon,marsh,skirmish', layout = 'current', armyCount, cpuVersion = 'four-army-cpu-v7', setup = '1'] =
-  process.argv.slice(2);
-if (!['training', 'validation', 'routes', 'endurance'].includes(stage) || !Number.isInteger(+part) || !Number.isInteger(+parts) || +part < 0 || +parts < 1 || +part >= +parts)
-  throw Error('training|validation|routes|endurance shard shardCount');
+const [
+  stage = 'validation',
+  part = '0',
+  parts = '1',
+  seedText,
+  sourceList = stage === 'theme' ? 'canyon,marsh,four-homelands' : 'canyon,marsh,skirmish',
+  layout = 'current',
+  armyCount,
+  cpuVersion = stage === 'theme' ? 'four-army-cpu-v16' : 'four-army-cpu-v7',
+  setup = '1',
+] = process.argv.slice(2);
+if (
+  !['training', 'validation', 'routes', 'endurance', 'theme'].includes(stage) ||
+  !Number.isInteger(+part) ||
+  !Number.isInteger(+parts) ||
+  +part < 0 ||
+  +parts < 1 ||
+  +part >= +parts
+)
+  throw Error('training|validation|routes|endurance|theme shard shardCount');
 const seed = seedText === undefined ? (stage === 'training' ? 33501 : 33509) : Number(seedText);
 if (!isFourArmyCpuVersion(cpuVersion)) throw Error('invalid CPU version');
 if (setup !== '1' && setup !== '2') throw Error('Setup version must be 1 or 2');
-const setupVersion = setup === '2' ? 2 : 1;
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw Error('invalid seed');
 const bearing = (from: Position, to: Position) => {
   const dx = from.x - to.x,
@@ -32,7 +48,11 @@ const bearing = (from: Position, to: Position) => {
 };
 const sources = ['canyon', 'marsh', 'skirmish', 'strait', 'river', 'tundra', 'crown', 'encirclement', ...authoredFourSources] as const;
 if (armyCount !== undefined && !['3', '4'].includes(armyCount)) throw Error('army count must be 3 or 4');
-if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', 'previous', 'released', '4', '10'].includes(layout)) throw Error('invalid source or layout');
+if (!sourceList.split(',').every((s) => sources.some((v) => v === s)) || !['current', 'previous', 'released', 'before-theme', '4', '10'].includes(layout))
+  throw Error('invalid source or layout');
+const beforeTheme = { canyon: 5, marsh: 5, 'four-homelands': 16 } as const;
+if ((stage === 'theme' || layout === 'before-theme') && !sourceList.split(',').every((source) => Object.hasOwn(beforeTheme, source)))
+  throw Error('Unknown theme comparison battlefield');
 const releasedLayout = { 'ocean-alliance': 8, 'four-homelands': 8, 'canal-crossroads': 9, 'delayed-power': 11 } as const;
 const previousLayout = { 'ocean-alliance': 8, 'four-homelands': 12, 'canal-crossroads': 13, 'delayed-power': 14 } as const;
 let index = 0;
@@ -50,6 +70,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
     for (const [i, order] of orders.entries())
       for (const tactics of [false, true])
         for (const swap of source === 'skirmish' || source === 'strait' ? [0] : [0, 1]) {
+          if (stage === 'theme' && (!tactics || (i !== 0 && i !== orders.length - 1))) continue;
           if (stage === 'endurance' && (i !== 0 || swap !== 0)) continue;
           if (stage === 'routes' && (i !== 0 || tactics || swap !== 0)) continue;
           if (stage === 'training' && (isFixedFourArmySource(source) ? i % (orders.length / count) !== 0 : i >= count)) continue;
@@ -65,16 +86,19 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
                   ? releasedLayout[source as keyof typeof releasedLayout]
                   : layout === 'previous'
                     ? previousLayout[source as keyof typeof previousLayout]
-                    : undefined;
+                    : layout === 'before-theme'
+                      ? beforeTheme[source as keyof typeof beforeTheme]
+                      : undefined;
+          const setupVersion = stage === 'theme' ? latestFourArmySetup(source, count) : setup === '2' ? 2 : 1;
           const map = value(
             createExpandedBattleMap({
               sourceMapId: source,
-              ending: stage === 'endurance' && !hasDefenseDeadline(source) ? 'unlimited' : 'short',
+              ending: stage === 'theme' ? 'standard' : stage === 'endurance' && !hasDefenseDeadline(source) ? 'unlimited' : 'short',
               participants: ids,
               setupVersion,
               order,
               seed,
-              rules: { version: 1, tactics },
+              rules: { version: stage === 'theme' ? 2 : 1, tactics },
               ...(source === 'skirmish'
                 ? { layoutVersion: count === 3 ? 3 : 2 }
                 : source === 'strait'

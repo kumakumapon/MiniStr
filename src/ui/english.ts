@@ -1147,6 +1147,7 @@ export const englishResources: readonly (readonly [string, string])[] = [
     "Frozen ridges are your only shield. Withstand the enemy's reinforced assault until the specified round.",
   ],
   ['前哨基地強襲', 'Outpost Assault'],
+  ['中央都市の争奪', 'Contest for the Central Towns'],
   ['小規模な前哨基地をめぐる短期決戦だ。中央の工場を押さえて数的優位を築け。', 'A short battle for a small outpost. Control the central factory to gain a numerical advantage.'],
   ['湿地の突破', 'Marsh Breakthrough'],
   [
@@ -1345,6 +1346,14 @@ export const englishResources: readonly (readonly [string, string])[] = [
   ['高地奪取', 'Take the High Ground'],
   ['遭遇戦', 'Meeting Engagement'],
   ['敵の司令部を占領するか、敵軍を全滅させる。', 'Capture the enemy headquarters or eliminate the enemy army.'],
+  ['沿岸遭遇戦', 'Coastal Meeting Engagement'],
+  [
+    '稜線を越える2本の峠から進軍し、敵の司令部を占領するか、敵軍を全滅させる。',
+    'Advance through either of the two ridge passes, then capture the enemy headquarters or eliminate the enemy army.',
+  ],
+  ['稜線の中央道にある高地の町を占領し、2手番続けて地上部隊で保持する。', 'Capture the upland town on the central road and hold it with a ground unit for two turns.'],
+  ['街道が交わる町を地上部隊で{0}手番続けて保持する。', 'Hold the town at the crossroads with a ground unit for {0} consecutive turns.'],
+  ['海岸沿いの街道と港を使い、敵の司令部を占領するか、敵軍を全滅させる。', 'Use the coastal roads and ports to capture the enemy headquarters or eliminate the enemy army.'],
   [
     '渡河点を守って期限まで持ちこたえる。青が橋頭堡を4手番保持した場合は敗北。',
     'Defend the crossings until the deadline. Blue wins by holding the bridgehead for four consecutive turns.',

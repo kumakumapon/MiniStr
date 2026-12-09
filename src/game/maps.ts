@@ -1,5 +1,5 @@
 import { northCorridorChapters, northCorridorSeaAirConvoy } from './northCorridorMaps';
-import { reviseClassicMaps } from './revisedClassicMaps';
+import { reviseClassicMaps, themeClassicMaps } from './revisedClassicMaps';
 import { initialTactics, validTacticalOptions, type TacticalOptions } from './tactics';
 import { firstAsymmetricWideFrontData, legacyWideFrontData, wideOperationData } from './wideOperations';
 import { validCallsign } from './veteranIdentity';
@@ -17,6 +17,7 @@ import { standaloneOperationData } from './standaloneOperations';
 import { crossingOperationData } from './crossingOperations';
 import { frontlineOperationData } from './frontlineOperations';
 import { controlOperationData } from './controlOperations';
+import { legacyThemedOperationData, reviseThemedOperations } from './themedOperations';
 import { createBoard, createGameState, incomePropertyCount } from './state';
 import { unitKindSet, unitStats } from './units';
 import { SEA_AIR_RULE_VERSION, TACTICAL_RULE_VERSION, STRATEGY_RULE_VERSION, terrainKindSet, type Board, type GameResult, type GameState, type PlayerId, type Position, type TerrainKind, type UnitKind } from './types';
@@ -361,10 +362,13 @@ const rawBuiltInScenarioData = [
 /** Retain compact revisions for pre-snapshot saves; new matches use the wide catalog. */
 export const legacyBuiltInScenarioData = rawBuiltInScenarioData;
 const previousExpandedData = expandedScenarioData(rawBuiltInScenarioData);
-export const builtInScenarioData = [...reviseClassicMaps(previousExpandedData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
+const previousClassicData = [...reviseClassicMaps(previousExpandedData), highlandCrossingData, peninsulaNeckData, ...asymmetricDuelData];
+export const builtInScenarioData = themeClassicMaps(previousClassicData);
 const legacyLoad = loadScenarioDefinitions([...legacyBuiltInScenarioData, legacyWideFrontData], { defaultProductionRule });
 const asymmetricWideLoad = loadScenarioDefinitions([firstAsymmetricWideFrontData], { defaultProductionRule });
 if (!asymmetricWideLoad.ok) throw new Error(asymmetricWideLoad.error);
+const previousOperationLoad = loadScenarioDefinitions(legacyThemedOperationData, { defaultProductionRule });
+if (!previousOperationLoad.ok) throw new Error(previousOperationLoad.error);
 const previousExpandedLoad = loadScenarioDefinitions(previousExpandedData, { defaultProductionRule });
 if (!previousExpandedLoad.ok) throw new Error(previousExpandedLoad.error);
 const previousExpandedScenarios = previousExpandedLoad.value;
@@ -378,8 +382,10 @@ export const northCorridorSeaAirScenario = (() => {
   return parsed.value[0]!;
 })();
 export function legacyCampaignBase(id: string): ScenarioDefinition | undefined { return previousExpandedScenarios.find(map => map.id === id); }
-const revisedIds = new Set(builtInScenarioData.filter((map, index) => previousExpandedData[index] && previousExpandedData[index] !== map).map(map => map.id));
-const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value, ...previousExpandedScenarios.filter(map => revisedIds.has(map.id))];
+const revisedIds = new Set(previousClassicData.filter((map, index) => previousExpandedData[index] && previousExpandedData[index] !== map).map(map => map.id));
+const previousClassicLoad = loadScenarioDefinitions(previousClassicData.filter((map, index) => builtInScenarioData[index] !== map), { defaultProductionRule });
+if (!previousClassicLoad.ok) throw new Error(previousClassicLoad.error);
+const legacyBuiltInScenarios = [...(legacyLoad.ok ? legacyLoad.value : []), ...asymmetricWideLoad.value, ...previousExpandedScenarios.filter(map => revisedIds.has(map.id)), ...previousClassicLoad.value, ...previousOperationLoad.value];
 
 // A compact, independently valid fallback keeps the app playable even if a
 // future edit corrupts the larger built-in data set. Keep this separate from
@@ -411,7 +417,7 @@ const builtInCatalog = createBuiltInScenarioCatalog(builtInScenarioData);
 
 /** Validated exactly once during module initialization. */
 export const maps: readonly ScenarioDefinition[] = builtInCatalog.scenarios;
-const operationLoad = loadScenarioDefinitions([...specialOperationData, ...standaloneOperationData, ...controlOperationData, ...frontlineOperationData, ...crossingOperationData, ...wideOperationData, ...learningOperationData], { defaultProductionRule });
+const operationLoad = loadScenarioDefinitions(reviseThemedOperations([...specialOperationData, ...standaloneOperationData, ...controlOperationData, ...frontlineOperationData, ...crossingOperationData, ...wideOperationData, ...learningOperationData]), { defaultProductionRule });
 if (!operationLoad.ok) throw new Error(`Operation definition is invalid: ${operationLoad.error}`);
 export const operationScenarios = operationLoad.value;
 /** Diagnostics for UI/telemetry; normal built-in data leaves this undefined. */
@@ -473,7 +479,7 @@ export function createScenarioInitialState(scenario: ScenarioDefinition): GameSt
   // is a separate, one-off opening grant.
   const redIncome = incomePropertyCount(base, 'red') * 1000;
   const ruleVersion = scenario.initialUnits.some(unit => unit.kind === 'carrier' || unit.kind === 'longRangeAntiAir')
-    ? SEA_AIR_RULE_VERSION : scenario.id === 'tactics-logistics' ? 14 : scenario.tacticalOptions ? TACTICAL_RULE_VERSION : STRATEGY_RULE_VERSION;
+    ? SEA_AIR_RULE_VERSION : scenario.id === 'tactics-logistics' ? 14 : scenario.tacticalOptions || scenario.id === trainingData.id ? TACTICAL_RULE_VERSION : STRATEGY_RULE_VERSION;
   return {
     ...base, ...(scenario.tacticalOptions ? { tactics: initialTactics(scenario.tacticalOptions, scenario.battleSeed ?? 1) } : {}), scenarioId: scenario.id, scenarioSnapshot: scenarioDefinitionToData(scenario), ruleVersion,
     players: { red: { gold: scenario.startingGold + redIncome + (scenario.firstPlayerBonus ?? 0), income: redIncome }, blue: { gold: scenario.startingGold + (scenario.secondPlayerBonus ?? 0), income: 0 } },

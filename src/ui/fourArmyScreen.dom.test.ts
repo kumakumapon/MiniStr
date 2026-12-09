@@ -122,7 +122,7 @@ describe('four-army spectator controller', () => {
     change('#four-map', 'compact');
     click(`#four-variants-${count}`);
     change('#four-mode', 'human');
-    expect(query('#briefing-title').textContent).toBe('Green Border');
+    expect(query('#briefing-title').textContent).toBe('Green Plains');
     expect(query('#four-unit-limit').textContent).toBe('Up to 16 units per army including cargo');
     expect(query('#four-start-summary').textContent).toContain(`${count}-army match setup`);
     expect(query<HTMLInputElement>('#four-variants input:checked').value).toBe(String(count));
@@ -163,7 +163,8 @@ describe('four-army spectator controller', () => {
     expect(query<HTMLSelectElement>('#four-site-army1').value).toBe('2');
     expect(query<HTMLSelectElement>('#four-site-army3').value).toBe('0');
     expect(query('#four-site-marker-2').getAttribute('aria-pressed')).toBe('true');
-    expect(query('#four-site-marker-2').getAttribute('aria-label')).toContain('Eastern foothills · skirt the ridge · Army 1 · Human');
+    expect(query('#four-site-marker-2').getAttribute('aria-label')).toContain('East · foothills leading to the central highway · Army 1 · Human');
+    expect(query('.four-start-sites').textContent).toContain('11,000G');
     expect(query('.four-start-sites').textContent).not.toMatch(/\d+, \d+/);
     change('#four-site-army1', '1');
     start();
@@ -417,7 +418,7 @@ describe('four-army spectator controller', () => {
   });
   it('switches between map variants and returns to the standard briefing', () => {
     screen.open({ map: 'outpost', count: 3, mode: 'cpu' });
-    expect(query('#briefing-title').textContent).toBe('Outpost Assault');
+    expect(query('#briefing-title').textContent).toBe('Contest for the Central Towns');
     expect(query('#four-start-summary').textContent).toContain('30-round decision');
     click('#four-variants-2');
     expect(query('#four-start-summary').textContent).toContain('20-round decision');

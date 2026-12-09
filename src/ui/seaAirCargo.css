@@ -32,6 +32,16 @@
   display: none;
 }
 
+.tile.embark-target {
+  outline: 3px solid #9ef0e5;
+  outline-offset: -4px;
+}
+
+.tile.cargo-board-target {
+  outline: 3px dashed #9ef0e5;
+  outline-offset: -4px;
+}
+
 .cargo-entry-buttons button,
 .cargo-dialog button,
 .cargo-dialog select {
@@ -180,6 +190,10 @@
   padding-inline: 8px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.cargo-dialog [data-select-transport] {
+  grid-column: 1 / -1;
 }
 
 .cargo-dialog [data-cargo-error] {

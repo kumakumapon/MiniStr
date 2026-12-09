@@ -7,7 +7,8 @@ import {
   type DailyRecord,
   type DailyRecords,
 } from '../game/dailyChallenge';
-import { DAILY_D2_TEMPLATES, type DailyRole } from '../game/dailyTerrainD2';
+import type { DailyRole } from '../game/dailyTerrainD2';
+import { dailyTerrainTitle } from '../game/dailyTerrainD5';
 import { generatedHeight } from '../game/mapGenerator';
 import { multiplayerName, multiplayerSize } from './matchVariants';
 import { escapeHtml } from './strings';
@@ -35,8 +36,8 @@ function facts(conditions: DailyConditions | DailyMultiConditions): string {
     const { width, height } = multiplayerSize(conditions.source);
     return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${conditions.code}</code></dd></div><div><dt>盤面</dt><dd>${width}×${height}</dd></div><div><dt>種別</dt><dd>${name}</dd></div><div><dt>参加軍数</dt><dd>${conditions.count}</dd></div>${conditions.generation === 'd4' ? '<div><dt>ゲーム規則</dt><dd>海空規則</dd></div>' : ''}</dl>`;
   }
-  const mode = conditions.generation === 'd2' ? DAILY_D2_TEMPLATES[conditions.template].title[0] : presetNames[conditions.preset];
-  const role = conditions.generation === 'd2' ? `<div><dt>今日の役割</dt><dd>${roleNames[conditions.role]}</dd></div>` : '';
+  const mode = conditions.generation === 'd1' ? presetNames[conditions.preset] : dailyTerrainTitle(conditions.generation, conditions.template);
+  const role = conditions.generation === 'd1' ? '' : `<div><dt>今日の役割</dt><dd>${roleNames[conditions.role]}</dd></div>`;
   return `<dl class="daily-facts"><div><dt>識別子</dt><dd><code class="daily-code">${escapeHtml(conditions.code)}</code></dd></div><div><dt>盤面</dt><dd>${dailyBoardLabel(conditions.size)}</dd></div><div><dt>海域</dt><dd>${seaNames[conditions.sea]}</dd></div><div><dt>種別</dt><dd>${mode}</dd></div>${role}<div><dt>参加軍数</dt><dd>2</dd></div></dl>`;
 }
 const bestText = (record: Pick<DailyRecord, 'bestTurns' | 'bestLosses' | 'bestRemainingHp'>): string =>
@@ -52,7 +53,7 @@ export function renderDailyCard(view: DailyCardView): string {
     ? view.catalog.records.length
       ? `<ol class="daily-record-list">${view.catalog.records
           .map((record) => {
-            const classic = record.generation === 'd1' || record.generation === 'd2' ? dailyConditions(record.date, record.generation) : undefined;
+            const classic = record.generation === 'd3' || record.generation === 'd4' ? undefined : dailyConditions(record.date, record.generation);
             const code = classic?.ok ? classic.value.code : (record.generation === 'd4' ? dailyCoastalConditions(record.date) : dailyMultiConditions(record.date))?.code;
             return `<li><article><h4><time datetime="${record.date}">${record.date}</time></h4><p><code class="daily-code">${escapeHtml(code ?? '')}</code></p><p>${bestText(record)}</p><button type="button" class="save-action" data-daily-delete="${record.date}" data-daily-generation="${record.generation}" aria-label="${record.date}の記録を削除">削除</button></article></li>`;
           })
