@@ -85,7 +85,7 @@ for (const viewport of [
     const preview = page.locator('.briefing-preview');
     await expect(preview.locator('.briefing-objective')).toHaveCount(2);
     await expect(preview.locator('.map-preview-property[x="6.22"][y="2.22"]')).toBeVisible();
-    await preview.screenshot({ path: testInfo.outputPath(`systems-coastal-objectives-${width}.png`) });
+    await preview.screenshot({ path: testInfo.outputPath(`systems-coastal-objectives-${viewport.width}.png`) });
   });
 }
 
