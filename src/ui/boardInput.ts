@@ -6,10 +6,20 @@ export interface BoardHandlers {
   focus(position: Position): void;
 }
 
-/** Some touch browsers still dispatch a MouseEvent for a compatibility click. */
+const recentTouchEnds = new WeakMap<HTMLButtonElement, number>();
+const touchClickDelay = 750;
+
+const eventTile = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button.tile') : null);
+
+/** Safari can report the compatibility click after a tap as a mouse click. */
 export function isTouchBoardClick(event: MouseEvent): boolean {
-  const pointerType = (event as PointerEvent).pointerType;
-  if (pointerType) return pointerType === 'touch';
+  const tile = eventTile(event);
+  const touchEnd = tile ? recentTouchEnds.get(tile) : undefined;
+  if (tile && touchEnd !== undefined) {
+    recentTouchEnds.delete(tile);
+    if (event.timeStamp >= touchEnd && event.timeStamp - touchEnd <= touchClickDelay) return true;
+  }
+  if ((event as PointerEvent).pointerType === 'touch') return true;
   return event.detail > 0 && !!window.matchMedia?.('(pointer: coarse)').matches;
 }
 
@@ -18,7 +28,7 @@ export class BoardInput {
   private board?: HTMLElement;
   private handlers?: BoardHandlers;
   private position(event: Event): Position | undefined {
-    const tile = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button.tile') : null;
+    const tile = eventTile(event);
     if (!tile || tile.parentElement !== this.board || tile.disabled) return;
     const x = Number(tile.dataset.x),
       y = Number(tile.dataset.y);
@@ -28,6 +38,10 @@ export class BoardInput {
   private click = (event: MouseEvent) => {
     const p = this.position(event);
     if (p) this.handlers?.click(p, event);
+  };
+  private touchEnd = (event: TouchEvent) => {
+    const tile = eventTile(event);
+    if (tile && tile.parentElement === this.board && !tile.disabled) recentTouchEnds.set(tile, event.timeStamp);
   };
   private key = (event: KeyboardEvent) => {
     const p = this.position(event);
@@ -40,6 +54,7 @@ export class BoardInput {
   update(board: HTMLElement | null, handlers?: BoardHandlers): void {
     if (this.board !== board || !handlers) {
       this.board?.removeEventListener('click', this.click);
+      this.board?.removeEventListener('touchend', this.touchEnd);
       this.board?.removeEventListener('keydown', this.key);
       this.board?.removeEventListener('focusin', this.focus);
       this.board = undefined;
@@ -48,6 +63,7 @@ export class BoardInput {
     if (!board || !handlers || this.board === board) return;
     this.board = board;
     board.addEventListener('click', this.click);
+    board.addEventListener('touchend', this.touchEnd, { passive: true });
     board.addEventListener('keydown', this.key);
     board.addEventListener('focusin', this.focus);
   }

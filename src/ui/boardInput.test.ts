@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { BoardInput } from './boardInput';
+import { BoardInput, isTouchBoardClick } from './boardInput';
 
 function setup() {
   document.body.innerHTML = '<div class="board"><button class="tile" data-x="1" data-y="2"><span>unit</span></button></div>';
@@ -52,4 +52,32 @@ it('ignores disabled, nested or malformed cells and unrelated board clicks', () 
   board.innerHTML = '<div><button class="tile" data-x="1" data-y="2">nested</button></div>';
   board.querySelector('button')!.click();
   expect(handlers.click).not.toHaveBeenCalled();
+});
+
+it('reads a tap followed by a WebKit mouse click only for the touched tile', () => {
+  const { board, tile, handlers } = setup();
+  handlers.click.mockImplementation((_position, event: MouseEvent) => isTouchBoardClick(event));
+  const click = () => Object.assign(new MouseEvent('click', { bubbles: true }), { pointerType: 'mouse' });
+  board.insertAdjacentHTML('beforeend', '<button class="tile" data-x="2" data-y="2"></button>');
+  tile.firstElementChild!.dispatchEvent(new Event('touchend', { bubbles: true }));
+  board.lastElementChild!.dispatchEvent(click());
+  expect(handlers.click).toHaveLastReturnedWith(false);
+  tile.dispatchEvent(click());
+  expect(handlers.click).toHaveLastReturnedWith(true);
+  tile.dispatchEvent(click());
+  expect(handlers.click).toHaveLastReturnedWith(false);
+});
+
+it('distinguishes coarse pointer compatibility clicks from keyboard activation', () => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: true })),
+  );
+  try {
+    const compatibilityClick = Object.assign(new MouseEvent('click', { detail: 1 }), { pointerType: 'mouse' });
+    expect(isTouchBoardClick(compatibilityClick)).toBe(true);
+    expect(isTouchBoardClick(new MouseEvent('click'))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
