@@ -1,4 +1,4 @@
-import { isSeaAirTransport } from '../game/seaAirTransport';
+import { freeCargoSlots, isSeaAirTransport } from '../game/seaAirTransport';
 import { applyGameCommand } from '../game/session';
 import { supplyStock } from '../game/supplyStock';
 import { transportUnloadingOrders, type LoadingCommand, type UnloadingCommand } from '../game/transportOrders';
@@ -30,10 +30,11 @@ export function renderTransportLoadingConfirmation(
 ): string {
   const boarding = destination ? text('移動して搭載', 'Move and load') : text('搭載', 'Load');
   const names = `${unitNames[passenger.kind]} → ${unitNames[transport.kind]}`;
+  const free = freeCargoSlots(state, transport);
   const dialogId = escapeHtml(id);
   const titleId = id === 'transport-load-confirmation' ? 'transport-load-title' : `${dialogId}-title`;
   return `<dialog id="${dialogId}" class="cargo-dialog" aria-labelledby="${titleId}"><form>
-    <header><h2 id="${titleId}">${boarding}</h2><p>${escapeHtml(names)}</p></header>
+    <header><h2 id="${titleId}">${boarding}</h2><p>${escapeHtml(names)} · ${text('空き枠', 'Free slots')} ${free}</p></header>
     <div class="cargo-rows">
     ${destination ? `<p>${text('搭載前の移動先', 'Boarding tile')} ${escapeHtml(cargoDestinationLabel(state, destination))}</p>` : ''}
     ${
