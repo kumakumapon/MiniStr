@@ -340,7 +340,8 @@ test.describe('touch transport sheets', () => {
     await extra.tap();
     await page.setViewportSize({ width: 667, height: 375 });
     await expect(extra).toBeChecked();
-    await dialog.screenshot({ path: info.outputPath('systems-sea-air-boarding-pair-landscape.png') });
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: info.outputPath('systems-sea-air-boarding-pair-landscape.png') });
     await dialog.getByRole('button', { name: 'Move and load', exact: true }).tap();
     await expect(page.locator('.sea-air-cargo strong').first()).toContainText('Cargo 2/2');
     await expect(carrier).toBeFocused();
