@@ -145,7 +145,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     cautious = options.policy === 'defensive' ? 0.65 : options.policy === 'offensive' ? 0.2 : 0.4;
   const rosterLimit = fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? unitLimit(view.board, 12), actor, o.setupVersion);
   const timedMatch = improved && isExpandedBattle(o.match) && o.match.roundLimit !== undefined ? o.match : undefined;
-  const source = catalogStrategy && isExpandedBattle(o.match) ? o.match.sourceMapId : undefined;
+  const catalogMatch = catalogStrategy && isExpandedBattle(o.match) ? o.match : undefined;
+  const source = catalogMatch?.sourceMapId;
   const wetlandAdvance = wetlandStrategy && source === 'marsh' && o.match?.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION;
   const opposingSites = fullProduction && (source === 'outpost' || source === 'frontier') ? o.match!.participants.filter((army) => !alliedArmies(o.match, army, actor)) : [];
   const minority = opposingSites.length === 3 && opposingSites.every((army) => alliedArmies(o.match, opposingSites[0]!, army));
@@ -312,7 +313,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const mainlandProperties = coastal ? properties.filter((p) => mainland?.has(positionKey(p))) : [];
   const coastalOrders = coastal && mainland && !mainland.has(positionKey(o.capitals[actor]));
   const landingFactory =
-    coastalDefense && homelandCampaign && o.match?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION && isExpandedBattle(o.match) && o.match.siteArmies?.[3] === actor
+    coastalDefense && homelandCampaign && catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION && catalogMatch.siteArmies?.[3] === actor
       ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
       : undefined;
   const factoryApproach = landingFactory ? crossingDistances(view, 'infantry', [landingFactory], 6) : undefined;
@@ -374,10 +375,12 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       const targets = unitStats[unit.kind].capturePower > 0 ? [...properties, ...hostileHomes] : hostileHomes;
       const distance = crossingDistances(view, unit.kind, targets);
       const from = distance.get(positionKey(unit.position)) ?? Infinity;
+      const risk = danger(unit, unit.position);
       for (const destination of reachablePositionsForPlayer(view, unit.id, 'red')) {
+        const exposure = danger(unit, destination);
         const closer = (distance.get(positionKey(destination)) ?? Infinity) < from;
-        const safer = danger(unit, destination) < danger(unit, unit.position);
-        if (closer || safer) add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * danger(unit, destination));
+        const safer = exposure < risk;
+        if (closer || safer) add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure);
       }
     }
   }
