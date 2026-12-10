@@ -32,7 +32,7 @@ export function observedEnemy(unit: Unit): Unit {
   const observed = { ...unit, fuel: unitStats[unit.kind].fuel, ammo: unitStats[unit.kind].ammo, hasMoved: false, hasActed: false };
   delete observed.logistics;
   delete observed.supplyStock; // Enemy stock is private, including CPU planning.
-  delete observed.ambush; delete observed.diveTurns;
+  delete observed.ambush; delete observed.diveTurns; delete observed.deploymentStep;
   delete observed.secondaryAmmo; // Omission means full; never expose a private secondary magazine.
   return observed;
 }

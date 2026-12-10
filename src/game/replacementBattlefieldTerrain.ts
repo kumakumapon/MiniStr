@@ -1,6 +1,7 @@
 import type { TerrainKind } from './types';
 
 export const EXPANDED_TERRAIN_LAYOUT_VERSION = 21;
+export const STRAIT_DUEL_LAYOUT_VERSION = 24;
 export const hasReplacementExpandedTerrain = (source: unknown): source is 'strait' | 'frontier' => source === 'strait' || source === 'frontier';
 
 // The layouts are frozen for save and replay reconstruction. Facilities and deployments are applied by each map builder.

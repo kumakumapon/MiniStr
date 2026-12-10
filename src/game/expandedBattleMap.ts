@@ -22,7 +22,7 @@ import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, frontierTerrain, hasReplacementExpandedTerrain, straitTerrain } from './replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, frontierTerrain, hasReplacementExpandedTerrain, STRAIT_DUEL_LAYOUT_VERSION, straitTerrain } from './replacementBattlefieldTerrain';
 import { isPropertyTerrainKind } from './facilities';
 import { manhattanDistance, positionKey, terrainRules } from './terrain';
 
@@ -46,6 +46,7 @@ export interface ExpandedBattleOptions {
 }
 export { expandedBattleDimensions } from './smallBattle';
 export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] {
+  if (source === 'strait' && count === 2) return STRAIT_DUEL_LAYOUT_VERSION;
   if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
   if (source === 'encirclement') return 7;
@@ -136,7 +137,8 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     wide = sourceMapId === 'frontier',
     sea = sourceMapId === 'strait',
     triangular = participants.length === 3;
-  const replacementTerrain = layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
+  const replacementTerrain =
+    layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || layoutVersion === STRAIT_DUEL_LAYOUT_VERSION ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
   const board: FourArmyMap['board'] = {
     width,
     height,
@@ -209,7 +211,11 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
         ['infantry', triangular ? local(i, 0, 1) : local(i, 0, 2), undefined],
         ['landingShip', port, undefined],
         ['infantry', undefined, carrierId],
-        [triangular ? 'destroyer' : 'engineer', triangular ? shipPosition : { x: port.x, y: port.y + (home.y < 7 ? -1 : 1) }, undefined],
+        [
+          triangular ? 'destroyer' : 'engineer',
+          triangular ? shipPosition : layoutVersion === STRAIT_DUEL_LAYOUT_VERSION ? home : { x: port.x, y: port.y + (home.y < 7 ? -1 : 1) },
+          undefined,
+        ],
       ] as const) {
         const st = unitStats[kind];
         units.push({

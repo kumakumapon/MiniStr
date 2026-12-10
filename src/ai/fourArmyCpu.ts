@@ -1,5 +1,7 @@
-import { EXPANDED_TERRAIN_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { deploymentStepAvailable } from '../game/deploymentStep';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
+import { HIGHLAND_HOMELAND_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -78,7 +80,7 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
 
 /** Routine production target. Emergency reinforcements may use the remaining legal slots. */
 export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
-  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17';
+  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -93,7 +95,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const wetlandStrategy = cpuVersion === 'four-army-cpu-v17';
+  const coastalDefense = cpuVersion === 'four-army-cpu-v18';
+  const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
   const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16' || wetlandStrategy;
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
   const decisive = cpuVersion === 'four-army-cpu-v13' || coordination;
@@ -163,7 +166,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     o.rules?.version === 2 &&
     !continental;
   const coastalStart = continental ? (continentalDefense ? 5 : 3) : source === 'ocean-alliance' ? 10 : 6;
-  const straitCampaign = straitStrategy && (source === 'strait-revised' || (source === 'strait' && o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION));
+  const straitCampaign =
+    straitStrategy &&
+    (source === 'strait-revised' || (source === 'strait' && (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || o.match?.layoutVersion === STRAIT_DUEL_LAYOUT_VERSION)));
+  const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
+  const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
+  const straitGuard =
+    straitDuel && (capitalThreat || o.round.round <= 5) ? own.find((unit) => unit.kind === 'engineer' && unit.position && manhattanDistance(unit.position, home) === 0) : undefined;
   const islandLanding = revisedLandings && source === 'strait-revised';
   // On the three-army board the first convoy can secure a neutral facility before switching to the enemy capitals.
   const openingLanding = revisedLandings && straitCampaign && source === 'strait' && o.match?.participants.length === 3 && o.round.round <= 3;
@@ -302,6 +311,18 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const mainland = coastal ? crossingDistances(view, 'infantry', [{ x: 8, y: 6 }]) : undefined;
   const mainlandProperties = coastal ? properties.filter((p) => mainland?.has(positionKey(p))) : [];
   const coastalOrders = coastal && mainland && !mainland.has(positionKey(o.capitals[actor]));
+  const landingFactory =
+    coastalDefense && homelandCampaign && o.match?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION && isExpandedBattle(o.match) && o.match.siteArmies?.[3] === actor
+      ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
+      : undefined;
+  const factoryApproach = landingFactory ? crossingDistances(view, 'infantry', [landingFactory], 6) : undefined;
+  const landingInfantry = factoryApproach
+    ? own
+        .filter(isDeployedUnit)
+        .filter((unit) => unitStats[unit.kind].capturePower > 0 && unit.hp >= 60 && factoryApproach.has(positionKey(unit.position)))
+        .sort((a, b) => factoryApproach.get(positionKey(a.position))! - factoryApproach.get(positionKey(b.position))!)[0]
+    : undefined;
+
   const homeIsland = islandLanding ? crossingDistances(view, 'infantry', [o.capitals[actor]]) : undefined;
   const coalitionRange = coalitionAssault ? crossingDistances(view, 'infantry', coastalHomes) : undefined;
   const suppliedLand = islandLanding
@@ -348,6 +369,18 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       return sum + (shot.ok ? shot.value.outgoing.max : 0);
     }, 0);
   };
+  if (coastalDefense && o.rules?.deploymentMove === 1) {
+    for (const unit of own.filter(isDeployedUnit).filter((unit) => deploymentStepAvailable(view, unit))) {
+      const targets = unitStats[unit.kind].capturePower > 0 ? [...properties, ...hostileHomes] : hostileHomes;
+      const distance = crossingDistances(view, unit.kind, targets);
+      const from = distance.get(positionKey(unit.position)) ?? Infinity;
+      for (const destination of reachablePositionsForPlayer(view, unit.id, 'red')) {
+        const closer = (distance.get(positionKey(destination)) ?? Infinity) < from;
+        const safer = danger(unit, destination) < danger(unit, unit.position);
+        if (closer || safer) add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * danger(unit, destination));
+      }
+    }
+  }
   for (const u of ready) {
     if (!u.position) continue;
     if (u.kind === 'carrier') {
@@ -366,6 +399,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         if (openingLanding) bonus = 7000;
         else if (!homeIsland?.has(positionKey(u.position)) && (u.hasMoved || (tile.capturePoints ?? 20) <= capturePower)) bonus = 3000;
       }
+      if (u === landingInfantry && landingFactory && manhattanDistance(u.position, landingFactory) === 0) bonus += 720;
       add({ actor, type: 'capture', unitId: u.id }, 1000 + bonus);
     }
     for (const target of enemies) {
@@ -373,6 +407,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (!shot.ok || shot.value.damageToDefender <= 0) continue;
       const score =
         (centralPower && target.position && manhattanDistance(target.position, o.capitals[actor]) === 0 ? 2500 : 300) +
+        (straitDuel && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
+        (landingInfantry && manhattanDistance(landingInfantry.position, target.position) <= 2 ? 480 : 0) +
         (shot.value.damageToDefender * unitStats[target.kind].cost) / 100 -
         ((shot.value.damageToAttacker * unitStats[u.kind].cost) / 100) * cautious +
         (shot.value.outgoing.min >= target.hp ? 500 : 0) +
@@ -386,14 +422,14 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       add({ actor, type: 'attack', unitId: u.id, targetId: target.id, weaponSlot: shot.value.attackWeapon }, score);
     }
     const repairing = isServiceTile(serviceView, u.position, u.kind, 'red') && u.hp < 85;
-    const holdingCapital = u === capitalGuard && u.hp >= 45;
+    const holdingCapital = (u === capitalGuard && u.hp >= 45) || u === straitGuard;
     const stagingRepair =
       (homelandCampaign || straitCampaign || coalitionAssault || minority) &&
       isGroundUnit(u.kind) &&
       u.hp < 75 &&
       o.player.gold >= (o.extensions?.repairReserve ?? 0) + repairCost(u.kind, REPAIR_HP_STEP);
     const waitScore = repairing ? (stagingRepair ? 900 : 250) : late && tile.owner === 'red' && isPropertyTerrainKind(tile.kind) ? 80 : 1;
-    add({ actor, type: 'wait', unitId: u.id }, holdingCapital ? Math.max(waitScore, 750) : waitScore);
+    add({ actor, type: 'wait', unitId: u.id }, holdingCapital ? Math.max(waitScore, u === straitGuard ? 1800 : 750) : waitScore);
     if ((cpuVersion === 'four-army-cpu-v4' || cpuVersion === 'four-army-cpu-v5' || modernSix) && o.rules && !u.hasMoved) {
       if (u.kind === 'engineer') add({ actor, type: 'fortify', unitId: u.id }, options.policy === 'defensive' ? 260 : 30);
       const near = enemies.some((e) => e.position && manhattanDistance(e.position, u.position!) <= 4);
@@ -464,6 +500,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     let rawTargets: Position[];
     if (shore.length) rawTargets = shore.filter((s) => s.d <= bestDrop + 1).map((s) => s.p);
     else if (pickup.length) rawTargets = pickup;
+    else if (u === landingInfantry && landingFactory) rawTargets = [landingFactory];
     else if (defendingCapital) rawTargets = [...attackersNearHome.map((unit) => unit.position!), ...(protectCapital && !capitalGuard ? [home] : [])];
     else if (captureEconomy) rawTargets = economicTargets;
     else if (embarkTargets.length) rawTargets = embarkTargets;
@@ -539,7 +576,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (preparingBeachhead && !returning && d < currentDistance) score += secureLanding && d === 0 ? 2500 : 230;
       if (captureEconomy && !returning && d < currentDistance && threats < u.hp) score += d === 0 ? 380 : 42 * (currentDistance - d);
       if (defendingCapital && !returning && d < currentDistance) score += 45 * (currentDistance - d);
-      if (protectCapital && isGroundUnit(u.kind) && positionKey(p) === positionKey(home)) score += 1200;
+      if ((protectCapital || capitalThreat) && isGroundUnit(u.kind) && positionKey(p) === positionKey(home)) score += 1200;
+      if (u === landingInfantry && !returning && d < currentDistance && threats < u.hp) score += d === 0 ? 700 : 65 * (currentDistance - d);
       if (minority && own.length < rosterLimit && !returning && !repairing) {
         const destination = terrainAt(view.board, p);
         if (tile.kind === 'factory' && tile.owner === 'red') score += 100;

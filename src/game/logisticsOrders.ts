@@ -24,7 +24,7 @@ export const logisticsOrder = (state: Pick<GameState, 'ruleVersion'>, unit: Unit
   usesLogisticsOrders(state) ? (unit.logistics ?? defaultLogisticsOrder) : defaultLogisticsOrder;
 export function setLogisticsOrder(state: GameState, unitId: string, order: LogisticsOrder): GameResult {
   const unit = state.units.find((u) => u.id === unitId);
-  if (!usesLogisticsOrders(state) || isGameOver(state) || !unit || unit.owner !== state.activePlayer || !validLogisticsOrder(order))
+  if (!usesLogisticsOrders(state) || isGameOver(state) || !unit || unit.owner !== state.activePlayer || unit.deploymentStep !== undefined || !validLogisticsOrder(order))
     return { ok: false, error: 'Invalid logistics order' };
   return { ok: true, value: { ...state, units: state.units.map((u) => (u.id === unitId ? { ...u, logistics: { ...order } } : u)) } };
 }

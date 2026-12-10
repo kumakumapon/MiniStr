@@ -19,11 +19,12 @@ import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerNa
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
 import { BoardInput, isTouchBoardClick } from './ui/boardInput';
-import { FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesFreePlayUnitLimit, usesSeaAirRules } from './game/types';
+import { deploymentStepAvailable, usesDeploymentTrial } from './game/deploymentStep';
+import { FREE_PLAY_DEPLOYMENT_TRIAL_RULE_VERSION, FREE_PLAY_UNLIMITED_DEPLOYMENT_TRIAL_RULE_VERSION, FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesFreePlayUnitLimit, usesSeaAirRules } from './game/types';
 import { validFreePlayUnitCounts } from './game/facilities';
-import { resolveTransportLoading, transportLoadingOrders, transportUnloadingOrders, type TransportLoadingOrder, type UnloadingCommand } from './game/transportOrders';
+import { resolveTransportLoading, transportLoadingCompanions, transportLoadingOrders, transportUnloadingOrders, withLoadingCompanion, type TransportLoadingOrder, type UnloadingCommand } from './game/transportOrders';
 import { unitCost } from './game/units';
-import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, readCargoSheet, readTransportCargo, renderSeaAirCargo, renderTransportLoadingConfirmation, showCargoError } from './ui/seaAirCargo';
+import { bindSeaAirCargo, cargoResultMessage, finishSeaAirCargo, loadingCompanion, readCargoSheet, readTransportCargo, renderSeaAirCargo, renderTransportLoadingConfirmation, showCargoError } from './ui/seaAirCargo';
 import './ui/seaAirCargo.css';
 import { classicUnitAttacks } from './ui/classicUnitAttacks';
 import { captureActionCopy, captureResultCopy, UnitActionMenu, unitCargoActions, unitHudActions } from './ui/unitActionMenu';
@@ -743,7 +744,8 @@ function deleteCustomMapWithConfirmation(id: string): GameResult<void> | undefin
   return deleteCustomScenario(localStorage, id);
 }
 
-function standaloneSeaAirRules(freePlayLimit: boolean): GameState['ruleVersion'] {
+function standaloneSeaAirRules(freePlayLimit: boolean, trial = false): GameState['ruleVersion'] {
+  if (freePlayLimit && trial) return finiteSupplies ? FREE_PLAY_DEPLOYMENT_TRIAL_RULE_VERSION : FREE_PLAY_UNLIMITED_DEPLOYMENT_TRIAL_RULE_VERSION;
   if (freePlayLimit) return finiteSupplies ? FREE_PLAY_RULE_VERSION : FREE_PLAY_UNLIMITED_RULE_VERSION;
   return finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION;
 }
@@ -1577,8 +1579,13 @@ function render(): void {
   const unloadingPositions = new Set(unloadingOrders.map(({ position }) => key(position)));
   const activeLoading = cargoReady && loadingConfirmation?.state === renderedGame ? loadingConfirmation.order : undefined;
   const loadTransport = activeLoading && renderedGame.units.find(unit => unit.id === activeLoading.command.transportId);
-  const loadingOverlay = loadTransport && selectedUnit ? renderTransportLoadingConfirmation(renderedGame, selectedUnit, loadTransport, activeLoading?.move?.destination) : '';
-  const movable = !boardCovered && !replayMode && selectedUnit?.owner === me && !selectedUnit.hasMoved && !selectedUnit.hasActed
+  const loadingOverlay = loadTransport && selectedUnit && activeLoading
+    ? renderTransportLoadingConfirmation(
+      renderedGame, selectedUnit, loadTransport, activeLoading.move?.destination, undefined,
+      transportLoadingCompanions(renderedGame, activeLoading),
+      app.querySelector<HTMLInputElement>('#transport-load-confirmation input[name="companion"]:checked')?.value,
+    ) : '';
+  const movable = !boardCovered && !replayMode && selectedUnit?.owner === me && ((!selectedUnit.hasMoved && !selectedUnit.hasActed) || deploymentStepAvailable(renderedGame, selectedUnit))
     ? renderMemo.get(renderedGame, `move:${me}:${selectedUnit.id}`, () => new Set(reachablePositionsForPlayer(renderedGame, selectedUnit.id, me).map(key))) : new Set<string>();
   const focusedUnit = renderedGame.units.find(unit => isDeployedUnit(unit) && key(unit.position) === key(focusedPosition));
   const previewedEnemy = selectedUnit?.owner === foe && isDeployedUnit(selectedUnit) && detectedContact(renderedGame, me, selectedUnit)
@@ -1926,6 +1933,7 @@ function render(): void {
     backToTitle: true,
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
+    deploymentTrial: !campaignRun && !dailyLocked() && usesFreePlayUnitLimit(game) ? usesDeploymentTrial(game) : undefined,
     requiresStrategy: !usesSeaAirRules(game) && game.units.some(unit => unit.callsign !== undefined),
     requiresTactics: !!game.tactics,
     requiresAirlift: !usesSeaAirRules(game) && [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'),
@@ -2037,7 +2045,11 @@ function render(): void {
       message = `${unitNames[loadTransport.kind]}を選択しました。`;
       focusBoardPosition(loadTransport.position);
     });
-    loadingDialog.querySelector('form')?.addEventListener('submit', event => { event.preventDefault(); confirmClassicLoading(activeLoading); });
+    loadingDialog.querySelector('form')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const companion = loadingCompanion(event.currentTarget as HTMLFormElement);
+      confirmClassicLoading({ ...activeLoading, command: withLoadingCompanion(activeLoading.command, companion) });
+    });
     loadingDialog.showModal();
     loadingDialog.querySelector<HTMLButtonElement>('[data-transport-cancel]')?.focus({ preventScroll: true });
   }
@@ -2905,7 +2917,8 @@ function render(): void {
       finishClassicCargo(command.transportId, cargoResultMessage(command, before, game.units));
       render();
     }));
-    app.querySelector<HTMLButtonElement>('[data-cargo-board-unload]')?.addEventListener('click', guardCommand(beginClassicUnloading));
+    app.querySelectorAll<HTMLButtonElement>('[data-cargo-board-unload]').forEach(button => button.addEventListener('click',
+      guardCommand(() => beginClassicUnloading(button.dataset.cargoBoardUnload ?? '', button.closest('form') ?? undefined))));
     app.querySelector<HTMLButtonElement>('#cancel-cargo-unload')?.addEventListener('click', cancelClassicUnloading);
   }
   document.querySelector<HTMLInputElement>('#title-tactical-preset')?.addEventListener('change', event => { tacticalPreset = (event.currentTarget as HTMLInputElement).checked; render(); });
@@ -3031,10 +3044,17 @@ function render(): void {
       ...game,
       ruleVersion: selectedMap.id === 'training'
         ? finiteSupplies ? TACTICAL_RULE_VERSION : BRIDGE_RULE_VERSION
-        : standaloneSeaAirRules(usesFreePlayUnitLimit(game)),
+        : standaloneSeaAirRules(usesFreePlayUnitLimit(game), usesDeploymentTrial(game)),
     };
     initialState = structuredClone(game);
     focusSelector = '#briefing-supply-mode';
+    render();
+  });
+  app.querySelector<HTMLInputElement>('#briefing-deployment-trial')?.addEventListener('change', event => {
+    if (!screens.briefingOpen || commandHistory.length || campaignRun || dailyLocked() || !usesFreePlayUnitLimit(game)) return;
+    game = { ...game, ruleVersion: standaloneSeaAirRules(true, (event.currentTarget as HTMLInputElement).checked) };
+    initialState = structuredClone(game);
+    focusSelector = '#briefing-deployment-trial';
     render();
   });
   app.querySelector<HTMLDetailsElement>('#briefing-deployment')?.addEventListener('toggle', event => { deploymentOpen = (event.currentTarget as HTMLDetailsElement).open; });
@@ -3130,7 +3150,7 @@ function render(): void {
             run: () => { attackClassicUnit(enemy.id, forecast.attackWeapon); render(); },
           })),
         })),
-        cargo: [...unitHudActions(app, '.embark:enabled, [data-cargo-board-unload]:enabled'), ...unitCargoActions(app)],
+        cargo: [...unitHudActions(app, '.embark:enabled, .cargo-entry-buttons [data-cargo-board-unload]:enabled'), ...unitCargoActions(app)],
         other: [
           ...unitHudActions(app, '.merge:enabled, #tactical-ambush:enabled, #tactical-dive:enabled, #bridge-unit:enabled, .bridge-destroy:enabled, #evacuate-unit:enabled'),
           ...unitHudActions(app, '#fortify-unit:enabled', control => {
@@ -3328,12 +3348,13 @@ function confirmClassicLoading(order: TransportLoadingOrder): void {
   render();
 }
 
-function beginClassicUnloading(): void {
+function beginClassicUnloading(passengerId: string, form?: HTMLFormElement): void {
   const transport = game.units.find(unit => unit.id === selected);
-  const passenger = transport && game.units.find(unit => unit.embarkedIn === transport.id);
+  const passenger = transport && game.units.find(unit => unit.id === passengerId && unit.embarkedIn === transport.id);
   if (!transport || !passenger || !transportUnloadingOrders(game, transport, passenger).length) return;
   closeContextSheet(app.querySelector<HTMLElement>('#command-panel'));
   unitActionMenu.close();
+  if (form) finishSeaAirCargo(form);
   unloadingTarget = { state: game, transportId: transport.id, passengerId: passenger.id };
   message = getLocale() === 'en' ? 'Choose a highlighted destination on the board.' : '盤面で縁取りされた展開先を選んでください。';
   if (transport.position) focusSelector = boardTileSelector(transport.position);

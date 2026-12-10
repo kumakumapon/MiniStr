@@ -27,6 +27,7 @@ import {
   smallBattlePositionRank,
   type SmallBattle,
 } from './smallBattle';
+import { clearDeploymentStep } from './deploymentStep';
 import { bridgeBanks } from './bridges';
 import {
   fourArmyRuleProjection,
@@ -404,6 +405,7 @@ function startNext(state: FourArmyState): GameResult<FourArmyState> {
 }
 
 function advance(state: FourArmyState): GameResult<FourArmyState> {
+  if (state.rules?.deploymentMove === 1) state = { ...state, units: state.units.map(clearDeploymentStep) };
   if (state.extensions) {
     const actor = state.round.order[state.round.index]!;
     state = { ...state, extensions: { ...state.extensions, recon: { ...state.extensions.recon, [actor]: { ...state.extensions.recon[actor], centers: [] } } } };
@@ -624,6 +626,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
             'experience',
             ...(value.engineVersion === 3 || ((value.engineVersion === 4 || Number(value.engineVersion) >= 5) && value.rules) ? ['ambush', 'logistics'] : []),
             ...(s.rules?.version === 2 ? ['submerged', 'diveTurns'] : []),
+            ...(s.rules?.deploymentMove === 1 ? ['deploymentStep'] : []),
           ],
         ) &&
         id(u.id) &&
@@ -631,6 +634,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
         (u.fuel === undefined || integer(u.fuel, 0, 1000)) &&
         army(u.owner) &&
         s.alive.includes(u.owner) &&
+        (u.deploymentStep === undefined || (s.round.phase === 'active' && s.round.order[s.round.index] === u.owner)) &&
         (!u.position || position(u.position)) &&
         (!u.embarkedIn || s.units.some((c) => c.id === u.embarkedIn && c.owner === u.owner)) &&
         (!/^u[0-9]+$/.test(u.id) || Number(u.id.slice(1)) < s.nextUnitId),

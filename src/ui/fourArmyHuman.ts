@@ -93,7 +93,9 @@ export function fourArmyHumanChoices(o: FourArmyObservation, selected: Position)
     }
     if (isSeaAirTransport(view, unit)) {
       const cargo = view.units.filter((candidate) => candidate.embarkedIn === unit.id);
-      if (cargo.length === 1) for (const { command, position } of transportUnloadingOrders(view, unit, cargo[0]!)) add(command.type, { ...command, actor }, position);
+      for (const passenger of cargo) {
+        for (const { command, position } of transportUnloadingOrders(view, unit, passenger)) add(command.type, { ...command, actor }, position);
+      }
     }
   }
   const tile = view.board.terrain[selected.y]?.[selected.x];

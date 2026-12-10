@@ -1,11 +1,12 @@
 import { fourArmyRoster } from './smallBattle';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { combinedTactics } from './tactics';
-import { LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, STRATEGY_RULE_VERSION, type GameState, type Position } from './types';
+import { DEPLOYMENT_TRIAL_RULE_VERSION, LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, STRATEGY_RULE_VERSION, type GameState, type Position } from './types';
 
 export interface FourArmyRules {
   version: 1 | 2;
   tactics: boolean;
+  deploymentMove?: 1;
 }
 export interface FourArmyRecon {
   remaining: number;
@@ -34,7 +35,8 @@ export const isFourArmyRules = (v: unknown): v is FourArmyRules =>
   !!v &&
   typeof v === 'object' &&
   !Array.isArray(v) &&
-  Object.keys(v).sort().join() === 'tactics,version' &&
+  (Object.keys(v).sort().join() === 'tactics,version' ||
+    (Object.keys(v).sort().join() === 'deploymentMove,tactics,version' && (v as FourArmyRules).version === 2 && (v as FourArmyRules).deploymentMove === 1)) &&
   ((v as FourArmyRules).version === 1 || (v as FourArmyRules).version === 2) &&
   typeof (v as FourArmyRules).tactics === 'boolean';
 export function initialFourArmyExtensions(seed: number, participants: readonly FourArmyId[] = FOUR_ARMY_IDS, rules?: FourArmyRules): FourArmyExtensions {
@@ -46,7 +48,8 @@ export function initialFourArmyExtensions(seed: number, participants: readonly F
     ...(rules?.version === 2 ? { revealed: fourArmyRoster(participants, () => []) } : {}),
   };
 }
-export const fourArmyRuleVersion = (rules?: FourArmyRules) => (rules?.version === 2 ? SEA_AIR_RULE_VERSION : rules ? LOGISTICS_RULE_VERSION : STRATEGY_RULE_VERSION);
+export const fourArmyRuleVersion = (rules?: FourArmyRules) =>
+  rules?.deploymentMove === 1 ? DEPLOYMENT_TRIAL_RULE_VERSION : rules?.version === 2 ? SEA_AIR_RULE_VERSION : rules ? LOGISTICS_RULE_VERSION : STRATEGY_RULE_VERSION;
 
 export function fourArmyRuleProjection(
   rules: FourArmyRules | undefined,

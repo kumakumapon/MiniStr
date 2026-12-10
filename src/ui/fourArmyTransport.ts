@@ -1,6 +1,6 @@
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import type { FourArmyCommand, FourArmyObservation } from '../game/fourArmyEngine';
-import { transportLoadingOrders } from '../game/transportOrders';
+import { transportLoadingCompanions, transportLoadingOrders } from '../game/transportOrders';
 import type { GameState, Position } from '../game/types';
 
 export interface FourArmyLoadingOrder {
@@ -21,4 +21,8 @@ export function fourArmyLoadingOrders(o: FourArmyObservation, passengerId: strin
     ...(move ? { move: { ...move, actor } } : {}),
     target: own.find((u) => u.id === command.transportId)!.position!,
   }));
+}
+
+export function fourArmyLoadingCompanions(o: FourArmyObservation, order: FourArmyLoadingOrder, view: GameState = fourArmyPlanningView(o)) {
+  return transportLoadingCompanions(view, order, new Set(o.units.filter((unit) => unit.owner === o.viewer).map((unit) => unit.id)));
 }

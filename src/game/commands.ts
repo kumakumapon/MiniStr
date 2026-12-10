@@ -1,7 +1,8 @@
+import { clearDeploymentStep, deploymentStepAvailable, finishDeployment } from './deploymentStep';
 import { groundUnit, tacticalEnabled, tacticalTurnStart, revealContact, zocTiles } from './tactics';
 import { isGameOver, TACTICAL_RULE_VERSION } from './types';
 import { removeEnteredFortifications } from './engineering';
-import { unitMovementCost, positionKey, samePosition, terrainAt } from './terrain';
+import { manhattanDistance, unitMovementCost, positionKey, samePosition, terrainAt } from './terrain';
 import { incomePropertyCount, unitAt } from './state';
 import { isEmbarkableUnit, isMergeableUnit, remainingAmmo, transportCapacity, unitCost, unitStats } from './units';
 import { isSeaAirTransport } from './seaAirTransport';
@@ -59,10 +60,15 @@ export function moveUnit(state: GameState, unitId: string, destination: Position
   if (!unit) return fail('Unit not found');
   if (!isDeployedUnit(unit)) return fail('Embarked units cannot move');
   if (unit.owner !== state.activePlayer) return fail('Unit belongs to the other player');
-  if (unit.hasMoved) return fail('Unit has already moved');
-  if (unit.hasActed) return fail('Unit has already acted');
+  const deployment = deploymentStepAvailable(state, unit);
+  if (deployment && manhattanDistance(unit.position, destination) !== 1) return fail('Use an adjacent deployment step');
+  if (unit.hasMoved && !deployment) return fail('Unit has already moved');
+  if (unit.hasActed && !deployment) return fail('Unit has already acted');
   if ((unit.fuel ?? unitStats[unit.kind].fuel) <= 0) return fail('Unit is out of fuel');
-  if (state.tactics) return moveTacticalUnit(state, unit, destination, comparePath);
+  if (state.tactics) {
+    const moved = moveTacticalUnit(state, unit, destination, comparePath);
+    return moved.ok && deployment ? succeed({ ...moved.value, units: moved.value.units.map(candidate => candidate.id === unitId ? { ...candidate, deploymentStep: false } : candidate) }) : moved;
+  }
   const costs = movementCosts(state, unitId);
   let finalDestination = destination;
   let spent = costs.get(positionKey(destination));
@@ -78,7 +84,7 @@ export function moveUnit(state: GameState, unitId: string, destination: Position
   const board = samePosition(unit.position, finalDestination)
     ? state.board
     : restoreCaptureProgressAt(releaseCaptureProgress(state.board, unit), finalDestination);
-  return succeed(removeEnteredFortifications({ ...state, board, units: state.units.map(candidate => candidate.id === unitId ? { ...candidate, position: { ...finalDestination }, hasMoved: true, fuel } : candidate) }, unit, pathFromMovementCosts(state, unit, finalDestination, costs, comparePath) ?? [finalDestination]));
+  return succeed(removeEnteredFortifications({ ...state, board, units: state.units.map(candidate => candidate.id === unitId ? { ...candidate, position: { ...finalDestination }, hasMoved: true, fuel, ...(deployment ? { deploymentStep: false } : {}) } : candidate) }, unit, pathFromMovementCosts(state, unit, finalDestination, costs, comparePath) ?? [finalDestination]));
 }
 
 /**
@@ -91,6 +97,7 @@ export function movementCosts(state: GameState, unitId: string): Map<string, num
   const unit = state.units.find(candidate => candidate.id === unitId);
   if (!unit || !isDeployedUnit(unit)) return new Map();
   const budget = Math.min(unitStats[unit.kind].movement, unit.fuel ?? unitStats[unit.kind].fuel);
+  const deployment = deploymentStepAvailable(state, unit);
   const occupied = new Set(state.units.filter((candidate): candidate is Unit & { position: Position } => candidate.id !== unitId && isDeployedUnit(candidate)).map(candidate => positionKey(candidate.position)));
   const zones = tacticalEnabled(state, 'zoc') && groundUnit(unit) ? zocTiles(state, unit, visibleEnemies(state, unit.owner)) : new Set<string>();
   const costs = new Map<string, number>([[positionKey(unit.position), 0]]);
@@ -102,7 +109,7 @@ export function movementCosts(state: GameState, unitId: string): Map<string, num
     for (const [candidateKey, entry] of frontier) if (!best || entry.cost < best.cost) { best = entry; bestKey = candidateKey; }
     frontier.delete(bestKey);
     const current = best!;
-    if (current.cost > 0 && zones.has(positionKey(current.position))) continue;
+    if (current.cost > 0 && (deployment || zones.has(positionKey(current.position)))) continue;
     for (const next of [{ x: current.position.x + 1, y: current.position.y }, { x: current.position.x - 1, y: current.position.y }, { x: current.position.x, y: current.position.y + 1 }, { x: current.position.x, y: current.position.y - 1 }]) {
       const key = positionKey(next);
       if (occupied.has(key)) continue;
@@ -401,7 +408,7 @@ export function disembarkUnit(state: GameState, transportId: string, destination
     return succeed({ ...revealed, units: revealed.units.map(u => u.id === transport.id || u.id === cargo.id ? { ...u, hasMoved: true, hasActed: true } : u) });
   }
   return succeed(removeEnteredFortifications({ ...state, units: state.units.map(candidate => candidate.id === cargo.id
-    ? { ...candidate, position: { ...destination }, embarkedIn: undefined, hasMoved: true, hasActed: true }
+    ? finishDeployment(state, candidate, destination)
     : candidate.id === transport.id ? { ...candidate, hasMoved: true, hasActed: true } : candidate) }, cargo, [destination]));
 }
 
@@ -418,7 +425,7 @@ export function endTurn(state: GameState): GameState {
       ...progressed,
       activePlayer,
       turn: state.turn + (activePlayer === 'red' ? 1 : 0),
-      units: progressed.units.map(unit => unit.owner === activePlayer ? { ...unit, hasMoved: false, hasActed: false } : unit),
+      units: progressed.units.map(unit => unit.owner === activePlayer ? { ...clearDeploymentStep(unit), hasMoved: false, hasActed: false } : clearDeploymentStep(unit)),
     });
     // Both armies enter their first turn with full fuel. Older matches retain
     // blue's historical opening fuel charge so their command history replays.
