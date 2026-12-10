@@ -16,6 +16,26 @@ export interface TransportLoadingOrder {
 
 type Step = { command: GameCommand; after: GameState };
 
+/** The first passenger may move. A second passenger must already be next to the transport. */
+export function transportLoadingCompanions(state: GameState, order: TransportLoadingOrder, ownIds?: ReadonlySet<string>): Unit[] {
+  const { command, move } = order;
+  if (!move || command.type !== 'embarkCargo' || command.unitIds.length !== 1) return [];
+  const observed = ownIds ? state : knownCargoBoard(state, state.activePlayer);
+  const moved = applyGameCommand(observed, move);
+  if (!moved.ok) return [];
+  return moved.value.units.filter(
+    (unit) =>
+      unit.id !== move.unitId &&
+      unit.owner === state.activePlayer &&
+      (!ownIds || ownIds.has(unit.id)) &&
+      applyGameCommand(moved.value, { ...command, unitIds: [...command.unitIds, unit.id] }).ok,
+  );
+}
+
+export function withLoadingCompanion<T extends LoadingCommand>(command: T, companion: string): T {
+  return companion && command.type === 'embarkCargo' ? { ...command, unitIds: [...command.unitIds, companion] } : command;
+}
+
 const surroundings = ({ x, y }: Position): Position[] => [
   { x: x - 1, y },
   { x: x + 1, y },

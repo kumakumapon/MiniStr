@@ -9,7 +9,9 @@ import { MAX_EXPERIENCE } from './experience';
 import { isValidSupplyStock } from './supplyStock';
 import { isUnitKindAvailable, validFreePlayUnitCounts } from './facilities';
 import { createScenarioInitialState, scenarioForState, scenarioHistory, scenarioDefinitionToData, scenarioCatalogRevision, type ScenarioDefinition } from './maps';
+import { usesDeploymentTrial } from './deploymentStep';
 import { ruleVersions, usesOperationsRules, terrainKindSet, type GameResult, type GameState, type PlayerId, type Position, type UnitKind } from './types';
+import { isGroundUnit } from './logistics';
 import { canCarryUnit, isValidUnitAmmo, transportCapacity, unitKindSet } from './units';
 import { deployCargo, embarkCargo, type CargoDeployment } from './seaAirTransport';
 import { isValidSecondaryAmmo } from './weapons';
@@ -358,6 +360,7 @@ export function isGameState(value: unknown): value is GameState {
     const deployed = unit.position !== undefined && unit.embarkedIn === undefined;
     const embarked = unit.position === undefined && typeof unit.embarkedIn === 'string';
     if (!deployed && !embarked) return false;
+    if (unit.deploymentStep !== undefined && (!usesDeploymentTrial({ ruleVersion: value.ruleVersion as GameState['ruleVersion'] }) || typeof unit.deploymentStep !== 'boolean' || !deployed || !unit.hasMoved || !unit.hasActed || !isGroundUnit(unit.kind as UnitKind))) return false;
     const withdrawn = evacuated.includes(unit);
     if (withdrawn && (!deployed || unit.hasActed !== true || unit.hasMoved !== true)) return false;
     if (deployed) {

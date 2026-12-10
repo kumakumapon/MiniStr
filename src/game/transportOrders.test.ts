@@ -4,7 +4,7 @@ import { createScenarioInitialState, seaAirTrainingScenario, trainingScenario } 
 import { applyGameCommand, parseSavedGame, replayCommands, SAVE_SCHEMA_VERSION, type GameCommand } from './session';
 import { createBoard, createGameState } from './state';
 import { combinedTactics, initialTactics } from './tactics';
-import { resolveTransportLoading, transportLoadingOrders, transportUnloadingOrders } from './transportOrders';
+import { resolveTransportLoading, transportLoadingCompanions, transportLoadingOrders, transportUnloadingOrders, withLoadingCompanion } from './transportOrders';
 import type { GameResult, GameState, Unit } from './types';
 
 function value<T>(result: GameResult<T>): T {
@@ -23,6 +23,28 @@ const unit = (kind: Unit['kind'], id: string, x: number, y: number): Unit => ({
 });
 
 describe('board transport orders', () => {
+  it('offers one adjacent companion for a move and a single two-passenger command', () => {
+    const board = createBoard(6, 4);
+    board.terrain[1]![4] = { kind: 'sea' };
+    const truck = unit('landingShip', 'r1', 4, 1);
+    const infantry = unit('infantry', 'r2', 0, 1);
+    const adjacent = unit('mech', 'r3', 4, 2);
+    const foreign: Unit = { ...unit('infantry', 'b1', 4, 0), owner: 'blue' };
+    const state = { ...createGameState(board), ruleVersion: 15 as const, units: [truck, infantry, adjacent, foreign] };
+    const order = transportLoadingOrders(state, infantry)[0]!;
+    expect(transportLoadingCompanions(state, order).map(({ id }) => id)).toEqual([adjacent.id]);
+    const command = withLoadingCompanion(order.command, adjacent.id);
+    const result = value(resolveTransportLoading(state, { ...order, command }));
+    expect(result.steps.map((step) => step.command.type)).toEqual(['move', 'embarkCargo']);
+    expect(
+      result.steps
+        .at(-1)!
+        .after.units.filter((item) => item.embarkedIn === truck.id)
+        .map((item) => item.id),
+    ).toEqual([infantry.id, adjacent.id]);
+    expect(resolveTransportLoading(state, { ...order, command: withLoadingCompanion(order.command, foreign.id) }).ok).toBe(false);
+    expect(transportLoadingCompanions({ ...state, units: [truck, infantry, { ...adjacent, hasActed: true }, foreign] }, order)).toEqual([]);
+  });
   it.each([
     ['infantry', 'apc', 'embark'],
     ['infantry', 'transportHelicopter', 'embark'],

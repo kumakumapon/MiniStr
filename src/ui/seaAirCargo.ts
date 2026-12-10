@@ -1,4 +1,4 @@
-import { isSeaAirTransport } from '../game/seaAirTransport';
+import { freeCargoSlots, isSeaAirTransport } from '../game/seaAirTransport';
 import { applyGameCommand } from '../game/session';
 import { supplyStock } from '../game/supplyStock';
 import { transportUnloadingOrders, type LoadingCommand, type UnloadingCommand } from '../game/transportOrders';
@@ -19,17 +19,40 @@ export function cargoDestinationLabel(state: GameState, { x, y }: Position): str
   return `${terrain ? `${terrainNames[terrain.kind]} ` : ''}(${x + 1}, ${y + 1})`;
 }
 
-export function renderTransportLoadingConfirmation(state: GameState, passenger: Unit, transport: Unit, destination?: Position, id = 'transport-load-confirmation'): string {
+export function renderTransportLoadingConfirmation(
+  state: GameState,
+  passenger: Unit,
+  transport: Unit,
+  destination?: Position,
+  id = 'transport-load-confirmation',
+  companions: readonly Unit[] = [],
+  chosen = '',
+): string {
   const boarding = destination ? text('移動して搭載', 'Move and load') : text('搭載', 'Load');
   const names = `${unitNames[passenger.kind]} → ${unitNames[transport.kind]}`;
+  const free = freeCargoSlots(state, transport);
   const dialogId = escapeHtml(id);
   const titleId = id === 'transport-load-confirmation' ? 'transport-load-title' : `${dialogId}-title`;
   return `<dialog id="${dialogId}" class="cargo-dialog" aria-labelledby="${titleId}"><form>
-    <header><h2 id="${titleId}">${boarding}</h2><p>${escapeHtml(names)}</p></header>
-    ${destination ? `<div class="cargo-rows"><p>${text('搭載前の移動先', 'Boarding tile')} ${escapeHtml(cargoDestinationLabel(state, destination))}</p></div>` : ''}
+    <header><h2 id="${titleId}">${boarding}</h2><p>${escapeHtml(names)} · ${text('空き枠', 'Free slots')} ${free}</p></header>
+    <div class="cargo-rows">
+    ${destination ? `<p>${text('搭載前の移動先', 'Boarding tile')} ${escapeHtml(cargoDestinationLabel(state, destination))}</p>` : ''}
+    ${
+      companions.length
+        ? `<fieldset><legend>${text('2枠目に搭載する隣接部隊', 'Adjacent unit for the second slot')}</legend>
+      <label class="cargo-choice"><input type="radio" name="companion" value="" ${chosen ? '' : 'checked'}> ${text('1部隊だけ搭載', 'Load one unit')}</label>
+      ${companions.map((unit) => `<label class="cargo-choice"><input type="radio" name="companion" value="${escapeHtml(unit.id)}" ${chosen === unit.id ? 'checked' : ''}> ${escapeHtml(unitNames[unit.kind])} ${escapeHtml(cargoDestinationLabel(state, unit.position!))}</label>`).join('')}
+    </fieldset>`
+        : ''
+    }
+    </div>
     <footer><button type="button" data-transport-cancel class="save-action">${text('取消', 'Cancel')}</button><button type="submit" class="end-turn">${boarding}</button>
     <button type="button" data-select-transport class="save-action">${text('輸送部隊を選択', 'Select transport')}</button></footer>
   </form></dialog>`;
+}
+
+export function loadingCompanion(form: HTMLFormElement): string {
+  return form.querySelector<HTMLInputElement>('input[name="companion"]:checked')?.value ?? '';
 }
 
 export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: boolean, ownIds?: ReadonlySet<string>, prefix = 'classic', boardOrders = false): string {
@@ -71,6 +94,7 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
       const choices = ready ? transportUnloadingOrders(state, transport, unit) : [];
       if (choices.length) canDeploy = true;
       return `<li><strong>${index + 1}. ${escapeHtml(unitNames[unit.kind])}</strong> · HP ${unit.hp} · ${text('燃料', 'Fuel')} ${unit.fuel ?? unitStats[unit.kind].fuel}/${unitStats[unit.kind].fuel}${ammo ? ` · ${text('弾薬', 'Ammo')} ${ammo}` : ''}
+      ${choices.length && boardOrders && cargo.length > 1 ? `<button class="save-action" type="button" data-cargo-board-unload="${escapeHtml(unit.id)}">${text('盤面で' + launch, launch + ' on board')} · ${index + 1}. ${escapeHtml(unitNames[unit.kind])}</button>` : ''}
       ${choices.length && !boardUnload ? `<label>${aircraft ? text('発艦先', 'Launch destination') : text('上陸先', 'Landing destination')} <select name="${escapeHtml(unit.id)}"><option value="">${text('搭載を維持', 'Keep aboard')}</option>${choices.map(({ position }) => `<option value="${position.x},${position.y}">${escapeHtml(cargoDestinationLabel(state, position))}</option>`).join('')}</select></label>` : ''}</li>`;
     })
     .join('');
@@ -107,7 +131,7 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
     <div class="cargo-entry-buttons">${loadEntry ? `<button type="button" class="save-action" data-cargo-open="embarkCargo" aria-haspopup="dialog" aria-controls="${id}">${text('搭載', 'Load')}</button>` : ''}
     ${
       boardUnload && canDeploy
-        ? `<button type="button" class="save-action" data-cargo-board-unload>${launch}</button>`
+        ? `<button type="button" class="save-action" data-cargo-board-unload="${escapeHtml(cargo[0]!.id)}">${launch}</button>`
         : (enabled || cargo.length) && (seaAir || cargo.length > 0)
           ? `<button type="button" class="save-action" data-cargo-open="deployCargo" aria-haspopup="dialog" aria-controls="${id}">${launch}</button>`
           : ''

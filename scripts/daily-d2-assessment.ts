@@ -8,7 +8,8 @@ import { isDeployedUnit, type GameState, type PlayerId, type Position, type Terr
 import { unitCategory } from '../src/game/units';
 import { getConditionProgress } from '../src/game/victory';
 
-const [from = DAILY_D2_START, daysText = '44', shardText = '0', shardsText = '1', generation = 'd2', templates = '', tacticsMode = 'off'] = process.argv.slice(2);
+const [from = DAILY_D2_START, daysText = '44', shardText = '0', shardsText = '1', generation = 'd2', templates = '', tacticsMode = 'off', ridgeGoal = 'both'] =
+  process.argv.slice(2);
 const days = Number(daysText),
   shard = Number(shardText),
   shards = Number(shardsText);
@@ -24,9 +25,10 @@ if (
   shard >= shards ||
   (generation !== 'd2' && generation !== 'd5' && generation !== 'd6') ||
   (tacticsMode !== 'on' && tacticsMode !== 'off') ||
+  (ridgeGoal !== 'both' && (ridgeGoal !== 'near' || generation !== 'd6')) ||
   [...selectedTemplates].some((template) => !dailyD2Templates.some((name) => name === template))
 ) {
-  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards] [d2|d5|d6] [template,...] [on|off]');
+  throw Error('Usage: daily-d2-assessment.ts [YYYY-MM-DD] [days] [shard] [shards] [d2|d5|d6] [template,...] [on|off] [both|near]');
 }
 
 interface GoalTile {
@@ -58,7 +60,9 @@ for (let day = shard; day < days; day += shards) {
   if (!selectedTemplates.has(template) || (generation === 'd6' && template !== 'ridge-pass')) continue;
   const generated = dailyScenario(date, generation);
   if (!generated.ok) throw Error(date + ' ' + generated.error);
-  const scenario = tacticsMode === 'on' ? tacticalScenario(generated.value, false) : generated.value;
+  const base = tacticsMode === 'on' ? tacticalScenario(generated.value, false) : generated.value;
+  // d6 orders its ground-hold objectives nearest to farthest from the blue HQ.
+  const scenario = ridgeGoal === 'near' ? { ...base, victoryConditions: base.victoryConditions.filter((goal, index) => goal.type !== 'hold' || index === 0) } : base;
   const objectives = { red: scenario.victoryConditions, blue: scenario.defeatConditions };
   let game = createScenarioInitialState(scenario);
   const goalTiles = new Map<string, GoalTile>();
@@ -114,6 +118,7 @@ for (let day = shard; day < days; day += shards) {
       date,
       generation,
       tacticsMode,
+      ridgeGoal,
       template,
       role,
       size,

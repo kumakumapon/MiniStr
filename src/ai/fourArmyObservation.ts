@@ -169,6 +169,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
             'experience',
             ...(o.rules ? ['ambush', 'logistics'] : []),
             ...(o.rules?.version === 2 ? ['submerged', 'diveTurns'] : []),
+            ...(o.rules?.deploymentMove === 1 ? ['deploymentStep'] : []),
           ],
         ) &&
         typeof u.id === 'string' &&
@@ -180,6 +181,7 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
         (u.embarkedIn === undefined || o.units.some((c) => c.id === u.embarkedIn && c.owner === u.owner)) &&
         (alliedArmies(o.match, u.owner, o.viewer) ||
           (u.logistics === undefined &&
+            u.deploymentStep === undefined &&
             u.ambush === undefined &&
             u.diveTurns === undefined &&
             u.position !== undefined &&

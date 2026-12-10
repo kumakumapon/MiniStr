@@ -2,12 +2,13 @@ import { expect, it } from 'vitest';
 import { crossingDistances } from '../ai/crossing';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { bridgeBanks } from './bridges';
-import { createExpandedBattleMap, latestExpandedBattleLayout } from './expandedBattleMap';
+import { createExpandedBattleMap } from './expandedBattleMap';
 import { isPropertyTerrainKind } from './facilities';
 import { createFourArmyState, observeFourArmy, type FourArmyMap } from './fourArmyEngine';
 import { FOUR_ARMY_IDS } from './fourArmyFoundation';
 import { createFourArmyMap32, createLatestFourArmyMap32 } from './fourArmyMap32';
 import { valueOf } from './operations.fixture';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION } from './replacementBattlefieldTerrain';
 import { positionKey, unitMovementCost } from './terrain';
 import { unitDefinitions } from './units';
 
@@ -59,7 +60,7 @@ for (const sourceMapId of ['strait', 'frontier'] as const) {
     const participants = FOUR_ARMY_IDS.slice(0, count);
     const options = { sourceMapId, participants, setupVersion: count === 2 ? (1 as const) : (2 as const), rules: { version: 1 as const, tactics: true } };
     const previous = valueOf(createExpandedBattleMap({ ...options, layoutVersion: 2 }));
-    const current = valueOf(createExpandedBattleMap({ ...options, layoutVersion: latestExpandedBattleLayout(sourceMapId, count) }));
+    const current = valueOf(createExpandedBattleMap({ ...options, layoutVersion: EXPANDED_TERRAIN_LAYOUT_VERSION }));
     expect({ ...current.match, layoutVersion: 2 }).toEqual(previous.match);
     checkTerrain(current, previous);
   });

@@ -6,7 +6,8 @@ import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, isObservedFourArmyCo
 import { applyFourArmyCommandWithCombat, isFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyState } from '../game/fourArmyEngine';
 import { samePosition } from '../game/terrain';
 import { FourArmyCpuPlanner } from './fourArmyCpuPlanner';
-import { fourArmyLoadingOrders, type FourArmyLoadingOrder } from './fourArmyTransport';
+import { withLoadingCompanion } from '../game/transportOrders';
+import { fourArmyLoadingCompanions, fourArmyLoadingOrders, type FourArmyLoadingOrder } from './fourArmyTransport';
 import { FOUR_ARMY_CPU_VERSION, isFourArmyCpuCompatible, isFourArmyCpuVersion, type FourArmyCpuVersion } from '../ai/fourArmyCpuVersion';
 
 interface CommittedHumanStep {
@@ -123,6 +124,12 @@ export class FourArmyCpuSession {
     const plan = fourArmyLoadingOrders(observed.value, passengerId).find((candidate) => candidate.command.transportId === transportId);
     if (!plan || !!plan.move !== !!order.move || (plan.move && order.move && !samePosition(plan.move.destination, order.move.destination))) return;
 
+    if (plan.command.type !== order.command.type) return;
+    const requested = order.command.type === 'embarkCargo' ? order.command.unitIds : [];
+    const companion = requested[1];
+    if (requested.length > 2 || (companion !== undefined && !fourArmyLoadingCompanions(observed.value, plan).some((unit) => unit.id === companion))) return;
+    const command = withLoadingCompanion(plan.command, companion ?? '');
+
     const steps: CommittedHumanStep[] = [];
     let before = this.current;
     let loaded = false;
@@ -134,9 +141,9 @@ export class FourArmyCpuSession {
     }
     const passenger = before.units.find((unit) => unit.id === passengerId);
     if (!plan.move || (passenger?.position && samePosition(passenger.position, plan.move.destination))) {
-      const boarded = applyFourArmyCommandWithCombat(before, plan.command);
+      const boarded = applyFourArmyCommandWithCombat(before, command);
       if (!boarded.ok) return;
-      steps.push({ before, command: plan.command, after: boarded.value });
+      steps.push({ before, command, after: boarded.value });
       loaded = true;
     }
 

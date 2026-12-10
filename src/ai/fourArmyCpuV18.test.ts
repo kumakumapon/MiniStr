@@ -1,0 +1,171 @@
+import { expect, it } from 'vitest';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
+import { parseFourArmyArchive, serializeFourArmyArchive } from '../game/fourArmyArchive';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { samePosition } from '../game/terrain';
+import type { GameResult } from '../game/types';
+import { chooseFourArmyCpuCommand } from './fourArmyCpu';
+
+const value = <T>(result: GameResult<T>): T => {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+};
+const options = { difficulty: 'normal', policy: 'balanced' } as const;
+const army = (state: FourArmyState) => state.round.order[state.round.index]!;
+const end = (state: FourArmyState) => value(applyFourArmyCommand(state, { actor: army(state), type: 'endTurn' }));
+const rules = { version: 2, tactics: true } as const;
+
+it('puts a defender on each new duel capital and loads the original strait opening from a record', () => {
+  const options = { sourceMapId: 'strait', participants: ['army1', 'army2'], rules } as const;
+  const latest = value(createExpandedBattleMap({ ...options, layoutVersion: latestExpandedBattleLayout('strait', 2) }));
+  const original = value(createExpandedBattleMap({ ...options, layoutVersion: EXPANDED_TERRAIN_LAYOUT_VERSION }));
+  expect(latest.match?.layoutVersion).toBe(STRAIT_DUEL_LAYOUT_VERSION);
+  expect(latest.board).toEqual(original.board);
+  for (const army of options.participants) {
+    const engineer = latest.units.find((unit) => unit.owner === army && unit.kind === 'engineer')!;
+    expect(engineer.position).toEqual(latest.capitals[army]);
+    expect(original.units.find((unit) => unit.id === engineer.id)?.position).not.toEqual(engineer.position);
+  }
+  expect(latestExpandedBattleLayout('strait', 3)).toBe(EXPANDED_TERRAIN_LAYOUT_VERSION);
+  expect(createExpandedBattleMap({ ...options, participants: ['army1', 'army2', 'army3'], layoutVersion: STRAIT_DUEL_LAYOUT_VERSION }).ok).toBe(false);
+  const state = value(createFourArmyState(original));
+  const parsed = value(parseFourArmyArchive(value(serializeFourArmyArchive(original, [], state))));
+  expect(parsed.payload.map.match?.layoutVersion).toBe(EXPANDED_TERRAIN_LAYOUT_VERSION);
+  expect(parsed.payload.state.units).toEqual(state.units);
+});
+
+it('holds the guard on the strait capital during the opening', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'strait', participants: ['army1', 'army2'], layoutVersion: STRAIT_DUEL_LAYOUT_VERSION, rules }));
+  const state = value(createFourArmyState(map));
+  const guard = state.units.find((unit) => unit.owner === 'army1' && unit.position && samePosition(unit.position, state.capitals.army1))!;
+  const observed = value(observeFourArmy(state, 'army1'));
+  expect(chooseFourArmyCpuCommand(observed, options, 'four-army-cpu-v18')).toEqual({ actor: 'army1', type: 'wait', unitId: guard.id });
+});
+
+it('completes the southern factory capture when the southeast group can reach the beachhead', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', rules, ending: 'standard', setupVersion: 2 }));
+  let state = value(createFourArmyState(map));
+  while (state.round.round < 6 || army(state) !== 'army4') state = end(state);
+  const unit = state.units.find((u) => u.owner === 'army4' && u.kind === 'infantry')!;
+  const factory = { x: 10, y: 11 };
+  state = {
+    ...state,
+    units: [
+      ...state.units.map((u) => (u.id === unit.id ? { ...u, position: factory, hp: 100 } : u)),
+      { ...unit, id: 'landing-reinforcement', position: { x: 10, y: 10 }, hp: 80 },
+      { ...unit, id: 'injured-reinforcement', position: { x: 10, y: 12 }, hp: 45 },
+    ],
+    players: { ...state.players, army4: { ...state.players.army4, gold: 0 } },
+  };
+  expect(state.board.terrain[factory.y]![factory.x]).toMatchObject({ kind: 'factory', capturePoints: 20 });
+  const decision = chooseFourArmyCpuCommand(value(observeFourArmy(state, 'army4')), options, 'four-army-cpu-v18')!;
+  expect(decision).toEqual({ actor: 'army4', type: 'capture', unitId: unit.id });
+  state = value(applyFourArmyCommand(state, decision));
+  expect(state.board.terrain[factory.y]![factory.x]!.capturePoints).toBeLessThan(20);
+  do {
+    state = end(state);
+  } while (army(state) !== 'army4');
+  const finish = chooseFourArmyCpuCommand(value(observeFourArmy(state, 'army4')), options, 'four-army-cpu-v18')!;
+  expect(finish).toEqual(decision);
+  expect(value(applyFourArmyCommand(state, finish)).board.terrain[factory.y]![factory.x]!.owner).toBe('army4');
+});
+
+it('attacks a visible capturer on its capital before the opponent can complete occupation', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'strait', participants: ['army1', 'army2'], layoutVersion: STRAIT_DUEL_LAYOUT_VERSION, rules }));
+  const state = value(createFourArmyState(map));
+  const guard = state.units.find((unit) => unit.owner === 'army1' && unit.kind === 'engineer')!;
+  const intruder = state.units.find((unit) => unit.owner === 'army2' && unit.kind === 'infantry' && unit.position)!;
+  const capital = state.capitals.army1;
+  const contested = {
+    ...state,
+    units: state.units.map((unit) => {
+      if (unit.id === guard.id) return { ...unit, position: { x: capital.x, y: capital.y + 1 } };
+      if (unit.id === intruder.id) return { ...unit, position: capital };
+      return unit;
+    }),
+  };
+  const order = chooseFourArmyCpuCommand(value(observeFourArmy(contested, 'army1')), options, 'four-army-cpu-v18')!;
+  expect(order).toMatchObject({ actor: 'army1', type: 'attack', unitId: guard.id, targetId: intruder.id });
+  expect(applyFourArmyCommand(contested, order).ok).toBe(true);
+});
+
+it('fills an undefended capital when a visible capturer approaches the older strait layout', () => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'strait', participants: ['army1', 'army2'], layoutVersion: EXPANDED_TERRAIN_LAYOUT_VERSION, rules }));
+  const state = value(createFourArmyState(map));
+  const capital = state.capitals.army1;
+  const friend = state.units.find((unit) => unit.owner === 'army1' && unit.kind === 'infantry' && unit.position)!;
+  const intruder = state.units.find((unit) => unit.owner === 'army2' && unit.kind === 'infantry' && unit.position)!;
+  const approach = {
+    ...state,
+    units: state.units.map((unit) => {
+      if (unit.id === friend.id) return { ...unit, position: { x: capital.x + 1, y: capital.y } };
+      if (unit.id === intruder.id) return { ...unit, position: { x: capital.x, y: capital.y + 1 } };
+      if (unit.owner !== 'army1') return unit;
+      const position = unit.kind === 'engineer' ? { x: capital.x - 1, y: capital.y + 1 } : unit.position;
+      return { ...unit, position, hasMoved: true, hasActed: true };
+    }),
+    players: { ...state.players, army1: { ...state.players.army1, gold: 0 } },
+  };
+  const order = chooseFourArmyCpuCommand(value(observeFourArmy(approach, 'army1')), options, 'four-army-cpu-v18')!;
+  expect(order).toEqual({ actor: 'army1', type: 'move', unitId: friend.id, destination: capital });
+  expect(applyFourArmyCommand(approach, order).ok).toBe(true);
+});
+
+it('uses a ground support step to leave enemy range during the trial', () => {
+  const map = value(
+    createExpandedBattleMap({
+      sourceMapId: 'strait',
+      layoutVersion: STRAIT_DUEL_LAYOUT_VERSION,
+      participants: ['army1', 'army2'],
+      rules: { ...rules, deploymentMove: 1 },
+    }),
+  );
+  const state = value(createFourArmyState(map));
+  const troop = state.units.find((unit) => unit.owner === 'army1' && unit.kind === 'infantry' && unit.position)!;
+  const enemy = state.units.find((unit) => unit.owner === 'army2' && unit.kind === 'infantry' && unit.position)!;
+  const trial: FourArmyState = {
+    ...state,
+    units: state.units.map((unit) => {
+      if (unit.id === enemy.id) return { ...unit, position: { x: 3, y: 3 } };
+      if (unit.id === troop.id) return { id: unit.id, kind: 'apc', owner: unit.owner, hp: 100, position: { x: 2, y: 3 }, hasMoved: true, hasActed: true, deploymentStep: true };
+      return unit.owner === 'army1' ? { ...unit, hasMoved: true, hasActed: true } : unit;
+    }),
+    players: { ...state.players, army1: { ...state.players.army1, gold: 0 } },
+  };
+  const order = chooseFourArmyCpuCommand(value(observeFourArmy(trial, 'army1')), options, 'four-army-cpu-v18')!;
+  expect(order).toMatchObject({ actor: 'army1', type: 'move', unitId: troop.id });
+  expect(value(applyFourArmyCommand(trial, order)).units.find((unit) => unit.id === troop.id)?.deploymentStep).toBe(false);
+});
+
+it.each([
+  { trial: false, decided: 14, expectedSteps: 0 },
+  { trial: true, decided: 12, expectedSteps: 3 },
+])(
+  'plays the same strait opening with the deployment trial set to $trial',
+  ({ trial, decided, expectedSteps }) => {
+    const map = value(
+      createExpandedBattleMap({
+        sourceMapId: 'strait',
+        layoutVersion: STRAIT_DUEL_LAYOUT_VERSION,
+        participants: ['army1', 'army2'],
+        seed: 19311,
+        ending: 'short',
+        setupVersion: 1,
+        rules: { ...rules, ...(trial ? { deploymentMove: 1 } : {}) },
+      }),
+    );
+    let state = value(createFourArmyState(map));
+    let steps = 0;
+    for (let count = 0; count < 500 && state.outcome.type === 'ongoing'; count++) {
+      const actor = army(state);
+      const order = chooseFourArmyCpuCommand(value(observeFourArmy(state, actor)), options, 'four-army-cpu-v18')!;
+      if (order.type === 'move' && state.units.some((unit) => unit.id === order.unitId && unit.deploymentStep === true)) steps++;
+      state = value(applyFourArmyCommand(state, order));
+    }
+    expect(state.outcome).toEqual({ type: 'victory', winner: 'army2' });
+    expect(state.round.round).toBe(decided);
+    expect(steps).toBe(expectedSteps);
+  },
+  20_000,
+);

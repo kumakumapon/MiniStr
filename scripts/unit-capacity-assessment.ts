@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { chooseFourArmyCpuCommand, fourArmyProductionTarget } from '../src/ai/fourArmyCpu';
-import { FOUR_ARMY_LATEST_CPU_VERSION } from '../src/ai/fourArmyCpuVersion';
 import { chooseCpuAction, cpuDifficultyConfig, difficultyForceLimit, type CpuDifficulty } from '../src/ai/rules';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
 import { idleProductionFacilities, productionKindsForRule, unitLimit } from '../src/game/facilities';
@@ -11,6 +10,7 @@ import { OUTPOST_DUEL_CAPACITY_SETUP } from '../src/game/fourArmySetup';
 import { isGroundUnit } from '../src/game/logistics';
 import { generateSymmetricMap } from '../src/game/mapGenerator';
 import { createScenarioInitialState, scenarioById, type ScenarioDefinition } from '../src/game/maps';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION } from '../src/game/replacementBattlefieldTerrain';
 import { applyGameCommand } from '../src/game/session';
 import { battleWinners, fourArmyUnitLimit, supportsStandardEnding } from '../src/game/smallBattle';
 import { positionKey } from '../src/game/terrain';
@@ -24,6 +24,7 @@ const unwrap = <T>(result: GameResult<T>) => {
   return result.value;
 };
 const difficulties = ['normal', 'hard'] as const;
+const assessedCpu = 'four-army-cpu-v16';
 const counters = () => ({
   turns: 0,
   atCap: 0,
@@ -169,7 +170,7 @@ function multi([source, count]: CapacityMatch, seed: number, difficulty: CpuDiff
       sourceMapId: source,
       participants,
       order: [...participants.slice(first), ...participants.slice(0, first)],
-      layoutVersion: latestExpandedBattleLayout(source, count),
+      layoutVersion: source === 'strait' && count === 2 ? EXPANDED_TERRAIN_LAYOUT_VERSION : latestExpandedBattleLayout(source, count),
       seed,
       setupVersion,
       rules: { version: 2, tactics: true },
@@ -195,7 +196,7 @@ function multi([source, count]: CapacityMatch, seed: number, difficulty: CpuDiff
     const actor = state.round.order[state.round.index]!;
     const options = { difficulty, policy: 'balanced' };
     const observation = unwrap(observeFourArmy(state, actor));
-    let command = chooseFourArmyCpuCommand(observation, options, FOUR_ARMY_LATEST_CPU_VERSION)!;
+    let command = chooseFourArmyCpuCommand(observation, options, assessedCpu)!;
     let next = applyFourArmyCommand(state, command);
     if (!next.ok && command.type === 'produce' && next.error === 'Production facility is occupied') {
       hiddenBlockers++;
@@ -244,7 +245,7 @@ function multi([source, count]: CapacityMatch, seed: number, difficulty: CpuDiff
     seed,
     limit,
     setupVersion,
-    cpuGoal: fourArmyProductionTarget(limit, count, difficulty, FOUR_ARMY_LATEST_CPU_VERSION),
+    cpuGoal: fourArmyProductionTarget(limit, count, difficulty, assessedCpu),
     first: map.order[0],
     round: state.round.round,
     winners: battleWinners(state),

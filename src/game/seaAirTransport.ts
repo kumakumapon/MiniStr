@@ -1,3 +1,4 @@
+import { finishDeployment } from './deploymentStep';
 import { removeEnteredFortifications } from './engineering';
 import { visibleEnemies } from './fog';
 import { unitAt } from './state';
@@ -102,7 +103,7 @@ export function deployCargo(state: GameState, transportId: string, deployments: 
     ...state,
     units: state.units.map((unit) => {
       const destination = destinations.get(unit.id);
-      return destination ? { ...spent(unit), position: { ...destination }, embarkedIn: undefined } : unit.id === transportId ? spent(unit) : unit;
+      return destination ? finishDeployment(state, unit, destination) : unit.id === transportId ? spent(unit) : unit;
     }),
   };
   for (const passenger of passengers) next = removeEnteredFortifications(next, passenger, [destinations.get(passenger.id)!]);

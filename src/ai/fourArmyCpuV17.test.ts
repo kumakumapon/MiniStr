@@ -4,7 +4,6 @@ import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
 import type { GameResult } from '../game/types';
 import { chooseFourArmyCpuCommand } from './fourArmyCpu';
-import { FOUR_ARMY_LATEST_CPU_VERSION } from './fourArmyCpuVersion';
 
 const value = <T>(result: GameResult<T>): T => {
   if (!result.ok) throw Error(result.error);
@@ -36,7 +35,7 @@ it('takes a dry perimeter tile when friendly units queue on the marsh causeway',
   const observation = value(observeFourArmy(state, 'army2'));
   const legacy = chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v16');
   expect(legacy).toMatchObject({ type: 'move', unitId: infantry.id, destination: { x: 7, y: 7 } });
-  const flank = chooseFourArmyCpuCommand(observation, options, FOUR_ARMY_LATEST_CPU_VERSION)!;
+  const flank = chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v17')!;
   expect(flank).toMatchObject({ type: 'move', unitId: infantry.id, destination: { x: 4, y: 5 } });
   expect(applyFourArmyCommand(state, flank).ok).toBe(true);
 });
@@ -54,5 +53,5 @@ it.each([16, HIGHLAND_HOMELAND_LAYOUT_VERSION] as const)('keeps the v16 southern
     players: { ...state.players, army4: { ...state.players.army4, gold: 0 } },
   };
   const observation = value(observeFourArmy(state, 'army4'));
-  expect(chooseFourArmyCpuCommand(observation, options, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v16'));
+  expect(chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v17')).toEqual(chooseFourArmyCpuCommand(observation, options, 'four-army-cpu-v16'));
 });

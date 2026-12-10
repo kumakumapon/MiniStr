@@ -96,6 +96,7 @@ export function renderBriefingOverlay(options: {
   finiteSupplies?: boolean;
   requiresAirlift?: boolean;
   seaAirSupplies?: boolean;
+  deploymentTrial?: boolean;
   requiresStrategy?: boolean;
   requiresTactics?: boolean;
   /** Daily challenge: format and supply mode are fixed, so their controls are shown but disabled. */
@@ -132,6 +133,10 @@ export function renderBriefingOverlay(options: {
     ? `<p>${english ? 'Named units require the current finite-supply rules.' : '名前付き部隊は現行の有限補給ルールを使用します。'}</p>`
     : '';
   const supplyChoice = `<section class="briefing-supplies">${options.campaignRun ? `<strong>${english ? `APC supplies: finite (${SUPPLY_CAPACITY} points)` : `補給車の物資：有限（${SUPPLY_CAPACITY}ポイント）`}</strong>` : `<label for="briefing-supply-mode">${options.seaAirSupplies ? (english ? 'APC and carrier supplies' : '補給車・空母の物資制限') : english ? 'APC supply mode' : '補給車の物資制限'}</label><select id="briefing-supply-mode" ${options.fixedConditions ? 'disabled' : ''}><option value="finite" ${options.finiteSupplies !== false ? 'selected' : ''}>${options.seaAirSupplies ? (english ? `Finite (${SUPPLY_CAPACITY} points per unit)` : `有限（各${SUPPLY_CAPACITY}ポイント）`) : english ? `Finite (${SUPPLY_CAPACITY} points per APC)` : `有限（1両${SUPPLY_CAPACITY}ポイント）`}</option><option value="unlimited" ${options.requiresAirlift || options.requiresStrategy || options.requiresTactics ? 'disabled' : ''} ${options.finiteSupplies === false ? 'selected' : ''}>${options.seaAirSupplies ? (english ? 'Unlimited' : '無制限') : english ? 'Unlimited (previous rules)' : '無制限（従来方式）'}</option></select>`}<p>${english ? 'Finite: ammo costs 10 points per round, fuel costs 1 per unit. Onboard units are supplied first, followed by adjacent units in a fixed order. Each receives primary ammo, secondary ammo, then fuel. Cities, factories, HQs and supply depots replenish stock. APCs cannot transfer stock; no HP repairs.' : '有限時：弾薬1発10、燃料1につき1ポイント。搭載部隊を優先し、次に隣接部隊へ決まった順番で配ります。各部隊では主武器の弾薬、副武器の弾薬、燃料の順に補給します。都市・工場・司令部・補給所で物資を補充。APC同士の物資移送・HP修理は行いません。'}</p></section>`;
+  const deploymentTrial =
+    options.deploymentTrial === undefined
+      ? ''
+      : `<label class="check"><input id="briefing-deployment-trial" type="checkbox" ${options.deploymentTrial ? 'checked' : ''}> ${english ? 'Trial rule: One step after ground deployment' : '試験規則：降車・上陸後に1マス移動'}</label>`;
   const carrierSupply = options.seaAirSupplies
     ? `<p>${english ? 'Carriers refill their stock in owned ports and resupply aircraft aboard.' : '空母は自軍港で物資を補充し、搭載中の航空部隊に補給します。'}</p>`
     : '';
@@ -145,7 +150,7 @@ export function renderBriefingOverlay(options: {
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
     overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span>${capacity}</div>${preparation}${options.dailyNote ?? ''}`,
-    settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${options.deployment ?? ''}</details>`,
+    settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${deploymentTrial}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
   });
 }

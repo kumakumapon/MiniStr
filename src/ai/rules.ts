@@ -18,6 +18,7 @@ import { hasUsableWeapon, weaponAmmo, weaponsForUnit } from '../game/weapons';
 import type { WeaponSlot } from '../game/units';
 import { fortificationError, unitDefenseStars } from '../game/engineering';
 import { usesBridgeRules, usesFrontlineRules, usesFiniteSupplyRules, usesSeaAirRules } from '../game/types';
+import { deploymentStepAvailable, usesDeploymentTrial } from '../game/deploymentStep';
 import { forecastCombat, terrainDefenseReduction } from '../game/combat';
 import { observeLogistics } from '../game/fog';
 import { endTurn, reachablePositionsForPlayer } from '../game/commands';
@@ -1039,7 +1040,7 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
   if (state.winner || state.draw || player !== state.activePlayer) return { type: 'endTurn' };
   state = observeLogistics(state, player);
   if (usesLogisticsOrders(state)) {
-    for (const unit of state.units.filter(u => u.owner === player).sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const unit of state.units.filter(u => u.owner === player && u.deploymentStep === undefined).sort((a, b) => a.id.localeCompare(b.id))) {
       const fuelLow = (unit.fuel ?? unitStats[unit.kind].fuel) < unitStats[unit.kind].fuel / 3;
       const empty = weaponsForUnit(unit.kind, state).some((w, i) => w.attack > 0 && weaponAmmo(unit, i === 0 ? 0 : 1) === 0);
       const desired = { priority: fuelLow || empty, resource: fuelLow ? 'fuel' as const : 'ammo' as const, repair: true };
@@ -1064,6 +1065,17 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
   const scan = chooseReconCenter(state, player);
   if (scan) return { type: 'recon', center: scan };
   const context = createCpuPlanningContext(state, player, config);
+  if (usesDeploymentTrial(state)) {
+    for (const unit of state.units.filter(isDeployedUnit).filter(unit => unit.owner === player && deploymentStepAvailable(state, unit))) {
+      const score = (position: Position) => evaluateCpuPosition(state, player, unit, position, context.targets, config, context.visibleEnemies);
+      const before = score(unit.position);
+      const destination = reachablePositionsForPlayer(state, unit.id, player)
+        .map(position => ({ position, score: score(position) }))
+        .filter(candidate => candidate.score > before)
+        .sort((a, b) => b.score - a.score || a.position.y - b.position.y || a.position.x - b.position.x)[0]?.position;
+      if (destination) return { type: 'move', unitId: unit.id, destination };
+    }
+  }
   const missionExit = clearMissionExit(state, player, context.visibleEnemies);
   if (missionExit) return missionExit;
   const crossing = chooseBridgeAction(state, player, context.targets, context.visibleEnemies);
