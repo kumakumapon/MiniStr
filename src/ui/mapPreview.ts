@@ -13,6 +13,7 @@ const terrainColors: Record<TerrainKind, string> = {
   mountain: '#7c876a',
   swamp: '#5a6e40',
   sea: '#347898',
+  beach: '#d4bd7e',
   city: '#8c9a86',
   factory: '#8c9a86',
   airport: '#8c9a86',

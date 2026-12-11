@@ -18,6 +18,7 @@ import { hasUsableWeapon, weaponAmmo, weaponsForUnit } from '../game/weapons';
 import type { WeaponSlot } from '../game/units';
 import { fortificationError, unitDefenseStars } from '../game/engineering';
 import { usesBridgeRules, usesFrontlineRules, usesFiniteSupplyRules, usesSeaAirRules } from '../game/types';
+import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable, usesDeploymentTrial } from '../game/deploymentStep';
 import { forecastCombat, terrainDefenseReduction } from '../game/combat';
 import { observeLogistics } from '../game/fog';
@@ -25,7 +26,7 @@ import { endTurn, reachablePositionsForPlayer } from '../game/commands';
 import { canProduceUnit, hasProductionCapacity, isUnitKindAvailable, isPropertyTerrainKind, productionKindsForRule } from '../game/facilities';
 import { visibleEnemies as getVisibleEnemies } from '../game/fog';
 import { scenarioForState, type EvacuationCondition } from '../game/maps';
-import { manhattanDistance, unitMovementCost, terrainAt } from '../game/terrain';
+import { manhattanDistance, positionKey, unitMovementCost, terrainAt } from '../game/terrain';
 import { isDeployedUnit, usesOperationsRules, usesModernRules, usesReconRules, type Board, type DeployedUnit, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from '../game/types';
 import { affordableRepair, fixedSupplyAvailable, resupplyAvailable, isGroundUnit, isServiceTile, REPAIR_HP_PER_TURN } from '../game/logistics';
 import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitCost, unitStats } from '../game/units';
@@ -35,7 +36,7 @@ import { coordinatedOrder, coordinationValue, cpuRole, escortScreenAt, isPriorit
 import { canEvacuateUnit, evacuationObjectives, isEvacuationTarget } from '../game/evacuation';
 import { isEvacuationCondition } from '../game/maps';
 import { bluePlanningState, rotatePosition } from './perspective';
-import { chooseBridgeAction, clearBridgeLane, crossingDistance } from './crossing';
+import { chooseBridgeAction, clearBridgeLane, crossingDistance, crossingDistances } from './crossing';
 import { chooseReconCenter } from './recon';
 
 // Production IDs interleave between armies. Numeric ordering preserves each
@@ -640,7 +641,7 @@ function peninsulaLandingAction(state: GameState, player: PlayerId, visibleEnemi
   if (state.scenarioId !== peninsulaNeckId || !scenarioForState(state)?.initialUnits.some(unit => unit.owner === player && unit.kind === 'landingShip')) return undefined;
   const units = orderedUnits(state, player);
   const ship = units.find(unit => unit.kind === 'landingShip' && !unit.hasActed && unit.position.x < peninsulaMainlandEdge);
-  if (!ship) return undefined;
+  if (!ship || state.transportTrial === 'coastal-beaches-v1') return undefined;
   const cargo = state.units.find(unit => unit.embarkedIn === ship.id);
   if (!cargo) {
     const passenger = units.find(unit => isEmbarkableUnit(unit.kind) && !unit.hasActed && isAdjacent(unit.position, ship.position));
@@ -699,7 +700,7 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     if (!cargo) continue;
     const destination = adjacentPositions(transport.position)
       .filter(position => Number.isFinite(unitMovementCost(state, position, 'infantry')) && !knownUnitAt(state, player, position, visibleEnemies)
-        && targets.some(target => sameLandComponent(components, position, target)))
+        && canUseLandingShore(state, transport.kind, transport.position, position) && targets.some(target => sameLandComponent(components, position, target)))
       .map(position => ({ position, target: nearestTarget(position, targets) }))
       .filter((candidate): candidate is { position: Position; target: Position } => candidate.target !== undefined)
       .sort((a, b) => manhattanDistance(a.position, a.target) - manhattanDistance(b.position, b.target)
@@ -713,14 +714,14 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     const remoteObjective = nextTarget !== undefined && !sameLandComponent(components, infantry.position, nextTarget);
     if (!remoteObjective) continue;
     const transport = units.find(candidate => candidate.kind === 'landingShip' && !candidate.hasMoved && !candidate.hasActed
-      && isAdjacent(infantry.position, candidate.position) && freeCargoSlots(state, candidate) > 0);
+      && isAdjacent(infantry.position, candidate.position) && freeCargoSlots(state, candidate) > 0 && canUseLandingShore(state, candidate.kind, candidate.position, infantry.position));
     if (transport) return { type: 'embark', unitId: infantry.id, transportId: transport.id };
     if (infantry.hasMoved) continue;
     // Meet an idle ship at its current coast instead of letting the empty ship
     // sail away while the infantry walks toward an unreachable island.
     const meeting = units.filter(candidate => candidate.kind === 'landingShip' && !candidate.hasMoved && !candidate.hasActed
       && !state.units.some(unit => unit.embarkedIn === candidate.id))
-      .flatMap(candidate => adjacentPositions(candidate.position))
+      .flatMap(candidate => adjacentPositions(candidate.position).filter(position => canUseLandingShore(state, candidate.kind, candidate.position, position)))
       .filter(position => sameLandComponent(components, infantry.position, position));
     const currentDistance = meeting.length ? Math.min(...meeting.map(position => manhattanDistance(infantry.position, position))) : Infinity;
     const destination = reachablePositionsForPlayer(state, infantry.id, player)
@@ -730,17 +731,30 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     if (destination) return { type: 'move', unitId: infantry.id, destination };
   }
 
-  // Carry cargo toward the closest remote objective. This is finite because it only accepts a strict
-  // Manhattan-distance improvement; otherwise normal actions/end-turn take over.
+  const shoreDistance = (acceptShore: (shore: Position) => boolean) => {
+    const docks = state.board.terrain.flatMap((row, y) => row.flatMap((_tile, x) => {
+      const dock = { x, y };
+      return Number.isFinite(unitMovementCost(state, dock, 'landingShip')) && adjacentPositions(dock).some(shore =>
+        canUseLandingShore(state, 'landingShip', dock, shore) && acceptShore(shore)) ? [dock] : [];
+    }));
+    const distances = crossingDistances(state, 'landingShip', docks);
+    return (position: Position) => distances.get(positionKey(position)) ?? Infinity;
+  };
+  // Carry cargo toward the closest remote objective, routing to a usable dock if required.
   for (const transport of units.filter(unit => unit.kind === 'landingShip' && !unit.hasMoved && !unit.hasActed)) {
-    if (!state.units.some(unit => unit.embarkedIn === transport.id)) continue;
+    const passenger = state.units.find(unit => unit.embarkedIn === transport.id);
+    if (!passenger) continue;
     const target = nearestTarget(transport.position, targets);
     if (!target) continue;
-    const currentDistance = manhattanDistance(transport.position, target);
+    const distance = state.transportTrial === 'coastal-beaches-v1'
+      ? shoreDistance(shore => sameLandComponent(components, shore, target) &&
+        Number.isFinite(unitMovementCost(state, shore, passenger.kind)) && !knownUnitAt(state, player, shore, visibleEnemies))
+      : (position: Position) => manhattanDistance(position, target);
+    const currentDistance = distance(transport.position);
     const destination = reachablePositionsForPlayer(state, transport.id, player)
-      .filter(position => transportSafeAt(state, transport, position, visibleEnemies) && manhattanDistance(position, target) < currentDistance
+      .filter(position => transportSafeAt(state, transport, position, visibleEnemies) && distance(position) < currentDistance
         && !(terrainAt(state.board, position)?.kind === 'port' && terrainAt(state.board, position)?.owner !== player))
-      .sort((a, b) => manhattanDistance(a, target) - manhattanDistance(b, target) || a.y - b.y || a.x - b.x)[0];
+      .sort((a, b) => distance(a) - distance(b) || a.y - b.y || a.x - b.x)[0];
     if (destination) return { type: 'move', unitId: transport.id, destination };
   }
   // Return empty ships to stranded troops instead of waiting forever on the
@@ -749,7 +763,9 @@ function transportAction(state: GameState, player: PlayerId, targets: readonly P
     && !state.units.some(candidate => candidate.embarkedIn === unit.id))) {
     const waiting = units.filter(unit => isEmbarkableUnit(unit.kind) && targets.some(target => !sameLandComponent(components, unit.position, target)));
     if (!waiting.length) continue;
-    const distance = (position: Position) => Math.min(...waiting.map(unit => manhattanDistance(position, unit.position)));
+    const distance = state.transportTrial === 'coastal-beaches-v1'
+      ? shoreDistance(shore => waiting.some(unit => sameLandComponent(components, shore, unit.position)))
+      : (position: Position) => Math.min(...waiting.map(unit => manhattanDistance(position, unit.position)));
     const destination = reachablePositionsForPlayer(state, transport.id, player)
       .filter(position => distance(position) < distance(transport.position))
       .sort((a, b) => distance(a) - distance(b) || a.y - b.y || a.x - b.x)[0];

@@ -162,11 +162,18 @@ export function applyModernUpkeep(state: GameState, player: PlayerId, consumeFue
   let gold = state.players[player].gold;
   const reserve = usesLogisticsOrders(state) ? state.repairReserve?.[player] ?? 0 : 0;
   const serviced = usesSeaAirRules(state) ? supplyCarrierAircraft(state, player, supplied) : supplied;
+  const portCarriers = new Set(state.transportTrial === 'carrier-repair-v1'
+    ? serviced.filter(unit => unit.owner === player && unit.kind === 'carrier' && isDeployedUnit(unit)
+      && terrainAt(state.board, unit.position)?.kind === 'port' && isServiceTile(state, unit.position, unit.kind, player)).map(unit => unit.id)
+    : []);
   const repaired = serviced.map(unit => {
-    if (unit.owner !== player || !isDeployedUnit(unit) || !isServiceTile(state, unit.position, unit.kind, player)) return unit;
-    const hp = logisticsOrder(state, unit).repair ? affordableRepair(unit.kind, 100 - unit.hp, Math.max(0, gold - reserve), state.ruleVersion) : 0;
+    if (unit.owner !== player) return unit;
+    const aboard = unit.embarkedIn !== undefined && portCarriers.has(unit.embarkedIn);
+    if (!aboard && (!isDeployedUnit(unit) || !isServiceTile(state, unit.position, unit.kind, player))) return unit;
+    const damage = aboard ? Math.min(REPAIR_HP_STEP, 100 - unit.hp) : 100 - unit.hp;
+    const hp = logisticsOrder(state, unit).repair ? affordableRepair(unit.kind, damage, Math.max(0, gold - reserve), state.ruleVersion) : 0;
     gold -= repairCost(unit.kind, hp, state.ruleVersion);
-    return { ...withFullSupplies(unit, state), hp: unit.hp + hp };
+    return { ...(aboard ? unit : withFullSupplies(unit, state)), hp: unit.hp + hp };
   });
   return { ...state, units: repaired, players: { ...state.players, [player]: { ...state.players[player], gold } } };
 }

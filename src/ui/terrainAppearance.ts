@@ -9,6 +9,7 @@ const cells: Record<TerrainKind, readonly [number, number]> = {
   road: [3, 0],
   swamp: [0, 1],
   sea: [1, 1],
+  beach: [3, 2],
   city: [2, 1],
   factory: [3, 1],
   airport: [0, 2],
@@ -24,6 +25,7 @@ const safeTheme = (theme: ScenarioTheme): ScenarioTheme => themes.find((known) =
 
 export function terrainFilter(kind: TerrainKind, theme: ScenarioTheme): string {
   kind = safeKind(kind);
+  if (kind === 'beach') return 'sepia(1) saturate(1.25) brightness(1.5)';
   switch (safeTheme(theme)) {
     case 'desert':
       return kind === 'sea' || kind === 'port' ? 'none' : kind === 'forest' ? 'sepia(0.35)' : 'sepia(0.95) saturate(1.5) hue-rotate(350deg) brightness(1.05)';

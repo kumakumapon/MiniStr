@@ -1,3 +1,4 @@
+import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
@@ -80,7 +81,7 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
 
 /** Routine production target. Emergency reinforcements may use the remaining legal slots. */
 export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
-  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18';
+  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18' || version === 'four-army-cpu-v19';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -95,7 +96,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const coastalDefense = cpuVersion === 'four-army-cpu-v18';
+  const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19';
   const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
   const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16' || wetlandStrategy;
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
@@ -455,7 +456,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     const airlift = frontierAssault && u.kind === 'transportHelicopter';
     const fuel = u.fuel ?? unitStats[u.kind].fuel;
     const footDistance = cargo ? crossingDistances(view, cargo.kind, landingGoals) : undefined;
-    const ferryRoutes = (coastalOffensive || frontierAssault) && cargo && troopTransport(u) ? crossingDistances(view, u.kind, [u.position]) : undefined;
+    const ferryRoutes =
+      (coastalOffensive || frontierAssault || view.transportTrial === 'coastal-beaches-v1') && cargo && troopTransport(u)
+        ? crossingDistances(view, u.kind, [u.position])
+        : undefined;
     const shore =
       cargo && !isGroundUnit(u.kind)
         ? o.board.terrain.flatMap((row, y) =>
@@ -464,7 +468,11 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
               if (!Number.isFinite(unitMovementCost(view, p, u.kind))) return [];
               if (ferryRoutes && !ferryRoutes.has(positionKey(p))) return [];
               // Use observed landing cells and weigh both sailing and the inland approach.
-              const foot = Math.min(...neighbours(p).map((q) => (occupied?.has(positionKey(q)) ? Infinity : (footDistance!.get(positionKey(q)) ?? Infinity))));
+              const foot = Math.min(
+                ...neighbours(p).map((q) =>
+                  occupied?.has(positionKey(q)) || !canUseLandingShore(view, u.kind, p, q) ? Infinity : (footDistance!.get(positionKey(q)) ?? Infinity),
+                ),
+              );
               const travel = ferryRoutes?.get(positionKey(p)) ?? 0;
               if (airlift && travel + Math.ceil(travel / unitStats[u.kind].movement) * unitStats[u.kind].fuelPerTurn > fuel) return [];
               const d = foot + (supportedLanding ? travel * (straitCampaign ? 0.18 : 0.55) : 0);
@@ -489,13 +497,15 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     const canAdvanceOnCapital = (routeToCapital || (frontierAssault && !cargo && capitalTargets.length > 0)) && capitalPush && !preparingBeachhead && !captureEconomy;
     const pickup =
       (coastalOffensive || frontierAssault) && !cargo && troopTransport(u)
-        ? stranded.flatMap((soldier) => neighbours(soldier.position!).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind))))
+        ? stranded.flatMap((soldier) =>
+            neighbours(soldier.position!).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind)) && canUseLandingShore(view, u.kind, p, soldier.position!)),
+          )
         : [];
     const embarkTargets =
       (coastalOffensive || frontierAssault) && captureUnit && needsFerry(u) && (!secureLanding || !preparingBeachhead)
         ? own.flatMap((carrier) =>
             troopTransport(carrier) && carrier.position && freeCargoSlots(view, carrier) > 0
-              ? neighbours(carrier.position).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind)))
+              ? neighbours(carrier.position).filter((p) => Number.isFinite(unitMovementCost(view, p, u.kind)) && canUseLandingShore(view, carrier.kind, carrier.position!, p))
               : [],
           )
         : [];
@@ -630,7 +640,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     // Cargo stays tied to its actual army; unload near a capturable objective or from a naval transport onto land.
     if (cargo && footDistance) {
       for (const p of neighbours(u.position)) {
-        if (occupied?.has(positionKey(p))) continue;
+        if (occupied?.has(positionKey(p)) || !canUseLandingShore(view, u.kind, u.position, p)) continue;
         const d = footDistance.get(positionKey(p));
         if (d !== undefined && d <= bestFoot + 2 && Number.isFinite(unitMovementCost(view, p, cargo.kind)) && d <= Math.max(3, Number.isFinite(bestDrop) ? bestDrop + 1 : 3))
           add(
@@ -644,7 +654,14 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     }
     if (!u.hasMoved && isEmbarkableUnit(u.kind) && (currentDistance > 6 || embarkTargets.length > 0)) {
       for (const carrier of ready)
-        if (carrier.position && !carrier.hasMoved && carrier.kind !== 'carrier' && freeCargoSlots(view, carrier) > 0 && manhattanDistance(carrier.position, u.position) === 1)
+        if (
+          carrier.position &&
+          !carrier.hasMoved &&
+          carrier.kind !== 'carrier' &&
+          freeCargoSlots(view, carrier) > 0 &&
+          manhattanDistance(carrier.position, u.position) === 1 &&
+          canUseLandingShore(view, carrier.kind, carrier.position, u.position)
+        )
           add(
             { actor, type: 'embark', unitId: u.id, transportId: carrier.id },
             frontierAssault && carrier.kind === 'transportHelicopter' && embarkTargets.length ? 800 : embarkTargets.length ? 460 : 220,

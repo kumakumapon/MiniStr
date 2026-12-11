@@ -94,6 +94,9 @@ import { fourArmyHumanChoices, type FourArmyHumanChoice, type FourArmyHumanActio
 import { withLoadingCompanion } from '../game/transportOrders';
 import { fourArmyLoadingCompanions, fourArmyLoadingOrders, type FourArmyLoadingOrder } from './fourArmyTransport';
 import { unitCost, unitStats } from '../game/units';
+import { isTransportTrial, transportTrialBoard } from '../game/transportTrial';
+import type { TransportTrial } from '../game/types';
+import { renderTransportTrialControl } from './transportTrialControl';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
 import {
   bindSeaAirCargo,
@@ -206,6 +209,7 @@ export class FourArmyScreen {
   private expandedRules = true;
   private tacticalRules = true;
   private deploymentTrial = false;
+  private transportTrial?: TransportTrial;
   private setupControllers = fourArmyControllers(['army1', 'army2']);
   private controllers = fourArmyControllers();
   private controlHistory: FourArmyControlHistory = { initial: fourArmyControllers(), events: [] };
@@ -504,6 +508,7 @@ export class FourArmyScreen {
   }): void {
     if (setup) {
       this.deploymentTrial = false;
+      this.transportTrial = undefined;
       this.setupDailyPractice = setup.practice;
       this.setupMap = setup.map;
       this.openBattle = false;
@@ -879,7 +884,12 @@ export class FourArmyScreen {
     const allianceError = this.allianceError;
     if (allianceError) return { ok: false, error: allianceError };
     const rules = this.expandedRules
-      ? { version: 2 as const, tactics: this.tacticalRules, ...(this.deploymentTrial && !this.setupDailyPractice ? { deploymentMove: 1 as const } : {}) }
+      ? {
+          version: 2 as const,
+          tactics: this.tacticalRules,
+          ...(this.deploymentTrial && !this.setupDailyPractice ? { deploymentMove: 1 as const } : {}),
+          ...(this.transportTrial && !this.setupDailyPractice ? { transportTrial: this.transportTrial } : {}),
+        }
       : undefined;
     const reservations: FourArmyReservation[] | undefined = this.setupReservations
       ? this.setupArmies.flatMap((army) => (this.setupReservations![army] === undefined ? [] : [{ army, round: this.setupReservations![army]! }]))
@@ -1531,6 +1541,7 @@ export class FourArmyScreen {
     this.expandedRules = !!saved.archive.payload.map.rules;
     this.tacticalRules = saved.archive.payload.map.rules?.tactics ?? false;
     this.deploymentTrial = saved.archive.payload.map.rules?.deploymentMove === 1;
+    this.transportTrial = saved.archive.payload.map.rules?.transportTrial;
     this.setupPresentation = undefined;
     this.install(saved.archive.payload.map, saved.archive.payload.state, saved.archive.payload.commands, record.checkpoints, saved.cpuVersion, incomingControllers, {
       experience: record.experience,
@@ -1959,6 +1970,11 @@ export class FourArmyScreen {
       this.shell();
       return;
     }
+    if (input.id === 'four-transport-trial') {
+      this.transportTrial = isTransportTrial(input.value) ? input.value : undefined;
+      this.shell();
+      return;
+    }
     if (input.id === 'four-deployment-trial') {
       this.deploymentTrial = input.checked;
       this.shell();
@@ -2354,7 +2370,7 @@ export class FourArmyScreen {
       this.setupMode,
       this.setupIsAlliance ? this.setupTeams : undefined,
       this.setupReservations ? { armies: this.setupArmies, reservations: this.setupReservations } : undefined,
-      openingMap.ok ? openingMap.value : undefined,
+      openingMap.ok ? { ...openingMap.value, board: transportTrialBoard(openingMap.value.board, openingMap.value.rules?.transportTrial) } : undefined,
       openingMap.ok && baseMap.ok ? openingMap.value.units.filter((unit) => !baseUnits.has(unit.id)) : [],
     );
     const openingCounts = openingMap.ok ? this.setupArmies.map((army) => openingMap.value.units.filter((unit) => unit.owner === army).length) : [];
@@ -2511,7 +2527,7 @@ export class FourArmyScreen {
     <details id="four-setup-options" class="four-setup-options" ${open ? 'open' : ''}>
       <summary id="four-setup-summary">${text('詳細設定', 'Match setup')}</summary>
       <div class="four-setup">
-        ${this.setupDisclosure('four-force-options', text('戦域・編成', 'Battlefield and forces'), text(`${armies}軍 · ${width} × ${height}`, `${armies} armies · ${width} × ${height}`), forces + landingTrial, true)}
+        ${this.setupDisclosure('four-force-options', text('戦域・編成', 'Battlefield and forces'), text(`${armies}軍 · ${width} × ${height}`, `${armies} armies · ${width} × ${height}`), forces + landingTrial + (this.expandedRules && !practice ? renderTransportTrialControl('four-transport-trial', this.transportTrial) : ''), true)}
         ${this.setupDisclosure('four-order-options', text('手番順', 'Turn order'), this.order.map(armyName).join(' → '), startOrder)}
         ${this.setupDisclosure('four-controller-options', text('軍別CPU設定', 'Army CPU settings'), controls, armySettings)}
       </div>

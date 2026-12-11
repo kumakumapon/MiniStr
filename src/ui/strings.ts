@@ -279,6 +279,7 @@ const commandErrorMessages: Record<string, string> = {
   'An active player transport is required': '自軍の輸送部隊を選んでください。',
   'This unit cannot embark': 'このユニットは搭載できません。',
   'An active landing ship or carrier is required': '手番中の軍の輸送艦または空母を選んでください。',
+  'An active cargo transport is required': '手番中の軍の輸送部隊を選んでください。',
   'Invalid cargo selection or transport capacity': '空き枠に収まる重複のない搭載部隊を選んでください。',
   'Only eligible adjacent units without passengers may embark': '隣接する搭載可能な部隊を選んでください。乗員を搭載中の部隊は選べません。',
   'Cargo requires distinct adjacent destinations': '部隊ごとに異なる隣接マスを選んでください。',

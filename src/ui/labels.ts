@@ -7,9 +7,9 @@ import { getLocale, localized } from './locale';
  * live here so a label is written once and every surface agrees on it.
  */
 export const terrainNames = localized<Record<TerrainKind, string>>({
-  plain: '平原', forest: '森林', mountain: '山岳', road: '道路', swamp: '沼地', sea: '海',
+  plain: '平原', forest: '森林', mountain: '山岳', road: '道路', swamp: '沼地', sea: '海', beach: '砂浜',
   supplyDepot: '前線補給所', city: '都市', factory: '工場', airport: '空港', port: '港湾', capital: '司令部',
-}, { supplyDepot: 'Supply depot', plain: 'Plains', forest: 'Forest', mountain: 'Mountain', road: 'Road', swamp: 'Swamp', sea: 'Sea', city: 'City', factory: 'Factory', airport: 'Airport', port: 'Port', capital: 'Headquarters' });
+}, { supplyDepot: 'Supply depot', plain: 'Plains', forest: 'Forest', mountain: 'Mountain', road: 'Road', swamp: 'Swamp', sea: 'Sea', beach: 'Beach', city: 'City', factory: 'Factory', airport: 'Airport', port: 'Port', capital: 'Headquarters' });
 
 export const unitNames = localized(japaneseUnitNames, englishUnitNames);
 

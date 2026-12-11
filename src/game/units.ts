@@ -184,7 +184,7 @@ export const unitDefinitions = {
   },
 } as const satisfies Record<string, UnitDefinition>;
 
-import { usesSeaAirRules, type RuleVersion, type Unit, type UnitKind } from './types';
+import { usesSeaAirRules, type RuleVersion, type TransportTrial, type Unit, type UnitKind } from './types';
 
 export const unitKinds = Object.keys(unitDefinitions) as UnitKind[];
 export const unitKindSet: ReadonlySet<string> = new Set(unitKinds);
@@ -210,14 +210,14 @@ export function remainingAmmo(unit: Pick<Unit, 'kind' | 'ammo'>): number {
 }
 
 export function isEmbarkableUnit(kind: UnitKind): boolean { return (unitDefinitions[kind] as UnitDefinition).embarkable === true; }
-export function transportCapacity(kind: UnitKind, ruleVersion?: RuleVersion): number {
+export function transportCapacity(kind: UnitKind, ruleVersion?: RuleVersion, trial?: TransportTrial): number {
   if (usesSeaAirRules({ ruleVersion })) {
-    if (kind === 'landingShip') return 2;
+    if (kind === 'landingShip' || (kind === 'transportHelicopter' && trial === 'helicopter-slots-v1')) return 2;
   } else if (kind === 'carrier') return 0;
   return (unitDefinitions[kind] as UnitDefinition).transportCapacity ?? 0;
 }
-export function canCarryUnit(transport: UnitKind, cargo: UnitKind, ruleVersion?: RuleVersion): boolean {
-  if (!transportCapacity(transport, ruleVersion)) return false;
+export function canCarryUnit(transport: UnitKind, cargo: UnitKind, ruleVersion?: RuleVersion, trial?: TransportTrial): boolean {
+  if (!transportCapacity(transport, ruleVersion, trial)) return false;
   if (usesSeaAirRules({ ruleVersion })) {
     const profile = unitDefinitions[cargo].movementProfile;
     if (transport === 'carrier') return profile === 'air';

@@ -7,6 +7,7 @@ import { chooseCpuAction } from './rules';
 import { combinedTactics } from '../game/tactics';
 import { createScenarioInitialState, scenarioById } from '../game/maps';
 import { peninsulaNeckId } from '../game/peninsulaNeck';
+import { withTransportTrial } from '../game/transportTrial';
 
 const placed = (id: string, kind: Unit['kind'], x: number, y: number, extra: Partial<Unit> = {}): Unit => ({
   id,
@@ -19,6 +20,47 @@ const placed = (id: string, kind: Unit['kind'], x: number, y: number, extra: Par
   ...extra,
 });
 const state = (...units: Unit[]): GameState => ({ ...createGameState(createBoard(8, 8)), ruleVersion: 15, units });
+
+it('sails to a friendly port for aircraft repair and waits there while repairs are affordable', () => {
+  const ship = placed('carrier', 'carrier', 4, 4);
+  const fighter = placed('fighter', 'fighter', 4, 4, { position: undefined, embarkedIn: ship.id, hp: 60 });
+  const trial = withTransportTrial({ ...state(ship, fighter), board: createBoard(8, 8, { kind: 'sea' }) }, 'carrier-repair-v1');
+  trial.players.red.gold = 10000;
+  trial.board.terrain[4]![2] = { kind: 'port', owner: 'red' };
+  expect(carrierOrder(trial, ship, [])).toEqual({ type: 'move', unitId: ship.id, destination: { x: 2, y: 4 } });
+  expect(carrierOrder(trial, { ...ship, hasMoved: true }, [])).toBeUndefined();
+  const atPort = { ...ship, position: { x: 2, y: 4 } };
+  expect(carrierOrder(trial, atPort, [])).toEqual({ type: 'wait', unitId: ship.id });
+  expect(carrierOrder({ ...trial, repairReserve: { red: 10000, blue: 0 } }, atPort, [])).toBeUndefined();
+  expect(carrierOrder({ ...trial, units: [ship, { ...fighter, logistics: { priority: false, resource: 'ammo', repair: false } }] }, atPort, [])).toBeUndefined();
+  expect(carrierOrder({ ...trial, units: [ship, { ...fighter, hp: 95 }] }, atPort, [])).toBeUndefined();
+});
+
+it('sails a loaded landing ship around woodland to deploy on the legal beach', () => {
+  const ship = placed('ship', 'landingShip', 2, 3);
+  const foot = placed('foot', 'infantry', 2, 3, { position: undefined, embarkedIn: ship.id });
+  const enemy = placed('enemy', 'tank', 6, 3, { owner: 'blue' });
+  const initial = state(ship, foot, enemy);
+  for (const row of initial.board.terrain) {
+    row[2] = { kind: 'sea' };
+    row[3] = { kind: 'forest' };
+  }
+  initial.board.terrain[1]![3] = { kind: 'plain' };
+  initial.board.terrain[3]![7] = { kind: 'capital', owner: 'blue', capturePoints: 20 };
+  const trial = withTransportTrial(initial, 'coastal-beaches-v1');
+  const move = chooseCpuAction(trial, 'normal');
+  expect(move).toEqual({ type: 'move', unitId: ship.id, destination: { x: 2, y: 1 } });
+  const moved = applyGameCommand(trial, move);
+  if (!moved.ok) throw Error(moved.error);
+  const ready = { ...moved.value, units: moved.value.units.map((u) => ({ ...u, hasMoved: false })) };
+  const deploy = chooseCpuAction(ready, 'normal');
+  expect(deploy).toMatchObject({ type: 'deployCargo', transportId: ship.id, deployments: [{ unitId: foot.id, destination: { x: 3, y: 1 } }] });
+  expect(applyGameCommand(ready, deploy).ok).toBe(true);
+  const stranded = { ...trial, units: [ship, { ...foot, embarkedIn: undefined, position: { x: 1, y: 2 } }, enemy] };
+  stranded.board = { ...trial.board, terrain: trial.board.terrain.map((row, y) => row.map((tile, x) => (x === 1 && y !== 1 ? { kind: 'forest' } : tile))) };
+  const pickup = chooseCpuAction(stranded, 'normal');
+  expect(pickup).toEqual({ type: 'move', unitId: ship.id, destination: { x: 2, y: 1 } });
+});
 
 it('keeps older orders and adds only eligible passengers or separate disembarkation cells', () => {
   const ship = placed('ship', 'landingShip', 4, 4);
