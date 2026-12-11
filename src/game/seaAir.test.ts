@@ -6,6 +6,7 @@ import { combinedTactics, initialTactics } from './tactics';
 import { applyModernUpkeep, repairCost } from './logistics';
 import { visibleEnemies } from './fog';
 import { forecastCombat } from './combat';
+import { transportTrialBoard, withTransportTrial } from './transportTrial';
 import { SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, type GameResult, type GameState, type Unit, type UnitKind } from './types';
 
 function must<T>(result: GameResult<T>): T {
@@ -23,6 +24,89 @@ function scenario(...units: Unit[]): GameState {
   state.players.red.gold = 20000;
   return state;
 }
+
+it('uses only ports and beaches for landing ship transfers when the coastline trial is selected', () => {
+  const ship = unit('ship', 'landingShip', 2, 2);
+  const original = scenario(ship, unit('foot', 'infantry', 1, 2), unit('tank', 'tank', 3, 2));
+  original.board.terrain[2]![2] = { kind: 'sea' };
+  original.board.terrain[2]![3] = { kind: 'forest' };
+  const trial = withTransportTrial(original, 'coastal-beaches-v1');
+  expect(trial.board.terrain[2]!.slice(1, 4).map((tile) => tile.kind)).toEqual(['beach', 'sea', 'forest']);
+  expect(original.board.terrain[2]![1]!.kind).toBe('plain');
+  expect(transportTrialBoard(original.board, 'cargo-damage-v1')).toBe(original.board);
+  const load = { type: 'embarkCargo', transportId: ship.id, unitIds: ['foot', 'tank'] } as const;
+  expect(applyGameCommand(trial, { ...load, unitIds: [...load.unitIds] }).ok).toBe(false);
+  const aboard = must(replayCommands(original, [{ ...load, unitIds: [...load.unitIds] }, { type: 'endTurn' }, { type: 'endTurn' }]));
+  const rockyShore: GameCommand = { type: 'deployCargo', transportId: ship.id, deployments: [{ unitId: 'tank', destination: { x: 3, y: 2 } }] };
+  const ontoBeach: GameCommand = { type: 'deployCargo', transportId: ship.id, deployments: [{ unitId: 'foot', destination: { x: 1, y: 2 } }] };
+  const trialAboard = withTransportTrial(aboard, 'coastal-beaches-v1');
+  expect(applyGameCommand(aboard, rockyShore).ok).toBe(true);
+  expect(applyGameCommand(trialAboard, rockyShore).ok).toBe(false);
+  expect(applyGameCommand(trialAboard, ontoBeach).ok).toBe(true);
+  trialAboard.board.terrain[2]![2] = { kind: 'port', owner: 'red' };
+  expect(applyGameCommand(trialAboard, rockyShore).ok).toBe(true);
+  trial.board.terrain[2]![3] = { kind: 'port', owner: 'red' };
+  expect(applyGameCommand(trial, { ...load, unitIds: [...load.unitIds] }).ok).toBe(true);
+});
+
+it('records and validates two helicopter passengers and can deploy them singly or together', () => {
+  const original = scenario(unit('heli', 'transportHelicopter', 2, 2), unit('foot', 'infantry', 1, 2), unit('eng', 'engineer', 3, 2), unit('tank', 'tank', 2, 3));
+  const trial = withTransportTrial(original, 'helicopter-slots-v1');
+  const load: GameCommand = { type: 'embarkCargo', transportId: 'heli', unitIds: ['foot', 'eng'] };
+  expect(applyGameCommand(original, load).ok).toBe(false);
+  expect(applyGameCommand(trial, { ...load, unitIds: ['foot', 'tank'] }).ok).toBe(false);
+  expect(applyGameCommand(trial, { type: 'embark', transportId: 'heli', unitId: 'foot' }).ok).toBe(false);
+  const ready = must(replayCommands(trial, [load, { type: 'endTurn' }, { type: 'endTurn' }]));
+  expect(isGameState(JSON.parse(JSON.stringify(ready)))).toBe(true);
+  expect(isGameState({ ...ready, transportTrial: undefined })).toBe(false);
+  expect(isGameState({ ...ready, transportTrial: 'unknown' })).toBe(false);
+  expect(isGameState({ ...ready, ruleVersion: 14 })).toBe(false);
+  const foot = { unitId: 'foot', destination: { x: 1, y: 2 } };
+  const engineer = { unitId: 'eng', destination: { x: 3, y: 2 } };
+  const deploy: GameCommand = { type: 'deployCargo', transportId: 'heli', deployments: [foot] };
+  expect(must(applyGameCommand(ready, deploy)).units.find((u) => u.id === 'eng')?.embarkedIn).toBe('heli');
+  expect(must(applyGameCommand(ready, { ...deploy, deployments: [foot, engineer] })).units.filter((u) => u.embarkedIn)).toHaveLength(0);
+});
+
+it('repairs embarked aircraft at an owned port within the ordinary repair budget and order', () => {
+  const options = { position: undefined, embarkedIn: 'ship', hp: 75 };
+  const initial = scenario(unit('ship', 'carrier', 2, 2), unit('jet', 'fighter', 0, 0, options), unit('bomb', 'bomber', 0, 0, options));
+  const trial = withTransportTrial(initial, 'carrier-repair-v1');
+  const hp = (state: GameState, id = 'jet') => state.units.find((u) => u.id === id)!.hp;
+  trial.board.terrain[2]![2] = { kind: 'port', owner: 'blue' };
+  expect(hp(applyModernUpkeep(trial, 'red'))).toBe(75);
+  trial.board.terrain[2]![2] = { kind: 'sea' };
+  expect(hp(applyModernUpkeep(trial, 'red'))).toBe(75);
+  trial.board.terrain[2]![2] = { kind: 'port', owner: 'red' };
+  const repaired = applyModernUpkeep(trial, 'red');
+  expect(hp(repaired)).toBe(85);
+  expect(hp(repaired, 'bomb')).toBe(85);
+  expect(repaired.players.red.gold).toBe(20000 - repairCost('fighter', 10, trial.ruleVersion) - repairCost('bomber', 10, trial.ruleVersion));
+  const protectedGold = { ...trial, repairReserve: { red: 20000, blue: 0 } };
+  expect(hp(applyModernUpkeep(protectedGold, 'red'))).toBe(75);
+  const noRepair = { ...trial, units: trial.units.map((u) => ({ ...u, logistics: { priority: false, resource: 'ammo' as const, repair: false } })) };
+  expect(hp(applyModernUpkeep(noRepair, 'red'))).toBe(75);
+});
+
+it('applies half of a surviving transport’s actual combat damage to each passenger', () => {
+  const original = scenario(
+    unit('tank', 'tank', 2, 3),
+    unit('apc', 'apc', 2, 2, { owner: 'blue' }),
+    unit('foot', 'infantry', 0, 0, { owner: 'blue', position: undefined, embarkedIn: 'apc', hp: 100 }),
+  );
+  const attack: GameCommand = { type: 'attack', unitId: 'tank', targetId: 'apc' };
+  const standard = must(applyGameCommand(original, attack));
+  const apcHp = standard.units.find((u) => u.id === 'apc')!.hp;
+  expect(apcHp).toBeGreaterThan(0);
+  expect(apcHp).toBeLessThan(100);
+  expect(standard.units.find((u) => u.id === 'foot')?.hp).toBe(100);
+  const trial = withTransportTrial(original, 'cargo-damage-v1');
+  const after = must(applyGameCommand(trial, attack));
+  expect(after.units.find((u) => u.id === 'apc')?.hp).toBe(apcHp);
+  expect(after.units.find((u) => u.id === 'foot')?.hp).toBe(100 - Math.ceil((100 - apcHp) / 2));
+  const fragile = { ...trial, units: trial.units.map((u) => (u.id === 'foot' ? { ...u, hp: 1 } : u)) };
+  expect(must(applyGameCommand(fragile, attack)).units.some((u) => u.id === 'foot')).toBe(false);
+});
 
 it('loads heavy and infantry cargo together and replays selective unloading by exact ID', () => {
   const initial = scenario(unit('ship', 'landingShip', 2, 2), unit('foot', 'infantry', 1, 2), unit('heavy', 'heavyTank', 3, 2), unit('spare', 'artillery', 2, 1));

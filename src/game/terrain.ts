@@ -4,6 +4,7 @@ import { unitDefinitions, unitKinds, type MovementProfile } from './units';
 const movementByProfile: Record<TerrainKind, Record<MovementProfile, number>> = {
   supplyDepot: { foot: 1, vehicle: 1, air: 1, sea: Infinity },
   plain: { foot: 1, vehicle: 1, air: 1, sea: Infinity },
+  beach: { foot: 1, vehicle: 1, air: 1, sea: Infinity },
   forest: { foot: 1, vehicle: 2, air: 1, sea: Infinity },
   road: { foot: 1, vehicle: 1, air: 1, sea: Infinity },
   mountain: { foot: 2, vehicle: Infinity, air: 1, sea: Infinity },
@@ -27,6 +28,7 @@ export const terrainRules: Record<TerrainKind, { movement: Record<UnitKind, numb
   mountain: { movement: unitMovement('mountain'), defense: 4 },
   swamp: { movement: unitMovement('swamp'), defense: 1 },
   sea: { movement: unitMovement('sea'), defense: 0 },
+  beach: { movement: unitMovement('beach'), defense: 0 },
   city: { movement: unitMovement('city'), defense: 3 },
   factory: { movement: unitMovement('factory'), defense: 3 },
   airport: { movement: unitMovement('airport'), defense: 3 },

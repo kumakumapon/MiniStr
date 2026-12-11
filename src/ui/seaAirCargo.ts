@@ -57,7 +57,7 @@ export function loadingCompanion(form: HTMLFormElement): string {
 
 export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: boolean, ownIds?: ReadonlySet<string>, prefix = 'classic', boardOrders = false): string {
   const seaAir = isSeaAirTransport(state, transport);
-  const capacity = transportCapacity(transport.kind, state.ruleVersion);
+  const capacity = transportCapacity(transport.kind, state.ruleVersion, state.transportTrial);
   if ((!seaAir && !boardOrders) || !capacity || !isDeployedUnit(transport)) return '';
   const cargo = state.units.filter((unit) => unit.embarkedIn === transport.id && (!ownIds || ownIds.has(unit.id)));
   const transportId = escapeHtml(transport.id);
@@ -75,8 +75,8 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
   const aircraft = transport.kind === 'carrier';
   const stock = aircraft && usesFiniteSupplyRules(state) ? ` · ${text('物資', 'Stock')} ${supplyStock(transport)} / 300` : '';
   const id = `${prefix}-cargo-sheet`;
-  const launch = aircraft ? text('発艦', 'Launch') : seaAir || transport.kind === 'landingShip' ? text('上陸', 'Land') : text('降車', 'Unload');
-  const name = seaAir ? (aircraft ? text('空母', 'Carrier') : text('輸送艦', 'Landing ship')) : unitNames[transport.kind];
+  const launch = aircraft ? text('発艦', 'Launch') : transport.kind === 'landingShip' ? text('上陸', 'Land') : text('降車', 'Unload');
+  const name = aircraft ? text('空母', 'Carrier') : seaAir && transport.kind === 'landingShip' ? text('輸送艦', 'Landing ship') : unitNames[transport.kind];
   const boardUnload = boardOrders && cargo.length === 1;
   const loadEntry = enabled && (seaAir || candidates.length > 0);
   const activity =
@@ -95,7 +95,7 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
       if (choices.length) canDeploy = true;
       return `<li><strong>${index + 1}. ${escapeHtml(unitNames[unit.kind])}</strong> · HP ${unit.hp} · ${text('燃料', 'Fuel')} ${unit.fuel ?? unitStats[unit.kind].fuel}/${unitStats[unit.kind].fuel}${ammo ? ` · ${text('弾薬', 'Ammo')} ${ammo}` : ''}
       ${choices.length && boardOrders && cargo.length > 1 ? `<button class="save-action" type="button" data-cargo-board-unload="${escapeHtml(unit.id)}">${text('盤面で' + launch, launch + ' on board')} · ${index + 1}. ${escapeHtml(unitNames[unit.kind])}</button>` : ''}
-      ${choices.length && !boardUnload ? `<label>${aircraft ? text('発艦先', 'Launch destination') : text('上陸先', 'Landing destination')} <select name="${escapeHtml(unit.id)}"><option value="">${text('搭載を維持', 'Keep aboard')}</option>${choices.map(({ position }) => `<option value="${position.x},${position.y}">${escapeHtml(cargoDestinationLabel(state, position))}</option>`).join('')}</select></label>` : ''}</li>`;
+      ${choices.length && !boardUnload ? `<label>${aircraft ? text('発艦先', 'Launch destination') : transport.kind === 'landingShip' ? text('上陸先', 'Landing destination') : text('降車先', 'Deployment destination')} <select name="${escapeHtml(unit.id)}"><option value="">${text('搭載を維持', 'Keep aboard')}</option>${choices.map(({ position }) => `<option value="${position.x},${position.y}">${escapeHtml(cargoDestinationLabel(state, position))}</option>`).join('')}</select></label>` : ''}</li>`;
     })
     .join('');
   const loadReason =
@@ -138,7 +138,7 @@ export function renderSeaAirCargo(state: GameState, transport: Unit, enabled: bo
     }</div>
     <dialog class="cargo-dialog" id="${id}" data-cargo-dialog data-cargo-slots="${free}">
     ${panel('embarkCargo', escapeHtml(text(`${name}に搭載`, `Load ${name.toLowerCase()}`)), loadRows, text('選択した部隊を搭載', 'Load selected units'))}
-    ${panel('deployCargo', escapeHtml(text(`${name}から${launch}`, aircraft ? 'Launch from carrier' : seaAir ? 'Land from landing ship' : `Unload ${name.toLowerCase()}`)), deployRows, aircraft ? text('選択した機体を発艦', 'Launch selected aircraft') : text('選択した部隊を上陸', 'Land selected units'))}
+    ${panel('deployCargo', escapeHtml(text(`${name}から${launch}`, aircraft ? 'Launch from carrier' : transport.kind === 'landingShip' ? 'Land from landing ship' : `Unload ${name.toLowerCase()}`)), deployRows, aircraft ? text('選択した機体を発艦', 'Launch selected aircraft') : transport.kind === 'landingShip' ? text('選択した部隊を上陸', 'Land selected units') : text('選択した部隊を降車', 'Unload selected units'))}
     </dialog>
   </section>`;
 }

@@ -7,7 +7,8 @@ import { isGroundUnit } from '../src/game/logistics';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../src/game/replacementBattlefieldTerrain';
 import { supportsStandardEnding } from '../src/game/smallBattle';
 import { manhattanDistance } from '../src/game/terrain';
-import type { GameResult } from '../src/game/types';
+import { isTransportTrial } from '../src/game/transportTrial';
+import type { GameResult, Position } from '../src/game/types';
 import { unitStats } from '../src/game/units';
 
 function value<T>(result: GameResult<T>): T {
@@ -15,22 +16,23 @@ function value<T>(result: GameResult<T>): T {
   return result.value;
 }
 
-const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1'] = process.argv.slice(2);
+const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', transportTrial] = process.argv.slice(2);
 const seeds = seedsText.split(',').map(Number);
 const shard = Number(shardText),
   shards = Number(shardsText);
 if (
   (source !== 'strait' && source !== 'four-homelands' && source !== 'marsh' && source !== 'outpost') ||
   !['baseline', 'placement', 'cpu', 'release', 'trial'].includes(mode) ||
+  (transportTrial !== undefined && !isTransportTrial(transportTrial)) ||
   seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) ||
   !Number.isInteger(shards) ||
   !Number.isInteger(shard) ||
   shard < 0 ||
   shard >= shards
 ) {
-  throw Error('Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial] [shard] [shards]');
+  throw Error('Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial] [shard] [shards] [transportTrial]');
 }
-const cpu = mode === 'baseline' || mode === 'placement' ? 'four-army-cpu-v17' : 'four-army-cpu-v18';
+const cpu = transportTrial ? 'four-army-cpu-v19' : mode === 'baseline' || mode === 'placement' ? 'four-army-cpu-v17' : 'four-army-cpu-v18';
 const count = source === 'strait' ? 2 : source === 'four-homelands' ? 4 : 3;
 const participants = FOUR_ARMY_IDS.slice(0, count);
 const difficulties: CpuDifficulty[] = source === 'strait' ? ['normal', 'hard'] : ['normal'];
@@ -52,7 +54,7 @@ for (const seed of seeds) {
             participants,
             order,
             ending: supportsStandardEnding(source, count) ? 'standard' : 'short',
-            rules: { version: 2, tactics: true, ...(mode === 'trial' ? { deploymentMove: 1 } : {}) },
+            rules: { version: 2, tactics: true, ...(mode === 'trial' ? { deploymentMove: 1 } : {}), ...(transportTrial ? { transportTrial } : {}) },
             setupVersion: source === 'strait' ? 1 : 2,
             ...(source === 'four-homelands' || source === 'marsh' ? { siteArmies: sites } : {}),
           }),
@@ -71,6 +73,8 @@ for (const seed of seeds) {
         const island = source === 'four-homelands' ? sites[3] : undefined;
         const shore = { boarded: 0, landed: 0, escorted: 0, captured: 0, factory: 0, resupplied: 0, lost: 0 };
         const landed = new Set<string>();
+        const deployments = new Map<string, { position: Position; army: FourArmyId; round: number; advanced: boolean }>();
+        const onward = { deployed: 0, evaluated: 0, advanced: 0 };
         let commands = 0,
           fallbacks = 0,
           trialSteps = 0,
@@ -99,6 +103,11 @@ for (const seed of seeds) {
           if (!result.ok) fallbacks++;
           const next = result.ok ? result.value : value(applyFourArmyCommand(state, { actor, type: 'endTurn' }));
           if (result.ok && cmd.type === 'move' && before.get(cmd.unitId)?.deploymentStep === true) trialSteps++;
+          if (result.ok && cmd.type === 'move') {
+            const deployment = deployments.get(cmd.unitId);
+            const position = next.units.find((unit) => unit.id === cmd.unitId)?.position;
+            if (deployment && position && manhattanDistance(deployment.position, position) > 0) deployment.advanced = true;
+          }
           if (result.ok && cmd.type === 'attack') {
             const target = before.get(cmd.targetId);
             if (target?.position && unitStats[target.kind].capturePower && manhattanDistance(target.position, state.capitals[actor]) <= 1) defenseAttacks++;
@@ -106,6 +115,10 @@ for (const seed of seeds) {
           for (const unit of next.units) {
             const old = before.get(unit.id);
             if (!old) continue;
+            if (old.embarkedIn && unit.position && isGroundUnit(unit.kind)) {
+              deployments.set(unit.id, { position: unit.position, army: unit.owner, round: state.round.round, advanced: false });
+              onward.deployed++;
+            }
             if (unit.position && unitStats[unit.kind].capturePower) {
               const enemy = participants.find((army) => army !== unit.owner && manhattanDistance(state.capitals[army], unit.position!) === 0);
               if (enemy) reachedCapital[unit.owner] ??= state.round.round;
@@ -143,6 +156,14 @@ for (const seed of seeds) {
           for (const id of landed) {
             if (before.has(id) && !next.units.some((unit) => unit.id === id)) shore.lost++;
           }
+          for (const [id, deployment] of deployments) {
+            const lost = !next.units.some((unit) => unit.id === id);
+            if (lost || (actor === deployment.army && state.round.round > deployment.round && (cmd.type === 'endTurn' || !result.ok))) {
+              onward.evaluated++;
+              if (deployment.advanced) onward.advanced++;
+              deployments.delete(id);
+            }
+          }
           state = next;
           commands++;
         }
@@ -151,6 +172,7 @@ for (const seed of seeds) {
           JSON.stringify({
             source,
             mode,
+            transportTrial,
             seed,
             difficulty,
             order,
@@ -168,6 +190,7 @@ for (const seed of seeds) {
             captureStarted,
             defenseAttacks,
             trialSteps,
+            onward,
             ...(source === 'four-homelands' ? { shore } : {}),
           }),
         );

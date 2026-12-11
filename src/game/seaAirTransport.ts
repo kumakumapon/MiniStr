@@ -1,3 +1,4 @@
+import { canUseLandingShore } from './transportTrial';
 import { finishDeployment } from './deploymentStep';
 import { removeEnteredFortifications } from './engineering';
 import { visibleEnemies } from './fog';
@@ -12,8 +13,9 @@ export interface CargoDeployment {
   destination: Position;
 }
 
-export const isSeaAirTransport = (state: Pick<GameState, 'ruleVersion'>, transport: Pick<Unit, 'kind'>) =>
-  usesSeaAirRules(state) && (transport.kind === 'landingShip' || transport.kind === 'carrier');
+export const isSeaAirTransport = (state: Pick<GameState, 'ruleVersion' | 'transportTrial'>, transport: Pick<Unit, 'kind'>) =>
+  usesSeaAirRules(state) &&
+  (transport.kind === 'landingShip' || transport.kind === 'carrier' || (transport.kind === 'transportHelicopter' && state.transportTrial === 'helicopter-slots-v1'));
 
 const spent = (unit: Unit): Unit => ({ ...unit, hasMoved: true, hasActed: true });
 const fail = (error: string): GameResult => ({ ok: false, error });
@@ -23,14 +25,14 @@ export function knownCargoBoard(state: GameState, viewer: PlayerId): GameState {
   return { ...state, units: state.units.filter((unit) => unit.owner === viewer || knownEnemies.has(unit.id)) };
 }
 
-export function freeCargoSlots(state: Pick<GameState, 'units' | 'ruleVersion'>, transport: Pick<Unit, 'id' | 'kind'>): number {
-  return transportCapacity(transport.kind, state.ruleVersion) - state.units.filter((unit) => unit.embarkedIn === transport.id).length;
+export function freeCargoSlots(state: Pick<GameState, 'units' | 'ruleVersion' | 'transportTrial'>, transport: Pick<Unit, 'id' | 'kind'>): number {
+  return transportCapacity(transport.kind, state.ruleVersion, state.transportTrial) - state.units.filter((unit) => unit.embarkedIn === transport.id).length;
 }
 
 export function embarkCargo(state: GameState, transportId: string, unitIds: readonly string[]): GameResult {
   const transport = state.units.find((unit) => unit.id === transportId);
   if (isGameOver(state) || !transport || !isDeployedUnit(transport) || !isSeaAirTransport(state, transport) || transport.owner !== state.activePlayer)
-    return fail('An active landing ship or carrier is required');
+    return fail('An active cargo transport is required');
   if (transport.hasMoved || transport.hasActed) return fail('Transport has already acted');
   const available = freeCargoSlots(state, transport);
   const passengers = new Set(unitIds);
@@ -42,9 +44,10 @@ export function embarkCargo(state: GameState, transportId: string, unitIds: read
       !isDeployedUnit(unit) ||
       unit.owner !== transport.owner ||
       unit.hasActed ||
-      !canCarryUnit(transport.kind, unit.kind, state.ruleVersion) ||
+      !canCarryUnit(transport.kind, unit.kind, state.ruleVersion, state.transportTrial) ||
       state.units.some((candidate) => candidate.embarkedIn === unit.id) ||
       manhattanDistance(unit.position, transport.position) !== 1 ||
+      !canUseLandingShore(state, transport.kind, transport.position, unit.position) ||
       !Number.isFinite(unitMovementCost(state, unit.position, unit.kind))
     )
       return fail('Only eligible adjacent units without passengers may embark');
@@ -62,12 +65,12 @@ export function embarkCargo(state: GameState, transportId: string, unitIds: read
 export function deployCargo(state: GameState, transportId: string, deployments: readonly CargoDeployment[]): GameResult {
   const transport = state.units.find((unit) => unit.id === transportId);
   if (isGameOver(state) || !transport || !isDeployedUnit(transport) || !isSeaAirTransport(state, transport) || transport.owner !== state.activePlayer)
-    return fail('An active landing ship or carrier is required');
+    return fail('An active cargo transport is required');
   if (transport.hasActed) return fail('Transport has already acted');
   const destinations = new Map(deployments.map(({ unitId, destination }) => [unitId, destination]));
   if (
     deployments.length < 1 ||
-    deployments.length > transportCapacity(transport.kind, state.ruleVersion) ||
+    deployments.length > transportCapacity(transport.kind, state.ruleVersion, state.transportTrial) ||
     destinations.size !== deployments.length ||
     new Set(deployments.map(({ destination }) => positionKey(destination))).size !== deployments.length
   )
@@ -81,10 +84,11 @@ export function deployCargo(state: GameState, transportId: string, deployments: 
       !unit ||
       unit.embarkedIn !== transportId ||
       unit.owner !== transport.owner ||
-      !canCarryUnit(transport.kind, unit.kind, state.ruleVersion) ||
+      !canCarryUnit(transport.kind, unit.kind, state.ruleVersion, state.transportTrial) ||
       !Number.isSafeInteger(destination.x) ||
       !Number.isSafeInteger(destination.y) ||
       manhattanDistance(destination, transport.position) !== 1 ||
+      !canUseLandingShore(state, transport.kind, transport.position, destination) ||
       !Number.isFinite(unitMovementCost(state, destination, unit.kind))
     )
       return fail('Cargo requires a compatible adjacent destination');

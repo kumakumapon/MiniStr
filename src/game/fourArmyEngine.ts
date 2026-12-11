@@ -28,6 +28,7 @@ import {
   type SmallBattle,
 } from './smallBattle';
 import { clearDeploymentStep } from './deploymentStep';
+import { transportTrialBoard } from './transportTrial';
 import { bridgeBanks } from './bridges';
 import {
   fourArmyRuleProjection,
@@ -781,7 +782,7 @@ export function createFourArmyState(input: unknown): GameResult<FourArmyState> {
     ...(map.match?.version === 4 ? { mobilization: { arrived: {}, cancelled: [], surrender: [] } } : {}),
     ...(map.rules ? { rules: map.rules, extensions: initialFourArmyExtensions(map.seed, participants, map.rules) } : {}),
     ...(Object.hasOwn(input, 'setup') ? { setup: map.setup } : {}),
-    board: materialized.board,
+    board: transportTrialBoard(materialized.board, map.rules?.transportTrial),
     capitals: map.capitals,
     units: materialized.units,
     players: materialized.players,

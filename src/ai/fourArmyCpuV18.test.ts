@@ -4,8 +4,11 @@ import { parseFourArmyArchive, serializeFourArmyArchive } from '../game/fourArmy
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
 import { samePosition } from '../game/terrain';
+import { canUseLandingShore } from '../game/transportTrial';
 import type { GameResult } from '../game/types';
 import { chooseFourArmyCpuCommand } from './fourArmyCpu';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from './fourArmyCpuVersion';
+import { fourArmyPlanningView } from './fourArmyObservation';
 
 const value = <T>(result: GameResult<T>): T => {
   if (!result.ok) throw Error(result.error);
@@ -169,3 +172,33 @@ it.each([
   },
   20_000,
 );
+
+it('uses only legal disembarkation cells in the port and beach trial', () => {
+  const map = value(
+    createExpandedBattleMap({
+      sourceMapId: 'strait',
+      layoutVersion: STRAIT_DUEL_LAYOUT_VERSION,
+      participants: ['army1', 'army2'],
+      seed: 19427,
+      setupVersion: 1,
+      rules: { ...rules, transportTrial: 'coastal-beaches-v1' },
+    }),
+  );
+  let state = value(createFourArmyState(map));
+  let landings = 0;
+  for (let count = 0; count < 140 && state.round.round <= 6 && state.outcome.type === 'ongoing'; count++) {
+    const actor = army(state);
+    const observed = value(observeFourArmy(state, actor));
+    const order = chooseFourArmyCpuCommand(observed, options, FOUR_ARMY_LATEST_CPU_VERSION)!;
+    if (order.type === 'deployCargo') {
+      const ship = observed.units.find((unit) => unit.id === order.transportId);
+      if (ship?.kind === 'landingShip' && ship.position) {
+        const view = fourArmyPlanningView(observed);
+        expect(order.deployments.every(({ destination }) => canUseLandingShore(view, ship.kind, ship.position!, destination))).toBe(true);
+        landings += order.deployments.length;
+      }
+    }
+    state = value(applyFourArmyCommand(state, order));
+  }
+  expect(landings).toBeGreaterThan(0);
+});

@@ -309,6 +309,10 @@ function resolveAttack(state: GameState, attacker: Unit, defender: Unit, weaponS
       ...(canCounter ? consumeWeaponAmmo(unit, forecast.value.counterWeapon!) : { ...unit, ammo: unit.ammo }), ...(canCounter ? { ambush: undefined } : {}), hp: Math.max(0, unit.hp - damageToDefender),
       ...(modern ? { experience: experienceAfterCombat(unit, damageToAttacker, attackerDestroyed) } : {}),
     };
+    if (state.transportTrial === 'cargo-damage-v1') {
+      const hit = unit.embarkedIn === attacker.id ? damageToAttacker : unit.embarkedIn === defender.id ? damageToDefender : 0;
+      if (hit > 0) return { ...unit, hp: Math.max(0, unit.hp - Math.ceil(hit / 2)) };
+    }
     return unit;
   });
   const destroyedUnitIds = new Set(damagedUnits.filter(unit => unit.hp <= 0).map(unit => unit.id));

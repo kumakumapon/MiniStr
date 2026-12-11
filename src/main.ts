@@ -19,6 +19,7 @@ import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerNa
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
 import { BoardInput, isTouchBoardClick } from './ui/boardInput';
+import { isTransportTrial, withTransportTrial } from './game/transportTrial';
 import { deploymentStepAvailable, usesDeploymentTrial } from './game/deploymentStep';
 import { FREE_PLAY_DEPLOYMENT_TRIAL_RULE_VERSION, FREE_PLAY_UNLIMITED_DEPLOYMENT_TRIAL_RULE_VERSION, FREE_PLAY_RULE_VERSION, FREE_PLAY_UNLIMITED_RULE_VERSION, SEA_AIR_RULE_VERSION, SEA_AIR_UNLIMITED_RULE_VERSION, usesFreePlayUnitLimit, usesSeaAirRules } from './game/types';
 import { validFreePlayUnitCounts } from './game/facilities';
@@ -750,7 +751,7 @@ function standaloneSeaAirRules(freePlayLimit: boolean, trial = false): GameState
   return finiteSupplies ? SEA_AIR_RULE_VERSION : SEA_AIR_UNLIMITED_RULE_VERSION;
 }
 
-function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion'>): void {
+function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion' | 'transportTrial'>): void {
   humanPlayer = side;
   research = undefined;
   briefingPresentation = undefined;
@@ -770,7 +771,7 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   game = start(mapId, operation, !recordedRules);
   if (game.tactics) finiteSupplies = true;
   if (recordedRules) {
-    game = { ...game, ruleVersion: recordedRules.ruleVersion };
+    game = withTransportTrial({ ...game, ruleVersion: recordedRules.ruleVersion }, recordedRules.transportTrial);
     finiteSupplies = usesFiniteSupplyRules(game);
   } else if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') {
     const freePlayLimit = maps.some(map => map.id === selectedMap.id) || /^generated-v[1-4]-/.test(selectedMap.id);
@@ -801,7 +802,7 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
 }
 
 function createOperationOpening(map: ScenarioDefinition): GameState {
-  return { ...createScenarioInitialState(map), ruleVersion: game.ruleVersion };
+  return withTransportTrial({ ...createScenarioInitialState(map), ruleVersion: game.ruleVersion }, game.transportTrial);
 }
 function finishCampaignBattle(): void {
   if (replay || research || !campaignRun?.attemptId || game.winner !== 'red' || campaignOutcome || !isNorthCorridorDeployment(selectedMap)) return;
@@ -1652,7 +1653,7 @@ function render(): void {
       const terrainLabelKey = `${terrain.kind}:${propertyOwner}:${capturePoints}`;
       if (!terrainLabels.has(terrainLabelKey)) terrainLabels.set(terrainLabelKey, escapeHtml(translateGameText(isProperty ? `${terrainName}${propertyOwner ? `（${propertyOwner === me ? '自軍' : '敵軍'}）` : '（中立）'}${capturePoints !== undefined ? `、占領値 ${escapeHtml(capturePointsLabel(capturePoints))}` : ''}${facilityDetail}` : terrainName)));
       const propertyLabel = terrainLabels.get(terrainLabelKey)!;
-      const cargo = unit && transportCapacity(unit.kind, renderedGame.ruleVersion) > 0 && (unit.kind !== 'carrier' || unit.owner === me || wholeBoardShown) ? cargoByTransport.get(unit.id) : undefined;
+      const cargo = unit && transportCapacity(unit.kind, renderedGame.ruleVersion, renderedGame.transportTrial) > 0 && (unit.kind !== 'carrier' || unit.owner === me || wholeBoardShown) ? cargoByTransport.get(unit.id) : undefined;
       // Fuel data stays private: only warn about the player's own units, never
       // expose an enemy's exact reserve through a visible tile.
       const fuelTurns = unit && isDeployedUnit(unit) && unit.owner === me ? fuelTurnsRemaining(unit) : undefined;
@@ -1933,6 +1934,7 @@ function render(): void {
     backToTitle: true,
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
+    ...(usesSeaAirRules(game) && !campaignRun && !dailyLocked() && selectedMap.id !== SEA_AIR_TRAINING_ID && selectedMap.id !== 'training' ? { transportTrial: game.transportTrial } : {}),
     deploymentTrial: !campaignRun && !dailyLocked() && usesFreePlayUnitLimit(game) ? usesDeploymentTrial(game) : undefined,
     requiresStrategy: !usesSeaAirRules(game) && game.units.some(unit => unit.callsign !== undefined),
     requiresTactics: !!game.tactics,
@@ -3048,6 +3050,17 @@ function render(): void {
     };
     initialState = structuredClone(game);
     focusSelector = '#briefing-supply-mode';
+    render();
+  });
+  app.querySelector<HTMLSelectElement>('#briefing-transport-trial')?.addEventListener('change', event => {
+    if (!screens.briefingOpen || commandHistory.length || campaignRun || dailyLocked() || !usesSeaAirRules(game)) return;
+    const trial = (event.currentTarget as HTMLSelectElement).value;
+    if (trial && !isTransportTrial(trial)) return;
+    const fresh = { ...game, board: createScenarioInitialState(selectedMap).board };
+    delete fresh.transportTrial;
+    game = withTransportTrial(fresh, isTransportTrial(trial) ? trial : undefined);
+    initialState = structuredClone(game);
+    focusSelector = '#briefing-transport-trial';
     render();
   });
   app.querySelector<HTMLInputElement>('#briefing-deployment-trial')?.addEventListener('change', event => {

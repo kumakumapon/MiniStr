@@ -3,7 +3,7 @@ import { terrainNames } from './labels';
 import { renderTerrainArt } from './terrainAppearance';
 import { getLocale } from './locale';
 
-const kinds: readonly TerrainKind[] = ['plain', 'forest', 'mountain', 'road', 'swamp', 'sea', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot'];
+const kinds: readonly TerrainKind[] = ['plain', 'forest', 'mountain', 'road', 'swamp', 'sea', 'beach', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot'];
 
 /** Static terrain information only: no unit, ownership or fog observations. */
 export function renderTerrainLegend(theme: ScenarioTheme, open = false, id = 'terrain-legend'): string {

@@ -1,12 +1,14 @@
+import { isTransportTrial } from './transportTrial';
 import { fourArmyRoster } from './smallBattle';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { combinedTactics } from './tactics';
-import { DEPLOYMENT_TRIAL_RULE_VERSION, LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, STRATEGY_RULE_VERSION, type GameState, type Position } from './types';
+import { DEPLOYMENT_TRIAL_RULE_VERSION, LOGISTICS_RULE_VERSION, SEA_AIR_RULE_VERSION, STRATEGY_RULE_VERSION, type GameState, type Position, type TransportTrial } from './types';
 
 export interface FourArmyRules {
   version: 1 | 2;
   tactics: boolean;
   deploymentMove?: 1;
+  transportTrial?: TransportTrial;
 }
 export interface FourArmyRecon {
   remaining: number;
@@ -31,14 +33,15 @@ export interface FourArmyRuleObservation {
   weatherSeed: number;
   revealed?: string[];
 }
-export const isFourArmyRules = (v: unknown): v is FourArmyRules =>
-  !!v &&
-  typeof v === 'object' &&
-  !Array.isArray(v) &&
-  (Object.keys(v).sort().join() === 'tactics,version' ||
-    (Object.keys(v).sort().join() === 'deploymentMove,tactics,version' && (v as FourArmyRules).version === 2 && (v as FourArmyRules).deploymentMove === 1)) &&
-  ((v as FourArmyRules).version === 1 || (v as FourArmyRules).version === 2) &&
-  typeof (v as FourArmyRules).tactics === 'boolean';
+export function isFourArmyRules(value: unknown): value is FourArmyRules {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { version, tactics, deploymentMove, transportTrial } = value as FourArmyRules;
+  if (Object.keys(value).some((key) => key !== 'version' && key !== 'tactics' && key !== 'deploymentMove' && key !== 'transportTrial')) return false;
+  if (Object.keys(value).length !== 2 + Number(deploymentMove !== undefined) + Number(transportTrial !== undefined)) return false;
+  if ((version !== 1 && version !== 2) || typeof tactics !== 'boolean') return false;
+  if (version === 1) return deploymentMove === undefined && transportTrial === undefined;
+  return (deploymentMove === undefined || deploymentMove === 1) && (transportTrial === undefined || isTransportTrial(transportTrial));
+}
 export function initialFourArmyExtensions(seed: number, participants: readonly FourArmyId[] = FOUR_ARMY_IDS, rules?: FourArmyRules): FourArmyExtensions {
   return {
     recon: fourArmyRoster(participants, () => ({ remaining: 2, centers: [] })),
@@ -55,10 +58,11 @@ export function fourArmyRuleProjection(
   rules: FourArmyRules | undefined,
   extensions: FourArmyRuleObservation | undefined,
   viewer: FourArmyId,
-): Pick<GameState, 'ruleVersion' | 'recon' | 'fortifications' | 'repairReserve' | 'tactics'> {
+): Pick<GameState, 'ruleVersion' | 'recon' | 'fortifications' | 'repairReserve' | 'tactics' | 'transportTrial'> {
   if (!rules || !extensions) return { ruleVersion: STRATEGY_RULE_VERSION };
   return {
     ruleVersion: fourArmyRuleVersion(rules),
+    ...(rules.transportTrial ? { transportTrial: rules.transportTrial } : {}),
     recon: { remaining: { red: extensions.recon.remaining, blue: 2 }, centers: extensions.recon.centers },
     fortifications: extensions.fortifications.map((site) => ({ ...site, owner: site.owner === viewer ? 'red' : 'blue' })),
     repairReserve: { red: extensions.repairReserve, blue: 0 },

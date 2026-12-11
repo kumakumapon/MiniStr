@@ -53,7 +53,7 @@ export function transportLoadingOrders(state: GameState, passenger: Unit, knownB
       (!knownBoard || knownBoard.ownUnitIds.has(unit.id)) &&
       !unit.hasActed &&
       !unit.hasMoved &&
-      canCarryUnit(unit.kind, passenger.kind, state.ruleVersion),
+      canCarryUnit(unit.kind, passenger.kind, state.ruleVersion, state.transportTrial),
   );
   if (!transports.length) return [];
   const observed = knownBoard ? state : knownCargoBoard(state, passenger.owner);

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { chooseFourArmyCpuCommand } from '../ai/fourArmyCpu';
 import { chooseCpuAction } from '../ai/rules';
+import { dailyScenario } from './dailyChallenge';
 import { reachablePositions } from './commands';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from './expandedBattleMap';
 import { parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
 import { applyFourArmyCommand, createFourArmyState, isFourArmyState, observeFourArmy, type FourArmyCommand } from './fourArmyEngine';
-import { applyGameCommand, isGameState } from './session';
+import { createScenarioInitialState, scenarioById } from './maps';
+import { applyGameCommand, isGameState, matchesScenarioInitialState, parseSavedGame, saveGame } from './session';
 import { createBoard, createGameState } from './state';
 import { DEPLOYMENT_TRIAL_RULE_VERSION, FREE_PLAY_DEPLOYMENT_TRIAL_RULE_VERSION, SEA_AIR_RULE_VERSION, type GameResult, type Unit } from './types';
+import { withTransportTrial } from './transportTrial';
 
 const unwrap = <T>(result: GameResult<T>): T => {
   if (!result.ok) throw Error(result.error);
@@ -83,10 +86,12 @@ describe('optional adjacent deployment step', () => {
         sourceMapId: 'strait',
         participants: ['army1', 'army2'],
         layoutVersion: latestExpandedBattleLayout('strait', 2),
-        rules: { version: 2, tactics: true, deploymentMove: 1 },
+        rules: { version: 2, tactics: true, deploymentMove: 1, transportTrial: 'coastal-beaches-v1' },
       }),
     );
     const start = unwrap(createFourArmyState(map));
+    expect(map.board.terrain.flat().some((tile) => tile.kind === 'beach')).toBe(false);
+    expect(start.board.terrain.flat().some((tile) => tile.kind === 'beach')).toBe(true);
     const ship = start.units.find((candidate) => candidate.owner === 'army1' && candidate.kind === 'landingShip')!;
     const cargo = start.units.find((candidate) => candidate.embarkedIn === ship.id)!;
     const land: FourArmyCommand = { actor: 'army1', type: 'deployCargo', transportId: ship.id, deployments: [{ unitId: cargo.id, destination: { x: 4, y: 6 } }] };
@@ -112,5 +117,27 @@ describe('optional adjacent deployment step', () => {
     );
     const choice = chooseFourArmyCpuCommand(onTurn, { difficulty: 'normal', policy: 'balanced' }, 'four-army-cpu-v18');
     expect(choice).toMatchObject({ type: 'move', unitId: cargo.id });
+  });
+
+  it('reconstructs a classic trial from a saved map while leaving old and daily records intact', () => {
+    const scenario = scenarioById('skirmish')!;
+    const initial = { ...createScenarioInitialState(scenario), ruleVersion: FREE_PLAY_DEPLOYMENT_TRIAL_RULE_VERSION };
+    const trial = withTransportTrial(initial, 'coastal-beaches-v1');
+    const storage = new Map<string, string>();
+    const store = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    };
+    for (const opening of [initial, trial]) {
+      const commands = [{ type: 'endTurn' }] as const;
+      const gameState = unwrap(applyGameCommand(opening, commands[0]));
+      unwrap(saveGame(store, 'record', { mapId: scenario.id, difficulty: 'normal', initialState: opening, gameState, commands: [...commands] }));
+      expect(unwrap(parseSavedGame(storage.get('record')!)).gameState).toEqual(gameState);
+    }
+    const daily = unwrap(dailyScenario('2025-11-07', 'd1'));
+    const dailyOpening = createScenarioInitialState(daily);
+    expect(matchesScenarioInitialState(dailyOpening, daily)).toBe(true);
+    expect(matchesScenarioInitialState(withTransportTrial({ ...dailyOpening, ruleVersion: SEA_AIR_RULE_VERSION }, 'coastal-beaches-v1'), daily)).toBe(false);
   });
 });

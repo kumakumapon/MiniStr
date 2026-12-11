@@ -42,6 +42,102 @@ const scenario: ScenarioData = {
   defeatConditions: [{ type: 'eliminate' }],
 };
 
+test('opens a classic helicopter trial and restores its two embarked units', async ({ page }, info) => {
+  const opening: ScenarioData = {
+    ...scenario,
+    initialUnits: [
+      { kind: 'transportHelicopter', owner: 'red', x: 2, y: 1 },
+      { kind: 'infantry', owner: 'red', x: 3, y: 1 },
+      { kind: 'engineer', owner: 'red', x: 2, y: 0 },
+      { kind: 'infantry', owner: 'blue', x: 7, y: 5 },
+    ],
+  };
+  await page.addInitScript((definition) => {
+    localStorage.setItem('ministr.locale', 'en');
+    localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [definition], history: [] }));
+  }, opening);
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="sea-air-cargo"]').click();
+  await page.locator('#briefing-advanced-summary').click();
+  await page.locator('#briefing-transport-trial').selectOption('helicopter-slots-v1');
+  await page.locator('#begin-operation').click();
+  const helicopter = page.locator('.board .tile[data-x="2"][data-y="1"]').first();
+  await helicopter.click();
+  const cargo = page.locator('.sea-air-cargo');
+  await expect(cargo).toContainText('Cargo 0/2');
+  await cargo.locator('[data-cargo-open="embarkCargo"]').click();
+  const sheet = cargo.locator('dialog[open]');
+  await sheet.getByLabel('Infantry', { exact: false }).check();
+  await sheet.getByLabel('Engineer', { exact: false }).check();
+  await page.screenshot({ path: info.outputPath('systems-helicopter-two-slots.png') });
+  await sheet.getByRole('button', { name: 'Load selected units' }).click();
+  await expect(cargo).toContainText('Cargo 2/2');
+  await page.locator('#save').click();
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await helicopter.click();
+  await expect(cargo).toContainText('Cargo 2/2');
+});
+
+test('saves before and after the one-cell step from a four-army beach and replays the move', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="skirmish"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('#four-setup-summary').click();
+  await page.locator('#four-map').selectOption('strait');
+  await page.locator('#four-transport-trial').selectOption('coastal-beaches-v1');
+  await page.locator('#four-deployment-trial').check();
+  await page.locator('#four-start').click();
+  const board = page.locator('#four-board');
+  const tile = (x: number, y: number) => board.locator(`.tile[data-x="${x}"][data-y="${y}"]`);
+  const screen = page.locator('#four-army-screen');
+  // Scout the beach first so the step can be undone without revealing new terrain.
+  await page.locator('#four-recon').click();
+  await tile(6, 6).click();
+  await expect(screen).toHaveAttribute('data-record-count', '1');
+  const ship = board.locator('.unit-landingShip.army1').first().locator('..');
+  await ship.click();
+  await page.locator('#four-cargo [data-cargo-board-unload]').click();
+  const beach = board.locator('.cargo-board-target[aria-label*="Beach"]').first();
+  await expect(beach).toBeVisible();
+  await page.screenshot({ path: info.outputPath('systems-trial-beach-target.png') });
+  await beach.click();
+  await expect(screen).toHaveAttribute('data-record-count', '2');
+  const tools = () => page.locator('.four-tools').evaluate((node) => ((node as HTMLDetailsElement).open = true));
+  const save = async (slot: number) => {
+    await tools();
+    await page.locator(`[data-save-slot="${slot}"]`).click();
+    await expect(page.locator('#four-notice')).toHaveText('Saved to the four-army slot.');
+    return value(parseFourArmySpectatorSave(await page.evaluate((slot) => localStorage.getItem(`ministr.fourArmy.save.${slot + 1}`)!, slot))).archive.payload;
+  };
+  const landed = await save(0);
+  expect(landed.map.rules).toMatchObject({ transportTrial: 'coastal-beaches-v1', deploymentMove: 1 });
+  const unit = landed.state.units.find((candidate) => candidate.deploymentStep)!;
+  await page.locator('[data-load-slot="0"]').click();
+  await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.');
+  await tile(unit.position!.x, unit.position!.y).click();
+  const step = board.locator('.tile.reachable').first();
+  const x = Number(await step.getAttribute('data-x'));
+  const y = Number(await step.getAttribute('data-y'));
+  await step.click();
+  await expect(screen).toHaveAttribute('data-record-count', '3');
+  const moved = await save(1);
+  expect(moved.state.units.find((candidate) => candidate.id === unit.id)).toMatchObject({ position: { x, y }, deploymentStep: false });
+  await page.locator('#four-undo').click();
+  await expect(screen).toHaveAttribute('data-record-count', '2');
+  await tools();
+  await page.locator('[data-load-slot="1"]').click();
+  await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.');
+  await page.locator('.four-playback-options').evaluate((node) => ((node as HTMLDetailsElement).open = true));
+  await page.locator('#four-replay').click();
+  await page.locator('#four-replay-end').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('3/3');
+  await expect(tile(x, y).locator('.unit-infantry.army1')).toHaveCount(1);
+});
+
 test.describe('board transport in the practice missions', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -166,6 +262,16 @@ test('boards two aircraft, resumes, and launches only the selected carrier slot'
   await carrier.click();
   await expect(cargo).toContainText('Cargo 2/2');
   await cargo.locator('[data-cargo-open="deployCargo"]').click();
+  await sheet.locator('select[name="r2"]').selectOption('1,2');
+  await sheet.locator('select[name="r3"]').selectOption('2,1');
+  await sheet.getByRole('button', { name: 'Launch selected aircraft', exact: true }).click();
+  await expect(cargo).toContainText('Cargo 0/2');
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await page.locator('#handoff-start').click();
+  await carrier.click();
+  await expect(cargo).toContainText('Cargo 2/2');
+  await cargo.locator('[data-cargo-open="deployCargo"]').click();
   await sheet.locator('select[name="r3"]').selectOption('2,1');
   await expect(sheet.locator('select[name="r2"] option[value="2,1"]')).toHaveAttribute('disabled', '');
   await sheet.getByRole('button', { name: /Launch on board.*Transport helicopter/ }).click();
@@ -204,21 +310,22 @@ for (const count of [3, 4])
 test.describe('touch transport sheets', () => {
   test.use({ hasTouch: true });
 
-  for (const count of [3, 4] as const) {
+  for (const count of [2, 3, 4] as const) {
     test(`moves and boards two units in ${count}-army play with one undo and compatible saves`, async ({ page }, info) => {
       test.slow();
       await page.setViewportSize({ width: 390, height: 844 });
+      page.on('dialog', (dialog) => dialog.accept());
       const map = value(
         createExpandedBattleMap({
           sourceMapId: 'strait',
           participants: FOUR_ARMY_IDS.slice(0, count),
           layoutVersion: latestExpandedBattleLayout('strait', count),
-          setupVersion: COASTAL_AIR_SETUP,
+          setupVersion: count === 2 ? 1 : COASTAL_AIR_SETUP,
           rules: { version: 2, tactics: true },
         }),
       );
-      const passengerId = count === 3 ? 'u1' : 'u4';
-      const origin = count === 3 ? { x: 9, y: 3 } : { x: 6, y: 5 };
+      const passengerId = count === 4 ? 'u4' : 'u1';
+      const origin = count === 2 ? { x: 3, y: 5 } : count === 3 ? { x: 9, y: 3 } : { x: 6, y: 5 };
       const commands: FourArmyCommand[] = [];
       let state = value(createFourArmyState(map));
       let experience = initialFourArmyExperience(state, 0);
@@ -283,6 +390,16 @@ test.describe('touch transport sheets', () => {
       await confirmation.getByRole('button', { name: 'Cancel', exact: true }).tap();
       await expect(passenger).toBeFocused();
       await expect(root).toHaveAttribute('data-record-count', String(commands.length));
+
+      await passenger.tap();
+      await ship.tap();
+      await load.tap();
+      await expect(page.locator('#four-cargo strong').first()).toContainText('Cargo 1/2');
+      await panel.tap();
+      await page.locator('#four-undo').tap();
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length));
+      await closePanel.tap();
+      await passenger.tap();
       await page.locator('#four-unit-actions').tap();
       await page
         .locator('.unit-menu-primary')
@@ -290,7 +407,8 @@ test.describe('touch transport sheets', () => {
         .tap();
       await companion.tap();
       await expect(companion).toBeChecked();
-      await confirmation.screenshot({ path: info.outputPath(`systems-sea-air-pair-${count}.png`) });
+      expect((await load.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.screenshot({ path: info.outputPath(`systems-sea-air-pair-${count}.png`) });
       await load.tap();
       await expect(ship).toBeFocused();
       await expect(root).toHaveAttribute('data-record-count', String(commands.length + 2));
@@ -303,6 +421,8 @@ test.describe('touch transport sheets', () => {
       await ship.tap();
       await page.setViewportSize({ width: 667, height: 375 });
       await companion.tap();
+      await expect(companion).toBeChecked();
+      expect((await load.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await load.tap();
       await root.locator('[data-hud-menu]').tap();
       await page.locator('.four-tools > summary').tap();
@@ -318,6 +438,45 @@ test.describe('touch transport sheets', () => {
       if (await closePanel.isVisible()) await closePanel.tap();
       await ship.tap();
       await expect(page.locator('#four-cargo strong').first()).toContainText('Cargo 2/2');
+
+      // Keep the loading commands and advance the fixture to the next own turn.
+      saved.archive.payload.commands.slice(commands.length).forEach(apply);
+      do {
+        apply({ actor: state.round.order[state.round.index]!, type: 'endTurn' });
+      } while (state.round.order[state.round.index] !== 'army1');
+      const ready = value(
+        serializeFourArmySpectatorSave({
+          ...saved,
+          experience: fourArmyExperienceManifest(experience),
+          archive: { ...saved.archive, payload: { map, state, commands } },
+        }),
+      );
+      const cargo = page.locator('#four-cargo');
+      const openDeployment = async () => {
+        await page.locator('#four-file').setInputFiles({ name: 'loaded-transport.json', mimeType: 'application/json', buffer: Buffer.from(ready) });
+        await expect(page.locator('#four-notice')).toHaveText('Loaded and paused.');
+        if (await closePanel.isVisible()) await closePanel.tap();
+        await ship.tap();
+        await panel.tap();
+        await cargo.locator('[data-cargo-open="deployCargo"]').tap();
+      };
+      const dialog = cargo.locator('dialog[open]');
+      await openDeployment();
+      await dialog.locator(`[data-cargo-board-unload="${passengerId}"]`).tap();
+      await page.locator('#four-board .cargo-board-target').first().tap();
+      await expect(cargo.locator('strong').first()).toContainText('Cargo 1/2');
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length + 1));
+
+      await openDeployment();
+      const choose = async (id: string) => {
+        const field = dialog.locator(`select[name="${id}"]`);
+        await field.selectOption((await field.locator('option[value]:not([value=""]):not([disabled])').first().getAttribute('value'))!);
+      };
+      await choose(passengerId);
+      await choose(companionId);
+      await dialog.getByRole('button', { name: 'Land selected units', exact: true }).tap();
+      await expect(cargo.locator('strong').first()).toContainText('Cargo 0/2');
+      await expect(root).toHaveAttribute('data-record-count', String(commands.length + 1));
     });
   }
 

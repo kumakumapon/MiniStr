@@ -9,8 +9,10 @@ import { MAX_EXPERIENCE } from './experience';
 import { isValidSupplyStock } from './supplyStock';
 import { isUnitKindAvailable, validFreePlayUnitCounts } from './facilities';
 import { createScenarioInitialState, scenarioForState, scenarioHistory, scenarioDefinitionToData, scenarioCatalogRevision, type ScenarioDefinition } from './maps';
+import { isTransportTrial, withTransportTrial } from './transportTrial';
+import { isDailyScenarioId } from './dailyChallenge';
 import { usesDeploymentTrial } from './deploymentStep';
-import { ruleVersions, usesOperationsRules, terrainKindSet, type GameResult, type GameState, type PlayerId, type Position, type UnitKind } from './types';
+import { ruleVersions, usesSeaAirRules, usesOperationsRules, terrainKindSet, type GameResult, type GameState, type PlayerId, type Position, type UnitKind } from './types';
 import { isGroundUnit } from './logistics';
 import { canCarryUnit, isValidUnitAmmo, transportCapacity, unitKindSet } from './units';
 import { deployCargo, embarkCargo, type CargoDeployment } from './seaAirTransport';
@@ -274,8 +276,10 @@ export function matchesScenarioInitialState(value: unknown, scenario: ScenarioDe
   // Replay older matches with the rule version they recorded (classic or v2).
   const recorded = isRecord(value) && (value.ruleVersion === undefined || ruleVersions.includes(value.ruleVersion as never))
     ? value.ruleVersion : expected.ruleVersion;
-  return sameValue(value, { ...expected, ruleVersion: recorded,
-    scenarioSnapshot: isRecord(value) && value.scenarioSnapshot !== undefined ? expected.scenarioSnapshot : undefined });
+  const transportTrial = isRecord(value) ? value.transportTrial : undefined;
+  if (transportTrial !== undefined && (!isTransportTrial(transportTrial) || isDailyScenarioId(scenario.id) || !usesSeaAirRules({ ruleVersion: recorded as GameState['ruleVersion'] }))) return false;
+  return sameValue(value, withTransportTrial({ ...expected, ruleVersion: recorded as GameState['ruleVersion'],
+    scenarioSnapshot: isRecord(value) && value.scenarioSnapshot !== undefined ? expected.scenarioSnapshot : undefined }, transportTrial));
 }
 
 export function isGameCommand(value: unknown): value is GameCommand {
@@ -326,6 +330,7 @@ export function isGameState(value: unknown): value is GameState {
 
   if (value.ruleVersion !== undefined && !ruleVersions.includes(value.ruleVersion as never)) return false;
   if (value.repairReserve !== undefined && (!usesLogisticsOrders(value as unknown as GameState) || !isRecord(value.repairReserve) || !Object.entries(value.repairReserve).every(([owner, amount]) => players.has(owner) && validRepairReserve(amount)))) return false;
+  if (value.transportTrial !== undefined && (!isTransportTrial(value.transportTrial) || !usesSeaAirRules(value as unknown as GameState))) return false;
   const modern = value.ruleVersion !== undefined;
   const operations = usesOperationsRules(value as unknown as GameState);
   if (value.evacuatedUnits !== undefined && (!operations || !Array.isArray(value.evacuatedUnits))) return false;
@@ -381,9 +386,9 @@ export function isGameState(value: unknown): value is GameState {
     if (!transport || typeof transport.kind !== 'string' || !unitKindSet.has(transport.kind)
       || transport.owner !== unit.owner || transport.embarkedIn !== undefined
       || (unit.logistics !== undefined && (!usesLogisticsOrders(value as unknown as GameState) || !validLogisticsOrder(unit.logistics)))
-      || typeof unit.kind !== 'string' || !unitKindSet.has(unit.kind) || !canCarryUnit(transport.kind as UnitKind, unit.kind as UnitKind, ruleVersion)) return false;
+      || typeof unit.kind !== 'string' || !unitKindSet.has(unit.kind) || !canCarryUnit(transport.kind as UnitKind, unit.kind as UnitKind, ruleVersion, value.transportTrial as GameState['transportTrial'])) return false;
     const cargoCount = (cargoByTransport.get(unit.embarkedIn as string) ?? 0) + 1;
-    if (cargoCount > transportCapacity(transport.kind as UnitKind, ruleVersion)) return false;
+    if (cargoCount > transportCapacity(transport.kind as UnitKind, ruleVersion, value.transportTrial as GameState['transportTrial'])) return false;
     cargoByTransport.set(unit.embarkedIn as string, cargoCount);
   }
   const { board, units } = value as unknown as GameState;
@@ -429,7 +434,7 @@ function validateSavedGameShape(value: unknown): value is SavedGame {
     // persisted custom catalog rather than trusting the save payload.
     && matchesScenarioInitialState(value.initialState, scenario)
     && (value.cpuPolicies === undefined || ((value.initialState.ruleVersion ?? 0) >= 12 && validArmyPolicies(value.cpuPolicies)))
-    && (value.campaignScenarioId === undefined || value.campaignScenarioId === value.mapId)
+    && (value.campaignScenarioId === undefined || (value.campaignScenarioId === value.mapId && value.initialState.transportTrial === undefined))
     && (value.campaignAttemptId === undefined || (isCampaignAttemptId(value.campaignAttemptId) && value.campaignScenarioId === value.mapId))
     && (value.mode === undefined || value.mode === 'cpu' || value.mode === 'hotseat' || value.mode === 'spectate')
     && (value.humanPlayer === undefined || ((value.mode === undefined || value.mode === 'cpu')

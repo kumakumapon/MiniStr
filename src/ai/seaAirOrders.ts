@@ -1,3 +1,5 @@
+import { affordableRepair, REPAIR_HP_STEP } from '../game/logistics';
+import { logisticsOrder } from '../game/logisticsOrders';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deployCargo, embarkCargo, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
 import type { GameCommand } from '../game/session';
@@ -43,7 +45,7 @@ export function carrierOrder(
   carrier: Unit,
   targets: readonly Position[],
   ownIds?: ReadonlySet<string>,
-): CargoOrder | Extract<GameCommand, { type: 'move' }> | undefined {
+): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
   if (carrier.kind !== 'carrier' || !isDeployedUnit(carrier) || carrier.hasActed) return;
   const own = state.units.filter((unit) => unit.owner === carrier.owner && (!ownIds || ownIds.has(unit.id)));
   const position = carrier.position;
@@ -51,10 +53,19 @@ export function carrierOrder(
   const distance = (point: Position, options: readonly Position[]) => Math.min(...options.map((target) => manhattanDistance(target, point)));
   const needsSupplies = (unit: Unit) =>
     (unit.fuel ?? unitStats[unit.kind].fuel) < unitStats[unit.kind].fuel / 2 || (!!weaponsForUnit(unit.kind, state).length && !hasUsableWeapon(state, unit, false));
-  if (cargo.some(needsSupplies) && usesFiniteSupplyRules(state) && supplyStock(carrier) < 20 && !carrier.hasMoved) {
+  const repair =
+    state.transportTrial === 'carrier-repair-v1' &&
+    cargo.some(
+      (plane) =>
+        plane.hp < 90 &&
+        logisticsOrder(state, plane).repair &&
+        affordableRepair(plane.kind, REPAIR_HP_STEP, state.players[carrier.owner].gold - (state.repairReserve?.[carrier.owner] ?? 0), state.ruleVersion) > 0,
+    );
+  if (repair || (cargo.some(needsSupplies) && usesFiniteSupplyRules(state) && supplyStock(carrier) < 20 && !carrier.hasMoved)) {
     const ports = state.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'port' && tile.owner === carrier.owner ? [{ x, y }] : [])));
     const portDistance = distance(position, ports);
-    const destination = reachablePositionsForPlayer(state, carrier.id, carrier.owner)
+    if (repair && portDistance === 0) return { type: 'wait', unitId: carrier.id };
+    const destination = (carrier.hasMoved ? [] : reachablePositionsForPlayer(state, carrier.id, carrier.owner))
       .filter((p) => distance(p, ports) < portDistance)
       .sort((a, b) => distance(a, ports) - distance(b, ports))[0];
     if (destination) return { type: 'move', unitId: carrier.id, destination };

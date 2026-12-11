@@ -5,7 +5,7 @@ import type { TacticalState } from './tactics';
 
 export type PlayerId = 'red' | 'blue';
 export type UnitKind = keyof typeof unitDefinitions;
-export const terrainKinds = ['plain', 'forest', 'road', 'mountain', 'swamp', 'sea', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot'] as const;
+export const terrainKinds = ['plain', 'forest', 'road', 'mountain', 'swamp', 'sea', 'beach', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot'] as const;
 export type TerrainKind = (typeof terrainKinds)[number];
 export const terrainKindSet: ReadonlySet<string> = new Set(terrainKinds);
 
@@ -61,7 +61,11 @@ export interface Board {
 
 export interface PlayerState { gold: number; income: number }
 
+export const transportTrials = ['coastal-beaches-v1', 'helicopter-slots-v1', 'carrier-repair-v1', 'cargo-damage-v1'] as const;
+export type TransportTrial = (typeof transportTrials)[number];
+
 export interface GameState {
+  transportTrial?: TransportTrial;
   repairReserve?: Partial<Record<PlayerId, number>>;
   board: Board;
   /** Rule v8: ground cover, distinct from the original terrain. */

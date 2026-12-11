@@ -1,4 +1,5 @@
 import type { TitlePanel } from './titleScreen';
+import { renderTransportTrialControl } from './transportTrialControl';
 import { renderBriefingShell } from './briefingShell';
 import { renderActionSceneSetting } from './actionSceneSettings';
 import { renderBattleSceneSetting } from './battleSceneSettings';
@@ -97,6 +98,7 @@ export function renderBriefingOverlay(options: {
   requiresAirlift?: boolean;
   seaAirSupplies?: boolean;
   deploymentTrial?: boolean;
+  transportTrial?: import('../game/types').TransportTrial;
   requiresStrategy?: boolean;
   requiresTactics?: boolean;
   /** Daily challenge: format and supply mode are fixed, so their controls are shown but disabled. */
@@ -150,7 +152,7 @@ export function renderBriefingOverlay(options: {
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
     overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span>${capacity}</div>${preparation}${options.dailyNote ?? ''}`,
-    settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${deploymentTrial}${options.deployment ?? ''}</details>`,
+    settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${deploymentTrial}${Object.hasOwn(options, 'transportTrial') ? renderTransportTrialControl('briefing-transport-trial', options.transportTrial) : ''}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
   });
 }
