@@ -445,6 +445,16 @@ describe('four-army spectator controller', () => {
     expect(query('#four-board')).toBeTruthy();
   });
 
+  it('shares the BGM arrangement while keeping multiplayer track choices separate', () => {
+    screen.open();
+    expect(query<HTMLSelectElement>('#four-music-arrangement').value).toBe('original');
+    change('#four-music-arrangement', 'rock');
+    expect(music).toHaveBeenLastCalledWith(expect.objectContaining({ arrangement: 'rock', fieldTrack: 'march' }));
+    change('#four-music-shared', 'mist');
+    expect(music).toHaveBeenLastCalledWith(expect.objectContaining({ arrangement: 'rock', fieldTrack: 'mist' }));
+    expect(JSON.parse(values.get('ministr.music.settings')!)).toMatchObject({ arrangement: 'rock', fieldTrack: 'march' });
+  });
+
   it('renders translated BGM track labels as literal text in shared and army options', () => {
     const label = 'Evening <live> & "studio"';
     vi.spyOn(locale, 'translateText').mockReturnValue(label);

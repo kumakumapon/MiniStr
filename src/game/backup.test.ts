@@ -257,7 +257,9 @@ describe('complete local backup', () => {
 
 it.each([
   { muted: false, volume: 0.5 },
-  { ...defaultMusicSettings, fieldTrack: 'rock-red', blueFieldTrack: 'mist', armyTracks: false },
+  { muted: true, volume: 0.4, fieldTrack: 'dawn', blueFieldTrack: 'drive', armyTracks: true },
+  { ...defaultMusicSettings, arrangement: 'arrange1' },
+  { ...defaultMusicSettings, arrangement: 'rock', fieldTrack: 'rock-red', blueFieldTrack: 'mist', armyTracks: false },
 ])('restores legacy/current BGM settings atomically: %j', (settings) => {
   const source = new Store();
   source.setItem(MUSIC_SETTINGS_KEY, JSON.stringify(settings));
@@ -267,7 +269,7 @@ it.each([
   const preview = previewBackup(target, exported.value);
   if (!preview.ok) throw Error(preview.error);
   expect(restoreBackup(target, preview.value).ok).toBe(true);
-  expect(loadMusicSettings(target)).toMatchObject(settings);
+  expect(loadMusicSettings(target)).toEqual({ ...defaultMusicSettings, ...settings });
 });
 it.each([
   '{',
@@ -276,6 +278,8 @@ it.each([
   JSON.stringify({ muted: false, volume: 1.1 }),
   JSON.stringify({ muted: false, volume: -1 }),
   JSON.stringify({ muted: 'false', volume: 0.5 }),
+  JSON.stringify({ ...defaultMusicSettings, arrangement: 'unknown' }),
+  JSON.stringify({ ...defaultMusicSettings, arrangement: null }),
   JSON.stringify({ ...defaultMusicSettings, fieldTrack: 'unknown' }),
   JSON.stringify({ ...defaultMusicSettings, blueFieldTrack: null }),
   JSON.stringify({ ...defaultMusicSettings, armyTracks: 1 }),

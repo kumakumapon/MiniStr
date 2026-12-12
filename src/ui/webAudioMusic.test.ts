@@ -153,6 +153,66 @@ describe('music position helpers', () => {
 });
 
 describe('BackgroundMusicPlayer on Web Audio', () => {
+  it('changes recording at the same playhead and prefetches only that arrangement for both armies and battle', async () => {
+    const { ctx, player, requested } = setup();
+    await player.unlock();
+    await flush();
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/frontier-theme.ogg?v=bgm-v1.9.0');
+    ctx!.currentTime = 7;
+    requested.length = 0;
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'arrange1' });
+    await flush();
+    expect(requested.map((url) => url.split('assets/')[1])).toEqual([
+      'arrange1/frontier-theme.ogg?v=bgm-1',
+      'arrange1/rock-blue-theme.ogg?v=bgm-1',
+      'arrange1/battle-theme.ogg?v=bgm-1',
+    ]);
+    expect(ctx!.playing()).toHaveLength(1);
+    expect(ctx!.playing()[0]?.starts[0]?.offset).toBe(7);
+    player.setArmy('blue');
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/arrange1/rock-blue-theme.ogg');
+    ctx!.currentTime = 10;
+    player.setBattle(true);
+    const cue = ctx!.playing()[0]!;
+    expect(cue.buffer?.url).toContain('assets/arrange1/battle-theme.ogg');
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'rock' });
+    await flush();
+    expect(ctx!.playing()).toEqual([cue]);
+    player.setBattle(false);
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/rock/rock-blue-theme.ogg');
+    expect(ctx!.playing()[0]?.starts[0]?.offset).toBe(3);
+    player.setBattle(true);
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/rock/battle-theme.ogg');
+    ctx!.playing()[0]!.end();
+    player.setSettings(defaultMusicSettings);
+    await flush();
+    expect(ctx!.playing()).toHaveLength(0);
+    player.setBattle(false);
+    player.setArmy('red');
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/frontier-theme.ogg?v=bgm-v1.9.0');
+    expect(ctx!.playing()[0]?.starts[0]?.offset).toBe(7);
+  });
+
+  it('ignores stale recordings both during the first unlock and during a later same-track switch', async () => {
+    const { ctx, player, release } = setup({ hold: ['assets/frontier-theme', 'arrange1/frontier-theme'] });
+    const unlocking = player.unlock();
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'rock' });
+    await release('assets/frontier-theme');
+    await unlocking;
+    await flush();
+    expect(ctx!.audible().map((s) => s.buffer?.url)).toEqual([expect.stringContaining('assets/rock/frontier-theme.ogg')]);
+    ctx!.currentTime = 3;
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'arrange1' });
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'rock', muted: true });
+    await flush();
+    await release('arrange1/frontier-theme');
+    expect(ctx!.playing()).toHaveLength(0);
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'rock' });
+    expect(ctx!.playing()).toHaveLength(1);
+    expect(ctx!.playing()[0]?.buffer?.url).toContain('assets/rock/frontier-theme.ogg');
+    expect(ctx!.playing()[0]?.starts[0]?.offset).toBe(3);
+  });
+
   it('creates and resumes the context inside the gesture, then loops one source without touching the element', async () => {
     const { ctx, audio, player, createContext } = setup();
     const unlocking = player.unlock();
@@ -369,6 +429,29 @@ describe('BackgroundMusicPlayer on Web Audio', () => {
 });
 
 describe('BackgroundMusicPlayer fallback to the element', () => {
+  it('retains position through recording changes and keeps the current battle cue on the unlocked element', async () => {
+    const { player, audio } = setup({ ctx: null, settings: { ...defaultMusicSettings, arrangement: 'rock' } });
+    await player.unlock();
+    expect(audio.src).toContain('assets/rock/frontier-theme.ogg?v=bgm-1');
+    audio.currentTime = 10;
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'arrange1', muted: true });
+    expect(audio.src).toContain('assets/arrange1/frontier-theme.ogg?v=bgm-1');
+    expect(audio.paused).toBe(true);
+    player.setSettings({ ...defaultMusicSettings, arrangement: 'arrange1' });
+    expect(audio.currentTime).toBe(10);
+    player.setBattle(true);
+    expect(audio.src).toContain('assets/arrange1/battle-theme.ogg');
+    audio.currentTime = 1;
+    player.setSettings(defaultMusicSettings);
+    expect(audio.src).toContain('assets/arrange1/battle-theme.ogg');
+    expect(audio.currentTime).toBe(1);
+    player.setBattle(false);
+    expect(audio.src).toContain('assets/frontier-theme.ogg?v=bgm-v1.9.0');
+    expect(audio.currentTime).toBe(10);
+    player.setBattle(true);
+    expect(audio.src).toContain('assets/battle-theme.ogg?v=bgm-v1.9.0');
+  });
+
   it('uses the element without a context and never creates a second one', async () => {
     const { audio, player, createContext } = setup({ ctx: null });
     await player.unlock();
