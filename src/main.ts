@@ -2114,7 +2114,8 @@ function render(): void {
       if (!focusRestoreGuard.isCurrent(focusTicket, renderGeneration)) return;
       const editorFocus = editorOverlay && previousProductionFocus ? app.querySelector('.editor-screen')?.querySelector<HTMLElement>(previousProductionFocus) : null;
       const target = editorFocus ?? document.querySelector<HTMLElement>(activeTacticalScene ? (matchMode === 'spectate' && !replay ? '#spectate-scene-pause' : 'attacker' in activeTacticalScene ? '#battle-scene-skip' : '#tactical-scene-skip') : gameOverOverlay ? '#result-title' : editorOverlay ? '#editor-close' : campaignOverlay ? '#campaign-close' : titleOverlay ? titleFocus ?? (titleState.panel === 'home' ? '#title-heading' : '#title-panel-heading') : concealed ? '#handoff-start' : shareDialog ? (previousProductionFocus?.startsWith('#share-link-') ? previousProductionFocus : '#share-link-cancel') : briefingFocus ?? '#briefing-title');
-      target?.focus({ preventScroll: !!briefing || !!editorOverlay });
+      // Focusing Skip must not scroll the firing line out of a short battle dialog.
+      target?.focus({ preventScroll: !!briefing || !!editorOverlay || target.id === 'battle-scene-skip' });
     }, 0);
   }
   else if (focusSelector) {

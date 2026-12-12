@@ -42,6 +42,7 @@
 .battle-combatant {
   --fire-delay: var(--battle-counterFire);
   --hit-delay: var(--battle-impact);
+  --flight-time: calc(var(--battle-impact) - var(--battle-fire));
   --recoil-direction: 1;
   --shot-direction: -1;
   --altitude: 0.56;
@@ -221,34 +222,55 @@
   right: calc(var(--launch-x) * 1%);
   translate: 50% -50%;
 }
-.battle-firing .battle-sprite:not(.unit-submarine, :has(.battle-weapon-bomb))::before {
-  content: '';
-  width: var(--flash, 38%);
-  aspect-ratio: 1;
-  background: url('../assets/battle-impact.webp') 0 0 / 400% 200%;
-  animation: battle-muzzle 0.14s var(--fire-delay) ease-out both;
+/* Keep the flash visible through the first half of the shot, including on
+ * slower displays. The light underneath needs no network or image decode. */
+@media (prefers-reduced-motion: no-preference) {
+  .battle-firing .battle-sprite:not(.unit-submarine, :has(.battle-weapon-bomb))::before {
+    content: '';
+    width: max(40px, var(--flash, 42%));
+    aspect-ratio: 1;
+    background:
+      url('../assets/battle-impact.webp') 0 0 / 400% 200%,
+      radial-gradient(ellipse 50% 15%, #fff 6%, #ffdd74 31%, transparent 100%),
+      radial-gradient(closest-side, #fffbe2 10%, #ffb027 29%, #ff571db0 51%, transparent);
+    animation: battle-muzzle var(--flight-time) var(--fire-delay) linear both;
+  }
+}
+@keyframes battle-muzzle {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  8%,
+  50% {
+    opacity: 1;
+  }
 }
 .battle-projectile {
   --target-height: 0.56;
   --distance: calc((50cqw - (var(--launch-x) - 50) * 0.01 * var(--size)) * var(--shot-direction));
   --rise: calc((var(--target-height) - var(--altitude)) * var(--stage) - (var(--launch-y) - 50) * 0.01 * var(--size));
-  width: 6cqw;
-  height: 3px;
+  width: max(32px, 8cqw);
+  height: clamp(4px, 0.7cqw, 6px);
   background: #fff9cf;
   border-radius: 50%;
-  box-shadow: 0 0 8px 2px #ff9b37;
-  animation: battle-flight calc(var(--battle-impact) - var(--battle-fire)) var(--fire-delay) linear both;
+  box-shadow:
+    0 0 2px 1px #b7420b,
+    0 0 9px 3px #ff9b37;
+  animation: battle-flight var(--flight-time) var(--fire-delay) linear both;
 }
 .battle-target-air {
   --target-height: 0.4;
 }
 .battle-weapon-torpedo {
   background: #d3fbff;
-  box-shadow: 0 0 6px 2px #9ad9e5;
+  box-shadow:
+    0 0 2px 1px #11486d,
+    0 0 6px 2px #9ad9e5;
 }
 .battle-weapon-bomb {
-  width: 2cqw;
-  height: 5px;
+  width: max(10px, 2cqw);
+  height: 7px;
   background: #252d32;
   box-shadow: 0 1px 1px #fbdea5;
 }
@@ -256,9 +278,10 @@
 .battle-weapon-helicopterRocket,
 .battle-weapon-rocketLauncher,
 .unit-longRangeAntiAir .battle-projectile {
-  width: 10cqw;
+  width: max(40px, 10cqw);
   background: linear-gradient(calc(var(--shot-direction) * 90deg), transparent, #fff7dc 60%, #ffad4e 77%, white 91%);
   box-shadow: none;
+  filter: drop-shadow(0 1px 2px #9e3205);
 }
 .battle-weapon-howitzer,
 .battle-weapon-rocketLauncher {
@@ -266,8 +289,8 @@
 }
 .battle-weapon-machineGun,
 .battle-weapon-rifle {
-  height: 2px;
-  background: repeating-linear-gradient(90deg, #ffdb8b 0 12%, transparent 13% 30%);
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #fff8dd 0 20%, transparent 21% 36%);
 }
 @keyframes battle-flight {
   0% {
@@ -287,32 +310,50 @@
   }
 }
 
-/* The effect sheet has four poses for a hit on land/in air, four for sea spray. */
+/* Draw the burst independently underneath the four-frame sheet. It also
+ * conveys the hit if the sheet arrives late or cannot be loaded. */
+.battle-hit .battle-unit-stage::after,
 .battle-impact {
   position: absolute;
-  z-index: 4;
-  width: calc(var(--size) * 0.86);
+  width: max(92px, var(--size) * 0.96);
   aspect-ratio: 1;
   top: calc(var(--altitude) * 100%);
   left: 50%;
   translate: -50% -50%;
+}
+.battle-hit .battle-unit-stage::after {
+  --burst:
+    radial-gradient(closest-side, #fffbe7 8%, #ffcd46 19%, #ff5d0b99 35%, transparent 57%),
+    radial-gradient(ellipse 22% 24% at 41% 39%, #fff8b4 8%, #ed6615 43%, #562a1d90 66%, transparent),
+    radial-gradient(ellipse 24% 18% at 61% 48%, #ffe470 12%, #d94809 48%, #5c291a99 62%, transparent),
+    radial-gradient(ellipse 28% 22% at 47% 60%, #ffb129 20%, #bf380c 45%, #4f2c218c 59%, transparent);
+  content: '';
+  z-index: 3;
+  background: var(--burst);
+  animation: battle-muzzle 0.6s var(--hit-delay) linear both;
+}
+.battle-sea .battle-unit-stage::after {
+  --burst:
+    radial-gradient(ellipse 18% 49% at 50% 60%, white 6%, #bdeeff 48%, transparent 93%), radial-gradient(ellipse 48% 15% at 50% 66%, #fff 20%, #84d8ffb8 63%, transparent 100%);
+}
+.battle-impact {
+  z-index: 4;
   background: url('../assets/battle-impact.webp') 0 0 / 400% 200%;
   animation:
-    battle-impact-frames 0.54s var(--hit-delay) steps(1) both,
-    battle-drift 0.86s var(--hit-delay) ease-out both;
+    battle-impact-frames 0.68s var(--hit-delay) steps(1) both,
+    battle-drift 0.9s var(--hit-delay) ease-out both;
 }
 .battle-sea .battle-impact {
   background-position-y: 100%;
-  top: 55%;
 }
 @keyframes battle-impact-frames {
   0% {
     background-position-x: 0%;
   }
-  15% {
+  12% {
     background-position-x: calc(100% / 3);
   }
-  45% {
+  52% {
     background-position-x: calc(200% / 3);
   }
   80%,
@@ -325,7 +366,7 @@
     opacity: 0;
   }
   5%,
-  35% {
+  48% {
     opacity: 1;
   }
   50% {
@@ -379,6 +420,55 @@
     margin-top: 6px;
     min-height: 32px;
     padding: 4px;
+  }
+}
+/* Keep Skip and the arena together on short screens. */
+@media (max-height: 600px) {
+  .battle-scene {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .battle-scene > * {
+    grid-column: 1 / -1;
+  }
+  .battle-scene-header {
+    grid-area: 1 / 1;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+  }
+  .battle-scene-skip {
+    grid-area: 1 / 2;
+    align-self: center;
+    margin: 0;
+  }
+  .battle-scene .spectate-scene-controls {
+    margin: 0;
+    padding: 4px 0;
+    font-size: 0.78rem;
+  }
+  .battle-phase-rail span {
+    padding-block: 3px;
+  }
+}
+@media (min-width: 500px) and (max-height: 450px) {
+  .battle-status {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    align-items: center;
+    gap: 3px 6px;
+  }
+  .battle-status > * {
+    margin: 0;
+  }
+  .battle-status :is(.battle-weapon, .battle-hp, .battle-hp-label, .battle-destroyed) {
+    grid-column: 1 / -1;
+  }
+  .battle-status .battle-weapon {
+    order: 1;
   }
 }
 /* Approach uses translate and rotate on the sprite, firing uses transform, and
@@ -843,5 +933,27 @@
 @media (prefers-reduced-motion: reduce) {
   .battle-trail {
     display: none;
+  }
+  /* Still, low-glare cues appear once on the same sound cues. No moving
+   * projectile, flashing light, sprite cycling or camera movement. */
+  .battle-firing .battle-sprite::before {
+    content: '';
+    width: clamp(25px, 5cqw, 40px);
+    height: 16px;
+    background: linear-gradient(90deg, #e89838, #ffedab);
+    clip-path: polygon(0 26%, 50% 26%, 50% 0, 100% 50%, 50% 100%, 50% 74%, 0 74%, 14% 50%);
+    transform: scaleX(var(--shot-direction));
+    animation: battle-label-reveal 0s var(--fire-delay) both;
+  }
+  .battle-hit .battle-unit-stage::after {
+    width: max(58px, var(--size) * 0.62);
+    background:
+      url('../assets/battle-impact.webp') calc(200% / 3) var(--spray, 0%) / 400% 200%,
+      var(--burst);
+    filter: saturate(0.75) brightness(0.86);
+    animation: battle-label-reveal 0s var(--hit-delay) both;
+  }
+  .battle-sea .battle-unit-stage::after {
+    --spray: 100%;
   }
 }
