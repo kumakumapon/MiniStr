@@ -588,7 +588,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 /* Cinematic combat: shared timing variables come from battleScene.ts. */
 .battle-scene-backdrop {
   position: fixed; z-index: 120; inset: 0; display: grid; place-items: center;
-  padding: 16px; background: #050b10ed; backdrop-filter: blur(6px);
+  padding: 16px; background: #080e13;
 }
 .battle-scene {
   --battle-gold: #ffd77b; --battle-ink: #09131b; --battle-line: #8ca9b14d;
@@ -641,7 +641,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 @keyframes battle-time-elapse { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes battle-phase-light { from { color: #9badb5; border-color: #526671; } to { color: var(--battle-gold); border-color: var(--battle-gold); } }
 @keyframes battle-unit-recoil { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(calc(var(--recoil-direction) * 4%)); } 60% { transform: translateX(calc(var(--recoil-direction) * -2%)); } }
-@keyframes battle-muzzle { 0%, 100% { opacity: 0; } 20%, 55% { opacity: 1; } }
 @keyframes battle-unit-disable { to { opacity: .3; filter: grayscale(1) brightness(.5); } }
 @keyframes battle-label-reveal { from { opacity: 0; } to { opacity: 1; } }
 @keyframes battle-hp-drain { to { width: var(--hp-after); } }
@@ -656,7 +655,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 @media (prefers-reduced-motion: reduce) {
   /* Keep event order; remove camera movement, travelling shots and flashes. */
   .battle-scene, .battle-scene::after, .battle-scene .battle-sprite, .battle-scene .battle-unit-stage { animation: none !important; }
-  .battle-scene::after, .battle-scene .battle-sprite::before, .battle-impact, .battle-projectile { display: none !important; }
+  .battle-scene::after, .battle-impact, .battle-projectile { display: none !important; }
 }
 
 

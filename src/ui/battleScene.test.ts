@@ -44,8 +44,22 @@ describe('battle landscape and hit effects', () => {
   it('aims at airborne targets without playing a hit when no damage was dealt', () => {
     const root = render('airport', 'antiAir', 'fighter', 0);
     expect(root.querySelector('.battle-attacker .battle-projectile.battle-target-air')).not.toBeNull();
+    expect(root.querySelector('.battle-hit')).toBeNull();
     expect(root.querySelector('.battle-impact')).toBeNull();
     expect(root.querySelector('.battle-defender .battle-hp')?.getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it('marks a zero-damage counter as a shot without adding a burst over the attacker', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderBattleScene({
+      terrain: 'plain',
+      attacker: { kind: 'tank', owner: 'army1', position: { x: 1, y: 0 }, hpBefore: 100, hpAfter: 100 },
+      defender: { kind: 'infantry', owner: 'army3', position: { x: 2, y: 0 }, hpBefore: 100, hpAfter: 30 },
+      counterFired: true,
+    });
+    expect(root.querySelectorAll('.battle-firing .battle-projectile')).toHaveLength(2);
+    expect(root.querySelector('.battle-attacker.battle-hit')).toBeNull();
+    expect(root.querySelector('.battle-defender.battle-hit .battle-unit-stage .battle-impact')).not.toBeNull();
   });
 
   it.each(['landingShip', 'transportHelicopter'] as const)('lets %s move and react to damage without returning fire', (kind) => {

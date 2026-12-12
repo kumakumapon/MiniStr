@@ -5,8 +5,8 @@ import { fourArmyActionFixture } from './helpers/fourArmyActionFixture';
 import { FOUR_ARMY_IDS } from '../../src/game/fourArmyFoundation';
 import { unitKinds, unitStats } from '../../src/game/units';
 import { renderActionScene } from '../../src/ui/actionScene';
-import { renderBattleScene } from '../../src/ui/battleScene';
-import { operation, valueOf } from '../../src/game/operations.fixture';
+import { BATTLE_SCENE_TIMING, renderBattleScene } from '../../src/ui/battleScene';
+import { operation, operationData, valueOf } from '../../src/game/operations.fixture';
 import { applyGameCommand, createScenarioInitialState, saveGame, type GameCommand } from '../../src/game';
 
 test.describe.configure({ mode: 'parallel' });
@@ -411,6 +411,80 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
   expect(frameProblems).toEqual([]);
 });
 
+// Sample actual rendered cues. Checking the animation names alone misses a
+// transparent frame, an unloaded effect sheet or a scene scrolled off screen.
+async function battleFrame(page: Page, ms: number) {
+  return page.locator('.battle-scene').evaluate((scene, time) => {
+    for (const animation of scene.getAnimations({ subtree: true })) {
+      animation.pause();
+      animation.currentTime = time;
+    }
+    const side = (role: string) => {
+      const unit = scene.querySelector('.battle-' + role)!;
+      const flash = getComputedStyle(unit.querySelector('.battle-sprite')!, '::before');
+      const burst = getComputedStyle(unit.querySelector('.battle-unit-stage')!, '::after');
+      const visible = (style: CSSStyleDeclaration) =>
+        style.content !== 'none' && style.display !== 'none' && parseFloat(style.width) > 0 && Number(style.opacity) > 0.5 && style.backgroundImage.includes('gradient');
+      const shot = unit.querySelector('.battle-projectile');
+      const impact = unit.querySelector('.battle-impact');
+      return {
+        fired: visible(flash),
+        travelling: !!shot && getComputedStyle(shot).display !== 'none' && Number(getComputedStyle(shot).opacity) > 0.5,
+        hit: visible(burst),
+        explosion: !!impact && getComputedStyle(impact).display !== 'none' && Number(getComputedStyle(impact).opacity) > 0.5,
+      };
+    };
+    return { attacker: side('attacker'), defender: side('defender') };
+  }, ms);
+}
+
+test('landscape combat keeps both shots and hits in view when the effect sheet is unavailable', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.route('**/battle-impact-*.webp', (route) => route.abort());
+  await page.addInitScript(
+    (scenario) => {
+      localStorage.setItem('ministr.locale', 'en');
+      localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [scenario], history: [] }));
+    },
+    operationData({
+      initialUnits: [
+        { kind: 'tank', owner: 'red', x: 1, y: 1 },
+        { kind: 'heavyTank', owner: 'blue', x: 2, y: 1 },
+      ],
+      victoryConditions: [{ type: 'eliminate' }],
+      defeatConditions: [{ type: 'eliminate' }],
+    }),
+  );
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="operations-fixture"]').click();
+  await page.locator('input[name="match-mode"][value="hotseat"]').check();
+  await page.locator('#begin-operation').click();
+  await freeze(page);
+  await page.locator('.tile[data-x="1"][data-y="1"]').click();
+  await page.locator('.tile[data-x="2"][data-y="1"]').click();
+  await page.clock.runFor(50);
+  const skip = page.locator('#battle-scene-skip');
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  const { fire, impact } = BATTLE_SCENE_TIMING;
+  const aiming = await battleFrame(page, fire - 50);
+  expect(aiming.attacker).toEqual({ fired: false, travelling: false, hit: false, explosion: false });
+  const firing = await battleFrame(page, fire + 170);
+  const hits = await battleFrame(page, impact + 180);
+  for (const role of ['attacker', 'defender'] as const) {
+    expect(firing[role]).toEqual({ fired: true, travelling: true, hit: false, explosion: false });
+    expect(hits[role]).toEqual({ fired: false, travelling: false, hit: true, explosion: true });
+    await expect(page.locator(`.battle-${role} .battle-unit-stage`)).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 500, height: 320 });
+  const names = page.locator('.battle-status h3');
+  await expect(names).toHaveCount(2);
+  expect(await names.evaluateAll((headings) => headings.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+  await skip.press('Enter');
+  await expect(page.locator('.battle-scene')).toHaveCount(0);
+});
+
 test('the sea battle keeps its terrain, HP and skip control when motion is reduced', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -432,6 +506,15 @@ test('the sea battle keeps its terrain, HP and skip control when motion is reduc
   await expect(scene.locator('.battle-defender .battle-unit-stage')).toHaveCSS('animation-name', 'none');
   await expect(scene.locator('.battle-defender .battle-hp')).toHaveAttribute('aria-valuenow', '30');
   await expect(scene.locator('#battle-scene-skip')).toBeInViewport({ ratio: 1 });
+  const { fire, impact, result } = BATTLE_SCENE_TIMING;
+  expect((await battleFrame(page, fire - 50)).attacker.fired).toBe(false);
+  const launched = await battleFrame(page, fire + 100);
+  expect(launched.attacker.fired).toBe(true);
+  expect(launched.defender.hit).toBe(false);
+  const still = await battleFrame(page, impact + 100);
+  expect(still.attacker).toEqual({ fired: true, travelling: false, hit: false, explosion: false });
+  expect(still.defender).toEqual({ fired: false, travelling: false, hit: true, explosion: false });
+  expect(await battleFrame(page, result)).toEqual(still);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(scene.locator('.battle-attacker .battle-trail')).toBeVisible();
   await expect(scene.locator('.battle-defender .battle-sprite')).toHaveCSS('animation-name', 'battle-swell');
