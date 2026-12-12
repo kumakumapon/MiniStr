@@ -35,6 +35,19 @@ it('draws sixteen distinct cardinal patterns in both the board and the preview',
   expect(patterns.size).toBe(16);
 });
 
+it.each([
+  [3, 'M32 0', 'H64'],
+  [6, 'M64 32', 'V64'],
+  [9, 'M0 32', 'V0'],
+  [12, 'M32 64', 'H0'],
+] as const)('joins adjacent sides with one bend for mask %s', (mask, start, end) => {
+  const road = roadSurface(mask);
+  const center = road.match(/d="([^"]+)" pathLength=/)?.[1];
+  expect(center).toMatch(new RegExp(`^${start}.*A.*${end}$`));
+  // Asphalt, shoulders and the interrupted center line all follow the bend.
+  expect(road.split(`d="${center}"`)).toHaveLength(5);
+});
+
 it('updates roads at both banks when a bridge is built or removed, using its long axis', () => {
   const board = createBoard(3, 3);
   board.terrain[1] = [{ kind: 'road' }, { kind: 'sea' }, { kind: 'road' }];

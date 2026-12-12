@@ -4,7 +4,10 @@ import { test } from './helpers/engineTest';
 import { compareTerrainCaptures } from './helpers/terrainPixels';
 import type { ScenarioData } from '../../src/game/maps';
 
-const kinds = ['plain', 'forest', 'mountain', 'road', 'swamp', 'sea', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot'] as const;
+// Two full rows, with a second meadow at the end to catch atlas offset errors.
+const columns = 7;
+const samples = '.tile:is([data-y="0"], [data-y="1"]) .terrain-art';
+const kinds = ['plain', 'forest', 'mountain', 'road', 'swamp', 'sea', 'beach', 'city', 'factory', 'airport', 'port', 'capital', 'supplyDepot', 'plain'] as const;
 for (const width of [1280, 390])
   for (const theme of ['temperate', 'desert', 'snow', 'urban', 'coastal'] as const) {
     test(`matches title and board terrain artwork for ${theme} at ${width}`, async ({ page }, testInfo) => {
@@ -15,9 +18,9 @@ for (const width of [1280, 390])
         briefing: 'Compare terrain',
         theme,
         startingGold: 0,
-        board: { width: 6, height: 4, cells: kinds.map((kind, index) => [index % 6, Math.floor(index / 6), kind]) },
+        board: { width: columns, height: 4, cells: kinds.map((kind, index) => [index % columns, Math.floor(index / columns), kind]) },
         initialUnits: [
-          { kind: 'recon', owner: 'red', x: 2, y: 2 },
+          { kind: 'recon', owner: 'red', x: 3, y: 2 },
           { kind: 'infantry', owner: 'blue', x: 5, y: 3 },
         ],
         victoryConditions: [{ type: 'eliminate' }],
@@ -37,7 +40,7 @@ for (const width of [1280, 390])
         html: element.outerHTML,
         cells: [...element.querySelectorAll('.map-preview-terrain')].reduce((total, cell) => total + Number(cell.getAttribute('width')), 0),
       }));
-      expect(preview.cells).toBe(6 * 4);
+      expect(preview.cells).toBe(columns * 4);
       await test.step('Capture title preview', () => card.screenshot({ path: testInfo.outputPath(`systems-terrain-${theme}-${width}-title.png`) }));
       await card.click();
       await page.locator('#begin-operation').click();
@@ -51,26 +54,26 @@ for (const width of [1280, 390])
       // the shared 30s WebKit budget before the last terrain comparisons.
       const board = page.locator('.board');
       // One browser round trip per poll, retaining visibility checks for all
-      // six cells. Opacity is deliberately ignored, as in toBeVisible().
+      // samples. Opacity is deliberately ignored, as in toBeVisible().
       await expect
         .poll(() =>
-          board.locator('.tile[data-y="0"] .terrain-art').evaluateAll((elements) =>
+          board.locator(samples).evaluateAll((elements) =>
             elements.map((element) => {
               const bounds = element.getBoundingClientRect();
               return { kind: element.getAttribute('data-terrain-art'), visible: getComputedStyle(element).visibility === 'visible' && bounds.width > 0 && bounds.height > 0 };
             }),
           ),
         )
-        .toEqual(kinds.slice(0, 6).map((kind) => ({ kind, visible: true })));
-      const geometry = await board.evaluate((element) => {
+        .toEqual(kinds.map((kind) => ({ kind, visible: true })));
+      const geometry = await board.evaluate((element, selector) => {
         const bounds = element.getBoundingClientRect();
-        const regions = [...element.querySelectorAll<HTMLElement>('.tile[data-y="0"] .terrain-art')].map((art) => {
+        const regions = [...element.querySelectorAll<HTMLElement>(selector)].map((art) => {
           const rect = art.getBoundingClientRect();
           return { kind: art.dataset.terrainArt, x: rect.x - bounds.x, y: rect.y - bounds.y, width: rect.width, height: rect.height };
         });
         return { width: bounds.width, height: bounds.height, regions };
-      });
-      expect(geometry.regions.map((region) => region.kind)).toEqual(kinds.slice(0, 6));
+      }, samples);
+      expect(geometry.regions.map((region) => region.kind)).toEqual(kinds);
       const cell = geometry.regions[0]!;
       for (const region of geometry.regions) {
         expect(region.width).toBe(cell.width);
@@ -78,15 +81,18 @@ for (const width of [1280, 390])
       }
       // Reuse the comparison capture as the board diagnostic, instead of a
       // second, much larger screenshot of the entire HUD and legend.
-      const actual = await test.step('Capture live board pixels', () => board.screenshot({ path: testInfo.outputPath(`systems-terrain-${theme}-${width}-board.png`) }));
+      // The second row's owner badges have different shapes in the two views.
+      // Exclude them only from these terrain captures.
+      const actual = await test.step('Capture live board pixels', () =>
+        board.screenshot({ path: testInfo.outputPath(`systems-terrain-${theme}-${width}-board.png`), style: '.tile[data-y="1"] .facility { visibility:hidden }' }));
       await page.evaluate(
-        ({ html, width, height }) => {
+        ({ html, width, height, columns }) => {
           const container = document.createElement('div');
           container.id = 'preview-color-probe';
           container.style.cssText = `position:fixed;left:0;top:0;z-index:9999;width:${width}px;height:${height}px;`;
           container.innerHTML = html;
           const svg = container.querySelector('svg')!;
-          svg.setAttribute('viewBox', '0 0 6 1');
+          svg.setAttribute('viewBox', `0 0 ${columns} 2`);
           svg.setAttribute('style', `width:${width}px;height:${height}px;max-width:none;margin:0;border-radius:0`);
           svg.setAttribute('x', '0');
           svg.setAttribute('y', '0');
@@ -94,22 +100,30 @@ for (const width of [1280, 390])
           svg.setAttribute('height', String(height));
           document.body.append(container);
         },
-        { html: preview.html, width: cell.width * 6, height: cell.height },
+        { html: preview.html, width: cell.width * columns, height: cell.height * 2, columns },
       );
       const miniature = await test.step('Capture preview row pixels', () =>
-        page.locator('#preview-color-probe').screenshot({ path: testInfo.outputPath(`systems-terrain-${theme}-${width}-pixels-preview.png`) }));
-      const comparisons = await test.step('Compare all six terrain regions', () =>
+        page.locator('#preview-color-probe').screenshot({
+          path: testInfo.outputPath(`systems-terrain-${theme}-${width}-pixels-preview.png`),
+          style: '#preview-color-probe .map-preview-property { visibility:hidden }',
+        }));
+      const comparisons = await test.step('Compare all terrain regions', () =>
         page.evaluate(compareTerrainCaptures, [
           { source: actual.toString('base64'), width: geometry.width, height: geometry.height, regions: geometry.regions },
           {
             source: miniature.toString('base64'),
-            width: cell.width * 6,
-            height: cell.height,
-            regions: geometry.regions.map((_, x) => ({ x: x * cell.width, y: 0, width: cell.width, height: cell.height })),
+            width: cell.width * columns,
+            height: cell.height * 2,
+            regions: geometry.regions.map((_, index) => ({
+              x: (index % columns) * cell.width,
+              y: Math.floor(index / columns) * cell.height,
+              width: cell.width,
+              height: cell.height,
+            })),
           },
         ]));
       await page.evaluate(() => document.querySelector('#preview-color-probe')?.remove());
-      expect(comparisons).toHaveLength(6);
+      expect(comparisons).toHaveLength(kinds.length);
       if (comparisons.some((comparison) => comparison.delta >= 8)) {
         await testInfo.attach('board-terrain-row', { body: actual, contentType: 'image/png' });
         await testInfo.attach('preview-terrain-row', { body: miniature, contentType: 'image/png' });

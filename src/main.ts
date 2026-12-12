@@ -68,6 +68,7 @@ import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysi
 import { weaponNames } from './ui/labels';
 import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
 import './style.css';
+import './ui/battleScene.css';
 import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
 import { renderLearning } from './ui/learning';

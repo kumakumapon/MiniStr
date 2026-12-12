@@ -54,17 +54,7 @@ interface MusicBackend {
 
 function trackUrl(track: MusicTrack): string {
   const file = track === 'battle' ? 'battle-theme' : FIELD_TRACK_FILES[track];
-  const revision =
-    track === 'night-patrol' || track === 'wave-signal'
-      ? 'arranged-20261203'
-      : track === 'rock-red' || track === 'rock-blue'
-        ? 'rock-20261024'
-        : track === 'battle'
-          ? 'legato-20261017'
-          : track === 'march'
-            ? 'brave-20261015'
-            : 'campaign-20261015';
-  return `${import.meta.env.BASE_URL}assets/${file}.ogg?v=${revision}`;
+  return `${import.meta.env.BASE_URL}assets/${file}.ogg?v=ensemble-20261212`;
 }
 
 /**

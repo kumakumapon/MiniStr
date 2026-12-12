@@ -2,6 +2,7 @@ import { armyEmblem } from './fourArmyEmblems';
 import type { PlayerId } from '../game';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { CombatParticipant, CombatSummary } from '../game/combatSummary';
+import { unitDefinitions } from '../game/units';
 import { unitNames, terrainNames, weaponNames } from './labels';
 import { getLocale } from './locale';
 import { escapeHtml } from './strings';
@@ -23,6 +24,21 @@ export { combatSummaryForCommand as battleSceneForCommand } from '../game/combat
 
 function clampedHp(hp: number): number {
   return Math.max(0, Math.min(100, Math.round(hp)));
+}
+
+/** The summary only exposes the target terrain. Split the horizon for shore
+ * engagements so the land unit stays on dry ground and the ship in water. */
+function landscape(scene: BattleScene): string {
+  const { terrain } = scene;
+  const land = ['mountain', 'forest', 'swamp'].includes(terrain) ? 'highland' : ['plain', 'beach', 'sea'].includes(terrain) ? 'plain' : 'city';
+  const attacker = unitDefinitions[scene.attacker.kind].movementProfile;
+  const defender = unitDefinitions[scene.defender.kind].movementProfile;
+  const overWater = terrain === 'sea' || attacker === 'sea' || defender === 'sea';
+  const setting = (profile: string) => (profile === 'sea' || (profile === 'air' && overWater) ? 'sea' : land);
+  const left = setting(attacker);
+  const right = setting(defender);
+  const layer = (setting: string, half = '') => `<div class="battle-landscape battle-setting-${setting}${half}" aria-hidden="true"></div>`;
+  return left === right ? layer(left) : layer(left, ' battle-left') + layer(right, ' battle-right');
 }
 
 /** A modal, skippable combat tableau using the same unit sprites as the map. */
@@ -76,20 +92,23 @@ export function renderBattleScene(scene: BattleScene, spectating = false): strin
     const hitClass = incomingDamage > 0 ? ' battle-hit' : '';
     const fires = role === 'attacker' || scene.counterFired || scene.attacker.hpAfter < scene.attacker.hpBefore;
     const fireClass = fires ? ' battle-firing' : '';
-    return `<article class="battle-combatant battle-${role} battle-team-${escapeHtml(unit.owner)}${hitClass}${fireClass}${after === 0 ? ' battle-destroyed-unit' : ''}">
-      <span class="battle-team-badge battle-team-badge-${escapeHtml(unit.owner)}">${marker} ${armyLabel}</span>
-      <span class="battle-side-label">${sideLabel}</span>
+    const profile = unitDefinitions[unit.kind].movementProfile;
+    const target = role === 'attacker' ? scene.defender : scene.attacker;
+    const airborneTarget = unitDefinitions[target.kind].movementProfile === 'air';
+    return `<article class="battle-combatant battle-${role} battle-team-${escapeHtml(unit.owner)} battle-${profile}${hitClass}${fireClass}${after === 0 ? ' battle-destroyed-unit' : ''}">
       <div class="battle-unit-stage" aria-hidden="true">
-        <span class="battle-target-lock"></span>
-        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}"><span class="unit-art"></span>${fires ? `<span class="battle-projectile battle-weapon-${escapeHtml(unit.weapon ?? 'cannon')}"></span>` : ''}</span>
-        <span class="battle-impact-ring"></span>
+        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}"><span class="unit-art"></span>${fires ? `<span class="battle-projectile battle-weapon-${escapeHtml(unit.weapon ?? 'cannon')}${airborneTarget ? ' battle-target-air' : ''}"></span>` : ''}</span>
+        ${incomingDamage > 0 ? '<span class="battle-impact"></span>' : ''}
       </div>
-      <h3>${escapeHtml(name)}</h3>${unit.weapon ? `<p class="battle-weapon">${escapeHtml(weaponNames[unit.weapon])}</p>` : ''}
-      <div class="battle-hp" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Number(after)}" aria-label="${escapeHtml(`${name} ${labels.hp} ${Number(after)}`)}">
-        <span class="battle-hp-fill" style="--hp-before:${Number(before)}%;--hp-after:${Number(after)}%"></span>
+      <div class="battle-status">
+        <div class="battle-identity"><span class="battle-team-badge battle-team-badge-${escapeHtml(unit.owner)}">${marker} ${armyLabel}</span><span class="battle-side-label">${sideLabel}</span></div>
+        <h3>${escapeHtml(name)}</h3><p class="battle-weapon">${unit.weapon ? escapeHtml(weaponNames[unit.weapon]) : ''}</p>
+        <div class="battle-hp" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Number(after)}" aria-label="${escapeHtml(`${name} ${labels.hp} ${Number(after)}`)}">
+          <span class="battle-hp-fill" style="--hp-before:${Number(before)}%;--hp-after:${Number(after)}%"></span>
+        </div>
+        <div class="battle-hp-label"><span>${labels.hp} ${Number(before)} → ${Number(after)}</span><strong>${damageText}</strong></div>
+        ${result}
       </div>
-      <div class="battle-hp-label"><span>${labels.hp} ${Number(before)} → ${Number(after)}</span><strong>${damageText}</strong></div>
-      ${result}
     </article>`;
   };
 
@@ -123,8 +142,8 @@ export function renderBattleScene(scene: BattleScene, spectating = false): strin
         ${hasCounter && !scene.simultaneous ? `<span class="battle-phase-counter">03 · ${labels.counter}</span>` : ''}<span class="battle-phase-result">${hasCounter && !scene.simultaneous ? '04' : '03'} · ${labels.result}</span>
       </div>
       <div class="battle-scene-arena">
+        ${landscape(scene)}
         ${combatant(scene.attacker, 'attacker', scene.attacker.hpBefore - scene.attacker.hpAfter)}
-        <span class="battle-scene-versus" aria-hidden="true">VS</span>
         ${combatant(scene.defender, 'defender', scene.defender.hpBefore - scene.defender.hpAfter)}
       </div>
       ${hasCounter ? `<p class="battle-counter-note">${english ? 'Counterattack' : '反撃'} · −${scene.attacker.hpBefore - scene.attacker.hpAfter} HP</p>` : ''}

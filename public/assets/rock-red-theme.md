@@ -1,18 +1,14 @@
 # 烈火 / Blaze
 
-`rock-red-theme.ogg` はMiniStr用に作曲・合成したオリジナルのロック調BGMです。外部楽曲・録音サンプルは使用せず、リポジトリと同じMITライセンスで配布します。
+`rock-red-theme.ogg` は MiniStr 用のオリジナル合成音源です。外部の楽曲・録音サンプルは使用せず、リポジトリと同じ MIT ライセンスで配布します。
 
-- 160 BPM、ニ短調を基調、4拍子16小節、約24.00秒のループ
-- 合成した歪みギターのパワーコードを左右へ重ね、シンセベース・バックビート・ハイハット・フィルを加える構成
-- 刻むパワーコード、四分音符のリード、跳ねるキック
-- 折り返す残響と両端4msの滑らかな窓で境界のクリックを抑制
-- Ogg Vorbis、44.1 kHz、ステレオ、quality 3、-5dBで書き出し
-- 両軍のどちらにも設定可能。音量・ミュートは既存のBGM設定と共通
+160 BPM、ニ短調基調、4/4拍子、24秒の16小節ループです。左右でアタックと調弦をずらした歪みギターに、四分音符で駆け上がるリードを重ねます。後半はパワーコードを長く響かせ、シンコペーションと弦・ホルンを加えました。4小節ごとにタムが左から右へ移動します。
+
+残響はループの先頭に折り返し、両端を3 msずつ滑らかにしています。Ogg Vorbis、44.1 kHz ステレオで、書き出し後の統合ラウドネスは -16.9 LUFS です。
+
+出力先ディレクトリで次のコマンドを実行します。曲ごとに乱数シードが固定され、単独でも同じ WAV を生成できます。
 
 ```sh
-# 出力先ディレクトリで実行。各曲の乱数seedは独立しています。
-node /path/to/scripts/generate-music.mjs rock-red rock-blue
-ffmpeg -i rock-red.wav -af volume=-5dB -c:a libvorbis -q:a 3 rock-red-theme.ogg
+node /path/to/scripts/generate-music.mjs rock-red
+ffmpeg -i rock-red.wav -af volume=-4.5dB -c:a libvorbis -q:a 3 rock-red-theme.ogg
 ```
-
-WAVは同じ生成スクリプトから再現できます。Oggのコンテナ識別子はエンコーダが割り当てるため、再エンコード後のバイト列一致は要件としません。実行結果は[v0.9.4の確認記録](../../docs/reviews/2026-10-24-presentation.md)を参照してください。

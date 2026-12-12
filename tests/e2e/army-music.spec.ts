@@ -168,17 +168,17 @@ test('previews the rearranged themes and restores the selected field music after
   await page.locator('#title-music-track').selectOption('night-patrol');
   await page.locator('#title-music-blue-track').selectOption('wave-signal');
   await page.locator('#title-music-preview-blue').click();
-  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=arranged-20261203');
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=ensemble-20261212');
   await page.locator('#title-music-preview-red').click();
-  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=arranged-20261203');
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=ensemble-20261212');
   await startHotseat(page);
   await page.locator('.tile[data-x="1"][data-y="1"]').click();
   await page.locator('.tile[data-x="2"][data-y="1"]').click();
-  await expect.poll(() => playing(page)).toContain('battle-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('battle-theme.ogg?v=ensemble-20261212');
   await page.locator('#battle-scene-skip').press('Enter');
-  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=arranged-20261203');
+  await expect.poll(() => playing(page)).toContain('night-patrol-theme.ogg?v=ensemble-20261212');
   await page.locator('#end').click();
-  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=arranged-20261203');
+  await expect.poll(() => playing(page)).toContain('wave-signal-theme.ogg?v=ensemble-20261212');
   expect(
     await page.evaluate(() => {
       const { active, elements } = (window as unknown as { musicProbe: Probe }).musicProbe;

@@ -47,6 +47,16 @@ describe('map preview (#145)', () => {
     expect(capital!.width).toBeGreaterThan(city!.width);
   });
 
+  it('uses the multiplayer army colors on wide previews and distinguishes desert sand from grass', () => {
+    const armies = ['army1', 'army2', 'army3', 'army4'] as const;
+    const row = [...armies.map((owner) => ({ kind: 'capital' as const, owner })), { kind: 'plain' as const }, { kind: 'beach' as const }];
+    const board = { width: 32, height: 1, terrain: [row] };
+    const svg = renderMapPreview(board, [], 'desert', true);
+    const colors = [...svg.matchAll(/class="map-preview-property"[^>]+fill="(#[0-9a-f]{6})"/g)].map((match) => match[1]);
+    expect(colors).toEqual(['#e69f00', '#56b4e9', '#48c49f', '#e59fc8']);
+    expect(colourAt(svg, 4)).not.toBe(colourAt(svg, 5));
+  });
+
   it('dots starting units by owner and ignores positions off the board', () => {
     const svg = renderMapPreview(
       createBoard(3, 3),

@@ -42,11 +42,25 @@ export function roadMask(board: TerrainGrid, x: number, y: number, bridges?: Rea
   return mask;
 }
 
-/** The board and miniature draw the same 64-unit shape. Each arm ends at an edge midpoint. */
+/** Each stroke meets the edge at its midpoint. The four bends turn through
+ * a quarter circle, with the same width at both joins as the bridge deck. */
+const throughRoads: Partial<Record<number, string>> = {
+  3: 'M32 0V12A20 20 0 0 0 52 32H64',
+  5: 'M32 0V64',
+  6: 'M64 32H52A20 20 0 0 0 32 52V64',
+  9: 'M0 32H12A20 20 0 0 0 32 12V0',
+  10: 'M0 32H64',
+  12: 'M32 64V52A20 20 0 0 0 12 32H0',
+};
+const arms = ['M32 0V32V0', 'M64 32H32H64', 'M32 64V32V64', 'M0 32H32H0'];
+const entryLines = ['M32 4V13', 'M60 32H51', 'M32 60V51', 'M4 32H13'];
+
 export function roadSurface(mask: number): string {
-  const arms = ['M16 0H48V32H16Z', 'M32 16H64V48H32Z', 'M16 32H48V64H16Z', 'M0 16H32V48H0Z'];
-  const innerArms = ['M20 0H44V32H20Z', 'M32 20H64V44H32Z', 'M20 32H44V64H20Z', 'M0 20H32V44H0Z'];
-  const markings = ['M31 3h2v8h-2Z', 'M53 31h8v2h-8Z', 'M31 53h2v8h-2Z', 'M3 31h8v2H3Z'];
   const connected = (paths: readonly string[]) => paths.filter((_, index) => mask & (1 << index)).join('');
-  return `<path fill="#a39575" d="M16 16H48V48H16Z${connected(arms)}"/><path fill="#535452" d="M20 20H44V44H20Z${connected(innerArms)}"/><path fill="#cabfad" d="${connected(markings)}"/>`;
+  const through = throughRoads[mask];
+  // Retracing an arm gives it a rounded cap inside the cell. At junctions
+  // lane markings stop before the crossing, leaving its center open.
+  const path = through ?? (connected(arms) || 'M28 32H36Z');
+  const markings = through ? `d="${path}" pathLength="64" stroke-dasharray="8 8" stroke-dashoffset="-4"` : `d="${connected(entryLines) || 'M25 32H39'}"`;
+  return `<g fill="none" stroke-linejoin="round" shape-rendering="geometricPrecision"><path stroke="#997b57" stroke-width="32" d="${path}"/><path stroke="#e4c99d" stroke-width="28" d="${path}"/><path stroke="#49515a" stroke-width="24" d="${path}"/><path stroke="#ffedb3" stroke-width="2" ${markings}/></g>`;
 }
