@@ -31,7 +31,7 @@ import { isDeployedUnit, usesOperationsRules, usesModernRules, usesReconRules, t
 import { affordableRepair, fixedSupplyAvailable, resupplyAvailable, isGroundUnit, isServiceTile, REPAIR_HP_PER_TURN } from '../game/logistics';
 import { isEmbarkableUnit, isMergeableUnit, isSupplyUnit, remainingAmmo, unitCategory, unitCost, unitStats } from '../game/units';
 import { freeCargoSlots } from '../game/seaAirTransport';
-import { carrierOrder, withCargoManifest } from './seaAirOrders';
+import { carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
 import { coordinatedOrder, coordinationValue, cpuRole, escortScreenAt, isPriorityTarget, transportSafeAt } from './coordination';
 import { canEvacuateUnit, evacuationObjectives, isEvacuationTarget } from '../game/evacuation';
 import { isEvacuationCondition } from '../game/maps';
@@ -1078,6 +1078,12 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
     && manhattanDistance(ally.position, unit.position) <= unitStats[ally.kind].movement);
   const capture = readyUnits.find(unit => !isEvacuationTarget(state, unit.id, player) && canCapture(state, unit) && (unit.hp >= 35 || !replacementFor(unit)));
   if (capture) return { type: 'capture', unitId: capture.id };
+  if (state.transportTrial === 'carrier-repair-v1') {
+    for (const carrier of readyUnits) {
+      const recover = carrierRecoveryOrder(state, carrier);
+      if (recover) return recover;
+    }
+  }
   const scan = chooseReconCenter(state, player);
   if (scan) return { type: 'recon', center: scan };
   const context = createCpuPlanningContext(state, player, config);

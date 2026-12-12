@@ -6,6 +6,7 @@ import {
   authoredBattlefield,
   HIGHLAND_HOMELAND_LAYOUT_VERSION,
   HOMELAND_SUPPLY_LAYOUT_VERSION,
+  HOMELAND_DEFENSE_LAYOUT_VERSION,
   isAuthoredFourSource,
   supportsAuthoredReservations,
   validAuthoredFourLayout,
@@ -63,6 +64,7 @@ export interface ExpandedBattle {
     | typeof STRAIT_DUEL_LAYOUT_VERSION
     | typeof STRAIT_SUPPLY_LAYOUT_VERSION
     | typeof HOMELAND_SUPPLY_LAYOUT_VERSION
+    | typeof HOMELAND_DEFENSE_LAYOUT_VERSION
     | typeof EXPANDED_TERRAIN_LAYOUT_VERSION
     | typeof RIDGE_AND_WETLAND_LAYOUT_VERSION
     | typeof HIGHLAND_HOMELAND_LAYOUT_VERSION;

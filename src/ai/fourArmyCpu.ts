@@ -2,7 +2,7 @@ import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
-import { HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
+import { HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -19,7 +19,7 @@ import { applyGameCommand } from '../game/session';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { forecastCombat } from '../game/combat';
 import { canProduceUnit, isPropertyTerrainKind, productionKindsForRule, unitLimit } from '../game/facilities';
-import { isServiceTile, isGroundUnit, canServiceUnitAt, depotPositions, repairCost, REPAIR_HP_STEP } from '../game/logistics';
+import { fixedSupplyAvailable, isServiceTile, isGroundUnit, canServiceUnitAt, depotPositions, repairCost, REPAIR_HP_STEP } from '../game/logistics';
 import { supplyStock } from '../game/supplyStock';
 import { isArmyPolicy, type ArmyPolicy } from '../game/armyPolicy';
 import { isFourArmyCommand, type FourArmyCommand, type FourArmyObservation } from '../game/fourArmyEngine';
@@ -30,7 +30,7 @@ import { isDeployedUnit, type Position, type Unit } from '../game/types';
 import { isEmbarkableUnit, unitCategory, unitCost, unitStats } from '../game/units';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
 import { freeCargoSlots } from '../game/seaAirTransport';
-import { carrierOrder, withCargoManifest } from './seaAirOrders';
+import { carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
 import { manhattanDistance, positionKey, terrainAt, unitMovementCost } from '../game/terrain';
 import { crossingDistances } from './crossing';
 import { exactKeys, fourArmyPlanningView, isFourArmyObservation, record } from './fourArmyObservation';
@@ -89,7 +89,12 @@ export function rejectedFourArmyCpuOrder(command: FourArmyCommand): FourArmyComm
 /** Routine production target. Emergency reinforcements may use the remaining legal slots. */
 export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
   const reinforcedProduction =
-    version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18' || version === 'four-army-cpu-v19' || version === 'four-army-cpu-v20';
+    version === 'four-army-cpu-v16' ||
+    version === 'four-army-cpu-v17' ||
+    version === 'four-army-cpu-v18' ||
+    version === 'four-army-cpu-v19' ||
+    version === 'four-army-cpu-v20' ||
+    version === 'four-army-cpu-v21';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -104,7 +109,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19' || cpuVersion === 'four-army-cpu-v20';
+  const recovery = cpuVersion === 'four-army-cpu-v21';
+  const improvedPickup = recovery || cpuVersion === 'four-army-cpu-v20';
+  const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19' || improvedPickup;
   const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
   const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16' || wetlandStrategy;
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
@@ -180,9 +187,12 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     straitStrategy &&
     (source === 'strait-revised' || (source === 'strait' && (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || isStraitDuelLayout(o.match?.layoutVersion))));
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
+  // Restrict the change to ordinary shore access. The beach trial has its own limited pickup cells.
+  const straitBoarding = recovery && straitDuel && o.rules?.version === 2 && o.rules.transportTrial !== 'coastal-beaches-v1';
+  const openingGuard = o.round.round <= 5;
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
-    straitDuel && (capitalThreat || o.round.round <= 5) ? own.find((unit) => unit.kind === 'engineer' && unit.position && manhattanDistance(unit.position, home) === 0) : undefined;
+    straitDuel && (capitalThreat || openingGuard) ? own.find((unit) => unit.kind === 'engineer' && unit.position && manhattanDistance(unit.position, home) === 0) : undefined;
   const islandLanding = revisedLandings && source === 'strait-revised';
   // On the three-army board the first convoy can secure a neutral facility before switching to the enemy capitals.
   const openingLanding = revisedLandings && straitCampaign && source === 'strait' && o.match?.participants.length === 3 && o.round.round <= 3;
@@ -271,8 +281,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const troopTransport = (u: Unit) => u.kind === 'landingShip' || u.kind === 'transportHelicopter';
   // A helicopter pickup square is not the enemy capital. Moving to another
   // pickup square must not outrank boarding a ready transport.
-  const airPickup =
-    cpuVersion === 'four-army-cpu-v20' && straitCampaign && ready.some((unit) => unit.kind === 'transportHelicopter' && !unit.hasMoved && freeCargoSlots(view, unit) > 0);
+  const airPickup = improvedPickup && straitCampaign && ready.some((unit) => unit.kind === 'transportHelicopter' && !unit.hasMoved && freeCargoSlots(view, unit) > 0);
   const neighbours = (p: Position): Position[] => [
     { x: p.x - 1, y: p.y },
     { x: p.x + 1, y: p.y },
@@ -328,7 +337,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const landingFactory =
     coastalDefense &&
     homelandCampaign &&
-    (catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION || catalogMatch?.layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION) &&
+    (catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION ||
+      catalogMatch?.layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION ||
+      catalogMatch?.layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION) &&
     catalogMatch.siteArmies?.[3] === actor
       ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
       : undefined;
@@ -392,17 +403,27 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       const distance = crossingDistances(view, unit.kind, targets);
       const from = distance.get(positionKey(unit.position)) ?? Infinity;
       const risk = danger(unit, unit.position);
+      // Let the initial landings hold their supply line during the guard phase.
+      const holdShore = straitBoarding && (openingGuard || fixedSupplyAvailable(serviceView, unit.position, unit.kind, 'red'));
       for (const destination of reachablePositionsForPlayer(view, unit.id, 'red')) {
         const exposure = danger(unit, destination);
         const closer = (distance.get(positionKey(destination)) ?? Infinity) < from;
         const safer = exposure < risk;
-        if (closer || safer) add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure);
+        const retreat = safer && risk >= unit.hp && exposure < unit.hp;
+        const advance = closer && !holdShore && exposure === 0;
+        if (straitBoarding ? retreat || advance : closer || safer)
+          add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure);
       }
     }
   }
   for (const u of ready) {
     if (!u.position) continue;
     if (u.kind === 'carrier') {
+      const recover = recovery && carrierRecoveryOrder(serviceView, u, ownIds);
+      if (recover) {
+        add({ ...recover, actor }, 9000);
+        continue;
+      }
       const support = carrierOrder(serviceView, u, [...enemies.map((enemy) => enemy.position!), ...hostileHomes], ownIds);
       if (support) add({ ...support, actor }, 645);
     }
@@ -580,6 +601,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (homePressure && homeDistance <= 6 && u.hp < 60));
     const distance = returning ? homeDistances! : crossingDistances(view, u.kind, targets, Infinity, isGroundUnit(u.kind) ? traffic : undefined);
     const currentDistance = distance.get(positionKey(u.position)) ?? Infinity;
+    // Once at the pickup, keep the capital bonus off neighbouring berths.
+    const staging = embarkTargets.length > 0 && (frontierAssault || airPickup || (straitBoarding && currentDistance === 0));
     const clearingLane = alliancePlan?.occupiedLane(u, u.position) && !repairing && !returning && !cargo;
     const destinations = reachablePositionsForPlayer(view, u.id, 'red')
       .map((p) => ({ p, d: distance.get(positionKey(p)) ?? Infinity }))
@@ -596,7 +619,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (!improved || captureEconomy || (!canAdvanceOnCapital && (threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
       )
         score += late ? 500 : 240;
-      if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && (!(frontierAssault || airPickup) || !embarkTargets.length)) {
+      if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && !staging) {
         score += 42 * (currentDistance - d);
         if (d === 0) score += straitCampaign || frontierAssault ? 6000 : 1450;
         else if ((straitCampaign || frontierAssault) && d <= 6 && currentDistance > d) score += 380;
@@ -708,7 +731,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       : 0;
   // In the last Outpost round a new unit has no next turn. Avoid speculative
   // production there without consulting the hidden occupant of a factory.
-  const lastOutpostTurn = cpuVersion === 'four-army-cpu-v20' && source === 'outpost' && o.round.round === o.match?.roundLimit;
+  const lastOutpostTurn = improvedPickup && source === 'outpost' && o.round.round === o.match?.roundLimit;
   if ((own.length < limit || captureReinforcement || forwardReinforcement || ferryNeeded) && o.units.length < FOUR_ARMY_UNIT_CEILING)
     for (let y = 0; y < o.board.height; y++)
       for (let x = 0; x < o.board.width; x++) {

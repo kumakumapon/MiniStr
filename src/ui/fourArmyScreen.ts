@@ -907,7 +907,7 @@ export class FourArmyScreen {
     }
     const options: ExpandedBattleOptions = {
       sourceMapId: this.setupSource,
-      layoutVersion: latestExpandedBattleLayout(this.setupSource, this.setupArmies.length),
+      layoutVersion: latestExpandedBattleLayout(this.setupSource, this.setupArmies.length, rules?.transportTrial),
       participants: this.setupArmies,
       setupVersion: this.setupVersion,
       ...(isAsymmetricSource(this.setupMap) ? { siteArmies: this.siteArmies } : {}),

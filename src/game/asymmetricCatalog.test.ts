@@ -3,13 +3,21 @@ import { isObservedFourArmyCommand, chooseFourArmyCpuCommand } from '../ai/fourA
 import { crossingDistances } from '../ai/crossing';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { asymmetricDuelData } from './asymmetricDuels';
-import { authoredBattlefield, authoredFourSources, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION, latestAuthoredFourLayout } from './asymmetricFourSites';
-import { createExpandedBattleMap } from './expandedBattleMap';
+import {
+  authoredBattlefield,
+  authoredFourSources,
+  HOMELAND_DEFENSE_LAYOUT_VERSION,
+  HIGHLAND_HOMELAND_LAYOUT_VERSION,
+  HOMELAND_SUPPLY_LAYOUT_VERSION,
+  latestAuthoredFourLayout,
+} from './asymmetricFourSites';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from './expandedBattleMap';
 import { parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from './fourArmyEngine';
 import { alliedArmies } from './smallBattle';
 import { applyGameCommand, createScenarioInitialState, scenarioById, tacticalScenario } from './index';
 import { positionKey, unitMovementCost } from './terrain';
+import { transportTrialBoard } from './transportTrial';
 import { LOGISTICS_RULE_VERSION, type GameResult, type GameState } from './types';
 import { FourArmyReplay } from '../ui/fourArmyReplay';
 
@@ -134,8 +142,7 @@ it('adds a northeast mountain range while retaining the old Four Homelands setup
 it('connects the second site to a neutral port and depot without increasing starting properties or troops', () => {
   const options = { sourceMapId: 'four-homelands', siteArmies: ['army2', 'army3', 'army4', 'army1'] } as const;
   const previous = value(createExpandedBattleMap({ ...options, layoutVersion: HIGHLAND_HOMELAND_LAYOUT_VERSION }));
-  const map = value(createExpandedBattleMap(options));
-  expect(map.match?.layoutVersion).toBe(HOMELAND_SUPPLY_LAYOUT_VERSION);
+  const map = value(createExpandedBattleMap({ ...options, layoutVersion: HOMELAND_SUPPLY_LAYOUT_VERSION }));
   expect(map.units).toEqual(previous.units);
   expect(map.players).toEqual(previous.players);
   const owned = (terrain: typeof map.board.terrain) => terrain.flat().filter((tile) => tile.owner === 'army3');
@@ -155,7 +162,44 @@ it('connects the second site to a neutral port and depot without increasing star
   expect(route.get('13,6')).toBe(3);
   expect(route.get('11,5')).toBe(2);
 });
-it.each([8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION] as const)(
+it('guards the northern pass from the existing factory and preserves the southern approaches', () => {
+  const options = { sourceMapId: 'four-homelands', siteArmies: ['army2', 'army3', 'army4', 'army1'] } as const;
+  const old = value(createExpandedBattleMap({ ...options, layoutVersion: HOMELAND_SUPPLY_LAYOUT_VERSION }));
+  const current = value(createExpandedBattleMap(options));
+  expect(current.match?.layoutVersion).toBe(HOMELAND_DEFENSE_LAYOUT_VERSION);
+  expect(current).toMatchObject({ capitals: old.capitals, units: old.units, players: old.players, bridges: old.bridges });
+  const facilities = (map: typeof current) => map.board.terrain.flat().filter((t) => t.owner || t.kind === 'factory');
+  expect(facilities(current)).toEqual(facilities(old));
+  const tiles = current.board.terrain;
+  expect(tiles[5]![11]).toEqual({ kind: 'road' });
+  expect(tiles[2]![11]).toEqual({ kind: 'supplyDepot', capturePoints: 20 });
+  expect(tiles.flat().filter((t) => t.kind === 'supplyDepot')).toHaveLength(1);
+  const view = (map: typeof current) => fourArmyPlanningView(value(observeFourArmy(value(createFourArmyState(map)), 'army3')));
+  const pass = crossingDistances(view(current), 'tank', [{ x: 11, y: 2 }]);
+  expect(pass.get('12,4')).toBe(3);
+  const approach = (map: typeof current) => crossingDistances(view(map), 'infantry', [map.capitals.army3]).get('5,1')!;
+  expect(approach(current)).toBeGreaterThan(approach(old));
+  const south = (map: typeof current) => crossingDistances(view(map), 'tank', [{ x: 10, y: 11 }]).get('7,10')!;
+  expect(south(current)).toBeGreaterThan(south(old));
+  expect(Number.isFinite(south(current))).toBe(true);
+});
+
+it('keeps the beach trial on the supply layout in setup, play and saved records', () => {
+  const sourceMapId = 'four-homelands';
+  const rules = { version: 2, tactics: true, transportTrial: 'coastal-beaches-v1' } as const;
+  const layoutVersion = latestExpandedBattleLayout(sourceMapId, 4, rules.transportTrial);
+  expect(layoutVersion).toBe(HOMELAND_SUPPLY_LAYOUT_VERSION);
+  expect(latestExpandedBattleLayout(sourceMapId, 4, 'carrier-repair-v1')).toBe(HOMELAND_DEFENSE_LAYOUT_VERSION);
+  const map = value(createExpandedBattleMap({ sourceMapId, rules, layoutVersion }));
+  expect(value(createExpandedBattleMap({ sourceMapId, rules }))).toEqual(map);
+  const state = value(createFourArmyState(map));
+  expect(state.board).toEqual(transportTrialBoard(map.board, rules.transportTrial));
+  const saved = value(parseFourArmyArchive(value(serializeFourArmyArchive(map, [], state))));
+  expect(saved.payload.map).toEqual(map);
+  const explicit = value(createExpandedBattleMap({ sourceMapId, rules, layoutVersion: HOMELAND_DEFENSE_LAYOUT_VERSION }));
+  expect(explicit.match?.layoutVersion).toBe(HOMELAND_DEFENSE_LAYOUT_VERSION);
+});
+it.each([8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION] as const)(
   'restores the original Four Homelands map with layout %i',
   async (layoutVersion) => {
     const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion }));

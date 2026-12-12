@@ -671,6 +671,23 @@ const homelandSupply: Battlefield = {
     homelandHighlands.sites[3],
   ],
 };
+export const HOMELAND_DEFENSE_LAYOUT_VERSION = 27;
+const homelandDefense: Battlefield = {
+  ...homelandSupply,
+  terrain: replaceTerrain(homelandSupply.terrain, [
+    // Break the northern express road and connect the pass to the existing factory.
+    [9, 1, '#'],
+    [10, 1, '+'],
+    [11, 5, '='],
+    [11, 2, 'd'],
+    [12, 2, '='],
+    [12, 3, '='],
+    // The western marsh slows the direct approach to the contested southern factory.
+    [8, 10, '~'],
+    [8, 11, '+'],
+    [10, 10, '='],
+  ]),
+};
 const canal = authoredFourSites['canal-crossroads'];
 const easternCanal: Battlefield = {
   ...canal,
@@ -705,6 +722,7 @@ const defendedDelayed: Battlefield = {
 /** Site resources are versioned because they are part of the replay origin. */
 export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
   if (source === 'ocean-alliance' && layoutVersion === 15) return inlandOceanCapital;
+  if (source === 'four-homelands' && layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION) return homelandDefense;
   if (source === 'four-homelands' && layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION) return homelandSupply;
   if (source === 'four-homelands' && layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION) return homelandHighlands;
   if (source === 'four-homelands' && layoutVersion === 16) return homelandBeachhead;
@@ -719,7 +737,7 @@ export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: n
 const authoredLayouts = {
   'ocean-alliance': [8, 15],
   'sandwiched-alliance': [8],
-  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION],
+  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
   'outpost-assault': [17],

@@ -1,6 +1,6 @@
 import { authoredArrival } from './fourArmyArrival';
 import type { FourArmyReservation } from './fourArmyMobilization';
-import { authoredBattlefield, isAuthoredFourSource, latestAuthoredFourLayout, supportsAuthoredReservations } from './asymmetricFourSites';
+import { authoredBattlefield, HOMELAND_SUPPLY_LAYOUT_VERSION, isAuthoredFourSource, latestAuthoredFourLayout, supportsAuthoredReservations } from './asymmetricFourSites';
 import { createAsymmetricLayout, isAsymmetricSource, isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
@@ -18,7 +18,7 @@ import { applyOfficialBattlefieldSetup } from './officialBattlefieldSetup';
 import { applyFourArmyHandicap } from './fourArmyHandicap';
 import { isFourArmyRules, type FourArmyRules } from './fourArmyRules';
 import { expandedBattleDimensions, expandedBattleDeadline, fourArmyRoster, isSmallBattle, type ExpandedBattle } from './smallBattle';
-import type { GameResult, Position, UnitKind } from './types';
+import type { GameResult, Position, TransportTrial, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
@@ -52,7 +52,9 @@ export interface ExpandedBattleOptions {
   setupVersion?: FourArmySetup['version'];
 }
 export { expandedBattleDimensions } from './smallBattle';
-export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] {
+export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number, trial?: TransportTrial): ExpandedBattle['layoutVersion'] {
+  // With restricted landing sites the northern pass overcorrects in favour of the northeast.
+  if (source === 'four-homelands' && trial === 'coastal-beaches-v1') return HOMELAND_SUPPLY_LAYOUT_VERSION;
   if (source === 'strait' && count === 2) return STRAIT_SUPPLY_LAYOUT_VERSION;
   if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
@@ -86,7 +88,9 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   if (setupVersion === COASTAL_AIR_SETUP && options.rules?.version !== 2) return { ok: false, error: '海空配置には海空規則が必要です。' };
   const reinforcements = setupVersion >= 3 && setupVersion < REINFORCED_SETUP ? openingReinforcements(sourceMapId) : undefined;
   const sites = options.siteArmies ?? (options.reservations ? FOUR_ARMY_IDS : participants);
-  const layoutVersion = options.layoutVersion ?? (sourceMapId === 'wide' || isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length) : 2);
+  const layoutVersion =
+    options.layoutVersion ??
+    (sourceMapId === 'wide' || isAsymmetricSource(sourceMapId) ? latestExpandedBattleLayout(sourceMapId, participants.length, options.rules?.transportTrial) : 2);
   const arrival = !free && options.reservations === undefined ? authoredArrival(sourceMapId, sites, layoutVersion) : undefined;
   const team = (a: FourArmyId) => options.teams?.[a] ?? (free ? a : siteTeam(sourceMapId, sites, a));
   const initialOrder = [...(options.order ?? participants)];
