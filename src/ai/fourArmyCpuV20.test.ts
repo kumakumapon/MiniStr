@@ -45,7 +45,7 @@ const plan = (state: FourArmyState, version: 'four-army-cpu-v19' | 'four-army-cp
 
 it('avoids a last-round Outpost production rejection without learning whether a hidden factory is occupied', () => {
   const state = outpost();
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v20');
+  expect(isFourArmyCpuVersion('four-army-cpu-v20')).toBe(true);
   expect(isFourArmyCpuVersion('four-army-cpu-v19')).toBe(true);
   const legacy = plan(state, 'four-army-cpu-v19');
   expect(legacy).toMatchObject({ actor, type: 'produce', factory });

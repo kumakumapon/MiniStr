@@ -1,5 +1,5 @@
 import { prepareTransportFixture, transportEvents } from './transport-assessment';
-import { HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../src/game/asymmetricFourSites';
+import { HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../src/game/asymmetricFourSites';
 import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import type { CpuDifficulty } from '../src/ai/rules';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
@@ -20,12 +20,14 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const current = mode === 'current' || mode === 'current-step';
+const revised = mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
+const current = revised || mode === 'current' || mode === 'current-step';
 const seeds = seedsText.split(',').map(Number);
 const shard = Number(shardText),
   shards = Number(shardsText);
 if (
   (source !== 'strait' && source !== 'four-homelands' && source !== 'marsh' && source !== 'outpost') ||
+  (mode === 'beach-27' && (source !== 'four-homelands' || transportTrial !== 'coastal-beaches-v1')) ||
   (!current && !['baseline', 'placement', 'cpu', 'release', 'trial'].includes(mode)) ||
   (fixture !== undefined && (source !== 'strait' || (fixture !== 'airlift' && fixture !== 'deck' && fixture !== 'deck-ready' && fixture !== 'convoy'))) ||
   (transportTrial !== undefined && !isTransportTrial(transportTrial)) ||
@@ -36,16 +38,25 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
-const cpu = current ? 'four-army-cpu-v20' : transportTrial ? 'four-army-cpu-v19' : mode === 'baseline' || mode === 'placement' ? 'four-army-cpu-v17' : 'four-army-cpu-v18';
+const cpu = revised
+  ? 'four-army-cpu-v21'
+  : current
+    ? 'four-army-cpu-v20'
+    : transportTrial
+      ? 'four-army-cpu-v19'
+      : mode === 'baseline' || mode === 'placement'
+        ? 'four-army-cpu-v17'
+        : 'four-army-cpu-v18';
 const count = source === 'strait' ? 2 : source === 'four-homelands' ? 4 : 3;
 const participants = FOUR_ARMY_IDS.slice(0, count);
 const difficulties: CpuDifficulty[] = source === 'strait' ? ['normal', 'hard'] : ['normal'];
 // Keep the published #412 controls reproducible even after a layout upgrade.
 const straitLayout = mode === 'baseline' || mode === 'cpu' ? EXPANDED_TERRAIN_LAYOUT_VERSION : current ? STRAIT_SUPPLY_LAYOUT_VERSION : STRAIT_DUEL_LAYOUT_VERSION;
-const homelandLayout = current ? HOMELAND_SUPPLY_LAYOUT_VERSION : HIGHLAND_HOMELAND_LAYOUT_VERSION;
+const defenseLayout = revised && (transportTrial !== 'coastal-beaches-v1' || mode === 'beach-27');
+const homelandLayout = defenseLayout ? HOMELAND_DEFENSE_LAYOUT_VERSION : current ? HOMELAND_SUPPLY_LAYOUT_VERSION : HIGHLAND_HOMELAND_LAYOUT_VERSION;
 const layoutVersion = source === 'strait' ? straitLayout : source === 'four-homelands' ? homelandLayout : latestExpandedBattleLayout(source, count);
 let index = 0;
 for (const seed of seeds) {
@@ -63,7 +74,7 @@ for (const seed of seeds) {
             participants,
             order,
             ending: supportsStandardEnding(source, count) ? 'standard' : 'short',
-            rules: { version: 2, tactics: true, ...(mode === 'trial' || mode === 'current-step' ? { deploymentMove: 1 } : {}), ...(transportTrial ? { transportTrial } : {}) },
+            rules: { version: 2, tactics: true, ...(mode === 'trial' || mode.endsWith('-step') ? { deploymentMove: 1 } : {}), ...(transportTrial ? { transportTrial } : {}) },
             setupVersion: source === 'strait' ? 1 : 2,
             ...(source === 'four-homelands' || source === 'marsh' ? { siteArmies: sites } : {}),
           }),
@@ -189,7 +200,7 @@ for (const seed of seeds) {
               if (oldTile.kind === 'capital') captureStarted[actor] ??= state.round.round;
               if (source === 'four-homelands' && actor === sites[1] && oldTile.owner !== actor && tile.owner === actor) {
                 if (p.x === 13 && p.y === 6) northeast.portCaptured++;
-                if (p.x === 11 && p.y === 5) northeast.depotCaptured++;
+                if (tile.kind === 'supplyDepot') northeast.depotCaptured++;
               }
               if (ashore.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) landings.captured++;
               if (actor === island && landed.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) {
@@ -227,6 +238,7 @@ for (const seed of seeds) {
             cpu,
             winner,
             winnerSite: winner ? sites.indexOf(winner) : undefined,
+            firstEliminationRound: state.eliminations[0]?.round,
             firstEliminatedSite: state.eliminations[0] ? sites.indexOf(state.eliminations[0].army) : undefined,
             round: state.decision?.round ?? state.round.round,
             result: state.decision ? 'deadline' : state.outcome.type,

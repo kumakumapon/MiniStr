@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createBoard, createGameState } from '../game/state';
 import { applyGameCommand } from '../game/session';
 import type { GameState, Unit } from '../game/types';
-import { carrierOrder, withCargoManifest } from './seaAirOrders';
+import { carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
 import { chooseCpuAction } from './rules';
 import { combinedTactics } from '../game/tactics';
 import { createScenarioInitialState, scenarioById } from '../game/maps';
@@ -34,6 +34,78 @@ it('sails to a friendly port for aircraft repair and waits there while repairs a
   expect(carrierOrder({ ...trial, repairReserve: { red: 10000, blue: 0 } }, atPort, [])).toBeUndefined();
   expect(carrierOrder({ ...trial, units: [ship, { ...fighter, logistics: { priority: false, resource: 'ammo', repair: false } }] }, atPort, [])).toBeUndefined();
   expect(carrierOrder({ ...trial, units: [ship, { ...fighter, hp: 95 }] }, atPort, [])).toBeUndefined();
+});
+
+function recoveryTrial(...units: Unit[]) {
+  const game = withTransportTrial({ ...state(...units), board: createBoard(8, 8, { kind: 'sea' }) }, 'carrier-repair-v1');
+  game.board.terrain[4]![0] = { kind: 'port', owner: 'red' };
+  game.players.red.gold = 10000;
+  return game;
+}
+
+it('flies back before boarding, even with fuel and ammunition left', () => {
+  const ship = placed('ship', 'carrier', 4, 4);
+  const fighter = placed('fighter', 'fighter', 1, 4, { hp: 70 });
+  const game = recoveryTrial(ship, fighter, placed('enemy', 'destroyer', 5, 5, { owner: 'blue' }));
+  const approach = chooseCpuAction(game);
+  expect(approach).toEqual({ type: 'move', unitId: fighter.id, destination: { x: 3, y: 4 } });
+  const moved = applyGameCommand(game, approach);
+  if (!moved.ok) throw Error(moved.error);
+  const board = chooseCpuAction(moved.value);
+  expect(board).toEqual({ type: 'embarkCargo', transportId: ship.id, unitIds: [fighter.id] });
+  expect(applyGameCommand(moved.value, board).ok).toBe(true);
+  expect(carrierRecoveryOrder(game, fighter)).toBeUndefined();
+  expect(carrierRecoveryOrder({ ...game, transportTrial: undefined }, ship)).toBeUndefined();
+  expect(carrierRecoveryOrder(game, ship, new Set([ship.id]))).toBeUndefined();
+  expect(carrierRecoveryOrder({ ...game, repairReserve: { red: 10000, blue: 0 } }, ship)).toBeUndefined();
+  expect(carrierRecoveryOrder(game, { ...ship, hasActed: true })).toBeUndefined();
+  expect(carrierRecoveryOrder(game, { ...ship, hasMoved: true })).toBeUndefined();
+  expect(carrierRecoveryOrder(game, { ...ship, fuel: 3 })).toBeUndefined();
+  game.board.terrain[4]![0] = { kind: 'port', owner: 'blue' };
+  expect(carrierRecoveryOrder({ ...game }, ship)).toBeUndefined();
+});
+
+it('takes two damaged aircraft, skipping spent planes, occupied helicopters and serviced or healthy aircraft', () => {
+  const ship = placed('ship', 'carrier', 4, 4);
+  const fighter = placed('fighter', 'fighter', 3, 4, { hp: 75 });
+  const bomber = placed('bomber', 'bomber', 4, 3, { hp: 55 });
+  const lift = placed('lift', 'transportHelicopter', 5, 4, { hp: 40 });
+  const foot = placed('foot', 'infantry', 0, 0, { position: undefined, embarkedIn: lift.id });
+  const trial = recoveryTrial(ship, fighter, bomber, lift, foot);
+  expect(carrierRecoveryOrder(trial, ship)).toEqual({ type: 'embarkCargo', transportId: ship.id, unitIds: [bomber.id, fighter.id] });
+  fighter.hasActed = true;
+  trial.board.terrain[3]![4] = { kind: 'airport', owner: 'red' };
+  expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();
+  trial.board.terrain[3]![4] = { kind: 'sea' };
+  bomber.hp = 90;
+  expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();
+  fighter.hasActed = false;
+  fighter.hasMoved = true;
+  fighter.position = { x: 1, y: 1 };
+  expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();
+  const cargo = { position: undefined, embarkedIn: ship.id, hp: 100 };
+  expect(carrierRecoveryOrder(recoveryTrial(ship, fighter, { ...bomber, ...cargo }, { ...lift, ...cargo }), ship)).toBeUndefined();
+});
+
+it('keeps a damaged aircraft aboard on a multi-turn return and releases the deck when the repair threshold is met', () => {
+  const ship = placed('ship', 'carrier', 7, 4);
+  const fighter = placed('fighter', 'fighter', 0, 0, { position: undefined, embarkedIn: ship.id, hp: 75 });
+  const trial = recoveryTrial(ship, fighter);
+  const wait = { type: 'wait', unitId: ship.id };
+  const sail = carrierRecoveryOrder(trial, ship)!;
+  expect(sail).toEqual({ type: 'move', unitId: ship.id, destination: { x: 2, y: 4 } });
+  const moved = applyGameCommand(trial, sail);
+  if (!moved.ok) throw Error(moved.error);
+  expect(carrierRecoveryOrder(moved.value, moved.value.units[0]!)).toEqual(wait);
+  ship.position = { x: 0, y: 4 };
+  expect(carrierRecoveryOrder(trial, ship)).toEqual(wait);
+  fighter.hp = 95;
+  expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();
+  expect(carrierOrder(trial, ship, [{ x: 4, y: 4 }])).toMatchObject({ type: 'deployCargo' });
+  fighter.hp = 75;
+  ship.position = { x: 7, y: 4 };
+  for (const y of [3, 4, 5]) trial.units.push(placed('block' + y, 'landingShip', y === 4 ? 6 : 7, y, { owner: 'blue' }));
+  expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();
 });
 
 it('sails a loaded landing ship around woodland to deploy on the legal beach', () => {

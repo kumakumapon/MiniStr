@@ -1,12 +1,13 @@
-import { affordableRepair, REPAIR_HP_STEP } from '../game/logistics';
+import { affordableRepair, isServiceTile, REPAIR_HP_STEP } from '../game/logistics';
 import { logisticsOrder } from '../game/logisticsOrders';
 import { reachablePositionsForPlayer } from '../game/commands';
-import { deployCargo, embarkCargo, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
+import { deployCargo, embarkCargo, freeCargoSlots, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
 import type { GameCommand } from '../game/session';
 import { supplyStock } from '../game/supplyStock';
 import { manhattanDistance, positionKey, terrainAt } from '../game/terrain';
 import { isDeployedUnit, usesFiniteSupplyRules, type GameState, type Position, type Unit } from '../game/types';
-import { unitStats } from '../game/units';
+import { canCarryUnit, unitStats } from '../game/units';
+import { crossingDistances } from './crossing';
 import { hasUsableWeapon, weaponsForUnit } from '../game/weapons';
 
 const neighbors = ({ x, y }: Position): Position[] => [
@@ -40,6 +41,56 @@ export function withCargoManifest<T extends GameCommand>(state: GameState, order
   return deployments.length ? { type: 'deployCargo', transportId: transport.id, deployments } : order;
 }
 
+function ownedPorts(state: GameState, carrier: Unit): Position[] {
+  return state.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'port' && tile.owner === carrier.owner ? [{ x, y }] : [])));
+}
+
+function needsDeckRepair(state: GameState, plane: Unit): boolean {
+  const available = state.players[plane.owner].gold - (state.repairReserve?.[plane.owner] ?? 0);
+  return plane.hp < 90 && logisticsOrder(state, plane).repair && affordableRepair(plane.kind, REPAIR_HP_STEP, available, state.ruleVersion) > 0;
+}
+
+/** Reserve both actions before the ship sails or a damaged aircraft attacks. */
+export function carrierRecoveryOrder(state: GameState, carrier: Unit, ownIds?: ReadonlySet<string>): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
+  if (state.transportTrial !== 'carrier-repair-v1' || carrier.kind !== 'carrier' || carrier.hasActed || !isDeployedUnit(carrier)) return;
+  const aircraft = state.units.filter(
+    (unit) => unit.owner === carrier.owner && (!ownIds || ownIds.has(unit.id)) && canCarryUnit(carrier.kind, unit.kind, state.ruleVersion) && needsDeckRepair(state, unit),
+  );
+  if (!aircraft.length) return;
+  const ports = ownedPorts(state, carrier);
+  const route = crossingDistances(state, carrier.kind, ports);
+  const range = (p: Position) => route.get(positionKey(p)) ?? Infinity;
+  const remaining = range(carrier.position);
+  if (remaining > (carrier.fuel ?? unitStats.carrier.fuel)) return;
+  if (aircraft.some((unit) => unit.embarkedIn === carrier.id)) {
+    // A move does not end the carrier's turn. Keep the damaged aircraft aboard in transit.
+    if (carrier.hasMoved || remaining === 0) return { type: 'wait', unitId: carrier.id };
+    const destination = reachablePositionsForPlayer(state, carrier.id, carrier.owner)
+      .filter((p) => range(p) < remaining)
+      .sort((a, b) => range(a) - range(b))[0];
+    if (destination) return { type: 'move', unitId: carrier.id, destination };
+    return;
+  }
+  if (carrier.hasMoved || freeCargoSlots(state, carrier) < 1) return;
+  const position = carrier.position;
+  const ready = aircraft
+    .filter(isDeployedUnit)
+    .filter((plane) => !plane.hasActed && !isServiceTile(state, plane.position, plane.kind, carrier.owner) && !state.units.some((u) => u.embarkedIn === plane.id))
+    .sort((a, b) => a.hp - b.hp);
+  const unitIds: string[] = [];
+  for (const plane of ready) {
+    if (embarkCargo(state, carrier.id, [...unitIds, plane.id]).ok) unitIds.push(plane.id);
+  }
+  if (unitIds.length) return { type: 'embarkCargo', transportId: carrier.id, unitIds };
+  for (const plane of ready) {
+    if (plane.hasMoved) continue;
+    const destination = reachablePositionsForPlayer(state, plane.id, plane.owner)
+      .filter((p) => manhattanDistance(p, position) === 1)
+      .sort((a, b) => manhattanDistance(a, plane.position) - manhattanDistance(b, plane.position))[0];
+    if (destination) return { type: 'move', unitId: plane.id, destination };
+  }
+}
+
 export function carrierOrder(
   state: GameState,
   carrier: Unit,
@@ -53,16 +104,9 @@ export function carrierOrder(
   const distance = (point: Position, options: readonly Position[]) => Math.min(...options.map((target) => manhattanDistance(target, point)));
   const needsSupplies = (unit: Unit) =>
     (unit.fuel ?? unitStats[unit.kind].fuel) < unitStats[unit.kind].fuel / 2 || (!!weaponsForUnit(unit.kind, state).length && !hasUsableWeapon(state, unit, false));
-  const repair =
-    state.transportTrial === 'carrier-repair-v1' &&
-    cargo.some(
-      (plane) =>
-        plane.hp < 90 &&
-        logisticsOrder(state, plane).repair &&
-        affordableRepair(plane.kind, REPAIR_HP_STEP, state.players[carrier.owner].gold - (state.repairReserve?.[carrier.owner] ?? 0), state.ruleVersion) > 0,
-    );
+  const repair = state.transportTrial === 'carrier-repair-v1' && cargo.some((plane) => needsDeckRepair(state, plane));
   if (repair || (cargo.some(needsSupplies) && usesFiniteSupplyRules(state) && supplyStock(carrier) < 20 && !carrier.hasMoved)) {
-    const ports = state.board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'port' && tile.owner === carrier.owner ? [{ x, y }] : [])));
+    const ports = ownedPorts(state, carrier);
     const portDistance = distance(position, ports);
     if (repair && portDistance === 0) return { type: 'wait', unitId: carrier.id };
     const destination = (carrier.hasMoved ? [] : reachablePositionsForPlayer(state, carrier.id, carrier.owner))

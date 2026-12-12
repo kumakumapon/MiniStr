@@ -33,10 +33,15 @@ export function prepareTransportFixture(map: FourArmyMap, fixture: TransportFixt
 }
 
 export function transportEvents() {
-  const counts = { fullLifts: 0, airlanded: 0, repairs: 0, repairedHp: 0, launched: 0, exposed: 0, damaged: 0, damageHp: 0 };
+  const counts = { fullLifts: 0, airlanded: 0, returned: 0, repairs: 0, repairedHp: 0, launched: 0, relaunched: 0, exposed: 0, damaged: 0, damageHp: 0 };
+  const repaired = new Set<string>();
   // Include the first player's upkeep, which runs during state creation.
   function compare(before: Map<string, FourArmyUnit>, next: FourArmyState) {
     for (const old of before.values()) {
+      if (old.position && old.hp < 100) {
+        const ship = next.units.find((u) => u.id === old.id)?.embarkedIn;
+        if (ship && before.get(ship)?.kind === 'carrier') counts.returned++;
+      }
       if (!old.embarkedIn && old.kind !== 'transportHelicopter') continue;
       if (old.kind === 'transportHelicopter') {
         if (next.units.filter((u) => u.embarkedIn === old.id).length === 2 && [...before.values()].filter((u) => u.embarkedIn === old.id).length < 2) counts.fullLifts++;
@@ -47,8 +52,12 @@ export function transportEvents() {
       const parent = next.units.find((u) => u.id === carrier.id);
       if (current?.position && carrier.kind === 'transportHelicopter') counts.airlanded++;
       if (carrier.kind === 'carrier' && current) {
-        if (current.position) counts.launched++;
+        if (current.position) {
+          counts.launched++;
+          if (repaired.delete(current.id)) counts.relaunched++;
+        }
         if (current.embarkedIn && current.hp > old.hp) {
+          repaired.add(current.id);
           counts.repairs++;
           counts.repairedHp += current.hp - old.hp;
         }
