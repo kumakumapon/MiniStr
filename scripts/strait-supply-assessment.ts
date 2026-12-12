@@ -1,0 +1,103 @@
+// Compare the same Cross Strait duels with and without the extra step.
+import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
+import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyUnit } from '../src/game/fourArmyEngine';
+import { STRAIT_SUPPLY_LAYOUT_VERSION } from '../src/game/replacementBattlefieldTerrain';
+import type { GameResult } from '../src/game/types';
+import { isGroundUnit } from '../src/game/logistics';
+import { unitStats } from '../src/game/units';
+
+function value<T>(result: GameResult<T>): T {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+}
+
+function needsSupply(u: FourArmyUnit) {
+  const stats = unitStats[u.kind];
+  return u.hp < 100 || (u.fuel ?? stats.fuel) < stats.fuel || (u.ammo ?? stats.ammo) < stats.ammo;
+}
+
+const [seedList = '19817,19841,19867,19913', mode = 'all'] = process.argv.slice(2);
+const seeds = seedList.split(',').map(Number);
+if (!['all', 'step', 'control', 'v21', 'v22'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
+  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22]');
+
+for (const seed of seeds)
+  for (const order of [
+    ['army1', 'army2'],
+    ['army2', 'army1'],
+  ] as const)
+    for (const difficulty of ['normal', 'hard'] as const)
+      for (const variant of ['control', 'v21', 'v22'] as const) {
+        if (mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
+        const cpu = variant === 'v22' ? 'four-army-cpu-v22' : 'four-army-cpu-v21';
+        const map = value(
+          createExpandedBattleMap({
+            sourceMapId: 'strait',
+            seed,
+            layoutVersion: STRAIT_SUPPLY_LAYOUT_VERSION,
+            participants: ['army1', 'army2'],
+            order: [...order],
+            ending: 'short',
+            rules: { version: 2, tactics: true, ...(variant === 'control' ? {} : { deploymentMove: 1 }) },
+            setupVersion: 1,
+          }),
+        );
+        let state = value(createFourArmyState(map));
+        // A second landing by the same unit starts a fresh interval.
+        const landings: { stepped: boolean; needed: boolean; supplied: boolean; captures: number; depots: number; capitals: number }[] = [];
+        const ashore = new Map<string, (typeof landings)[number]>();
+        let commands = 0,
+          fallbacks = 0;
+        while (state.outcome.type === 'ongoing' && commands++ < 12000) {
+          const actor = state.round.order[state.round.index]!;
+          const observer = value(observeFourArmy(state, actor));
+          const cmd = chooseFourArmyCpuCommand(observer, { difficulty, policy: 'balanced' }, cpu);
+          if (!cmd) throw Error('No command selected');
+          const result = applyFourArmyCommand(state, cmd);
+          if (!result.ok) fallbacks++;
+          const next = result.ok ? result.value : value(applyFourArmyCommand(state, rejectedFourArmyCpuOrder(cmd)));
+          const before = new Map(state.units.map((u) => [u.id, u]));
+          for (const u of next.units) {
+            const old = before.get(u.id);
+            if (!old) continue;
+            if (u.embarkedIn) ashore.delete(u.id);
+            if (!u.position) continue;
+            if (old.embarkedIn && before.get(old.embarkedIn)?.kind === 'landingShip' && isGroundUnit(u.kind)) {
+              const visit = { stepped: false, needed: false, supplied: false, captures: 0, depots: 0, capitals: 0 };
+              landings.push(visit);
+              ashore.set(u.id, visit);
+            }
+            const visit = ashore.get(u.id);
+            if (!visit) continue;
+            if (result.ok && cmd.type === 'move' && cmd.unitId === u.id && old.deploymentStep) visit.stepped = true;
+            visit.needed ||= needsSupply(u);
+            visit.supplied ||= u.hp > old.hp || (u.fuel ?? 0) > (old.fuel ?? 0) || (u.ammo ?? 0) > (old.ammo ?? 0);
+            if (result.ok && cmd.type === 'capture' && cmd.unitId === u.id) {
+              const { x, y } = u.position;
+              const tile = next.board.terrain[y]![x]!;
+              if (tile.owner === u.owner && state.board.terrain[y]![x]!.owner !== u.owner) {
+                visit.captures++;
+                if (tile.kind === 'supplyDepot') visit.depots++;
+                if (tile.kind === 'capital') visit.capitals++;
+              }
+            }
+          }
+          state = next;
+        }
+        if (state.outcome.type === 'ongoing') throw Error('Match exceeded command limit');
+        console.log(
+          JSON.stringify({
+            seed,
+            first: order[0],
+            difficulty,
+            variant,
+            cpu,
+            fallbacks,
+            round: state.decision?.round ?? state.round.round,
+            natural: !state.decision,
+            winner: state.outcome.type === 'victory' ? state.outcome.winner : undefined,
+            landings,
+          }),
+        );
+      }

@@ -1,3 +1,4 @@
+import { transportEvents } from './transport-assessment';
 import { chooseCpuAction, type CpuDifficulty } from '../src/ai/rules';
 import {
   applyGameCommand,
@@ -16,6 +17,7 @@ import {
 } from '../src/game';
 import { LOGISTICS_RULE_VERSION } from '../src/game/logisticsOrders';
 import { combinedTactics, tacticalFeatures } from '../src/game/tactics';
+import { withTransportTrial } from '../src/game/transportTrial';
 import { weaponAmmo } from '../src/game/weapons';
 
 // Run the same match initialization and CPU used for play, including the tactical map variant.
@@ -26,8 +28,8 @@ const difficulty = (name: string): CpuDifficulty => {
 };
 const redDifficulty = difficulty(red);
 const blueDifficulty = difficulty(blue);
-if (!seedList || (profile !== undefined && profile !== 'study' && profile !== 'opening'))
-  throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id] [study|opening]');
+if (!seedList || (profile !== undefined && profile !== 'study' && profile !== 'opening' && profile !== 'carrier'))
+  throw Error('Usage: duel-assessment.ts seed[,seed...] [red difficulty] [blue difficulty] [map id] [study|opening|carrier]');
 const seeds = seedList.split(',').map((input) => {
   const seed = Number(input);
   if (!/^\d+$/.test(input) || !Number.isSafeInteger(seed) || seed > 0xffffffff) throw Error('Invalid battle seed');
@@ -35,10 +37,13 @@ const seeds = seedList.split(',').map((input) => {
 });
 const source = scenarioById(mapId);
 if (!source) throw Error(`Unknown scenario: ${mapId}`);
-const variants: { name: string; scenario: ScenarioDefinition; reserveRedRepairs?: true; varyWeather?: true }[] = [
+const variants: { name: string; scenario: ScenarioDefinition; carrierRepair?: true; reserveRedRepairs?: true; varyWeather?: true }[] = [
   { name: 'standard', scenario: source },
   { name: 'tactical', scenario: tacticalScenario(source) },
 ];
+if (profile === 'carrier') {
+  for (const { name, scenario } of variants.slice()) variants.push({ name: name + '-carrier-repair', scenario, carrierRepair: true });
+}
 if (profile === 'opening') {
   if (mapId === 'siege') {
     const data = scenarioDefinitionToData(source);
@@ -85,10 +90,17 @@ if (profile === 'study') {
   }
 }
 for (const seed of seeds) {
-  for (const { name, scenario: definition, reserveRedRepairs, varyWeather } of variants) {
+  for (const { name, scenario: definition, reserveRedRepairs, varyWeather, carrierRepair } of variants) {
     const scenario = varyWeather ? { ...definition, battleSeed: seed } : definition;
     const tactics = name.startsWith('tactical');
-    let state: GameState = { ...createScenarioInitialState(scenario), ruleVersion: profile === 'opening' ? FREE_PLAY_RULE_VERSION : LOGISTICS_RULE_VERSION, rngSeed: seed };
+    let state: GameState = {
+      ...createScenarioInitialState(scenario),
+      ruleVersion: profile === 'opening' || profile === 'carrier' ? FREE_PLAY_RULE_VERSION : LOGISTICS_RULE_VERSION,
+      rngSeed: seed,
+    };
+    if (carrierRepair) state = withTransportTrial(state, 'carrier-repair-v1');
+    const transport = profile === 'carrier' ? transportEvents() : undefined;
+    let carriersBuilt = 0;
     if (reserveRedRepairs) {
       if (state.activePlayer !== 'red') throw Error('Expected red to take the first turn');
       const result = applyGameCommand(state, { type: 'repairReserve', amount: 1_000_000 });
@@ -106,7 +118,9 @@ for (const seed of seeds) {
       const action = chooseCpuAction(state, state.activePlayer === 'red' ? redDifficulty : blueDifficulty);
       const next = applyGameCommand(state, action);
       if (!next.ok) throw Error(`Illegal CPU action at seed ${seed} round ${state.turn}: ${next.error}`);
+      transport?.compare(new Map(state.units.map((unit) => [unit.id, unit])), next.value);
       if (action.type === 'produce') {
+        if (action.kind === 'carrier') carriersBuilt++;
         const side = state.activePlayer;
         peakUnits[side] = Math.max(peakUnits[side], next.value.units.filter((unit) => unit.owner === side).length);
       }
@@ -147,6 +161,7 @@ for (const seed of seeds) {
     }
     console.log(
       JSON.stringify({
+        ...(transport ? { mapId, carriersBuilt, transport: transport.counts } : {}),
         seed,
         redDifficulty,
         blueDifficulty,

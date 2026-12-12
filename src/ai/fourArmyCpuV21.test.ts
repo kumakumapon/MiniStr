@@ -6,7 +6,7 @@ import { STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerr
 import type { FourArmyRules } from '../game/fourArmyRules';
 import type { GameResult } from '../game/types';
 import { chooseFourArmyCpuCommand, isObservedFourArmyCommand } from './fourArmyCpu';
-import { FOUR_ARMY_LATEST_CPU_VERSION, type FourArmyCpuVersion } from './fourArmyCpuVersion';
+import { FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuVersion, type FourArmyCpuVersion } from './fourArmyCpuVersion';
 
 function value<T>(result: GameResult<T>): T {
   if (!result.ok) throw Error(result.error);
@@ -36,7 +36,7 @@ function decide(state: FourArmyState, cpu: FourArmyCpuVersion = 'four-army-cpu-v
 }
 
 it.each([rules, { ...rules, transportTrial: 'carrier-repair-v1' }] as const)('uses the second slot instead of changing berths with %o', (settings) => {
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v21');
+  expect(isFourArmyCpuVersion('four-army-cpu-v21')).toBe(true);
   const state = value(createFourArmyState(strait(settings)));
   const own = state.units.filter((unit) => unit.owner === 'army1');
   const ship = own.find((u) => u.kind === 'landingShip')!;
@@ -97,3 +97,49 @@ it('recovers a fighter damaged during play, repairs it at port and launches it a
   expect(events.counts.repairedHp).toBeGreaterThan(0);
   expect(events.counts.relaunched).toBe(1);
 }, 20000);
+
+function nextTurn(state: FourArmyState) {
+  let next = value(applyFourArmyCommand(state, { actor: 'army1', type: 'endTurn' }));
+  while (next.round.order[next.round.index] !== 'army1') next = value(applyFourArmyCommand(next, { actor: 'army2', type: 'endTurn' }));
+  return next;
+}
+
+function depotApproach(settings: FourArmyRules) {
+  const state = value(createFourArmyState(strait(settings)));
+  const troop = state.units.find((u) => u.owner === 'army1' && u.kind === 'infantry' && u.position)!;
+  troop.position = { x: 14, y: 9 };
+  troop.fuel = 92;
+  for (const unit of state.units) {
+    if (unit.owner === 'army1' && unit !== troop) unit.hasMoved = unit.hasActed = true;
+    // An open approach lets both versions choose between capture and advancing.
+    if (unit.owner === 'army2' && unit.kind === 'infantry' && unit.position) unit.position = { x: 16, y: 11 };
+  }
+  state.players.army1.gold = 0;
+  state.board.terrain[9]![14] = { kind: 'supplyDepot', owner: 'army2', capturePoints: 10 };
+  state.round.round = 10;
+  return { state, troop };
+}
+
+it('v22 secures the last ten points of a depot and resupplies before moving inland', () => {
+  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v22');
+  const { state, troop } = depotApproach({ ...rules, deploymentMove: 1 });
+  const advance = { actor: 'army1', type: 'move', unitId: troop.id, destination: state.capitals.army2 };
+  expect(decide(state)).toEqual(advance);
+  const capture = decide(state, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(capture).toEqual({ actor: 'army1', type: 'capture', unitId: troop.id });
+  const next = nextTurn(value(applyFourArmyCommand(state, capture)));
+  expect(next.board.terrain[9]![14]!.owner).toBe('army1');
+  expect(next.units.find((unit) => unit.id === troop.id)?.fuel).toBe(99);
+  state.round.round = 5;
+  expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(advance);
+  state.round.round = 16;
+  expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(advance);
+  state.round.round = 10;
+  troop.hp = 90;
+  expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(advance);
+});
+
+it.each([rules, { ...rules, deploymentMove: 1, transportTrial: 'coastal-beaches-v1' }] as const)('keeps v21 depot orders under %o', (settings) => {
+  const { state } = depotApproach(settings);
+  expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(decide(state));
+});

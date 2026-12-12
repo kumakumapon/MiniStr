@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { HOMELAND_DEFENSE_LAYOUT_VERSION, HOMELAND_ROUTES_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
 import { parseFourArmyArchive, serializeFourArmyArchive } from '../game/fourArmyArchive';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
@@ -85,12 +86,15 @@ it('holds the guard on the strait capital during the opening', () => {
   expect(chooseFourArmyCpuCommand(observed, options, 'four-army-cpu-v18')).toEqual({ actor: 'army1', type: 'wait', unitId: guard.id });
 });
 
-it('completes the southern factory capture when the southeast group can reach the beachhead', () => {
-  const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', rules, ending: 'standard', setupVersion: 2 }));
+it.each([
+  [HOMELAND_DEFENSE_LAYOUT_VERSION, 10],
+  [HOMELAND_ROUTES_LAYOUT_VERSION, 11],
+] as const)('completes the southern factory capture on layout %i', (layoutVersion, x) => {
+  const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion, rules, ending: 'standard', setupVersion: 2 }));
   let state = value(createFourArmyState(map));
   while (state.round.round < 6 || army(state) !== 'army4') state = end(state);
   const unit = state.units.find((u) => u.owner === 'army4' && u.kind === 'infantry')!;
-  const factory = { x: 10, y: 11 };
+  const factory = { x, y: 11 };
   state = {
     ...state,
     units: [
@@ -112,6 +116,19 @@ it('completes the southern factory capture when the southeast group can reach th
   expect(finish).toEqual(decision);
   expect(value(applyFourArmyCommand(state, finish)).board.terrain[factory.y]![factory.x]!.owner).toBe('army4');
 });
+
+it('secures the southern factory with the first island infantry from the unchanged opening', () => {
+  const map = value(
+    createExpandedBattleMap({ sourceMapId: 'four-homelands', rules, seed: 19817, ending: 'standard', setupVersion: 2, layoutVersion: HOMELAND_ROUTES_LAYOUT_VERSION }),
+  );
+  let state = value(createFourArmyState(map));
+  for (let i = 0; i < 300 && state.round.round <= 3; i++) {
+    const order = chooseFourArmyCpuCommand(value(observeFourArmy(state, army(state))), options, FOUR_ARMY_LATEST_CPU_VERSION)!;
+    state = value(applyFourArmyCommand(state, order));
+  }
+  expect(state.round.round).toBe(4);
+  expect(state.board.terrain[11]![11]).toMatchObject({ kind: 'factory', owner: 'army4' });
+}, 15000);
 
 it('attacks a visible capturer on its capital before the opponent can complete occupation', () => {
   const map = value(createExpandedBattleMap({ sourceMapId: 'strait', participants: ['army1', 'army2'], layoutVersion: STRAIT_DUEL_LAYOUT_VERSION, rules }));
