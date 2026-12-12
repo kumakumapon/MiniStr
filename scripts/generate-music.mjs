@@ -122,6 +122,92 @@ function strings(s, t, dur, notes, vol) {
   }
 }
 
+// A concert harp near the neck or steel strings near the bridge. Higher
+// modes are slightly sharp, and lose energy much faster than the fundamental.
+function pluck(s, t, dur, midi, vol, pan, steel = false) {
+  const start = Math.round((t + 0.002 * rnd()) * SR);
+  const freq = mtof(midi);
+  const pick = (steel ? 0.16 : 0.3) + rnd() * 0.025;
+  const length = Math.round(dur * SR);
+  for (let n = 1; n <= 8; n++) {
+    const partial = freq * n * Math.sqrt(1 + (steel ? 0.0001 : 0.00004) * n * n);
+    if (partial > 13000) break;
+    const step = (2 * Math.PI * partial) / SR;
+    const decay = Math.exp(-(2.8 + n * n * (steel ? 0.31 : 0.55)) / SR);
+    let amp = (vol * Math.sin(Math.PI * pick * n)) / (Math.sin(Math.PI * pick) * n ** 1.55);
+    for (let i = 0; i < length; i++) {
+      const env = Math.min(1, i / (0.002 * SR), (length - i) / (0.11 * SR));
+      s.put(start + i, env * amp * Math.sin(i * step), pan);
+      amp *= decay;
+    }
+  }
+  if (steel) noiseHit(s, { t, dur: 0.035, vol: vol * 0.36, lpHz: 5500, pan });
+}
+
+// A breathy flute with a little pitch scoop and delayed vibrato. The upper
+// partials brighten on the attack and retreat as the player releases the note.
+function flute(s, t, dur, midi, vol, pan) {
+  const start = Math.round(t * SR);
+  const step = (2 * Math.PI * mtof(midi)) / SR;
+  const rate = 5.3 + rnd() * 0.45;
+  let phase = 0;
+  for (let i = 0; i < dur * SR; i++) {
+    const sec = i / SR;
+    const breath = Math.min(1, sec / 0.035, (dur - sec) / 0.075);
+    const vibrato = Math.sin(2 * Math.PI * sec * rate) * Math.min(1, sec / 0.33);
+    phase += step * (1 - 0.024 * Math.exp(-70 * sec) + 0.005 * vibrato);
+    const air = 0.16 * Math.sin(2 * phase) + 0.085 * Math.sin(3 * phase) + (0.013 + 0.08 * Math.exp(-48 * sec)) * rnd();
+    s.put(start + i, vol * breath * (1 + 0.06 * vibrato) * (Math.sin(phase) + breath * air), pan);
+  }
+}
+
+// Two sections singing a wordless "oh" to "ah" crescendo. Build their
+// vowel formants in Hz so that each chord tone colours the sound differently.
+function choir(s, t, dur, chord, vol) {
+  for (const note of chord) {
+    for (const side of [-1, 1]) {
+      const start = Math.round((t + 0.018 * rnd()) * SR);
+      const f = mtof(note + side * 0.05);
+      const rate = 5.4 + 0.6 * rnd();
+      const resonance = (freq, centre, width) => Math.exp(-(((freq - centre) / width) ** 2));
+      const harmonics = Array.from({ length: Math.min(13, Math.floor(3100 / f)) }, (_, index) => {
+        const freq = f * (index + 1);
+        const body = (index === 0 ? 0.4 : 0) + 0.1 * resonance(freq, 2540, 330);
+        const oh = body + 0.72 * resonance(freq, 470, 150) + 0.28 * resonance(freq, 865, 190);
+        const ah = body + 0.82 * resonance(freq, 715, 195) + 0.46 * resonance(freq, 1210, 235);
+        return { oh, ah };
+      });
+      let phase = rnd() * Math.PI;
+      for (let i = 0; i < dur * SR; i++) {
+        const sec = i / SR;
+        const vowel = Math.sin((Math.PI * sec) / dur) ** 2;
+        phase += ((2 * Math.PI * f) / SR) * (1 + 0.006 * Math.sin(2 * Math.PI * rate * sec));
+        let sample = 0;
+        for (let k = 0; k < harmonics.length; k++) {
+          const { oh, ah } = harmonics[k];
+          sample += (oh + (ah - oh) * vowel) * Math.sin((k + 1) * phase);
+        }
+        const envelope = Math.min(1, sec / (dur * 0.34), (dur - sec) / (dur * 0.28));
+        s.put(start + i, sample * vol * envelope, side * 0.62);
+      }
+    }
+  }
+}
+
+// A struck electric piano with a metallic attack and alternating tremolo.
+function keys(s, t, dur, midi, vol, pan) {
+  const start = Math.round(t * SR);
+  const step = (2 * Math.PI * mtof(midi)) / SR;
+  for (let i = 0; i < dur * SR; i++) {
+    const sec = i / SR;
+    const phase = step * i;
+    const attack = Math.exp(-7 * sec) * Math.sin(2.01 * phase);
+    const ring = Math.sin(phase + 0.88 * attack) + 0.2 * Math.sin(phase * 1.004);
+    const envelope = Math.min(1, sec / 0.004, (dur - sec) / 0.12) * Math.exp(-2.1 * sec);
+    s.put(start + i, ring * vol * envelope, pan + 0.18 * Math.sin(2 * Math.PI * 4.2 * sec));
+  }
+}
+
 // A struck tine with independently decaying, slightly inharmonic overtones.
 function chime(s, t, midi, vol, pan) {
   const start = Math.round(t * SR);
@@ -186,7 +272,20 @@ const hat = (s, t, v = 0.12, pan = 0.3) => {
   }
 };
 const crash = (s, t, v = 0.35) => {
-  for (const pan of [-0.72, 0.72]) noiseHit(s, { t, dur: 2.6, vol: v * 0.62, pan, hp: 0.88, lpHz: 12000, shape: 2.5 });
+  const start = Math.round(t * SR);
+  for (const pan of [-0.72, 0.72]) {
+    noiseHit(s, { t, dur: 2.6, vol: v * 0.48, pan, hp: 0.85, lpHz: 10400, shape: 2.5 });
+    // Stagger the decays of inharmonic cymbal resonances behind the wash.
+    for (const freq of [1883, 2617, 3276, 4812, 5770, 8325]) {
+      const step = ((freq + 9 * rnd()) * 2 * Math.PI) / SR;
+      const decay = Math.exp(-(3.6 + freq / 3600) / SR);
+      let amp = v * 0.12;
+      for (let i = 0; i < SR; i++) {
+        s.put(start + i, amp * Math.min(1, i / 260, (SR - i) / 2200) * Math.sin(i * step), pan);
+        amp *= decay;
+      }
+    }
+  }
 };
 
 function reverb(s, wet, size = 1) {
@@ -194,6 +293,14 @@ function reverb(s, wet, size = 1) {
   const N = s.N;
   const out = [new Float32Array(N), new Float32Array(N)];
   [s.L, s.R].forEach((src, ch) => {
+    // Keep the low end and attacks centred. Let the room pick up the
+    // other side of the stage a little later than the nearest performers.
+    const opposite = ch === 0 ? s.R : s.L;
+    const preDelay = Math.round(SR * size * 0.014);
+    const farWall = Math.round(SR * size * (ch === 0 ? 0.031 : 0.037));
+    const delayed = (input, index) => (index < 0 && !s.loop ? 0 : input.at(index));
+    const bassFilter = 1 - Math.exp((-2 * Math.PI * 190) / SR);
+    let bass = 0;
     const combs = [1557, 1617, 1491, 1422, 1277, 1356].map((d) => Math.round((d + ch * 23) * size));
     const aps = [225, 556, 441].map((d) => d + ch * 11);
     const fb = 0.86,
@@ -205,7 +312,9 @@ function reverb(s, wet, size = 1) {
       apos = aps.map(() => 0);
     for (let pass = 0; pass < (s.loop ? 2 : 1); pass++)
       for (let i = 0; i < N; i++) {
-        const x = src[i];
+        const reflection = delayed(src, i - preDelay) * 0.86 + delayed(opposite, i - farWall) * 0.42;
+        bass += bassFilter * (reflection - bass);
+        const x = reflection - bass * 0.88;
         let y = 0;
         for (let c = 0; c < combs.length; c++) {
           const b = cbuf[c],
@@ -225,7 +334,7 @@ function reverb(s, wet, size = 1) {
           b[p] = inp + v * 0.5;
           apos[a] = (p + 1) % b.length;
         }
-        if (!s.loop || pass === 1) out[ch][i] = x * (1 - wet) + y * wet * 0.35;
+        if (!s.loop || pass === 1) out[ch][i] = src[i] * (1 - wet) + (y * 0.37 + x * 0.33) * wet;
       }
   });
   s.L = out[0];
@@ -235,13 +344,20 @@ function finish(s, name, drive = 1.6) {
   // Leave room for the effects and keep middle voices present on small
   // speakers. Warm up the bass shelf with the loop tail before shaping peaks.
   const shelf = 1 - Math.exp((-2 * Math.PI * 108) / SR);
-  for (const channel of [s.L, s.R]) {
-    let low = 0;
-    for (let i = s.loop ? -Math.round(0.04 * SR) : 0; i < s.N; i++) {
-      const sample = channel.at(i);
-      low += shelf * (sample - low);
-      if (i >= 0) channel[i] = Math.tanh((sample - 0.46 * low) * drive * 0.8);
-    }
+  let bass = 0,
+    sideBass = 0;
+  for (let i = s.loop ? -Math.round(0.04 * SR) : 0; i < s.N; i++) {
+    const left = s.L.at(i),
+      right = s.R.at(i);
+    const mid = (left + right) / 2;
+    const side = (left - right) / 2;
+    bass += shelf * (mid - bass);
+    sideBass += shelf * (side - sideBass);
+    if (i < 0) continue;
+    const centre = mid - 0.46 * bass;
+    const width = (side - sideBass) * 1.18;
+    s.L[i] = Math.tanh((centre + width) * drive * 0.8);
+    s.R[i] = Math.tanh((centre - width) * drive * 0.8);
   }
   // A 3 ms raised cosine at each cut prevents codec edge clicks. Keep the
   // wrapped reverb, including the pickup immediately before the downbeat.
@@ -288,6 +404,25 @@ function battle() {
   seed = 20261017;
   const beat = 60 / 160;
   const s = new Song(3.5, false);
+  // The low horns descend against the ascending call, then the choir
+  // carries the cadence from A major back to D minor across the last hit.
+  for (const [start, note] of [
+    [0, 62],
+    [1, 57],
+    [2, 53],
+    [3, 50],
+    [4, 52],
+    [5, 49],
+    [6, 45],
+    [7, 50],
+  ]) {
+    horn(s, start * beat + 0.008, beat * (start === 7 ? 1.4 : 0.72), note, 0.13, -0.42);
+  }
+  choir(s, beat * 3.85, beat * 3.3, [57, 61, 64], 0.061);
+  choir(s, beat * 6.88, beat * 2.34, [57, 62, 65, 69], 0.098);
+  for (const [i, note] of [57, 61, 64, 69, 73, 76, 81, 86].entries()) {
+    pluck(s, (6.125 + i / 8) * beat, 0.63, note, 0.105, -0.65 + i * 0.19);
+  }
   // Sustained strings bridge all four visual phases, with overlapping 280ms
   // releases rather than dropping out between the short brass/percussion hits.
   for (const [t, dur, chord] of [
@@ -322,7 +457,7 @@ function battle() {
     [7, 0.9, 86],
   ];
   for (const [start, length, note] of melody) {
-    horn(s, start * beat, length * beat, note - 12, 0.14, 0.035);
+    horn(s, start * beat, length * beat, note - 12, 0.145, 0.19);
     for (const [octave, pan, vol] of [
       [0, 0.18, 0.115],
       [-12, -0.22, 0.075],
@@ -399,7 +534,7 @@ function battle() {
       decay: 0.25,
     });
   boom(s, { t: 7 * beat, f0: 105, f1: 43, dur: 0.55, vol: 0.55, click: 0.06 });
-  noiseHit(s, { t: 7 * beat, dur: 0.7, vol: 0.15, hp: 0.9, shape: 2.5 });
+  crash(s, 7 * beat, 0.13);
   reverb(s, 0.22, 0.8);
   // No tail wrapping. Fade the final 220ms before the 3.6s scene ends.
   for (let i = 0; i < s.N; i++) {
@@ -521,7 +656,16 @@ function frontier() {
       swell = late ? 1.2 : 1;
     // The horn replies in the gaps above the sustained strings.
     const [first, third, fifth] = TRI[ch];
-    strings(s, T, bar, [fifth, first + 12, third + 12], 0.046 * swell);
+    const woodwind = b >= 4 && b < 8;
+    strings(s, T, bar, [fifth, first + 12, third + 12], (woodwind ? 0.032 : 0.046) * swell);
+    // The fife takes the second call. In the reprise the voices answer
+    // the high horns for two bars in every four.
+    if (late && b % 4 < 2) choir(s, T, bar, [fifth, third + 12], 0.08);
+    if (b === 0 || b === 8 || b === 12) {
+      for (const [i, note] of [first, third, fifth, first + 12].entries()) {
+        horn(s, T + (i * beat) / 2, beat * 0.37, note, 0.128, -0.5);
+      }
+    }
     if (b % 2 || late) {
       const answer = b % 2 ? [fifth, third, first] : [first, third, fifth];
       answer.forEach((note, i) => horn(s, T + (2 + i * 0.5) * beat, (i === 2 ? 0.9 : 0.42) * beat, note + 12, 0.115, -0.37));
@@ -565,12 +709,13 @@ function frontier() {
       });
     // Horn melody with octave doubling; widen the upper line in the reprise.
     for (const [bt, d, m] of mel[b]) {
+      if (woodwind) flute(s, T + bt * beat, d * beat, m, 0.162, 0.39);
       horn(s, T + bt * beat, d * beat * 0.9, m - 12, 0.125 * swell, 0.17);
       tone(s, {
         t: T + bt * beat,
         dur: d * beat * 0.85,
         freq: mtof(m),
-        vol: 0.135 * swell,
+        vol: woodwind ? 0.044 : 0.132 * swell,
         pan: 0.1,
         voices: 4,
         detune: 10,
@@ -631,26 +776,13 @@ function frontier() {
           peak: 3000,
           decay: 0.12,
         });
-    // harp-like arpeggio
-    const arp = [0, 1, 2, 1, 2, 1, 0, 1];
-    for (let e = 0; e < 8; e++)
-      tone(s, {
-        t: T + (e * beat) / 2 + beat / 4,
-        dur: 0.4,
-        freq: mtof(TRI[ch][arp[e]] + 24),
-        vol: 0.035,
-        pan: e % 2 ? 0.55 : -0.55,
-        voices: 1,
-        wave: 'tri',
-        attack: 0.004,
-        release: 0.5,
-        cutoff: 900,
-        peak: 4000,
-        decay: 0.1,
-      });
+    const arp = [first, fifth, third + 12, fifth + 12, first + 24, fifth + 12, third + 12, fifth];
+    for (const [i, note] of arp.entries()) {
+      pluck(s, T + (i / 2 + 0.25) * beat, 0.55, note + 12, woodwind ? 0.074 : 0.054, i % 2 ? 0.47 : -0.52);
+    }
     // march percussion
-    taiko(s, T, 0.8, 58);
-    kick(s, T + beat * 2, 0.65);
+    taiko(s, T, woodwind ? 0.52 : 0.8, 58);
+    kick(s, T + beat * 2, woodwind ? 0.38 : 0.65);
     kick(s, T + beat * 1.5, 0.32);
     kick(s, T + beat * 3.5, 0.35);
     snare(s, T + beat, 0.38);
@@ -842,6 +974,17 @@ function dawn() {
     // High strings enter under the long trumpet notes.
     const reply = descant[b];
     strings(s, T + (late ? 0 : beat), beat * (late ? 3.8 : 2.8), [reply], late ? 0.105 : 0.065);
+    // Thin out the opening to make room for a solo. Let the last
+    // suspended fourth fall to the leading note before returning to D.
+    if (b < 4) {
+      flute(s, T + 0.25 * beat, 2.7 * beat, reply + 12, 0.097, -0.48);
+      horn(s, T + 3 * beat, 0.83 * beat, tri[1] + 12, 0.136, 0.43);
+    } else if (b === 15) {
+      choir(s, T, beat * 2.2, [57, 62, 64], 0.098);
+      choir(s, T + beat * 1.85, beat * 2.2, [57, 61, 64], 0.102);
+    } else if (late) {
+      choir(s, T - 0.07, bar + 0.14, [tri[2], tri[0] + 12, tri[1] + 12], b < 12 ? 0.068 : 0.085);
+    }
     if (b % 4 === 0 || late) {
       chime(s, T, mel[b][0][2], 0.096, -0.5);
       chime(s, T + beat * 1.5, reply + 12, 0.062, 0.55);
@@ -882,27 +1025,16 @@ function dawn() {
         vibRate: 5.4,
       });
     }
-    campaignPulse(s, T, beat, root, tri, b);
-    campaignBrass(s, T, beat, mel[b], late ? 0.12 : 0.1);
-    // flowing sixteenth-note harp arpeggio
-    const steps = 16,
-      sd = bar / steps,
-      order = [0, 1, 2, 1];
-    for (let k = 0; k < steps; k++)
-      tone(s, {
-        t: T + k * sd,
-        dur: 0.4,
-        freq: mtof(tri[order[k % 4] ?? 0] + 24),
-        vol: late ? 0.04 : 0.05,
-        pan: k % 2 ? 0.5 : -0.5,
-        voices: 1,
-        wave: 'tri',
-        attack: 0.004,
-        release: 0.6,
-        cutoff: 1000,
-        peak: 4000,
-        decay: 0.12,
-      });
+    if (b >= 4) campaignPulse(s, T, beat, root, tri, b);
+    else snare(s, T + beat * 3, 0.14);
+    campaignBrass(s, T, beat, mel[b], late ? 0.12 : 0.092);
+    // Two octaves across the stereo stage. Roll upwards on the cadence.
+    const [first, third, fifth] = tri;
+    const harp = [first + 12, fifth + 12, third + 24, fifth + 24, first + 36, fifth + 24, third + 24, fifth + 12];
+    for (let k = 0; k < 16; k++) {
+      const note = b % 4 === 3 && k >= 8 ? tri[(k - 8) % 3] + 12 * (1 + Math.floor((k - 8) / 3)) : harp[k % 8];
+      pluck(s, T + (k / 4) * beat, 0.66, note, late ? 0.059 : 0.082, (note - 73) / 33);
+    }
     taiko(s, T, 0.5, 54);
     if (late) {
       taiko(s, T + beat * 2, 0.35, 60);
@@ -1015,7 +1147,7 @@ function drive() {
       build = b === 6 || b === 7;
     // Drop to half-time for two bars before the lead reprises over strings.
     for (const q of build ? [0, 2] : [0, 1, 2, 3]) boom(s, { t: T + q * beat, f0: 170, f1: 46, dur: 0.32, vol: 0.71, click: 0.18 });
-    for (let h = 0; h < 16; h++) hat(s, T + (h * beat) / 4, h % 4 === 2 ? 0.08 : 0.03, h % 2 ? 0.45 : -0.45);
+    for (let h = 0; h < 16; h += build ? 2 : 1) hat(s, T + (h * beat) / 4, h % 4 === 2 ? 0.08 : 0.03, h % 2 ? 0.45 : -0.45);
     for (const q of build ? [2] : [1, 3]) snare(s, T + q * beat, 0.36);
     if (late || build) strings(s, T, bar, [tri[1], tri[2], tri[0] + 12], build ? 0.033 : 0.066);
     for (const [step, duration, midi] of lead[b]) {
@@ -1067,14 +1199,21 @@ function drive() {
             peak: 3200,
             decay: 0.12,
           });
-    // 16th arpeggio
+    // Move from clipped sixteenths into a syncopated electric piano
+    // break, then keep that rhythm on muted guitar below the reprise.
+    const answer = [tri[0], tri[2], tri[1], tri[0], tri[2]];
+    for (const [index, step] of [0, 0.75, 1.5, 2.5, 3.25].entries()) {
+      const note = answer[index];
+      if (build) keys(s, T + step * beat, beat * 1.6, note + 12, 0.185, index % 2 ? -0.44 : 0.48);
+      if (late) guitar(s, T + step * beat, beat * 0.43, note, 0.137, index % 2 ? 0.6 : -0.6, true);
+    }
     const arp = [0, 1, 2, 1, 2, 1, 0, 1];
-    for (let k = 0; k < 16; k++)
+    for (let k = 0; k < 16; k += build ? 2 : 1)
       tone(s, {
         t: T + (k * beat) / 4,
         dur: (beat / 4) * 0.7,
         freq: mtof(tri[arp[k % 8] ?? 0] + 24),
-        vol: late ? 0.045 : 0.035,
+        vol: build ? 0.018 : 0.037,
         pan: k % 2 ? 0.55 : -0.55,
         voices: 2,
         detune: 8,
@@ -1086,7 +1225,7 @@ function drive() {
         res: 0.25,
       });
     // Brass octaves make the charging lead audible from the first bar.
-    campaignBrass(s, T, beat, lead[b], late ? 0.1 : 0.085);
+    campaignBrass(s, T, beat, lead[b], build ? 0.044 : late ? 0.1 : 0.085);
     for (const q of [0.875, 2.875, 3.75]) snare(s, T + q * beat, 0.12);
     // lead
     for (const [bt, d, m] of lead[b])
@@ -1094,7 +1233,7 @@ function drive() {
         t: T + bt * beat,
         dur: d * beat * 0.92,
         freq: mtof(m),
-        vol: 0.1,
+        vol: build ? 0.046 : 0.1,
         pan: 0.05,
         voices: 5,
         detune: 16,
@@ -1218,41 +1357,21 @@ function wasteland() {
         const offset = 1.5 + step * 0.5;
         horn(s, T + beat * offset, beat * (step === 3 ? 0.8 : 0.36), tri[index] + 12, 0.099, 0.39);
       });
-    // fingerpicked guitar: plucked saw with a fast filter decay
-    const pick = [0, 2, 1, 2, 0, 2, 1, 2];
-    for (let e = 0; e < 8; e++)
-      tone(s, {
-        t: T + (e * beat) / 2,
-        dur: 0.3,
-        freq: mtof(tri[pick[e]] + 12),
-        vol: late ? 0.13 : 0.112,
-        pan: -0.25 + (e % 2) * 0.1,
-        voices: 1,
-        attack: 0.003,
-        release: 0.5,
-        cutoff: 500,
-        peak: 3200,
-        decay: 0.09,
-        res: 0.25,
-      });
-    // whistle-like lead, sparse
+    // Alternate thumb and treble strings. A second player strums the
+    // upbeats from the right, reversing the stroke on the fourth beat.
+    const [first, third, fifth] = tri;
+    const pick = [first, fifth + 12, third + 12, fifth + 12, fifth, third + 12, first + 12, fifth + 12];
+    for (const [i, note] of pick.entries()) pluck(s, T + (i * beat) / 2, 0.63, note, i % 2 ? 0.124 : 0.16, -0.46, true);
+    if (b >= 2) {
+      for (const offset of [1.5, 3.5]) {
+        const voicing = offset < 2 ? tri : tri.toReversed();
+        for (const [i, note] of voicing.entries()) pluck(s, T + offset * beat + 0.013 * i, 0.3, note + 12, late ? 0.106 : 0.079, 0.58, true);
+      }
+    }
+    // Let a lower solo string pick up the whistle's final phrase.
     for (const [bt, d, m] of mel[b]) {
-      tone(s, {
-        t: T + bt * beat,
-        dur: d * beat * 0.95,
-        freq: mtof(m),
-        vol: 0.1,
-        pan: 0.2,
-        voices: 2,
-        detune: 4,
-        wave: 'tri',
-        attack: 0.02,
-        release: 0.12,
-        cutoff: 3200,
-        vib: 0.007,
-        vibRate: 5.2,
-      });
-      tone(s, { t: T + bt * beat, dur: d * beat * 0.95, freq: mtof(m + 12), vol: 0.025, pan: 0.3, voices: 1, wave: 'sin', attack: 0.025, release: 0.14, vib: 0.007, vibRate: 5.2 });
+      flute(s, T + bt * beat, d * beat * 0.98, m, late ? 0.129 : 0.192, 0.2);
+      if (b >= 12) strings(s, T + bt * beat, d * beat, [m - 12], 0.109);
     }
     if (b >= 2) campaignPulse(s, T, beat, root, tri, b, true);
     if (b >= 4) campaignBrass(s, T, beat, mel[b], late ? 0.118 : 0.082);
@@ -1358,6 +1477,12 @@ function mist() {
       late = b >= 8;
     const quiet = b < 4 || b >= 14;
     strings(s, T, bar, [tri[0], tri[2], tri[1] + 12, tri[3] + 12], quiet ? 0.081 : 0.066);
+    // Let the seventh hang over a broken electric-piano chord; distant
+    // voices bloom only on the climb and recede before the bell returns.
+    for (const [i, note] of [tri[0], tri[2], tri[3] + 12, tri[1] + 12].entries()) {
+      keys(s, T + i * beat * 0.5, beat * 3.1, note, quiet ? 0.154 : 0.093, i % 2 ? 0.41 : -0.38);
+    }
+    if (late && !quiet) choir(s, T - 0.06, bar + 0.12, [tri[1], tri[3]], 0.087);
     // Celesta pickup, then a counter-figure in the second eight.
     chime(s, T - beat / 4, tri[3] + 12, 0.058, 0.46);
     if (late) {
@@ -1373,14 +1498,15 @@ function mist() {
       tone(s, { t: T + bt * beat, dur: d * beat * 0.75, freq: mtof(m), vol: 0.075, pan: -0.2, voices: 2, wave: 'tri', vib: 0.006 });
     }
     if (quiet) {
-      kick(s, T, 0.48);
-      snare(s, T + beat * 2, 0.29);
+      kick(s, T, 0.3);
+      noiseHit(s, { t: T + beat * 2, dur: 0.39, vol: 0.12, hp: 0.64, lpHz: 5500, shape: 1.3 });
+      flute(s, T + beat, beat * 2.8, tri[2] + 12, 0.089, 0.38);
     } else {
       campaignPulse(s, T, beat, root, tri, b);
       campaignBrass(s, T, beat, mel[b], late ? 0.13 : 0.095);
     }
     const order = [0, 2, 1, 2];
-    for (let k = 0; k < 16; k++)
+    for (let k = 0; k < 16; k += quiet ? 2 : 1)
       tone(s, {
         t: T + (k * beat) / 4,
         dur: beat * 0.16,
@@ -1395,15 +1521,15 @@ function mist() {
         peak: 1800,
         decay: 0.07,
       });
-    if (b % 2 === 0) taiko(s, T, 0.22, 46);
+    if (b % 2 === 0 && !quiet) taiko(s, T, 0.22, 46);
     if (late && b % 2 === 1) taiko(s, T + beat * 2, 0.14, 52);
   }
   reverb(s, 0.26, 1.1);
-  finish(s, 'mist.wav', 1.3);
+  finish(s, 'mist.wav', 1.4);
 }
 
 // Original rock pair: synthesized distorted power chords and backbeat.
-function guitar(s, t, dur, midi, vol, pan, palm = false) {
+function guitar(s, t, dur, midi, vol, pan, palm = false, bend = 0) {
   const frequency = mtof(midi + 0.04 * rnd()),
     start = Math.round(t * SR);
   const length = Math.floor((dur + 0.045) * SR);
@@ -1413,7 +1539,9 @@ function guitar(s, t, dur, midi, vol, pan, palm = false) {
   for (let i = 0; i < length; i++) {
     const time = i / SR;
     const vibrato = palm ? 0 : 0.006 * Math.sin(2 * Math.PI * 5.75 * time) * Math.min(1, time * 4);
-    phase += (2 * Math.PI * frequency * (1 + 0.018 * Math.exp(-time * 35) + vibrato)) / SR;
+    // Bend up to the written pitch in the first third of a long note.
+    const rise = bend ? 2 ** ((-bend * Math.max(0, 1 - (time * 3) / dur) ** 2) / 12) : 1;
+    phase += (2 * Math.PI * frequency * rise * (1 + 0.018 * Math.exp(-time * 35) + vibrato)) / SR;
     // Pick attack, gently stretched string partials and a driven cabinet
     // with a low-mid cut to leave space for the bass guitar.
     const string = Math.sin(phase) + 0.54 * Math.sin(phase * 2.001) + 0.37 * Math.sin(phase * 3.003) + 0.32 * Math.sin(phase * 5.012);
@@ -1444,6 +1572,18 @@ function rock(blue = false) {
   const song = new Song(bar * 16);
   const root = blue ? 40 : 38;
   const progression = blue ? [0, 3, -2, -5, 0, -2, 3, -5] : [0, -2, -4, -5, 0, -4, -2, -5];
+  // Blaze: two guitarists. The lower part holds back on the long note,
+  // then follows the lead in thirds, resolving to octaves on the dominant.
+  const harmony = [
+    [69, 74, 76, 77],
+    [76, 77, 76, 74],
+    [70, 76, 79, 77],
+    [73, 76, 77, 81],
+    [81, 77, 74, 69],
+    [74, 79, 77, 74],
+    [72, 76, 79, 76],
+    [76, 76, 73, 61],
+  ];
   // Keep the opening hooks. Carry the second phrase into the dominant,
   // then open the register in the reprise over ringing chords.
   const melody = blue
@@ -1473,16 +1613,29 @@ function rock(blue = false) {
       chorus = b >= 8;
     const phrase = melody[b % melody.length];
     const third = bass === root ? 3 : 4;
+    const bridge = b === 6 || b === 7;
+    // Blue Thunder: a mid-register piano answers the syncopated hook. Expose
+    // the keys in half-time and keep them underneath the returning riff.
+    if (blue) {
+      for (const [i, interval] of [7, 12, 12 + third, 19].entries()) {
+        const delay = [0.5, 1.25, 2.25, 2.75][i];
+        keys(song, time + delay * beat, 1.5 * beat, bass + 12 + interval, bridge ? 0.201 : 0.113, i % 2 ? 0.45 : -0.42);
+      }
+    } else if (bridge) {
+      horn(song, time, beat * 2.8, bass + 19, 0.168, 0.47);
+      horn(song, time + beat * 2.5, beat * 1.35, bass + 24 + third, 0.138, -0.44);
+    }
     if (chorus) {
       strings(song, time, bar, [bass + 19, bass + 24, bass + 24 + third], 0.075);
       for (const step of [0, 2]) horn(song, time + beat * step, beat * 1.5, phrase[step] - 12, 0.108, blue ? 0.25 : -0.25);
     }
-    // Two takes at the stereo edges, with a tiny offset and different voicing.
+    // Two takes at the stereo edges, with a tiny offset and different tuning.
+    const strums = bridge ? [0, 6] : chorus ? [0, 3, 4, 6] : [0, 1, 2, 3, 4, 5, 6, 7];
     for (let step = 0; step < 8; step++) {
       const open = chorus && (step === 0 || step === 4);
       const length = open ? 1.36 * beat : step === 6 ? beat * 0.8 : beat * 0.31;
       const palm = !open && step !== 0 && step !== 6;
-      if (!chorus || step === 0 || step === 3 || step === 4 || step === 6)
+      if (strums.includes(step))
         for (const [pan, delay] of [
           [-0.7, 0],
           [0.7, 0.007],
@@ -1493,16 +1646,22 @@ function rock(blue = false) {
       tone(song, { t: time + (step * beat) / 2, dur: beat * 0.4, freq: mtof(pulse), vol: 0.26, voices: 1, wave: 'tri', attack: 0.006, release: 0.035, cutoff: 900 });
       hat(song, time + (step * beat) / 2, step % 2 ? 0.085 : 0.055, step % 2 ? 0.25 : -0.25);
     }
-    for (const q of blue ? [0, 1.5, 2.5] : [0, 1.75, 2, 3.5]) kick(song, time + q * beat, 0.57);
-    for (const q of [1, 3]) snare(song, time + q * beat, 0.46);
+    for (const q of bridge ? [0, 2.75] : blue ? [0, 1.5, 2.5] : [0, 1.75, 2, 3.5]) kick(song, time + q * beat, 0.57);
+    for (const q of bridge ? [2] : [1, 3]) snare(song, time + q * beat, 0.46);
     if (b % 4 === 0) crash(song, time, 0.17);
     const steps = blue ? [0, 0.75, 1.5, 3] : chorus ? [0, 1.5, 2, 2.75] : [0, 1, 2, 3];
     for (const [n, pitch] of phrase.entries()) {
-      const note = pitch - (b === 15 && n > 1 ? 12 : 0);
+      const drop = b === 15 && n > 1 ? 12 : 0;
+      const note = pitch - drop;
       const t = time + steps[n] * beat;
       const length = (steps[n + 1] ?? 4) - steps[n];
-      guitar(song, t, beat * length * 0.92, note, chorus ? 0.2 : 0.18, blue ? -0.1 : 0.1);
-      guitar(song, t + beat * 0.75, beat * 0.4, note, 0.043, blue ? 0.46 : -0.46);
+      const bend = length >= 1.5 || (b % 4 === 3 && n === 3) ? 2 : 0;
+      guitar(song, t, beat * length * 0.92, note, chorus ? 0.2 : 0.18, blue ? -0.21 : 0.28, false, bend);
+      if (chorus && !blue) {
+        guitar(song, t + 0.017, beat * length * 0.81, harmony[b % 8][n] - drop, 0.133, -0.38);
+      } else {
+        guitar(song, t + beat * 0.75, beat * 0.4, note, blue ? 0.065 : 0.043, blue ? 0.55 : -0.55);
+      }
     }
     if (b % 4 === 3) tomFill(song, time + 3 * beat, beat);
   }
@@ -1552,6 +1711,7 @@ function nightPatrol() {
     const index = bar % phrases.length;
     const root = roots[index];
     const open = bar >= phrases.length;
+    const breakBar = bar === 6 || bar === 7;
     const third = root === 38 ? 3 : 4;
     // Glassy offbeat arpeggio with a slow panning answer over the riff.
     const voicing = [root + 24, root + 31, root + 24 + third];
@@ -1559,9 +1719,15 @@ function nightPatrol() {
       chime(song, time + (step + 0.75) * beat, voicing[note] + 12, open ? 0.066 : 0.102, step < 2 ? -0.52 : 0.52);
     }
     if (bar >= 4) strings(song, time, 4 * beat, voicing, open ? 0.069 : 0.045);
+    // Electric piano moves inward from both sides, answering the low
+    // motif. For two bars the riff passes entirely to the keyboard.
+    for (const [i, interval] of [12 + third, 7, 12].entries()) {
+      keys(song, time + (2.25 + i * 0.5) * beat, 1.85 * beat, root + 24 + interval, open ? 0.095 : 0.15, 0.55 - i * 0.48);
+    }
     for (const [step, note, duration] of phrases[index]) {
-      guitar(song, time + step * beat, duration * beat, note, 0.34, -0.12);
-      if (open) guitar(song, time + step * beat + 0.012, duration * beat, note + 12, 0.16, 0.22);
+      if (breakBar) keys(song, time + step * beat, (duration + 1) * beat, note + 12, 0.31, 0.08);
+      else guitar(song, time + step * beat, duration * beat, note, 0.34, -0.12);
+      if (open) guitar(song, time + step * beat + 0.012, duration * beat, note + 12, 0.16, 0.22, false, duration >= 0.8 ? 1 : 0);
     }
     for (let step = 0; step < 8; step++) {
       const t = time + (step * beat) / 2;
@@ -1569,14 +1735,14 @@ function nightPatrol() {
       tone(song, { t, dur: 0.37 * beat, freq: mtof(bass), wave: 'tri', voices: 1, vol: 0.29, attack: 0.006, release: 0.06, cutoff: 750 });
       hat(song, t, step % 2 ? 0.09 : 0.055, 0.24);
     }
-    for (const step of open ? [0, 2] : [0, 0.75, 2, 3.25]) {
+    for (const step of breakBar ? [] : open ? [0, 2] : [0, 0.75, 2, 3.25]) {
       for (const interval of [0, 7, 12]) {
         guitar(song, time + step * beat, beat * (open ? 1.65 : 0.23), root + 12 + interval, 0.14, -0.68, !open);
         guitar(song, time + step * beat + 0.009, beat * (open ? 1.6 : 0.22), root + 12 + interval, 0.14, 0.68, !open);
       }
     }
-    for (const step of [0, 1.75, 2.5]) kick(song, time + step * beat, 0.55);
-    for (const step of [1, 3]) snare(song, time + step * beat, 0.42);
+    for (const step of breakBar ? [0] : [0, 1.75, 2.5]) kick(song, time + step * beat, 0.55);
+    for (const step of breakBar ? [2] : [1, 3]) snare(song, time + step * beat, breakBar ? 0.23 : 0.42);
     if (bar === 8) crash(song, time, 0.18);
     if (index === phrases.length - 1) {
       riser(song, time + 2 * beat, beat * 2, 0.09);
@@ -1584,7 +1750,7 @@ function nightPatrol() {
     }
   }
   reverb(song, 0.18, 0.76);
-  finish(song, 'night-patrol.wav', 1.15);
+  finish(song, 'night-patrol.wav', 1.6);
 }
 
 // Wave Signal: a 6/8 brass march at 108 dotted-quarter notes per minute.
@@ -1616,26 +1782,22 @@ function waveSignal() {
     const root = roots[bar % roots.length];
     const third = root === 47 || root === 52 ? 3 : 4;
     strings(song, time, 6 * eighth, [root + 7, root + 12, root + 12 + third], bar >= 8 ? 0.073 : 0.041);
+    // A three-against-two harp at each turnaround, then ringing voices
+    // and chimes over the return of the six-eighth-note figure.
+    const turnaround = bar % 4 === 3;
+    const harp = turnaround ? [0, third, 7] : [0, 7, 12, third, 7, 12];
+    for (const [i, interval] of harp.entries()) {
+      pluck(song, time + (turnaround ? 2 : 1) * i * eighth, 0.5, root + 24 + interval, turnaround ? 0.155 : 0.094, i % 2 ? 0.52 : -0.47);
+    }
     if (bar >= 8) {
       for (const [step, note] of phrase.entries()) chime(song, time + step * eighth, note + 12, 0.089, 0.42);
+      if (bar >= 12) choir(song, time, 6 * eighth, [root + 12, root + 12 + third, root + 19], 0.073);
     }
     // Brass upbeats answer from the right, with the woodwind-like upper line
     // travelling in the opposite direction in the second half of the bar.
     for (const step of [1, 4]) horn(song, time + eighth * step, eighth * 0.68, root + 12 + third, 0.088, 0.55);
     for (const [index, note] of phrase.toReversed().entries()) {
-      tone(song, {
-        t: time + (index + 3) * eighth,
-        dur: 0.82 * eighth,
-        freq: mtof(note + 12),
-        vol: 0.078,
-        wave: 'tri',
-        voices: 2,
-        detune: 4,
-        attack: 0.014,
-        release: 0.07,
-        cutoff: 2600,
-        pan: -0.43,
-      });
+      flute(song, time + (index + 3) * eighth, (index === phrase.length - 1 ? 3 - index : 1) * eighth, note + 12, 0.134, -0.43);
     }
     if (bar % 4 === 0) crash(song, time, 0.094);
     const call = phrase.map((note, step) => [step, 0.86, note]);

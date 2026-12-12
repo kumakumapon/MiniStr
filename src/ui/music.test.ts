@@ -106,6 +106,13 @@ describe('field track setting', () => {
       const last = bytes.lastIndexOf('OggS');
       expect(last).toBeGreaterThan(header);
       expect(bytes.readBigUInt64LE(last + 6)).toBe(BigInt(Math.round(44100 * seconds)));
+      // A correct sample count can still precede a truncated final packet.
+      // Check the end-of-stream flag, serial number and complete page body.
+      expect(bytes.readUInt8(last + 5) & 4).toBe(4);
+      expect(bytes.readUInt32LE(last + 14)).toBe(bytes.readUInt32LE(14));
+      const body = last + 27 + bytes.readUInt8(last + 26);
+      const size = bytes.subarray(last + 27, body).reduce((sum, segment) => sum + segment, 0);
+      expect(body + size).toBe(bytes.length);
     };
     for (const track of FIELD_TRACKS) {
       expect(FIELD_TRACK_FILES[track]).toMatch(/-theme$/);

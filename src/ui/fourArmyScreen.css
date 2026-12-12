@@ -670,7 +670,13 @@ strong.four-army-label {
   padding: 17px;
   background-color: #182b23;
 }
+/* Keep the scrollable map and its fixed backdrop separate from HUD repaints.
+   Promote two surfaces for the whole map, never one per tile. */
+.four-screen .four-map-panel::before {
+  will-change: opacity;
+}
 .four-screen .four-map-viewport {
+  will-change: transform;
   max-height: 62vh;
   min-height: 280px;
 }

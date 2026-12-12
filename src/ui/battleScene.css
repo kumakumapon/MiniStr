@@ -68,12 +68,12 @@
 }
 .battle-combatant .battle-sprite.unit {
   position: absolute;
-  inset: calc(var(--stage) * var(--altitude)) auto auto 50%;
+  inset: calc(var(--stage) * var(--altitude) - var(--size) / 2) auto auto calc(50% - var(--size) / 2);
   width: var(--size);
   height: var(--size);
-  translate: -50% -50%;
 }
-.battle-defender .unit-art {
+.battle-defender .unit-art,
+.battle-defender .battle-trail {
   transform: scaleX(-1);
 }
 
@@ -145,6 +145,18 @@
   --launch-x: 92;
   --launch-y: 18;
 }
+.battle-sprite.unit-engineer {
+  --launch-x: 80;
+  --launch-y: 37;
+}
+.battle-sprite.unit-recon {
+  --launch-x: 70;
+  --launch-y: 38;
+}
+.battle-sprite.unit-apc {
+  --launch-x: 67;
+  --launch-y: 28;
+}
 .battle-sprite.unit-submarine {
   --launch-x: 92;
   --launch-y: 65;
@@ -173,11 +185,26 @@
   --launch-x: 94;
   --launch-y: 14;
 }
-.battle-firing .battle-sprite {
-  animation: battle-unit-fire 0.3s var(--fire-delay) ease-out both;
+.battle-sprite.unit-bomber {
+  --launch-x: 59;
+  --launch-y: 65;
 }
-.battle-hit .battle-unit-stage {
-  animation: battle-unit-recoil 0.32s var(--hit-delay) ease-out both;
+.battle-sprite.unit-fighter {
+  --launch-x: 90;
+  --launch-y: 60;
+}
+.battle-sprite.unit-helicopter {
+  --launch-x: 59;
+  --launch-y: 64;
+}
+.battle-sprite.unit-destroyer,
+.battle-sprite.unit-battleship {
+  --launch-x: 81;
+  --launch-y: 53;
+}
+.battle-sprite.unit-carrier {
+  --launch-x: 88;
+  --launch-y: 63;
 }
 .battle-firing .battle-sprite::before,
 .battle-projectile {
@@ -194,9 +221,9 @@
   right: calc(var(--launch-x) * 1%);
   translate: 50% -50%;
 }
-.battle-firing .battle-sprite:not(.unit-submarine)::before {
+.battle-firing .battle-sprite:not(.unit-submarine, :has(.battle-weapon-bomb))::before {
   content: '';
-  width: 38%;
+  width: var(--flash, 38%);
   aspect-ratio: 1;
   background: url('../assets/battle-impact.webp') 0 0 / 400% 200%;
   animation: battle-muzzle 0.14s var(--fire-delay) ease-out both;
@@ -218,6 +245,20 @@
 .battle-weapon-torpedo {
   background: #d3fbff;
   box-shadow: 0 0 6px 2px #9ad9e5;
+}
+.battle-weapon-bomb {
+  width: 2cqw;
+  height: 5px;
+  background: #252d32;
+  box-shadow: 0 1px 1px #fbdea5;
+}
+.battle-weapon-airMissile,
+.battle-weapon-helicopterRocket,
+.battle-weapon-rocketLauncher,
+.unit-longRangeAntiAir .battle-projectile {
+  width: 10cqw;
+  background: linear-gradient(calc(var(--shot-direction) * 90deg), transparent, #fff7dc 60%, #ffad4e 77%, white 91%);
+  box-shadow: none;
 }
 .battle-weapon-howitzer,
 .battle-weapon-rocketLauncher {
@@ -338,5 +379,469 @@
     margin-top: 6px;
     min-height: 32px;
     padding: 4px;
+  }
+}
+/* Approach uses translate and rotate on the sprite, firing uses transform, and
+ * incoming damage moves the stage. All three can overlap in simultaneous fire.
+ * The original art and its trail face the same way, even on the right. */
+.battle-combatant .battle-sprite {
+  animation: var(--approach);
+}
+.battle-firing .battle-sprite {
+  animation:
+    var(--approach),
+    var(--action, battle-kick) 0.34s var(--fire-delay) ease-out both;
+}
+.battle-hit .battle-unit-stage {
+  animation: var(--reaction, battle-unit-recoil) 0.42s var(--hit-delay) ease-out both;
+}
+.battle-trail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.battle-trail::before,
+.battle-trail::after {
+  position: absolute;
+  content: '';
+}
+.battle-destroyed-unit .battle-trail {
+  animation: battle-trail-fade 0.25s var(--hit-delay) forwards;
+}
+@keyframes battle-trail-fade {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes battle-kick {
+  0%,
+  100% {
+    transform: none;
+  }
+  23% {
+    transform: translateX(calc(var(--recoil-direction) * var(--kick, 5%))) rotate(calc(var(--recoil-direction) * var(--lift, 2deg)));
+  }
+}
+@keyframes battle-burst {
+  0%,
+  41%,
+  100% {
+    transform: none;
+  }
+  14%,
+  58% {
+    transform: translateX(calc(var(--recoil-direction) * 2%)) rotate(calc(var(--recoil-direction) * 1.8deg));
+  }
+}
+
+/* Two steps settle into a stance before the first shot. */
+.battle-foot {
+  --approach: battle-stride var(--battle-fire) ease-out both;
+  --action: battle-burst;
+  --flash: 23%;
+}
+.battle-foot .battle-sprite {
+  --advance: 22%;
+  --step: -4%;
+  transform-origin: 50% 94%;
+}
+.battle-foot .unit-mech {
+  --advance: 12%;
+  --step: -2%;
+  --action: battle-kick;
+  --lift: 4deg;
+  --flash: 34%;
+}
+.battle-foot .unit-engineer {
+  --advance: 32%;
+  --step: -6%;
+  --action: battle-kick;
+  --kick: 2%;
+}
+@keyframes battle-stride {
+  from {
+    translate: calc(var(--recoil-direction) * var(--advance)) 0;
+    rotate: calc(var(--shot-direction) * 6deg);
+  }
+  22% {
+    translate: calc(var(--recoil-direction) * var(--advance) * 0.7) var(--step);
+  }
+  44% {
+    translate: calc(var(--recoil-direction) * var(--advance) * 0.45) 0;
+  }
+  64% {
+    translate: calc(var(--recoil-direction) * var(--advance) * 0.22) var(--step);
+  }
+  85% {
+    translate: 0 0;
+    rotate: calc(var(--recoil-direction) * 2deg);
+  }
+  to {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+}
+
+/* Light wheels travel further and brake harder than tracked vehicles.
+ * Parked launchers rock on their suspension. */
+.battle-vehicle {
+  --approach: battle-roll var(--battle-fire) ease-out both;
+}
+.battle-vehicle .battle-sprite {
+  --advance: 22%;
+  --brake: 2deg;
+  transform-origin: 50% 77%;
+}
+.battle-vehicle .unit-recon {
+  --advance: 55%;
+  --brake: 6deg;
+  --action: battle-burst;
+  --flash: 21%;
+}
+.battle-vehicle .unit-apc {
+  --advance: 36%;
+  --brake: 4deg;
+  --action: battle-burst;
+  --flash: 25%;
+}
+.battle-vehicle .unit-heavyTank {
+  --advance: 12%;
+  --brake: 1deg;
+  --kick: 8%;
+  --lift: 3deg;
+  --flash: 50%;
+}
+.battle-vehicle .unit-artillery {
+  --advance: 8%;
+  --kick: 8%;
+  --lift: 4deg;
+}
+.battle-vehicle .unit-antiAir {
+  --advance: 16%;
+  --action: battle-burst;
+  --flash: 25%;
+}
+.battle-vehicle .unit-rocket,
+.battle-vehicle .unit-longRangeAntiAir {
+  --approach: battle-brace var(--battle-fire) ease-out both;
+  --lift: 3deg;
+  --flash: 29%;
+}
+.battle-vehicle .unit-longRangeAntiAir {
+  --lift: 5deg;
+  --kick: 3%;
+}
+@keyframes battle-roll {
+  from {
+    translate: calc(var(--recoil-direction) * var(--advance)) 0;
+  }
+  46% {
+    translate: calc(var(--recoil-direction) * var(--advance) * 0.18) -1%;
+    rotate: calc(var(--recoil-direction) * 1deg);
+  }
+  75% {
+    translate: calc(var(--shot-direction) * 1%) 1%;
+    rotate: calc(var(--shot-direction) * var(--brake));
+  }
+  to {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+}
+@keyframes battle-brace {
+  from {
+    rotate: calc(var(--shot-direction) * var(--lift));
+  }
+  63% {
+    translate: 0 3%;
+    rotate: calc(var(--recoil-direction) * 1deg);
+  }
+  to {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+}
+:is(.battle-foot, .battle-vehicle) .battle-trail::before,
+:is(.battle-foot, .battle-vehicle) .battle-trail::after {
+  width: 66%;
+  height: 25%;
+  left: -23%;
+  bottom: 12%;
+  background:
+    radial-gradient(ellipse at 33% 68%, #ecc895ae, transparent 36%), radial-gradient(ellipse at 62% 54%, #a67542cf, transparent 48%),
+    radial-gradient(ellipse at 82% 67%, #ffdaa7d6, transparent 30%);
+  animation: battle-dust 0.8s 0.12s ease-out both;
+}
+:is(.battle-foot, .battle-vehicle) .battle-trail::after {
+  left: 1%;
+  animation-delay: 0.38s;
+}
+.battle-foot .battle-trail {
+  inset: 21% 0 -8% 28%;
+}
+.battle-firing.battle-vehicle .battle-trail::after {
+  animation-delay: var(--fire-delay);
+}
+@keyframes battle-dust {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-25%, -38%) scale(1.3);
+  }
+}
+
+/* Jets bank into view and climb away. Helicopters hang above the ground
+ * with one or two translucent rotors aligned to the hubs in the atlas. */
+.battle-air {
+  --approach: battle-pass var(--battle-duration) ease-in-out both;
+  --reaction: battle-bank;
+  --flash: 22%;
+  --kick: 1%;
+}
+.battle-air .unit-fighter {
+  --advance: 55%;
+  --bank: 11deg;
+}
+.battle-air .unit-bomber {
+  --advance: 32%;
+  --bank: 5deg;
+}
+@keyframes battle-pass {
+  from {
+    translate: calc(var(--recoil-direction) * var(--advance)) -12%;
+    rotate: calc(var(--shot-direction) * var(--bank));
+  }
+  20%,
+  55% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  to {
+    translate: calc(var(--shot-direction) * 10%) -7%;
+    rotate: calc(var(--recoil-direction) * var(--bank));
+  }
+}
+@keyframes battle-bank {
+  33% {
+    transform: translate(calc(4% * var(--recoil-direction)), 6%) rotate(calc(var(--shot-direction) * 7deg));
+  }
+}
+:is(.unit-fighter, .unit-bomber) .battle-trail::before,
+.unit-bomber .battle-trail::after {
+  width: 53%;
+  height: 8%;
+  right: 94%;
+  top: 49%;
+  background: radial-gradient(ellipse at right, #ffffeb 6%, #ffc054 21%, #fc6720a6 44%, transparent 72%);
+  transform-origin: right;
+  animation: battle-exhaust 0.18s ease-in-out infinite alternate;
+}
+.unit-bomber .battle-trail::before {
+  top: 42%;
+}
+.unit-bomber .battle-trail::after {
+  top: 51%;
+  animation-direction: alternate-reverse;
+}
+@keyframes battle-exhaust {
+  to {
+    transform: scaleX(0.62);
+    opacity: 0.72;
+  }
+}
+.battle-air :is(.unit-helicopter, .unit-transportHelicopter) {
+  --approach: battle-hover 1.2s ease-in-out 3;
+  --bob: 4%;
+  --pitch: 3deg;
+}
+.battle-air .unit-transportHelicopter {
+  --bob: 2.5%;
+  --pitch: 1.5deg;
+}
+/* Hide only the still blades while the replacement rotors are turning.
+ * The outlines follow the two silhouettes in the 7 × 3 sprite atlas. */
+@media (prefers-reduced-motion: no-preference) {
+  .battle-air .unit-helicopter .unit-art {
+    clip-path: polygon(0 0, 9% 0, 18% 43%, 49% 37%, 49% 31%, 60% 31%, 60% 39%, 100% 52%, 100% 100%, 0 100%);
+  }
+  .battle-air .unit-transportHelicopter .unit-art {
+    clip-path: polygon(0 39%, 18% 39%, 19% 31%, 23% 29%, 24% 23%, 33% 23%, 33% 29%, 39% 31%, 44% 46%, 62% 48%, 68% 41%, 69% 35%, 78% 35%, 79% 42%, 100% 57%, 100% 100%, 0 100%);
+  }
+}
+@keyframes battle-hover {
+  25% {
+    translate: 0 var(--bob);
+    rotate: calc(var(--shot-direction) * var(--pitch));
+  }
+  75% {
+    translate: 0 calc(-1 * var(--bob));
+    rotate: calc(var(--recoil-direction) * var(--pitch));
+  }
+}
+.unit-helicopter .battle-trail::before,
+.unit-transportHelicopter .battle-trail::before,
+.unit-transportHelicopter .battle-trail::after {
+  width: 93%;
+  aspect-ratio: 1;
+  left: 54%;
+  top: 33%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#15191fe6 0deg, #384351d6 7deg, #c0dbf355 9deg, #202c3d30 35deg, transparent 60deg, transparent 90deg);
+  border: 1px solid #e2f7ff85;
+  animation: battle-rotor 0.48s linear infinite;
+}
+.unit-transportHelicopter .battle-trail::before {
+  width: 57%;
+  left: 28%;
+  top: 25%;
+}
+.unit-transportHelicopter .battle-trail::after {
+  width: 54%;
+  left: 73%;
+  top: 37%;
+  animation-direction: reverse;
+}
+@keyframes battle-rotor {
+  from {
+    transform: scaleY(0.27) rotate(0turn);
+  }
+  to {
+    transform: scaleY(0.27) rotate(1turn);
+  }
+}
+
+/* A pair of bow waves travels away from each hull at its own cadence. */
+.battle-sea {
+  --approach: battle-swell var(--battle-duration) ease-in-out both;
+  --reaction: battle-roll-hit;
+  --kick: 2%;
+  --lift: 1deg;
+}
+.battle-sea .unit-destroyer {
+  --advance: 27%;
+  --pitch: 3deg;
+  --wake: 0.83s;
+}
+.battle-sea .unit-battleship {
+  --advance: 12%;
+  --pitch: 1.8deg;
+  --wake: 1.25s;
+  --kick: 4%;
+  --flash: 46%;
+}
+.battle-sea .unit-landingShip {
+  --advance: 18%;
+  --pitch: 4deg;
+  --wake: 1s;
+}
+.battle-sea .unit-carrier {
+  --advance: 8%;
+  --pitch: 1deg;
+  --wake: 1.45s;
+}
+.battle-sea .unit-submarine {
+  --approach: battle-surface var(--battle-duration) ease-in-out both;
+  --wake: 0.94s;
+}
+/* Move the waterline in the opposite direction to the surfacing hull.
+ * A lost unit retains its existing fade instead of surfacing again. */
+@media (prefers-reduced-motion: no-preference) {
+  .battle-sea:not(.battle-destroyed-unit) .unit-submarine .unit-art {
+    mask-image: linear-gradient(black 51%, transparent 60%);
+    mask-size: 100% 140%;
+    animation: battle-waterline var(--battle-duration) ease-in-out both;
+  }
+}
+@keyframes battle-waterline {
+  from {
+    mask-position: 0 45%;
+  }
+  20%,
+  65% {
+    mask-position: 0 0;
+  }
+  to {
+    mask-position: 0 33%;
+  }
+}
+@keyframes battle-swell {
+  from {
+    translate: calc(var(--recoil-direction) * var(--advance)) 2%;
+  }
+  22%,
+  62% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  43%,
+  84% {
+    translate: 0 -2%;
+    rotate: calc(var(--recoil-direction) * var(--pitch));
+  }
+  to {
+    translate: 0 1%;
+    rotate: calc(var(--shot-direction) * var(--pitch));
+  }
+}
+@keyframes battle-surface {
+  from {
+    translate: calc(var(--recoil-direction) * 15%) 18%;
+  }
+  20%,
+  65% {
+    translate: 0 0;
+  }
+  to {
+    translate: calc(var(--shot-direction) * 5%) 13%;
+  }
+}
+@keyframes battle-roll-hit {
+  28% {
+    transform: translateY(4%) rotate(calc(var(--shot-direction) * 5deg));
+  }
+  62% {
+    transform: rotate(calc(var(--recoil-direction) * 2deg));
+  }
+}
+.battle-sea .battle-trail::before,
+.battle-sea .battle-trail::after {
+  top: 70%;
+  left: 0;
+  width: 101%;
+  height: 13%;
+  border-bottom: 2px solid #dbfaff;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 84% 67%, white, transparent 26%), radial-gradient(ellipse at 47% 81%, #8de9ffba, transparent 39%),
+    radial-gradient(ellipse at 16% 55%, #dcffff, transparent 20%);
+  animation: battle-wake var(--wake) linear infinite;
+}
+.battle-sea .battle-trail::after {
+  animation-delay: calc(var(--wake) * -0.5);
+}
+@keyframes battle-wake {
+  from {
+    transform: translate(0, -13%) scale(0.9, 0.52);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.95;
+  }
+  to {
+    transform: translate(-15%, 36%) scale(1.26, 1.1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-trail {
+    display: none;
   }
 }

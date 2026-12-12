@@ -329,6 +329,29 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
     });
     const frames = [...board.entries()].filter(([unit, art]) => unit.startsWith('army1 ') && art.backgroundImage.includes('unit-sprites-'));
     const frameProblems: string[] = [];
+    // Sample the same two instants of the approach for every unit. Seek in
+    // batches so the probe only needs two style updates, even on WebKit.
+    const sprites = [...probe.querySelectorAll('.battle-attacker .battle-sprite.red')];
+    const motions = sprites.flatMap((sprite) => sprite.getAnimations());
+    const sample = (ms: number) => {
+      for (const motion of motions) {
+        motion.pause();
+        motion.currentTime = ms;
+      }
+      return sprites.map((sprite) => {
+        const { translate, rotate } = getComputedStyle(sprite);
+        return translate + '/' + rotate;
+      });
+    };
+    const entry = sample(120);
+    const approach = sample(450);
+    const poses = new Set(entry.map((pose, i) => pose + '/' + approach[i]));
+    if (poses.size !== expectedFrames - 1) frameProblems.push('Each unit should have a distinct approach');
+    for (const [index, sprite] of sprites.entries()) {
+      if (entry[index] === approach[index]) frameProblems.push(sprite.className + ' is motionless');
+      const trail = sprite.querySelector('.battle-trail')!;
+      if (getComputedStyle(trail, '::before').animationName === 'none') frameProblems.push(sprite.className + ' has no moving trail');
+    }
     const pose = probe.querySelector('.battle-combatant .unit-infantry.army1 .unit-art')!;
     frames.push(['infantry combat', artwork(pose)]);
     const colors = new Set(['army1', 'army2', 'army3', 'army4'].map((team) => board.get(team + ' unit-tank')!.filter));
@@ -404,9 +427,14 @@ test('the sea battle keeps its terrain, HP and skip control when motion is reduc
   await expect(scene.locator('.battle-impact')).toBeHidden();
   await expect(scene.locator('.battle-projectile')).toBeHidden();
   await expect(scene.locator('.battle-attacker .battle-sprite')).toHaveCSS('animation-name', 'none');
+  await expect(scene.locator('.battle-attacker .battle-trail')).toBeHidden();
+  await expect(scene.locator('.battle-attacker .unit-art')).toHaveCSS('animation-name', 'none');
+  await expect(scene.locator('.battle-defender .battle-unit-stage')).toHaveCSS('animation-name', 'none');
   await expect(scene.locator('.battle-defender .battle-hp')).toHaveAttribute('aria-valuenow', '30');
   await expect(scene.locator('#battle-scene-skip')).toBeInViewport({ ratio: 1 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(scene.locator('.battle-attacker .battle-trail')).toBeVisible();
+  await expect(scene.locator('.battle-defender .battle-sprite')).toHaveCSS('animation-name', 'battle-swell');
   await expect(scene.locator('.battle-impact')).toHaveCSS('background-image', /battle-impact-/);
   await expect(scene.locator('.battle-impact')).toHaveCSS('background-position-y', '100%');
   await expect(scene.locator('.battle-projectile')).toHaveCSS('animation-name', 'battle-flight');
