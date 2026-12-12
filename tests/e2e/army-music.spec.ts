@@ -159,8 +159,8 @@ async function expectSingleAudio(page: Page) {
   await expect.poll(() => playing(page).then((tracks) => tracks.split(',').filter(Boolean).length)).toBe(1);
 }
 
-test('previews the rearranged themes and restores the selected field music after battle', async ({ page }) => {
-  const expectedSource = (name: string) => `${name}-theme.ogg?v=orchestra-20261212`;
+test('previews the v1.9.0 themes and restores the selected field music after battle', async ({ page }) => {
+  const expectedSource = (name: string) => `${name}-theme.ogg?v=bgm-v1.9.0`;
   await prepareMusic(page, 1280);
   await openTitlePanel(page, 'settings');
   await page.locator('#title-music-settings > summary').click();

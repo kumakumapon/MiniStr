@@ -35,18 +35,20 @@
 
 同じ曲の手番交代では再生を続け、別の曲を挟んだ場合は直前の再生位置に戻ります。戦闘曲は3.5秒の単発再生です。戦闘の終了・スキップ後にその時点の手番の曲へ戻ります。音声の再生にはブラウザーによってタップなどの操作が必要です。
 
-| 曲 | 編曲の聴きどころ |
+手番用の9曲と戦闘曲には、[v1.9.0](https://github.com/kumakumapon/MiniStr/tree/v1.9.0/public/assets) で配布した音源を使用しています。
+
+| 曲 | 聴きどころ |
 | --- | --- |
-| [行進](../public/assets/frontier-theme.md) | 金管から横笛に主題を渡し、後半は合唱と弦が加わる |
-| [暁](../public/assets/dawn-theme.md) | フルートの旋律を、2オクターブに広がるハープと合唱で包む |
-| [疾走](../public/assets/drive-theme.md) | 中盤にエレピが刻んだリズムを、後半のミュートギターが引き継ぐ |
-| [荒野](../public/assets/wasteland-theme.md) | 左からギターの爪弾き、右から弦をかき鳴らす音が響く |
-| [霧](../public/assets/mist-theme.md) | チェレスタとエレピの間から合唱が膨らむ |
-| [烈火](../public/assets/rock-red-theme.md) | 後半は2本のリードギターが旋律を重ねる |
-| [蒼雷](../public/assets/rock-blue-theme.md) | ギターのチョーキングにエレピが応じる |
-| [夜間偵察](../public/assets/night-patrol-theme.md) | 7〜8小節目で鍵盤にリフを渡し、ギターがオクターブで戻る |
-| [波間の通信](../public/assets/wave-signal-theme.md) | 6/8拍子の行進にハープの3拍のリズムを重ね、終盤に合唱を加える |
-| [戦闘曲](../public/assets/battle-theme.md) | 上昇する主題に低いホルンが答え、合唱とハープで戦果表示の直前に締めくくる |
+| [行進](../public/assets/frontier-theme.md) | ホルンの付点リズムに金管の和音が応え、後半は高音のトランペットが加わる |
+| [暁](../public/assets/dawn-theme.md) | 凱旋を思わせる金管と弦の旋律に、ハープと行進スネアを重ねる |
+| [疾走](../public/assets/drive-theme.md) | 冒頭から金管が鳴り、四つ打ちとシンセベースがリズムを刻む |
+| [荒野](../public/assets/wasteland-theme.md) | ギターのアルペジオと口笛に、駆け足を思わせる低音が続く |
+| [霧](../public/assets/mist-theme.md) | ベルの短いこだまに、金管と弦、規則的な太鼓が重なる |
+| [烈火](../public/assets/rock-red-theme.md) | パワーコードと跳ねるキックに、四分音符のリードが乗る |
+| [蒼雷](../public/assets/rock-blue-theme.md) | 低音のリフとリードが掛け合い、裏拍にキックが入る |
+| [夜間偵察](../public/assets/night-patrol-theme.md) | 低いギターの旋律に、後半はオクターブ上の旋律を重ねる |
+| [波間の通信](../public/assets/wave-signal-theme.md) | 金管の掛け合いを低音とスネアが支える6/8拍子の行進曲 |
+| [戦闘曲](../public/assets/battle-theme.md) | 金管と低音弦が響き、発射と着弾のタイミングに拍のアクセントが入る |
 
 ## 素材と互換性
 
