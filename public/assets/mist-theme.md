@@ -1,12 +1,20 @@
-# Mist theme
+# 霧
 
-`mist-theme.ogg` は MiniStr 用に作曲・合成したオリジナル音源です。
-外部の楽曲や録音サンプルは使用していません。リポジトリと同じ MIT ライセンスで配布します。
+132 BPM、ヘ長調を軸にした4/4拍子、16小節、約29.09秒のループ。左右に残るベルの余韻を聴かせ、後半から低い金管と細かな分散和音を前に出す。
 
-- 132 BPM、ヘ長調系、16小節、約29.09秒のループ
-- ベルと短いエコー、決意を感じる金管、16分の弦と低音、規則的な太鼓とスネア
-- 短い立ち上がりと残響で拍を明瞭にし、ループ境界に残響を折り返す
-- Ogg Vorbis / 44.1 kHz / stereo / quality 3、約389 KiB
-- 生成: 出力先ディレクトリで `node /path/to/scripts/generate-music.mjs dawn drive wasteland mist` を実行
-- 書き出し: `ffmpeg -i mist.wav -af volume=-5dB -c:a libvorbis -q:a 3 mist-theme.ogg`
-- 再生速度の変更は使用せず、上記テンポで再合成（2026-10-15）
+ベルの倍音をわずかにずらし、付点8分音符ずつ遅らせて左右に返す。8小節目のタムを境に、分散和音は8分から16分へ、スネアは1小節1打から2打へ移る。
+
+残響を冒頭に折り返し、両端の4ミリ秒だけ音量を滑らかに変えてループ時のクリックを抑えている。
+
+## 音源と再生成
+
+`mist-theme.ogg` は MiniStr の v1.9.0 の旋律をもとに再編曲したオリジナル音源です。外部の楽曲や録音サンプルは使っていません。リポジトリと同じ [MIT ライセンス](../../LICENSE) で配布します。
+
+Ogg Vorbis、44.1 kHz、ステレオ、約388.6 KiB。配布ファイルの統合ラウドネスは -17.1 LUFS です。
+
+出力用ディレクトリで[生成スクリプト](../../scripts/generate-music.mjs)を実行し、FFmpeg で変換します。
+
+```sh
+node /path/to/scripts/generate-music.mjs mist
+ffmpeg -i mist.wav -af volume=-3.6dB -c:a libvorbis -q:a 3 -fflags +bitexact -flags:a +bitexact mist-theme.ogg
+```

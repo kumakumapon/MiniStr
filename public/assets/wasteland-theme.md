@@ -1,12 +1,20 @@
-# Wasteland theme
+# 荒野
 
-`wasteland-theme.ogg` は MiniStr 用に作曲・合成したオリジナル音源です。
-外部の楽曲や録音サンプルは使用していません。リポジトリと同じ MIT ライセンスで配布します。
+144 BPM、ホ短調、4/4拍子、16小節、約26.67秒のループ。駆け足のベースに、口笛と指弾きギターの短いこだまが重なる。
 
-- 144 BPM、ホ短調、16小節、約26.67秒のループ
-- ギター風アルペジオと口笛の音色、騎兵の駆け足を思わせる低音、金管と行進スネア
-- 短い立ち上がりと残響で拍を明瞭にし、ループ境界に残響を折り返す
-- Ogg Vorbis / 44.1 kHz / stereo / quality 3、約356 KiB
-- 生成: 出力先ディレクトリで `node /path/to/scripts/generate-music.mjs dawn drive wasteland mist` を実行
-- 書き出し: `ffmpeg -i wasteland.wav -af volume=-5dB -c:a libvorbis -q:a 3 wasteland-theme.ogg`
-- 再生速度の変更は使用せず、上記テンポで再合成（2026-10-15）
+ギターの低音と高音を交互に鳴らし、口笛は少し下から音をすくい上げる。後半は口笛の1オクターブ下でホルンを強め、太鼓で折り返す。
+
+残響を冒頭に折り返し、両端の4ミリ秒だけ音量を滑らかに変えてループ時のクリックを抑えている。
+
+## 音源と再生成
+
+`wasteland-theme.ogg` は MiniStr の v1.9.0 の旋律をもとに再編曲したオリジナル音源です。外部の楽曲や録音サンプルは使っていません。リポジトリと同じ [MIT ライセンス](../../LICENSE) で配布します。
+
+Ogg Vorbis、44.1 kHz、ステレオ、約359.6 KiB。配布ファイルの統合ラウドネスは -16.7 LUFS です。
+
+出力用ディレクトリで[生成スクリプト](../../scripts/generate-music.mjs)を実行し、FFmpeg で変換します。
+
+```sh
+node /path/to/scripts/generate-music.mjs wasteland
+ffmpeg -i wasteland.wav -af volume=-4.2dB -c:a libvorbis -q:a 3 -fflags +bitexact -flags:a +bitexact wasteland-theme.ogg
+```

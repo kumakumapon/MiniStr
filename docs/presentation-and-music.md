@@ -35,23 +35,23 @@
 
 同じ曲の手番交代では再生を続け、別の曲を挟んだ場合は直前の再生位置に戻ります。戦闘曲は3.5秒の単発再生です。戦闘の終了・スキップ後にその時点の手番の曲へ戻ります。音声の再生にはブラウザーによってタップなどの操作が必要です。
 
-手番用の9曲と戦闘曲には、[v1.9.0](https://github.com/kumakumapon/MiniStr/tree/v1.9.0/public/assets) で配布した音源を使用しています。
+[v1.9.0 の音源](https://github.com/kumakumapon/MiniStr/tree/v1.9.0/public/assets)の主旋律、テンポ、長さを保ち、手番用の9曲と戦闘曲を再編曲しました。手番曲はどれも16小節で、音量の差を抑えるために曲ごとに書き出しレベルを調整しています。
 
 | 曲 | 聴きどころ |
 | --- | --- |
-| [行進](../public/assets/frontier-theme.md) | ホルンの付点リズムに金管の和音が応え、後半は高音のトランペットが加わる |
-| [暁](../public/assets/dawn-theme.md) | 凱旋を思わせる金管と弦の旋律に、ハープと行進スネアを重ねる |
-| [疾走](../public/assets/drive-theme.md) | 冒頭から金管が鳴り、四つ打ちとシンセベースがリズムを刻む |
-| [荒野](../public/assets/wasteland-theme.md) | ギターのアルペジオと口笛に、駆け足を思わせる低音が続く |
-| [霧](../public/assets/mist-theme.md) | ベルの短いこだまに、金管と弦、規則的な太鼓が重なる |
-| [烈火](../public/assets/rock-red-theme.md) | パワーコードと跳ねるキックに、四分音符のリードが乗る |
-| [蒼雷](../public/assets/rock-blue-theme.md) | 低音のリフとリードが掛け合い、裏拍にキックが入る |
-| [夜間偵察](../public/assets/night-patrol-theme.md) | 低いギターの旋律に、後半はオクターブ上の旋律を重ねる |
-| [波間の通信](../public/assets/wave-signal-theme.md) | 金管の掛け合いを低音とスネアが支える6/8拍子の行進曲 |
-| [戦闘曲](../public/assets/battle-theme.md) | 金管と低音弦が響き、発射と着弾のタイミングに拍のアクセントが入る |
+| [行進](../public/assets/frontier-theme.md) | ホルンの付点リズムに、低弦が16分音符を3＋3＋2に区切って応える。 |
+| [暁](../public/assets/dawn-theme.md) | 金管のロングトーンの下で、ハープが分散和音を駆け上がり、もう一本の金管が追いかける。 |
+| [疾走](../public/assets/drive-theme.md) | 四つ打ちをいったん崩し、9小節目でシンセベースと金管が一緒に走り出す。 |
+| [荒野](../public/assets/wasteland-theme.md) | 駆け足のベースに、口笛と指弾きギターの短いこだまが重なる。 |
+| [霧](../public/assets/mist-theme.md) | 左右に残るベルの余韻を聴かせ、後半から低い金管と細かな分散和音を前に出す。 |
+| [烈火](../public/assets/rock-red-theme.md) | 短く切ったギターを2音ずつ畳みかけ、跳ねるキックで次の拍に飛び込む。 |
+| [蒼雷](../public/assets/rock-blue-theme.md) | 低いギターの刻みに休符を挟み、裏拍のキックとリードの掛け合いを際立たせた。 |
+| [夜間偵察](../public/assets/night-patrol-theme.md) | 前半は低いギターと間を空けたスネアで忍び寄り、後半でオクターブ上の旋律が加わる。 |
+| [波間の通信](../public/assets/wave-signal-theme.md) | 左の金管に右の低い金管が答え、後半は高く澄んだ音が呼びかけに重なる。 |
+| [戦闘曲](../public/assets/battle-theme.md) | 金管の上昇に低音が短く応え、太鼓とスネアの連打から最後のニ短調へ着地する。 |
 
 ## 素材と互換性
 
-地形、部隊、戦闘背景と着弾の絵はMiniStr用に画像生成で作成してWebPに整えた素材です。地形画像は4列3行、部隊画像は7列3行、着弾画像は4列2行です。音楽は[生成スクリプト](../scripts/generate-music.mjs)で合成したオリジナル曲です。各曲の説明にWAVからOgg Vorbisへの変換手順があります。リポジトリの[MITライセンス](../LICENSE)で配布します。
+地形、部隊、戦闘背景と着弾の絵はMiniStr用に画像生成で作成してWebPに整えた素材です。地形画像は4列3行、部隊画像は7列3行、着弾画像は4列2行です。音楽は[生成スクリプト](../scripts/generate-music.mjs)で合成したオリジナル曲です。曲ごとに乱数シードを固定しており、単曲でも全曲一括でも同じWAVを生成できます。各曲の説明にOgg Vorbisへの変換手順があります。リポジトリの[MITライセンス](../LICENSE)で配布します。
 
 この更新で対局ルール、地形の効果、CPUの判断、セーブ、リプレイ、音量や曲の設定形式は変わりません。

@@ -1,7 +1,20 @@
-# Wave Signal（波間の通信）
+# 波間の通信
 
-MiniStr用のオリジナル曲。外部の楽曲・録音は使用せず、MiniStrと同じMITライセンスで配布する。
+付点四分音符＝108 BPM、ト長調、6/8拍子、16小節、約17.78秒のループ。左の金管に右の低い金管が答え、後半は高く澄んだ音が呼びかけに重なる。
 
-- 6/8拍子、付点四分音符＝108 BPM。従来の旋律を金管の掛け合いに移し、低音とスネアで2拍の行進を支える。
-- 出力先で `node /path/to/scripts/generate-music.mjs wave-signal` を実行すると、16小節のループを生成する。
-- `ffmpeg -i wave-signal.wav -af volume=-2.6dB -c:a libvorbis -q:a 3 wave-signal-theme.ogg` で書き出す。統合ラウドネスの計測値は −16.7 LUFS。
+1小節を3つずつに分け、前半に呼びかけ、後半に応答を置く。ベースの根音と五度、2拍目のスネアが揺れを支える。
+
+残響を冒頭に折り返し、両端の4ミリ秒だけ音量を滑らかに変えてループ時のクリックを抑えている。
+
+## 音源と再生成
+
+`wave-signal-theme.ogg` は MiniStr の v1.9.0 の旋律をもとに再編曲したオリジナル音源です。外部の楽曲や録音サンプルは使っていません。リポジトリと同じ [MIT ライセンス](../../LICENSE) で配布します。
+
+Ogg Vorbis、44.1 kHz、ステレオ、約233.8 KiB。配布ファイルの統合ラウドネスは -16.8 LUFS です。
+
+出力用ディレクトリで[生成スクリプト](../../scripts/generate-music.mjs)を実行し、FFmpeg で変換します。
+
+```sh
+node /path/to/scripts/generate-music.mjs wave-signal
+ffmpeg -i wave-signal.wav -af volume=-3.7dB -c:a libvorbis -q:a 3 -fflags +bitexact -flags:a +bitexact wave-signal-theme.ogg
+```

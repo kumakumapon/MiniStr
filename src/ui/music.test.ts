@@ -93,20 +93,20 @@ describe('field track setting', () => {
     expect(saveMusicSettings(target, { ...defaultMusicSettings, fieldTrack: 'jazz' as never })).toBe(false);
   });
 
-  it('maps every BGM selection to the original v1.9.0 recording', () => {
-    // SHA-256 of the released Ogg files (tag v1.9.0, 5502454). Different
+  it('maps every BGM selection to its arranged recording', () => {
+    // SHA-256 of the shipped arrangements of the v1.9.0 themes. Different
     // arrangements can share the same tempo, duration and Vorbis headers.
     const expected = {
-      'rock-red': 'c5a9b644b6c6bdc22adefb87447124500299823cb4d91ffc1237e326520b4307',
-      'rock-blue': '262d658b0a68cd977d56427f04827f8a766beafcc07f10a5238eec37fd1ca646',
-      march: '125215f24e7f1915d0869a6eb545a51fc75c35fc703325b48b9ef6808094d691',
-      dawn: '2d6ab96085ddf98cb9fc1baf5aee36f9ec6f7b061f5ca56098ad7129eefb444f',
-      drive: '5725706e1b3b8d7ee15ce4108f5a0fb955743bd7a7e238a68ec63d2923ec86ac',
-      wasteland: 'bfd7d6303d7f1a458d1397dba8abccbbaba47b041071e234d9178274326a102c',
-      mist: '63bafa837f9f0d9f3a58c03651cc55a333af2835bdfd80ffb6d02a3d3423efdf',
-      'night-patrol': '0beec442ab4c76caee764f3c548a7658c5b2cf10a33fb58ae24b2f94cf62d154',
-      'wave-signal': '3283361cb0fb22d20889d5d61f69381fb7fcdfe92a9cdeb278d860dceef8f13f',
-      battle: 'a5192d08f74774498b860c3fbb4a8c5dfb07959e6846b29c5993b8e8dab72078',
+      'rock-red': '76b7423ed957af9dfc6326ca026ebe3c1be10c2232a19d02e247027fbdc86b39',
+      'rock-blue': 'd8b04689b19d50900cb7d91c7129beae115e1ac3298710380184847463d6993a',
+      march: '858e0fcd47a1b0c678e244962952486c85962b7262a8c169ac00592fb15e0850',
+      dawn: '259ea6323439f060fb3701228baf9fe5d75f41ca84331a773b78c459b02a11cd',
+      drive: '83188895584a8b045a645ce79998b3d477da9b4e86fa95fd3f330c63d965d021',
+      wasteland: 'd754ca59a136b2e8f6a5ccd075f2687efc49e763564fc5d53319d1a82ca1e853',
+      mist: '4363e5516451524bc2ae0f297ffe85cee0a75b20f11ea40cf2976ab518198c70',
+      'night-patrol': 'ca63ddcdb004626331f1d08dafb63cdf86fc13ec1430fb16a47f9eb1e6ec07eb',
+      'wave-signal': 'ebd07a18364ab27f553fc79bb54262df3f8f5a083109781c3172fb20a0bd88e6',
+      battle: 'f3f0ef5c514accdb0cc5fc92e87306ac45adb9d7f2289f3e3ff81e34f7620670',
     };
     const files = { ...FIELD_TRACK_FILES, battle: 'battle-theme' };
     for (const track of [...FIELD_TRACKS, 'battle'] as const) {
