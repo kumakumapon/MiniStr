@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageLike } from '../game';
@@ -90,6 +91,28 @@ describe('field track setting', () => {
     expect(loadMusicSettings(storage({ [MUSIC_SETTINGS_KEY]: '{"muted":false,"volume":0.3,"fieldTrack":"jazz"}' }))).toEqual(defaultMusicSettings);
     expect(loadMusicSettings(storage({ [MUSIC_SETTINGS_KEY]: '{"muted":false,"volume":0.3,"fieldTrack":7}' }))).toEqual(defaultMusicSettings);
     expect(saveMusicSettings(target, { ...defaultMusicSettings, fieldTrack: 'jazz' as never })).toBe(false);
+  });
+
+  it('maps every BGM selection to the original v1.9.0 recording', () => {
+    // SHA-256 of the released Ogg files (tag v1.9.0, 5502454). Different
+    // arrangements can share the same tempo, duration and Vorbis headers.
+    const expected = {
+      'rock-red': 'c5a9b644b6c6bdc22adefb87447124500299823cb4d91ffc1237e326520b4307',
+      'rock-blue': '262d658b0a68cd977d56427f04827f8a766beafcc07f10a5238eec37fd1ca646',
+      march: '125215f24e7f1915d0869a6eb545a51fc75c35fc703325b48b9ef6808094d691',
+      dawn: '2d6ab96085ddf98cb9fc1baf5aee36f9ec6f7b061f5ca56098ad7129eefb444f',
+      drive: '5725706e1b3b8d7ee15ce4108f5a0fb955743bd7a7e238a68ec63d2923ec86ac',
+      wasteland: 'bfd7d6303d7f1a458d1397dba8abccbbaba47b041071e234d9178274326a102c',
+      mist: '63bafa837f9f0d9f3a58c03651cc55a333af2835bdfd80ffb6d02a3d3423efdf',
+      'night-patrol': '0beec442ab4c76caee764f3c548a7658c5b2cf10a33fb58ae24b2f94cf62d154',
+      'wave-signal': '3283361cb0fb22d20889d5d61f69381fb7fcdfe92a9cdeb278d860dceef8f13f',
+      battle: 'a5192d08f74774498b860c3fbb4a8c5dfb07959e6846b29c5993b8e8dab72078',
+    };
+    const files = { ...FIELD_TRACK_FILES, battle: 'battle-theme' };
+    for (const track of [...FIELD_TRACKS, 'battle'] as const) {
+      const bytes = readFileSync(`public/assets/${files[track]}.ogg`);
+      expect(createHash('sha256').update(bytes).digest('hex'), track).toBe(expected[track]);
+    }
   });
 
   it('ships complete stereo loops and a single 3.5 second battle cue', () => {

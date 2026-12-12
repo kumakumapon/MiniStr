@@ -1,14 +1,12 @@
-# 霧 / Mist
+# Mist theme
 
-`mist-theme.ogg` は MiniStr 用のオリジナル合成音源です。外部の楽曲・録音サンプルは使用せず、リポジトリと同じ MIT ライセンスで配布します。
+`mist-theme.ogg` は MiniStr 用に作曲・合成したオリジナル音源です。
+外部の楽曲や録音サンプルは使用していません。リポジトリと同じ MIT ライセンスで配布します。
 
-132 BPM、ヘ長調系、4/4拍子、約29.09秒の16小節ループです。冒頭のチェレスタに、左右を揺れるエレクトリックピアノの分散和音とフルートを重ねます。中盤は行進のリズムと金管が前に出ます。9〜14小節目には言葉のない合唱が膨らみ、最後の2小節は静かな旋律へ戻ります。
-
-残響はループの先頭に折り返し、両端を3 msずつ滑らかにしています。Ogg Vorbis、44.1 kHz ステレオで、書き出し後の統合ラウドネスは -16.9 LUFS、トゥルーピークは -3.8 dBTP です。
-
-出力先ディレクトリで次のコマンドを実行します。曲ごとに乱数シードが固定され、単独でも同じ WAV を生成できます。
-
-```sh
-node /path/to/scripts/generate-music.mjs mist
-ffmpeg -i mist.wav -af volume=-2.9dB -c:a libvorbis -q:a 3 -fflags +bitexact mist-theme.ogg
-```
+- 132 BPM、ヘ長調系、16小節、約29.09秒のループ
+- ベルと短いエコー、決意を感じる金管、16分の弦と低音、規則的な太鼓とスネア
+- 短い立ち上がりと残響で拍を明瞭にし、ループ境界に残響を折り返す
+- Ogg Vorbis / 44.1 kHz / stereo / quality 3、約389 KiB
+- 生成: 出力先ディレクトリで `node /path/to/scripts/generate-music.mjs dawn drive wasteland mist` を実行
+- 書き出し: `ffmpeg -i mist.wav -af volume=-5dB -c:a libvorbis -q:a 3 mist-theme.ogg`
+- 再生速度の変更は使用せず、上記テンポで再合成（2026-10-15）
