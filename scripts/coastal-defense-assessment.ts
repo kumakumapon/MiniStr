@@ -1,5 +1,5 @@
 import { prepareTransportFixture, transportEvents } from './transport-assessment';
-import { HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../src/game/asymmetricFourSites';
+import { HOMELAND_ROUTES_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../src/game/asymmetricFourSites';
 import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import type { CpuDifficulty } from '../src/ai/rules';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
@@ -20,13 +20,15 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const revised = mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
+const routes = mode === 'routes';
+const revised = routes || mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
 const current = revised || mode === 'current' || mode === 'current-step';
 const seeds = seedsText.split(',').map(Number);
 const shard = Number(shardText),
   shards = Number(shardsText);
 if (
   (source !== 'strait' && source !== 'four-homelands' && source !== 'marsh' && source !== 'outpost') ||
+  (routes && (source !== 'four-homelands' || transportTrial !== undefined)) ||
   (mode === 'beach-27' && (source !== 'four-homelands' || transportTrial !== 'coastal-beaches-v1')) ||
   (!current && !['baseline', 'placement', 'cpu', 'release', 'trial'].includes(mode)) ||
   (fixture !== undefined && (source !== 'strait' || (fixture !== 'airlift' && fixture !== 'deck' && fixture !== 'deck-ready' && fixture !== 'convoy'))) ||
@@ -38,7 +40,7 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
 const cpu = revised
@@ -56,7 +58,13 @@ const difficulties: CpuDifficulty[] = source === 'strait' ? ['normal', 'hard'] :
 // Keep the published #412 controls reproducible even after a layout upgrade.
 const straitLayout = mode === 'baseline' || mode === 'cpu' ? EXPANDED_TERRAIN_LAYOUT_VERSION : current ? STRAIT_SUPPLY_LAYOUT_VERSION : STRAIT_DUEL_LAYOUT_VERSION;
 const defenseLayout = revised && (transportTrial !== 'coastal-beaches-v1' || mode === 'beach-27');
-const homelandLayout = defenseLayout ? HOMELAND_DEFENSE_LAYOUT_VERSION : current ? HOMELAND_SUPPLY_LAYOUT_VERSION : HIGHLAND_HOMELAND_LAYOUT_VERSION;
+const homelandLayout = routes
+  ? HOMELAND_ROUTES_LAYOUT_VERSION
+  : defenseLayout
+    ? HOMELAND_DEFENSE_LAYOUT_VERSION
+    : current
+      ? HOMELAND_SUPPLY_LAYOUT_VERSION
+      : HIGHLAND_HOMELAND_LAYOUT_VERSION;
 const layoutVersion = source === 'strait' ? straitLayout : source === 'four-homelands' ? homelandLayout : latestExpandedBattleLayout(source, count);
 let index = 0;
 for (const seed of seeds) {
@@ -95,6 +103,11 @@ for (const seed of seeds) {
         events.compare(new Map(map.units.map((unit) => [unit.id, unit])), state);
         const landings = { closer: 0, captured: 0, resupplied: 0 };
         const ashore = new Set<string>();
+        const northwestThreats = new Set<FourArmyId>();
+        const southernFactory = map.board.terrain.flatMap((row, y) =>
+          row.flatMap((tile, x) => (tile.kind === 'factory' && !tile.owner && y >= map.board.height - 4 ? [{ x, y }] : [])),
+        )[0];
+        const approaches: { northwestPressure?: number; firstSite?: number; southeastArrival?: number; southeastCapture?: number } = {};
         const northeast = { forwardProduction: 0, portCaptured: 0, depotCaptured: 0 };
         const rejections: { round: number; cmd: FourArmyCommand; visible?: boolean; error: string; ready: number; applied: FourArmyCommand }[] = [];
         const island = source === 'four-homelands' ? sites[3] : undefined;
@@ -158,6 +171,7 @@ for (const seed of seeds) {
             const target = before.get(cmd.targetId);
             if (target?.position && unitStats[target.kind].capturePower && manhattanDistance(target.position, state.capitals[actor]) <= 1) defenseAttacks++;
           }
+          if (source === 'four-homelands' && state.round.round !== next.round.round) northwestThreats.clear();
           for (const unit of next.units) {
             const old = before.get(unit.id);
             if (!old) continue;
@@ -170,6 +184,17 @@ for (const seed of seeds) {
             if (unit.position && unitStats[unit.kind].capturePower) {
               const enemy = participants.find((army) => army !== unit.owner && manhattanDistance(state.capitals[army], unit.position!) === 0);
               if (enemy) reachedCapital[unit.owner] ??= state.round.round;
+              if (source === 'four-homelands') {
+                const northwest = sites[0]!;
+                if (next.alive.includes(northwest) && (unit.owner === sites[1] || unit.owner === sites[2]) && manhattanDistance(state.capitals[northwest], unit.position) <= 4) {
+                  northwestThreats.add(unit.owner);
+                  if (northwestThreats.size === 2) approaches.northwestPressure ??= next.round.round;
+                }
+                if (southernFactory && manhattanDistance(southernFactory, unit.position) === 0) {
+                  approaches.firstSite ??= sites.indexOf(unit.owner);
+                  if (unit.owner === island) approaches.southeastArrival ??= next.round.round;
+                }
+              }
             }
             if (unit.embarkedIn) ashore.delete(unit.id);
             const supplied = (unit.fuel ?? 0) > (old.fuel ?? 0) || unit.hp > old.hp || (unit.ammo ?? 0) > (old.ammo ?? 0);
@@ -202,6 +227,7 @@ for (const seed of seeds) {
                 if (p.x === 13 && p.y === 6) northeast.portCaptured++;
                 if (tile.kind === 'supplyDepot') northeast.depotCaptured++;
               }
+              if (actor === island && southernFactory && manhattanDistance(southernFactory, p) === 0 && tile.owner === actor) approaches.southeastCapture ??= state.round.round;
               if (ashore.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) landings.captured++;
               if (actor === island && landed.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) {
                 shore.captured++;
@@ -253,7 +279,7 @@ for (const seed of seeds) {
             defenseAttacks,
             trialSteps,
             onward,
-            ...(source === 'four-homelands' ? { shore, northeast } : {}),
+            ...(source === 'four-homelands' ? { shore, northeast, approaches } : {}),
           }),
         );
       }

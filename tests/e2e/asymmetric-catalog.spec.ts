@@ -40,3 +40,21 @@ test('restores oceanic and continental alliances by site after the assignment is
   await expect(page.locator('#four-army-info > .army1')).toContainText('Continental alliance');
   await expect(page.locator('#four-board > .tile')).toHaveCount(252);
 });
+
+test('keeps the eastern crossing and southern factory when resuming Four Homelands', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('[data-map-id="multiplayer:four-homelands"]').click();
+  await page.locator('#four-start').click();
+  const checkRoutes = async () => {
+    await expect(page.locator('#four-board [data-x="13"][data-y="8"] .bridge-marker')).toHaveCount(1);
+    await expect(page.locator('#four-board [data-x="11"][data-y="11"] .facility-factory')).toHaveCount(1);
+  };
+  await checkRoutes();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.autosave') ?? 'null')?.archive.payload.map.match))
+    .toMatchObject({ sourceMapId: 'four-homelands', layoutVersion: 28 });
+  await page.reload();
+  await page.locator('#title-continue').click();
+  await checkRoutes();
+});

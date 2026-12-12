@@ -66,9 +66,14 @@ describe('simulateMatch', () => {
     expect(() => simulateMatch(duel, 'normal', 'modern', seed, rounds)).toThrow('Invalid');
   });
 
-  it('records modern repair costs and none under classic rules', () => {
+  // The full 32-round simulation can take over eight seconds under parallel load.
+  // Keep the round and command limits independently of the runner's wall clock.
+  it('records repair costs under modern rules', () => {
     const match = simulateMatch(scenarioById('outpost')!, 'hard', 'modern', 7919, 32);
     expect(match.ok && match.value.repairCost.red + match.value.repairCost.blue).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('records no repair costs under classic rules', () => {
     const classic = simulateMatch(scenarioById('outpost')!, 'hard', 'classic', 7919, 32);
     expect(classic.ok && classic.value.repairCost).toEqual({ red: 0, blue: 0 });
   });

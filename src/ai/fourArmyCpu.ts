@@ -1,8 +1,8 @@
 import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout } from '../game/replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
-import { HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
+import { HOMELAND_ROUTES_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -94,7 +94,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v18' ||
     version === 'four-army-cpu-v19' ||
     version === 'four-army-cpu-v20' ||
-    version === 'four-army-cpu-v21';
+    version === 'four-army-cpu-v21' ||
+    version === 'four-army-cpu-v22';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -109,7 +110,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const recovery = cpuVersion === 'four-army-cpu-v21';
+  const recovery = cpuVersion === 'four-army-cpu-v21' || cpuVersion === 'four-army-cpu-v22';
   const improvedPickup = recovery || cpuVersion === 'four-army-cpu-v20';
   const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19' || improvedPickup;
   const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
@@ -189,6 +190,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
   // Restrict the change to ordinary shore access. The beach trial has its own limited pickup cells.
   const straitBoarding = recovery && straitDuel && o.rules?.version === 2 && o.rules.transportTrial !== 'coastal-beaches-v1';
+  const shoreSupply = cpuVersion === 'four-army-cpu-v22' && straitBoarding && o.rules?.deploymentMove === 1 && o.match?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION;
   const openingGuard = o.round.round <= 5;
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
@@ -339,7 +341,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     homelandCampaign &&
     (catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION ||
       catalogMatch?.layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION ||
-      catalogMatch?.layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION) &&
+      catalogMatch?.layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION ||
+      catalogMatch?.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION) &&
     catalogMatch.siteArmies?.[3] === actor
       ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
       : undefined;
@@ -434,6 +437,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     if (capturePower > 0 && isPropertyTerrainKind(tile.kind) && tile.owner !== 'red') {
       let bonus = late ? 600 : 0;
       if (tile.kind === 'capital') bonus = straitCampaign || frontierAssault ? 8000 : 1000;
+      // Moving away resets capture progress. Secure a depot in one action before
+      // the capital rush, leaving the opening guard and deadline push intact.
+      else if (shoreSupply && !openingGuard && !late && tile.kind === 'supplyDepot' && (tile.capturePoints ?? 20) <= capturePower) bonus = 7000;
       else if (minority && (tile.kind === 'factory' || tile.kind === 'city')) bonus += tile.kind === 'factory' ? 460 : 260;
       else if (secureLanding && canServiceUnitAt(tile.kind, u.kind)) {
         if (openingLanding) bonus = 7000;

@@ -1,4 +1,4 @@
-import type { FourArmyMap, FourArmyState, FourArmyUnit } from '../src/game/fourArmyEngine';
+import type { FourArmyMap, FourArmyUnit } from '../src/game/fourArmyEngine';
 import { unitStats } from '../src/game/units';
 import { weaponsForUnit } from '../src/game/weapons';
 
@@ -32,11 +32,13 @@ export function prepareTransportFixture(map: FourArmyMap, fixture: TransportFixt
   }
 }
 
+// Use only shared fields so classic and multiplayer trials count the same events.
+type TransportUnit = Pick<FourArmyUnit, 'id' | 'kind' | 'position' | 'embarkedIn' | 'hp'>;
 export function transportEvents() {
   const counts = { fullLifts: 0, airlanded: 0, returned: 0, repairs: 0, repairedHp: 0, launched: 0, relaunched: 0, exposed: 0, damaged: 0, damageHp: 0 };
   const repaired = new Set<string>();
   // Include the first player's upkeep, which runs during state creation.
-  function compare(before: Map<string, FourArmyUnit>, next: FourArmyState) {
+  function compare(before: ReadonlyMap<string, TransportUnit>, next: { units: readonly TransportUnit[] }) {
     for (const old of before.values()) {
       if (old.position && old.hp < 100) {
         const ship = next.units.find((u) => u.id === old.id)?.embarkedIn;

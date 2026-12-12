@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { HOMELAND_DEFENSE_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
 import type { FourArmyId } from '../game/fourArmyFoundation';
@@ -12,7 +13,7 @@ function value<T>(result: GameResult<T>): T {
 }
 const active = (state: FourArmyState) => state.round.order[state.round.index]!;
 const endTurn = (state: FourArmyState) => value(applyFourArmyCommand(state, { type: 'endTurn', actor: active(state) }));
-function atRound(round: number, army: FourArmyId, layoutVersion?: 12) {
+function atRound(round: number, army: FourArmyId, layoutVersion: 12 | typeof HOMELAND_DEFENSE_LAYOUT_VERSION = HOMELAND_DEFENSE_LAYOUT_VERSION) {
   const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion, ending: 'unlimited', rules: { version: 1, tactics: false } }));
   let state = value(createFourArmyState(map));
   while (state.round.round < round || active(state) !== army) state = endTurn(state);

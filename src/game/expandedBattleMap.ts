@@ -1,6 +1,13 @@
 import { authoredArrival } from './fourArmyArrival';
 import type { FourArmyReservation } from './fourArmyMobilization';
-import { authoredBattlefield, HOMELAND_SUPPLY_LAYOUT_VERSION, isAuthoredFourSource, latestAuthoredFourLayout, supportsAuthoredReservations } from './asymmetricFourSites';
+import {
+  authoredBattlefield,
+  HOMELAND_DEFENSE_LAYOUT_VERSION,
+  HOMELAND_SUPPLY_LAYOUT_VERSION,
+  isAuthoredFourSource,
+  latestAuthoredFourLayout,
+  supportsAuthoredReservations,
+} from './asymmetricFourSites';
 import { createAsymmetricLayout, isAsymmetricSource, isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
@@ -55,6 +62,8 @@ export { expandedBattleDimensions } from './smallBattle';
 export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number, trial?: TransportTrial): ExpandedBattle['layoutVersion'] {
   // With restricted landing sites the northern pass overcorrects in favour of the northeast.
   if (source === 'four-homelands' && trial === 'coastal-beaches-v1') return HOMELAND_SUPPLY_LAYOUT_VERSION;
+  // A missing army also removes its bridge. Keep the established routes in reduced rosters.
+  if (source === 'four-homelands' && count < 4) return HOMELAND_DEFENSE_LAYOUT_VERSION;
   if (source === 'strait' && count === 2) return STRAIT_SUPPLY_LAYOUT_VERSION;
   if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
