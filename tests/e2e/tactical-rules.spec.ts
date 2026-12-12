@@ -129,12 +129,15 @@ for (const width of [1280, 390])
         const destination = tile(page, 3, 1);
         await expect(destination).toHaveClass(/cargo-board-target/);
         await destination.click();
+        await expect(destination.locator('.unit-infantry.red')).toBeVisible();
         // Opening the menu hides the cargo strip and moves the save controls.
         await page.locator('[data-hud-menu]').click();
         await expect(page.locator('#classic-hud-menu')).toHaveAttribute('aria-current', 'true');
         await page.locator('#save').click();
-        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
-        expect(saved.commands.at(-1)).toEqual({ type: 'disembark', transportId: 'r2', destination: { x: 3, y: 1 } });
+        // Resume seeds a manual save ending in move. Wait for this save to replace it.
+        const readSave = () => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
+        await expect.poll(async () => (await readSave()).commands.at(-1)).toEqual({ type: 'disembark', transportId: 'r2', destination: { x: 3, y: 1 } });
+        const saved = await readSave();
         expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r1')).toMatchObject({ position: { x: 3, y: 1 }, hasMoved: true, hasActed: true });
         expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r2')).toMatchObject({ hasMoved: true, hasActed: true });
         await page.reload();

@@ -256,22 +256,24 @@ test('boards two aircraft, resumes, and launches only the selected carrier slot'
   await page.locator('#end').click();
   await page.locator('#handoff-start').click();
   await page.locator('#save').click();
-  await page.reload();
-  await page.locator('#title-continue').click();
-  await page.locator('#handoff-start').click();
-  await carrier.click();
-  await expect(cargo).toContainText('Cargo 2/2');
-  await cargo.locator('[data-cargo-open="deployCargo"]').click();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual') ?? '{}').commands?.map((command: { type: string }) => command.type)))
+    .toEqual(['embarkCargo', 'endTurn', 'endTurn']);
+  const resumeCarrier = () =>
+    test.step('Resume the saved two-aircraft carrier and open the launch sheet', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('#title-continue').click();
+      await page.locator('#handoff-start').click();
+      await carrier.click();
+      await expect(cargo).toContainText('Cargo 2/2');
+      await cargo.locator('[data-cargo-open="deployCargo"]').click();
+    });
+  await resumeCarrier();
   await sheet.locator('select[name="r2"]').selectOption('1,2');
   await sheet.locator('select[name="r3"]').selectOption('2,1');
   await sheet.getByRole('button', { name: 'Launch selected aircraft', exact: true }).click();
   await expect(cargo).toContainText('Cargo 0/2');
-  await page.reload();
-  await page.locator('#title-continue').click();
-  await page.locator('#handoff-start').click();
-  await carrier.click();
-  await expect(cargo).toContainText('Cargo 2/2');
-  await cargo.locator('[data-cargo-open="deployCargo"]').click();
+  await resumeCarrier();
   await sheet.locator('select[name="r3"]').selectOption('2,1');
   await expect(sheet.locator('select[name="r2"] option[value="2,1"]')).toHaveAttribute('disabled', '');
   await sheet.getByRole('button', { name: /Launch on board.*Transport helicopter/ }).click();
