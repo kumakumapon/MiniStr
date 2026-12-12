@@ -93,10 +93,22 @@ describe('field track setting', () => {
     expect(saveMusicSettings(target, { ...defaultMusicSettings, fieldTrack: 'jazz' as never })).toBe(false);
   });
 
-  it('maps every BGM selection to its arranged recording', () => {
-    // SHA-256 of the shipped arrangements of the v1.9.0 themes. Different
-    // arrangements can share the same tempo, duration and Vorbis headers.
-    const expected = {
+  // Files with the same duration, tempo and Vorbis headers can still be
+  // different recordings. Keep the original v1.9.0 hashes (5502454) pinned.
+  const recordings = {
+    original: {
+      'rock-red': 'c5a9b644b6c6bdc22adefb87447124500299823cb4d91ffc1237e326520b4307',
+      'rock-blue': '262d658b0a68cd977d56427f04827f8a766beafcc07f10a5238eec37fd1ca646',
+      march: '125215f24e7f1915d0869a6eb545a51fc75c35fc703325b48b9ef6808094d691',
+      dawn: '2d6ab96085ddf98cb9fc1baf5aee36f9ec6f7b061f5ca56098ad7129eefb444f',
+      drive: '5725706e1b3b8d7ee15ce4108f5a0fb955743bd7a7e238a68ec63d2923ec86ac',
+      wasteland: 'bfd7d6303d7f1a458d1397dba8abccbbaba47b041071e234d9178274326a102c',
+      mist: '63bafa837f9f0d9f3a58c03651cc55a333af2835bdfd80ffb6d02a3d3423efdf',
+      'night-patrol': '0beec442ab4c76caee764f3c548a7658c5b2cf10a33fb58ae24b2f94cf62d154',
+      'wave-signal': '3283361cb0fb22d20889d5d61f69381fb7fcdfe92a9cdeb278d860dceef8f13f',
+      battle: 'a5192d08f74774498b860c3fbb4a8c5dfb07959e6846b29c5993b8e8dab72078',
+    },
+    arrange1: {
       'rock-red': '76b7423ed957af9dfc6326ca026ebe3c1be10c2232a19d02e247027fbdc86b39',
       'rock-blue': 'd8b04689b19d50900cb7d91c7129beae115e1ac3298710380184847463d6993a',
       march: '858e0fcd47a1b0c678e244962952486c85962b7262a8c169ac00592fb15e0850',
@@ -107,18 +119,44 @@ describe('field track setting', () => {
       'night-patrol': 'ca63ddcdb004626331f1d08dafb63cdf86fc13ec1430fb16a47f9eb1e6ec07eb',
       'wave-signal': 'ebd07a18364ab27f553fc79bb54262df3f8f5a083109781c3172fb20a0bd88e6',
       battle: 'f3f0ef5c514accdb0cc5fc92e87306ac45adb9d7f2289f3e3ff81e34f7620670',
-    };
+    },
+    rock: {
+      'rock-red': '56ab8e2b34f50f0a6e914e621de6349108bc20060c44932949cdc0f5f07b3693',
+      'rock-blue': '134f34a4eeb8e7d7f09e943887931849954b48a6f6bae34e324bb4dfa61f87c9',
+      march: 'e4218733796dff02c1211c346e07c5e10c4dde6479c55ae9478fbaa89d21693f',
+      dawn: '82dca7787ce578bc9bb81aa0720769a05446dd56e0e5b7557f859a59cd422991',
+      drive: '56d95a118222a4d03e5b15fd0d6306cc8d74f8923e3bc87c66b09e1cd5b2ba3b',
+      wasteland: 'd4129a987d6f6d7ba7c7718c34e9d56032f4a0a8507b9957d7b235aee8acc28a',
+      mist: '96f42647fed4aff2afd1232e3bf79e0d82c3a76112e7a9fd7d8b841f1dcfdcc0',
+      'night-patrol': 'fe60bba2c314caea208f4f95ac1605dfb79d4421fc0aadb3fe27003020a29dc5',
+      'wave-signal': '457ff8248249529ac7d72552cca0feca63a18141efd8f6e13919b116f2527983',
+      battle: 'e31599e7e865609561c4d2bf5d6a2991aa083bec8320cffae75470ae6e7a7103',
+    },
+  };
+  const variants = ['original', 'arrange1', 'rock'] as const;
+  const themePath = (variant: (typeof variants)[number], file: string) => `assets/${variant === 'original' ? '' : variant + '/'}${file}.ogg`;
+
+  it.each(variants)('maps every BGM selection to its %s recording', async (variant) => {
+    const expected = recordings[variant];
     const files = { ...FIELD_TRACK_FILES, battle: 'battle-theme' };
+    const audio = new FakeAudio();
+    const settings = { ...defaultMusicSettings, arrangement: variant };
+    const player = new BackgroundMusicPlayer(settings, audio, { createContext: () => undefined });
+    await player.unlock();
     for (const track of [...FIELD_TRACKS, 'battle'] as const) {
-      const bytes = readFileSync(`public/assets/${files[track]}.ogg`);
+      if (track === 'battle') player.setBattle(true);
+      else player.setSettings({ ...settings, fieldTrack: track });
+      const path = themePath(variant, files[track]);
+      expect(audio.src.split('?')[0], track).toBe(import.meta.env.BASE_URL + path);
+      const bytes = readFileSync(`public/${path}`);
       expect(createHash('sha256').update(bytes).digest('hex'), track).toBe(expected[track]);
     }
   });
 
-  it('ships complete stereo loops and a single 3.5 second battle cue', () => {
+  it.each(variants)('ships complete stereo loops and a single 3.5 second battle cue for %s', (variant) => {
     const bpm = { march: 144, dawn: 136, drive: 156, wasteland: 144, mist: 132, 'rock-red': 160, 'rock-blue': 148, 'night-patrol': 132, 'wave-signal': 108 };
     const verifyTheme = (file: string, seconds: number) => {
-      const bytes = readFileSync(`public/assets/${file}.ogg`);
+      const bytes = readFileSync(`public/${themePath(variant, file)}`);
       expect(bytes.subarray(0, 4).toString()).toBe('OggS');
       const header = bytes.subarray(0, 128).indexOf('vorbis');
       expect(header).toBeGreaterThan(0);

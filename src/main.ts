@@ -157,7 +157,9 @@ import { BATTLE_SCENE_DURATION_MS, battleSceneForCommand, renderBattleScene, typ
 import { ACTION_SCENE_DURATION_MS, actionSceneForCommand, actionSceneForVisiblePositions, renderActionScene, type ActionScene } from './ui/actionScene';
 import { capturePointsLabel, displayedPositions, isPropertyDisplayed, observedCapturePoints } from './ui/fogDisplay';
 import { loadSoundSettings, ProceduralSoundPlayer, saveSoundSettings, type SoundSettings } from './ui/sound';
-import { BackgroundMusicPlayer, FIELD_TRACKS, loadMusicSettings, saveMusicSettings, type MusicSettings } from './ui/music';
+import { isMusicArrangement } from './game/musicSettings';
+import { MusicPreferences } from './ui/musicPreferences';
+import { BackgroundMusicPlayer, FIELD_TRACKS, type MusicSettings } from './ui/music';
 import { commandErrorMessage, escapeHtml, uiText } from './ui/strings';
 import { renderSaveSlotManager } from './ui/saveSlots';
 import { renderScenarioBriefingMap } from './ui/scenarioBriefingMap';
@@ -358,6 +360,7 @@ let pendingMultiplayerRecord: FourArmyFileResult | undefined;
 const exportDiagnostics = () => downloadJson('ministr-diagnostics.json', diagnosticReport({ persistent: localStorage.persistent, bytes: getStorageUsage(localStorage).bytes, locale: document.documentElement.lang, viewport: { width: window.innerWidth, height: window.innerHeight } }));
 let fourArmyScreen: FourArmyScreen | undefined;
 let loadingMultiplayer: Promise<FourArmyScreen> | undefined;
+const musicPreferences = new MusicPreferences(localStorage);
 const multiplayerPreferences = new FourArmyPreferences(localStorage);
 const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] = {
   exportDiagnostics,
@@ -374,6 +377,7 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
   writerState: () => storageWriter.state,
   retrySaving: () => storageWriter.acquire(storageWriterChanged),
   preferences: multiplayerPreferences,
+  musicPreferences,
   titlePresentation: () => titlePresentation,
   onMusic: settings => musicPlayer.setSettings(settings),
   onOpen: () => {
@@ -461,7 +465,7 @@ async function showMultiplayer(action: (screen: FourArmyScreen) => void, selecto
 }
 function showNormalScreen(): void {
   app.hidden = false; app.inert = false;
-  musicPlayer.setSettings(musicSettings);
+  musicPlayer.setSettings(musicPreferences.current);
 }
 app.addEventListener('input', event => {
   const input = event.target;
@@ -487,8 +491,7 @@ const parseCpuDifficulty = (value: string): CpuDifficulty | undefined => cpuDiff
 let soundSettings: SoundSettings = loadSoundSettings(localStorage);
 const soundPlayer = new ProceduralSoundPlayer(soundSettings);
 let terrainLegendOpen = false;
-let musicSettings: MusicSettings = loadMusicSettings(localStorage);
-const musicPlayer = new BackgroundMusicPlayer(musicSettings);
+const musicPlayer = new BackgroundMusicPlayer(musicPreferences.current);
 let pendingPresentationEffects: PresentationEffect[] = [];
 let battleSceneSettings = loadBattleSceneSettings(localStorage);
 let actionSceneSettings = loadActionSceneSettings(localStorage);
@@ -1912,7 +1915,7 @@ function render(): void {
     savePicker: () => `<section aria-labelledby="title-saves-heading"><h2 id="title-saves-heading" tabindex="-1">${getLocale() === 'en' ? 'Saved matches' : '保存した対局'}</h2>` + renderPendingRecord() + (localStorage.conflicted ? `<p role="alert">${getLocale() === 'en' ? 'Another tab changed the data. Export your match before reloading.' : '別タブで変更されました。現在の対局を書き出してから再読み込みしてください。'}<button id="storage-session-export">${getLocale() === 'en' ? 'Export current match' : '現在の対局を書き出す'}</button><button id="storage-reload">${getLocale() === 'en' ? 'Reload' : '再読み込み'}</button></p>` : '') + renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), false, matchMode === 'spectate') + renderMultiplayerSaves() + renderResearchSaves(localStorage) + '</section>',
     cpuSpeed: titlePresentation.speed,
     boardZoom: { index: titlePresentation.zoom === 'auto' ? boardZoomIndex : titlePresentation.zoom, automatic: titlePresentation.zoom === 'auto' },
-    musicSettings, multiplayerPreferences, battleScenesEnabled: battleSceneSettings.twoArmy, actionScenesEnabled: actionSceneSettings.twoArmy,
+    musicSettings: musicPreferences.current, multiplayerPreferences, battleScenesEnabled: battleSceneSettings.twoArmy, actionScenesEnabled: actionSceneSettings.twoArmy,
     canContinue: hasSave() || screens.titleOpen && hasOtherMatchSaves(),
     storagePersistent: localStorage.persistent,
     hasStoredSave,
@@ -1966,7 +1969,7 @@ function render(): void {
   });
   const titleButton = `<button id="open-title" class="save-action" ${replayMode ? 'disabled' : ''}>${uiText.titleOpen}</button>`;
   const matchOptions = `<label class="map-picker">戦域<select id="map" aria-label="戦域マップを選択" ${replayMode || campaignRun ? 'disabled' : ''}>${!availableScenarios().some(map => map.id === renderedMap.id) ? `<option data-user-content value="${escapeHtml(renderedMap.id)}" selected>${escapeHtml(scenarioDisplayName(renderedMap))}</option>` : ''}<optgroup label="組み込み">${[...maps, ...operationScenarios].map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).length ? `<optgroup label="カスタム">${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>` : ''}</select></label>${renderedRedDifficulty ? `<label class="map-picker">${uiText.spectateRedDifficulty}<select id="red-difficulty" aria-label="赤軍CPUの難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedRedDifficulty)}</select></label>` : ''}<label class="map-picker">${spectateDifficulties ? uiText.spectateBlueDifficulty : '難易度'}<select id="difficulty" aria-label="${spectateDifficulties ? '青軍CPU' : 'CPU'}の難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedDifficulty)}</select></label>${compactSpectating ? '' : renderCpuSpeedControl(cpuSpeed, 'cpu-speed', replayMode)}<div class="save-controls">${titleButton}<button id="open-editor" class="save-action" ${replayMode ? 'disabled' : ''}>マップ編集</button><button id="open-campaign" class="save-action" ${replayMode ? 'disabled' : ''}>キャンペーン</button><button id="continue" class="save-action" ${replayMode || !hasSave() ? 'disabled' : ''}>続きから</button><button id="save" class="save-action" ${replayMode ? 'disabled' : ''}>${research ? (getLocale() === 'en' ? 'Save research' : '研究を手動保存') : manualSaveTarget(matchMode) === 'slot' ? uiText.spectateSaveToSlot : '手動セーブ'}</button><button id="delete-save" class="save-action" ${matchSaveDeletionAllowed(matchMode) ? '' : `title="${escapeHtml(uiText.spectateNoSaveDeletion)}"`} ${research || replayMode || !hasStoredSave() || !matchSaveDeletionAllowed(matchMode) ? 'disabled' : ''}>対局セーブ削除</button><button id="undo" class="save-action" ${canAct && undoAllowed(matchMode) && undoStack.length > 0 ? '' : 'disabled'}>1手戻す</button><button id="import-replay" class="save-action" ${replayMode ? 'disabled' : ''}>JSON取込</button><input id="replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="リプレイ・研究JSONファイルを選択"></div>`;
-  const soundControls = `<section class="sound-controls" aria-label="音量設定"><label><input id="sound-muted" type="checkbox" ${!soundSettings.muted ? 'checked' : ''}> 効果音</label><label>音量 <input id="sound-volume" type="range" min="0" max="100" value="${Math.round(soundSettings.volume * 100)}" aria-label="効果音の音量"></label>${renderMusicControls(musicSettings)}${renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy)}${renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy)}</section>`;
+  const soundControls = `<section class="sound-controls" aria-label="音量設定"><label><input id="sound-muted" type="checkbox" ${!soundSettings.muted ? 'checked' : ''}> 効果音</label><label>音量 <input id="sound-volume" type="range" min="0" max="100" value="${Math.round(soundSettings.volume * 100)}" aria-label="効果音の音量"></label>${renderMusicControls(musicPreferences.current)}${renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy)}${renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy)}</section>`;
   const reconControl = !replayMode ? renderReconControl(renderedGame, me, canAct, reconTargeting) : '';
   const battlefieldTools = `${renderFrontlineControls(renderedGame, me, selected, canAct && !replayMode, showSupplyRange, fortifyPending)}${renderBridgeControls(renderedGame, me, selected, canAct && !replayMode, bridgePending)}${renderTacticalControls(renderedGame, me, selected, canAct && !replayMode)}`;
   const armyPolicySummary = !replayMode && (renderedGame.ruleVersion ?? 0) >= 12 && matchMode !== 'hotseat'
@@ -2340,7 +2343,7 @@ function render(): void {
       if (progress.ok) campaignProgress = progress.value;
       battleSceneSettings = loadBattleSceneSettings(localStorage);
       actionSceneSettings = loadActionSceneSettings(localStorage);
-      soundSettings = loadSoundSettings(localStorage); soundPlayer.setSettings(soundSettings); musicSettings = loadMusicSettings(localStorage); musicPlayer.setSettings(musicSettings);
+      soundSettings = loadSoundSettings(localStorage); soundPlayer.setSettings(soundSettings); musicPreferences.reload(); musicPlayer.setSettings(musicPreferences.current);
       multiplayerPreferences.refresh(true);
       confirmEndTurnWithUnacted = localStorage.getItem(END_TURN_CONFIRM_KEY) !== 'false';
       localeLoaded = await changeLocale(localStorage.getItem('ministr.locale'), isCurrent).catch(() => false);
@@ -2482,29 +2485,34 @@ function render(): void {
   app.querySelector<HTMLInputElement>('#sound-volume')?.addEventListener('input', event => {
     updateSoundSettings({ ...soundSettings, volume: Number((event.currentTarget as HTMLInputElement).value) / 100 });
   });
-  const updateMusicSettings = (next: MusicSettings) => {
-    musicSettings = next;
-    musicPlayer.setSettings(next);
-    syncMusicControls(app, next);
-    const saved = saveMusicSettings(localStorage, next);
+  const updateMusicSettings = (change: Partial<MusicSettings>) => {
+    const saved = musicPreferences.update(change);
+    musicPlayer.setSettings(musicPreferences.current);
+    syncMusicControls(app, musicPreferences.current);
     const notice = saved ? '' : translateText('BGM設定を保存できませんでした。');
     app.querySelectorAll<HTMLElement>('.music-settings-notice').forEach(element => { element.textContent = notice; });
     if (!saved) message = notice;
+    return saved;
   };
+  app.querySelectorAll<HTMLSelectElement>('[data-music-arrangement]').forEach(select => select.addEventListener('change', () => {
+    if (!isMusicArrangement(select.value)) return;
+    const saved = updateMusicSettings({ arrangement: select.value });
+    if (select.id === 'title-four-music-arrangement') multiSettings!.querySelector('#title-four-music-status')!.textContent = saved ? '' : tabOnly;
+  }));
   for (const prefix of ['music', 'title-music']) {
     app.querySelector<HTMLInputElement>(`#${prefix}-muted`)?.addEventListener('change', event => {
-      updateMusicSettings({ ...musicSettings, muted: !(event.currentTarget as HTMLInputElement).checked });
+      updateMusicSettings({ muted: !(event.currentTarget as HTMLInputElement).checked });
     });
     app.querySelector<HTMLInputElement>(`#${prefix}-army-tracks`)?.addEventListener('change', event => {
-      updateMusicSettings({ ...musicSettings, armyTracks: (event.currentTarget as HTMLInputElement).checked });
+      updateMusicSettings({ armyTracks: (event.currentTarget as HTMLInputElement).checked });
     });
     for (const suffix of ['track', 'blue-track']) app.querySelector<HTMLSelectElement>(`#${prefix}-${suffix}`)?.addEventListener('change', event => {
       const value = (event.currentTarget as HTMLSelectElement).value;
       const track = FIELD_TRACKS.find(candidate => candidate === value);
-      if (track) updateMusicSettings({ ...musicSettings, [suffix === 'track' ? 'fieldTrack' : 'blueFieldTrack']: track });
+      if (track) updateMusicSettings({ [suffix === 'track' ? 'fieldTrack' : 'blueFieldTrack']: track });
     });
     app.querySelector<HTMLInputElement>(`#${prefix}-volume`)?.addEventListener('input', event => {
-      updateMusicSettings({ ...musicSettings, volume: Number((event.currentTarget as HTMLInputElement).value) / 100 });
+      updateMusicSettings({ volume: Number((event.currentTarget as HTMLInputElement).value) / 100 });
     });
   }
   app.querySelector<HTMLDetailsElement>('#terrain-legend')?.addEventListener('toggle', event => { terrainLegendOpen = (event.currentTarget as HTMLDetailsElement).open; });

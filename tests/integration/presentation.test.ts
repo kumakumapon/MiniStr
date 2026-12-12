@@ -48,6 +48,12 @@ it.each(['ja', 'en'])('migrates preferences and synchronizes title and match con
   expect(document.querySelector('#title-music-track').value).toBe('mist');
   expect(document.querySelector('#title-music-volume').value).toBe('37');
   expect(document.querySelector('#title-music-muted').checked).toBe(false);
+  expect(document.querySelector('#title-music-arrangement').value).toBe('original');
+  change('#title-music-arrangement', 'arrange1');
+  expect(document.querySelector('#music-arrangement').value).toBe('arrange1');
+  expect(document.querySelector('#title-four-music-arrangement').value).toBe('arrange1');
+  change('#title-four-music-arrangement', 'rock');
+  expect(document.querySelector('#title-music-arrangement').value).toBe('rock');
   const control = document.querySelector('#title-music-track');
   control.focus();
   change('#title-music-track', 'rock-red');
@@ -63,6 +69,7 @@ it.each(['ja', 'en'])('migrates preferences and synchronizes title and match con
   expect(JSON.parse(dom.window.localStorage.getItem('ministr.music.settings'))).toEqual({
     muted: true,
     volume: 0.61,
+    arrangement: 'rock',
     fieldTrack: 'rock-red',
     armyTracks: false,
     blueFieldTrack: 'drive',
@@ -82,6 +89,8 @@ it('reports storage failure while keeping the current settings and stored prefer
   openTitlePanel(dom.window.document, 'settings');
   change('#title-music-track', 'rock-red');
   expect(document.querySelector('#music-track').value).toBe('rock-red');
+  change('#title-music-arrangement', 'rock');
+  expect(document.querySelector('#title-four-music-arrangement').value).toBe('rock');
   expect(document.querySelector('#title-music-settings .music-settings-notice').textContent).toContain('Unable to save BGM settings');
   expect(dom.window.localStorage.getItem('ministr.music.settings')).toBe(previous);
 });
@@ -95,6 +104,7 @@ it('keeps the current game and its recorded rule when changing title BGM', () =>
   document.querySelector('#open-title').click();
   openTitlePanel(dom.window.document, 'settings');
   change('#title-music-track', 'rock-red');
+  change('#title-music-arrangement', 'arrange1');
   openTitlePanel(dom.window.document, 'home');
   document.querySelector('#title-resume').click();
   document.querySelector('#save').click();

@@ -1,5 +1,13 @@
 import { defaultMusicSettings, FIELD_TRACKS, FIELD_TRACK_LABELS, type MusicSettings } from './music';
+import { MUSIC_ARRANGEMENTS, type MusicArrangement } from '../game/musicSettings';
 import { getLocale, translateText } from './locale';
+
+export function renderArrangementSelect(prefix: string, selected: MusicArrangement = 'original'): string {
+  const en = getLocale() === 'en';
+  const names = en ? { original: 'Original', arrange1: 'Arrangement 1', rock: 'Rock arrangement' } : { original: '原曲', arrange1: 'アレンジ1', rock: 'ロックアレンジ' };
+  const options = MUSIC_ARRANGEMENTS.map((id) => `<option value="${id}"${selected === id ? ' selected' : ''}>${names[id]}</option>`).join('');
+  return `<label>${en ? 'BGM arrangement (all modes)' : 'BGMアレンジ（全モード共通）'} <select id="${prefix}-arrangement" data-music-arrangement>${options}</select></label>`;
+}
 
 export function renderMusicControls(settings: MusicSettings = defaultMusicSettings, prefix = 'music', preview = false): string {
   const en = getLocale() === 'en';
@@ -8,6 +16,7 @@ export function renderMusicControls(settings: MusicSettings = defaultMusicSettin
   return `<section class="music-controls" aria-label="${en ? 'BGM settings' : 'BGM設定'}">
     <label><input id="${prefix}-muted" type="checkbox" ${settings.muted ? '' : 'checked'}> BGM</label>
     <label>${en ? 'BGM volume' : 'BGM音量'} <input id="${prefix}-volume" type="range" min="0" max="100" value="${Math.round(settings.volume * 100)}" aria-label="${en ? 'BGM volume' : 'BGMの音量'}"></label>
+    ${renderArrangementSelect(prefix, settings.arrangement)}
     <label><input id="${prefix}-army-tracks" type="checkbox" ${settings.armyTracks ? 'checked' : ''}> ${en ? 'Switch by army turn' : '手番で曲を切り替える'}</label>
     <label>${en ? 'Red army / shared track' : '赤軍・共通曲'} <select id="${prefix}-track" aria-label="${en ? 'Red army or shared BGM track' : '赤軍または共通のBGM曲'}">${options(settings.fieldTrack)}</select></label>
     <label>${en ? 'Blue army track' : '青軍の曲'} <select id="${prefix}-blue-track" aria-label="${en ? 'Blue army BGM track' : '青軍のBGM曲'}" ${settings.armyTracks ? '' : 'disabled'}>${options(settings.blueFieldTrack)}</select></label>
@@ -19,6 +28,9 @@ export function renderMusicControls(settings: MusicSettings = defaultMusicSettin
 
 /** Update both surfaces without replacing a focused select or range mid-drag. */
 export function syncMusicControls(root: ParentNode, settings: MusicSettings): void {
+  root.querySelectorAll<HTMLSelectElement>('[data-music-arrangement]').forEach((select) => {
+    select.value = settings.arrangement;
+  });
   for (const prefix of ['music', 'title-music']) {
     const muted = root.querySelector<HTMLInputElement>(`#${prefix}-muted`);
     const volume = root.querySelector<HTMLInputElement>(`#${prefix}-volume`);

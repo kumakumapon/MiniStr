@@ -159,27 +159,31 @@ async function expectSingleAudio(page: Page) {
   await expect.poll(() => playing(page).then((tracks) => tracks.split(',').filter(Boolean).length)).toBe(1);
 }
 
-test('previews the arranged themes and restores the selected field music after battle', async ({ page }) => {
-  const expectedSource = (name: string) => `${name}-theme.ogg?v=bgm-190-arrange-1`;
+function themeSource(track: string, version: 'original' | 'arrange1' | 'rock') {
+  return version === 'original' ? `assets/${track}-theme.ogg?v=bgm-v1.9.0` : `assets/${version}/${track}-theme.ogg?v=bgm-1`;
+}
+
+test('previews Arrangement 1 and restores the selected field music after battle', async ({ page }) => {
   await prepareMusic(page, 1280);
   await openTitlePanel(page, 'settings');
   await page.locator('#title-music-settings > summary').click();
+  await page.locator('#title-music-arrangement').selectOption('arrange1');
   await expect(page.locator('#title-music-track option[value="night-patrol"]')).toHaveText(/Rock · 132 BPM/);
   await expect(page.locator('#title-music-blue-track option[value="wave-signal"]')).toHaveText(/March · 6\/8/);
   await page.locator('#title-music-track').selectOption('night-patrol');
   await page.locator('#title-music-blue-track').selectOption('wave-signal');
   await page.locator('#title-music-preview-blue').click();
-  await expect.poll(() => playing(page)).toContain(expectedSource('wave-signal'));
+  await expect.poll(() => playing(page)).toContain(themeSource('wave-signal', 'arrange1'));
   await page.locator('#title-music-preview-red').click();
-  await expect.poll(() => playing(page)).toContain(expectedSource('night-patrol'));
+  await expect.poll(() => playing(page)).toContain(themeSource('night-patrol', 'arrange1'));
   await startHotseat(page);
   await page.locator('.tile[data-x="1"][data-y="1"]').click();
   await page.locator('.tile[data-x="2"][data-y="1"]').click();
-  await expect.poll(() => playing(page)).toContain(expectedSource('battle'));
+  await expect.poll(() => playing(page)).toContain(themeSource('battle', 'arrange1'));
   await page.locator('#battle-scene-skip').press('Enter');
-  await expect.poll(() => playing(page)).toContain(expectedSource('night-patrol'));
+  await expect.poll(() => playing(page)).toContain(themeSource('night-patrol', 'arrange1'));
   await page.locator('#end').click();
-  await expect.poll(() => playing(page)).toContain(expectedSource('wave-signal'));
+  await expect.poll(() => playing(page)).toContain(themeSource('wave-signal', 'arrange1'));
   expect(
     await page.evaluate(() => {
       const { active, elements } = (window as unknown as { musicProbe: Probe }).musicProbe;
@@ -189,50 +193,70 @@ test('previews the arranged themes and restores the selected field music after b
   await expectSingleAudio(page);
 });
 
-for (const width of [1280, 390]) {
+for (const [width, battleVersion] of [
+  [1280, 'original'],
+  [390, 'rock'],
+] as const) {
   test(`configures, previews and persists title music at ${width}`, async ({ page }, testInfo) => {
     await prepareMusic(page, width);
     await openTitlePanel(page, 'settings');
     await page.locator('#title-music-settings > summary').click();
+    // The fixture seeds settings saved before the arrangement selector existed.
+    const arrangement = page.locator('#title-music-arrangement');
+    await expect(arrangement).toHaveValue('original');
     await page.locator('#title-music-track').selectOption('rock-red');
     await page.locator('#title-music-blue-track').selectOption('rock-blue');
     await page.locator('#title-music-preview-blue').click();
-    await expect.poll(() => playing(page)).toContain('rock-blue-theme.ogg');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-blue', 'original'));
     await page.locator('#title-music-preview-red').click();
-    await expect.poll(() => playing(page)).toContain('rock-red-theme.ogg');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'original'));
+    await arrangement.selectOption('arrange1');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'arrange1'));
     await page.screenshot({ path: testInfo.outputPath(`systems-title-music-${width}.png`) });
     await startHotseat(page);
+    const inGame = page.locator('#music-arrangement');
+    await expect(inGame).toHaveValue('arrange1');
+    await inGame.selectOption('rock');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'rock'));
     await expect(page.locator('#music-track')).toHaveValue('rock-red');
     await expect(page.locator('#music-blue-track')).toHaveValue('rock-blue');
     await expectSingleAudio(page);
     await page.locator('#music-army-tracks').uncheck();
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.music.settings')!));
-    expect(saved).toMatchObject({ fieldTrack: 'rock-red', blueFieldTrack: 'rock-blue', armyTracks: false });
+    expect(saved).toMatchObject({ fieldTrack: 'rock-red', blueFieldTrack: 'rock-blue', armyTracks: false, arrangement: 'rock' });
     await page.reload();
     await openTitlePanel(page, 'settings');
     await page.locator('#title-music-settings > summary').click();
+    await expect(arrangement).toHaveValue('rock');
+    await page.locator('#title-music-preview-red').click();
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'rock'));
+    await arrangement.selectOption('original');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'original'));
+    await expectSingleAudio(page);
     await expect(page.locator('#title-music-track')).toHaveValue('rock-red');
     await expect(page.locator('#title-music-blue-track')).toHaveValue('rock-blue');
     await expect(page.locator('#title-music-blue-track')).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
   });
 
-  test(`restores army music after an actual battle at ${width}`, async ({ page }) => {
+  test(`restores ${battleVersion} army music after an actual battle at ${width}`, async ({ page }) => {
     await prepareMusic(page, width);
     await startHotseat(page);
+    if (battleVersion === 'rock') await page.locator('#music-arrangement').selectOption(battleVersion);
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', battleVersion));
     await page.locator('.tile[data-x="1"][data-y="1"]').click();
     await page.locator('.tile[data-x="2"][data-y="1"]').click();
     await expect(page.locator('.battle-scene')).toBeVisible();
-    await expect.poll(() => playing(page)).toContain('battle-theme.ogg');
+    await expect.poll(() => playing(page)).toContain(themeSource('battle', battleVersion));
     // Keyboard activation does not wait for the animated scene to become
     // geometrically stable before its automatic 3.6-second dismissal.
     await page.locator('#battle-scene-skip').press('Enter');
     await expect(page.locator('.battle-scene')).toHaveCount(0);
-    await expect.poll(() => playing(page)).toContain('rock-red-theme.ogg');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-red', battleVersion));
     await expectSingleAudio(page);
     await page.locator('#end').click();
     await expect(page.locator('#handoff-start')).toBeVisible();
-    await expect.poll(() => playing(page)).toContain('rock-blue-theme.ogg');
+    await expect.poll(() => playing(page)).toContain(themeSource('rock-blue', battleVersion));
     await expectSingleAudio(page);
   });
 

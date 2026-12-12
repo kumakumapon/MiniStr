@@ -82,7 +82,8 @@ import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import type { ThreatPreview } from '../game/threat';
 import { fourArmyMovementKind, fourArmyThreats, renderFourArmyTileInfo } from './fourArmyIntel';
 import { editFourArmyMusic, fourArmyMusicPlayback, renderFourArmyMusic } from './fourArmyMusic';
-import type { FourArmyMusicSettings } from '../game/musicSettings';
+import { isMusicArrangement, type FourArmyMusicSettings, type MusicArrangement } from '../game/musicSettings';
+import { MusicPreferences } from './musicPreferences';
 import { FourArmyPreferences } from './fourArmyPreferences';
 import type { MusicSettings } from './music';
 import { renderTerrainLegend } from './terrainLegend';
@@ -171,6 +172,7 @@ const options = (values: readonly string[], current: string, names: readonly str
 interface Dependencies {
   storage: StorageLike;
   preferences?: FourArmyPreferences;
+  musicPreferences?: MusicPreferences;
   persistent: () => boolean;
   writable: () => boolean;
   conflicted: () => boolean;
@@ -274,7 +276,8 @@ export class FourArmyScreen {
   private showThreats = false;
   private showSupply = true;
   private preferences: FourArmyPreferences;
-  private musicApplied?: { settings: FourArmyMusicSettings; actor?: FourArmyId };
+  private musicPreferences: MusicPreferences;
+  private musicApplied?: { settings: FourArmyMusicSettings; actor?: FourArmyId; arrangement: MusicArrangement };
   private boardPointerPending = false;
   private boardModelKey = '';
   private boardView = new BoardView();
@@ -415,6 +418,7 @@ export class FourArmyScreen {
   private feedbackTimer?: ReturnType<typeof setTimeout>;
   constructor(private deps: Dependencies) {
     this.preferences = deps.preferences ?? new FourArmyPreferences(deps.storage);
+    this.musicPreferences = deps.musicPreferences ?? new MusicPreferences(deps.storage);
     window.addEventListener('resize', () => this.resizeBoard());
     this.tacticalScene = new FourArmyTacticalScene(this.root, {
       pause: () => this.pause(text('一時停止しました。', 'Paused.')),
@@ -1959,7 +1963,7 @@ export class FourArmyScreen {
     }
   }
   private async change(input: HTMLInputElement): Promise<void> {
-    if (input.hasAttribute('data-four-music')) {
+    if (input.hasAttribute('data-four-music') || input.hasAttribute('data-music-arrangement')) {
       if (input.id !== 'four-music-volume') this.changeMusic(input);
       return;
     }
@@ -2356,13 +2360,19 @@ export class FourArmyScreen {
     this.paint();
   }
   private changeMusic(input: HTMLInputElement | HTMLSelectElement): void {
-    const next = editFourArmyMusic(this.preferences.music, input);
-    if (!next) return;
-    const saved = this.preferences.setMusic(next);
-    this.applyMusic();
-    if (input.id === 'four-music-by-army') {
-      this.root.querySelectorAll<HTMLSelectElement>('[data-four-music-army]').forEach((select) => (select.disabled = !next.armyTracks));
+    let saved: boolean;
+    if (input.hasAttribute('data-music-arrangement')) {
+      if (!isMusicArrangement(input.value)) return;
+      saved = this.musicPreferences.update({ arrangement: input.value });
+    } else {
+      const next = editFourArmyMusic(this.preferences.music, input);
+      if (!next) return;
+      saved = this.preferences.setMusic(next);
+      if (input.id === 'four-music-by-army') {
+        this.root.querySelectorAll<HTMLSelectElement>('[data-four-music-army]').forEach((select) => (select.disabled = !next.armyTracks));
+      }
     }
+    this.applyMusic();
     const status = this.query('#four-music-status');
     if (status) status.textContent = saved ? '' : text('BGM設定を保存できません。変更はこのタブだけに適用します。', 'Could not save BGM settings. Changes apply to this tab.');
   }
@@ -2370,9 +2380,10 @@ export class FourArmyScreen {
     if (!this.active || !this.deps.onMusic) return;
     const state = this.shownState;
     const actor = this.phase === 'watch' && !this.concealed && this.preferences.music.armyTracks ? state?.round.order[state.round.index] : undefined;
-    if (this.musicApplied?.settings === this.preferences.music && this.musicApplied.actor === actor) return;
-    this.musicApplied = { settings: this.preferences.music, actor };
-    this.deps.onMusic(fourArmyMusicPlayback(this.preferences.music, actor));
+    const { arrangement } = this.musicPreferences.current;
+    if (this.musicApplied?.settings === this.preferences.music && this.musicApplied.actor === actor && this.musicApplied.arrangement === arrangement) return;
+    this.musicApplied = { settings: this.preferences.music, actor, arrangement };
+    this.deps.onMusic(fourArmyMusicPlayback(this.preferences.music, actor, arrangement));
   }
 
   private setupBattlefieldPreview() {
@@ -2685,7 +2696,12 @@ export class FourArmyScreen {
     this.historyMarkupKey = '';
     this.resultMarkup = '';
     const focus = focusTarget === 'replay' ? 'four-replay-start' : focusTarget === 'preserve' ? document.activeElement?.id : undefined;
-    const music = renderFourArmyMusic(this.preferences.music, this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false);
+    const music = renderFourArmyMusic(
+      this.preferences.music,
+      this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false,
+      'four-music',
+      this.musicPreferences.current.arrangement,
+    );
     const legend = renderTerrainLegend(this.terrainTheme, this.query<HTMLDetailsElement>('#four-terrain-legend')?.open ?? false, 'four-terrain-legend');
     const sceneSettings = renderBattleSceneSetting('multiArmy', this.preferences.battleScenes) + renderActionSceneSetting('multiArmy', this.preferences.actionScenes);
     const titleAction = this.session && this.deps.onTitle ? `<button id="four-title">${text('タイトルへ', 'Title')}</button>` : '';

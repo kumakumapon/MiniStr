@@ -5,7 +5,13 @@ import { parseBoundedJson } from './jsonBoundary';
 export const FIELD_TRACKS = ['march', 'dawn', 'drive', 'wasteland', 'mist', 'rock-red', 'rock-blue', 'night-patrol', 'wave-signal'] as const;
 export type FieldTrack = (typeof FIELD_TRACKS)[number];
 
+export const MUSIC_ARRANGEMENTS = ['original', 'arrange1', 'rock'] as const;
+export type MusicArrangement = (typeof MUSIC_ARRANGEMENTS)[number];
+export const isMusicArrangement = (value: unknown): value is MusicArrangement => MUSIC_ARRANGEMENTS.some((id) => id === value);
+
 export interface MusicSettings {
+  /** Shared by all armies, including multiplayer and the battle cue. */
+  arrangement: MusicArrangement;
   muted: boolean;
   volume: number;
   fieldTrack: FieldTrack;
@@ -14,19 +20,20 @@ export interface MusicSettings {
 }
 
 export const MUSIC_SETTINGS_KEY = 'ministr.music.settings';
-export const defaultMusicSettings: MusicSettings = { muted: false, volume: 0.28, fieldTrack: 'march', armyTracks: true, blueFieldTrack: 'rock-blue' };
+export const defaultMusicSettings: MusicSettings = { arrangement: 'original', muted: false, volume: 0.28, fieldTrack: 'march', armyTracks: true, blueFieldTrack: 'rock-blue' };
 
 const isFieldTrack = (value: unknown): value is FieldTrack => FIELD_TRACKS.some((track) => track === value);
 
 function isMusicSettings(value: unknown): value is MusicSettings {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as { muted?: unknown; volume?: unknown; fieldTrack?: unknown; armyTracks?: unknown; blueFieldTrack?: unknown };
+  const candidate = value as Partial<MusicSettings>;
   return (
     typeof candidate.muted === 'boolean' &&
     typeof candidate.volume === 'number' &&
     Number.isFinite(candidate.volume) &&
     candidate.volume >= 0 &&
     candidate.volume <= 1 &&
+    isMusicArrangement(candidate.arrangement) &&
     isFieldTrack(candidate.fieldTrack) &&
     typeof candidate.armyTracks === 'boolean' &&
     isFieldTrack(candidate.blueFieldTrack)
@@ -48,16 +55,19 @@ export function parseMusicSettings(raw: string): MusicSettings | undefined {
     if (!bounded.ok) return undefined;
     const parsed: unknown = bounded.value;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
-    // Old choices, volume and mute survive. New army fields are defaulted only
-    // when absent; malformed explicit values are rejected rather than coerced.
-    const candidate = {
-      ...parsed,
-      ...(!('fieldTrack' in parsed) ? { fieldTrack: 'march' } : {}),
-      ...(!('armyTracks' in parsed) ? { armyTracks: defaultMusicSettings.armyTracks } : {}),
-      ...(!('blueFieldTrack' in parsed) ? { blueFieldTrack: defaultMusicSettings.blueFieldTrack } : {}),
-    };
+    // Legacy settings always contained volume and mute. Only newer fields
+    // can be absent. Explicit invalid values still fail backup validation.
+    const { arrangement, fieldTrack, armyTracks, blueFieldTrack } = defaultMusicSettings;
+    const candidate = { arrangement, fieldTrack, armyTracks, blueFieldTrack, ...parsed };
     return isMusicSettings(candidate)
-      ? { muted: candidate.muted, volume: candidate.volume, fieldTrack: candidate.fieldTrack, armyTracks: candidate.armyTracks, blueFieldTrack: candidate.blueFieldTrack }
+      ? {
+          arrangement: candidate.arrangement,
+          muted: candidate.muted,
+          volume: candidate.volume,
+          fieldTrack: candidate.fieldTrack,
+          armyTracks: candidate.armyTracks,
+          blueFieldTrack: candidate.blueFieldTrack,
+        }
       : undefined;
   } catch {
     return undefined;

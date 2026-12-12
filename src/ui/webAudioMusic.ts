@@ -80,7 +80,7 @@ interface ActivePlay {
 
 export interface WebAudioMusicDeps {
   readonly ctx: MusicAudioContext;
-  readonly urlFor: (track: MusicTrack) => string;
+  readonly urlFor: (track: MusicTrack, arrangement: MusicSettings['arrangement']) => string;
   readonly fetchImpl: MusicFetch;
 }
 
@@ -145,6 +145,13 @@ export class WebAudioMusicBackend {
   }
 
   setSettings(settings: MusicSettings): void {
+    if (this.settings.arrangement !== settings.arrangement) {
+      // Versions have identical lengths. Keep each track's playhead, but only
+      // retain audio for the selected version. Let an active battle finish.
+      if (this.current?.loop) this.stopCurrent();
+      this.buffers.clear();
+      this.inflight.clear();
+    }
     this.settings = settings;
     this.gain.gain.value = settings.volume;
     this.pruneBuffers();
@@ -194,8 +201,12 @@ export class WebAudioMusicBackend {
     const now = Date.now();
     if (!force && now - this.lastPrefetchAt < PREFETCH_RETRY_MS) return;
     this.lastPrefetchAt = now;
+    const arrangement = this.settings.arrangement;
     void (async () => {
-      for (const track of order) await this.load(track);
+      for (const track of order) {
+        if (this.settings.arrangement !== arrangement) return;
+        await this.load(track);
+      }
     })();
   }
 
@@ -204,10 +215,12 @@ export class WebAudioMusicBackend {
     if (cached) return Promise.resolve(cached);
     const pending = this.inflight.get(track);
     if (pending) return pending;
-    const request: Promise<MusicBuffer | undefined> = loadMusicBuffer(this.deps.ctx, this.deps.urlFor(track), this.deps.fetchImpl)
+    const request: Promise<MusicBuffer | undefined> = loadMusicBuffer(this.deps.ctx, this.deps.urlFor(track, this.settings.arrangement), this.deps.fetchImpl)
       .catch(() => undefined)
       .then((buffer) => {
-        if (this.inflight.get(track) === request) this.inflight.delete(track);
+        // A version change may have replaced this request for the same ID.
+        if (this.inflight.get(track) !== request) return undefined;
+        this.inflight.delete(track);
         // A result nobody needs any more (the selection moved on) is dropped.
         if (buffer && this.retained().has(track)) this.buffers.set(track, buffer);
         return buffer;

@@ -52,9 +52,11 @@ interface MusicBackend {
   setArmy(army: PlayerId): void;
 }
 
-function trackUrl(track: MusicTrack): string {
+function trackUrl(track: MusicTrack, arrangement: MusicSettings['arrangement']): string {
   const file = track === 'battle' ? 'battle-theme' : FIELD_TRACK_FILES[track];
-  return `${import.meta.env.BASE_URL}assets/${file}.ogg?v=bgm-190-arrange-1`;
+  const assets = `${import.meta.env.BASE_URL}assets/`;
+  if (arrangement === 'arrange1' || arrangement === 'rock') return `${assets}${arrangement}/${file}.ogg?v=bgm-1`;
+  return `${assets}${file}.ogg?v=bgm-v1.9.0`;
 }
 
 /**
@@ -81,7 +83,7 @@ class ElementMusicBackend implements MusicBackend {
     audio.volume = settings.volume;
     audio.loop = true;
     audio.preload = 'none';
-    audio.src = trackUrl(this.track);
+    audio.src = trackUrl(this.track, settings.arrangement);
     audio.addEventListener('loadedmetadata', () => this.restorePosition());
     // A source may become ready after an earlier play request was interrupted.
     audio.addEventListener('canplay', () => void this.syncPlayback());
@@ -100,9 +102,10 @@ class ElementMusicBackend implements MusicBackend {
   }
 
   setSettings(settings: MusicSettings): void {
+    const arrangementChanged = this.settings.arrangement !== settings.arrangement;
     this.settings = settings;
-    // Changing the field choice during a battle takes effect after that scene.
-    if (this.track !== 'battle' && this.track !== this.fieldTrack()) this.selectTrack(this.fieldTrack());
+    // Keep an active battle cue in sync with its scene. Field versions share a playhead.
+    if (this.track !== 'battle' && (arrangementChanged || this.track !== this.fieldTrack())) this.selectTrack(this.fieldTrack());
     this.audio.volume = settings.volume;
     void this.syncPlayback();
   }
@@ -132,7 +135,7 @@ class ElementMusicBackend implements MusicBackend {
     this.pendingPosition = track === 'battle' ? 0 : (this.fieldPositions.get(track) ?? 0);
     this.audio.loop = track !== 'battle';
     this.audio.preload = 'auto';
-    this.audio.src = trackUrl(track);
+    this.audio.src = trackUrl(track, this.settings.arrangement);
     // Cancel obsolete play/seek requests, including consecutive battles on the
     // same source. Permission remains on this one already-unlocked element.
     this.audio.load();
@@ -299,9 +302,11 @@ export class BackgroundMusicPlayer {
       prime.start(0);
       const track = wantedTrack(this.settings, this.army, this.battle);
       const fetchImpl: MusicFetch = this.options.fetchImpl ?? ((url) => globalThis.fetch(url));
-      const buffer = await withTimeout(loadMusicBuffer(ctx, trackUrl(track), fetchImpl), DECISION_TIMEOUT_MS);
+      const url = trackUrl(track, this.settings.arrangement);
+      const buffer = await withTimeout(loadMusicBuffer(ctx, url, fetchImpl), DECISION_TIMEOUT_MS);
       const web = new WebAudioMusicBackend({ ctx, urlFor: trackUrl, fetchImpl }, this.settings, this.army, this.battle);
-      web.seed(track, buffer);
+      // The same track ID can now refer to a different recording while decoding.
+      if (url === trackUrl(track, this.settings.arrangement)) web.seed(track, buffer);
       this.backend = web;
     } catch {
       void ctx.close().catch(() => undefined);
