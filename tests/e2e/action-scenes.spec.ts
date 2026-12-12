@@ -442,7 +442,10 @@ test('landscape combat keeps both shots and hits in view when the effect sheet i
   await page.setViewportSize({ width: 568, height: 320 });
   await page.route('**/battle-impact-*.webp', (route) => route.abort());
   await page.addInitScript(
-    (scenario) => localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [scenario], history: [] })),
+    (scenario) => {
+      localStorage.setItem('ministr.locale', 'en');
+      localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [scenario], history: [] }));
+    },
     operationData({
       initialUnits: [
         { kind: 'tank', owner: 'red', x: 1, y: 1 },
@@ -474,6 +477,10 @@ test('landscape combat keeps both shots and hits in view when the effect sheet i
     expect(hits[role]).toEqual({ fired: false, travelling: false, hit: true, explosion: true });
     await expect(page.locator(`.battle-${role} .battle-unit-stage`)).toBeInViewport({ ratio: 1 });
   }
+  await page.setViewportSize({ width: 500, height: 320 });
+  const names = page.locator('.battle-status h3');
+  await expect(names).toHaveCount(2);
+  expect(await names.evaluateAll((headings) => headings.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
   await skip.press('Enter');
   await expect(page.locator('.battle-scene')).toHaveCount(0);
 });

@@ -456,7 +456,7 @@
 @media (min-width: 500px) and (max-height: 450px) {
   .battle-status {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(min-content, 1fr);
     align-content: start;
     align-items: center;
     gap: 3px 6px;
