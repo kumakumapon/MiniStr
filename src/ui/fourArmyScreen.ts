@@ -135,7 +135,7 @@ import { createFourArmyCpuSession } from './fourArmyCpuBrowser';
 import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { FourArmyReplay } from './fourArmyReplay';
 import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed } from './commandScheduler';
-import { fourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
+import { fourArmyDisplay, observedFourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
 import { featureLoadError, getLocale } from './locale';
 import { escapeHtml, uiText } from './strings';
 import { renderBriefingShell, renderBriefingPreview, toggleBriefingPreview } from './briefingShell';
@@ -193,6 +193,15 @@ interface Dependencies {
   autosaveCodec?: FourArmyFileCodec;
 }
 
+interface BoardIntel {
+  key: string;
+  observation: FourArmyObservation;
+  projection: GameState;
+  display: FourArmyDisplay;
+  visible: ReadonlySet<string>;
+  supply?: ReadonlySet<string>;
+}
+
 /** Separate state owner and DOM surface: no four-army state reaches legacy scores, saves or commands. */
 export class FourArmyScreen {
   readonly root = document.createElement('div');
@@ -216,30 +225,36 @@ export class FourArmyScreen {
   private handoff = false;
   private concealedRendered = false;
   private setupHuman: FourArmyId = 'army1';
+  // Session and replay getters both clone the entire board. Share the defensive
+  // copies only during a synchronous paint, never across a command or await.
+  private frame?: { live: FourArmyState; shown: FourArmyState };
+  private get liveState(): FourArmyState | undefined {
+    return this.frame?.live ?? this.session?.state;
+  }
+  private get shownState(): FourArmyState | undefined {
+    return this.frame?.shown ?? this.replay?.state ?? this.session?.state;
+  }
   private get humanArmy(): FourArmyId | undefined {
     const humans = fourArmyHumanArmies(this.controllers);
-    const state = this.replay?.state ?? this.session?.state;
+    if (humans.length < 2) return humans[0];
+    const state = this.shownState;
     const actor = state?.round.order[state.round.index];
-    return humans.length === 1 ? humans[0] : actor && humans.includes(actor) ? actor : (humans.find((a) => state?.alive.includes(a)) ?? humans[0]);
+    return actor && humans.includes(actor) ? actor : (humans.find((a) => state?.alive.includes(a)) ?? humans[0]);
   }
   private awaitingArrival(state: FourArmyState, army: FourArmyId | undefined): boolean {
     return army !== undefined && state.outcome.type === 'ongoing' && waitingFourArmyReservations(state).includes(army);
   }
   private get rawHumanTurn(): boolean {
-    const state = this.session?.state;
-    return !!state && !this.replay && !state.paused && state.outcome.type === 'ongoing' && this.controllers[state.round.order[state.round.index]!] === 'human';
+    if (this.replay) return false;
+    const state = this.liveState;
+    return !!state && !state.paused && state.outcome.type === 'ongoing' && this.controllers[state.round.order[state.round.index]!] === 'human';
   }
   private get concealed(): boolean {
-    const state = this.session?.state;
-    return (
-      this.phase === 'watch' &&
-      !this.replay &&
-      (this.handoff || fourArmyHumanArmies(this.controllers).length > 1) &&
-      !!state &&
-      state.outcome.type === 'ongoing' &&
-      fourArmyHumanArmies(this.controllers).some((a) => state.alive.includes(a)) &&
-      (this.handoff || !this.rawHumanTurn)
-    );
+    if (this.phase !== 'watch' || this.replay) return false;
+    const humans = fourArmyHumanArmies(this.controllers);
+    if (!this.handoff && humans.length < 2) return false;
+    const state = this.liveState;
+    return !!state && state.outcome.type === 'ongoing' && humans.some((a) => state.alive.includes(a)) && (this.handoff || !this.rawHumanTurn);
   }
   private prepareHandoff(): void {
     this.handoff = fourArmyHumanArmies(this.controllers).length > 1 && this.rawHumanTurn;
@@ -253,7 +268,7 @@ export class FourArmyScreen {
   private weaponSlot?: WeaponSlot;
   private production?: Position;
   private choicesKey = '';
-  private observationCache?: { key: string; observation: FourArmyObservation; projection: GameState };
+  private observationCache?: BoardIntel;
   private threat?: ThreatPreview;
   private threatKey = '';
   private showThreats = false;
@@ -342,7 +357,7 @@ export class FourArmyScreen {
     }
     if (this.replay) return text(`${count}軍リプレイ`, `${count}-army replay`);
     const humans = fourArmyHumanArmies(this.controllers);
-    const observing = !humans.length || (this.view === 'all' && humans.every((army) => !this.session?.state.alive.includes(army)));
+    const observing = !humans.length || (this.view === 'all' && humans.every((army) => !this.liveState?.alive.includes(army)));
     return observing ? text(`${count}軍観戦`, `${count}-army observation`) : text(`${count}軍対局`, `${count}-army match`);
   }
   private get terrainTheme() {
@@ -588,7 +603,7 @@ export class FourArmyScreen {
     return this.rawHumanTurn && !this.handoff && !this.tacticalScene.active;
   }
   private get lockedView(): boolean {
-    const state = this.session?.state;
+    const state = this.liveState;
     return !!state && state.outcome.type === 'ongoing' && fourArmyHumanArmies(this.controllers).some((a) => state.alive.includes(a) || this.awaitingArrival(state, a));
   }
   private clearHuman(): void {
@@ -820,7 +835,7 @@ export class FourArmyScreen {
       this.root.hidden = false;
     }
     this.phase = 'watch';
-    this.shell(!!this.replay);
+    this.shell(this.replay ? 'replay' : 'preserve');
   }
 
   private suspend(): void {
@@ -969,7 +984,6 @@ export class FourArmyScreen {
       : text('CPUは停止中です。CPU進行または1手進めるを選んでください。', 'CPUs are paused. Choose Run CPUs or Step.');
     this.shell();
     if (fourArmyArrival(state.value.match) || state.value.mobilization) this.ensureAutosave();
-    if (this.map?.match) this.locate();
     if (fourArmyHumanArmies(this.controllers).length > 0 && !this.rawHumanTurn) void this.play();
   }
   private install(
@@ -1082,17 +1096,17 @@ export class FourArmyScreen {
   }
   private async advance(generation: number): Promise<boolean> {
     if (generation !== this.generation || !this.session) return false;
-    const humanWasAlive = fourArmyHumanArmies(this.controllers).some((a) => this.session!.state.alive.includes(a));
+    const humanWasAlive = !this.replay && fourArmyHumanArmies(this.controllers).some((a) => this.session!.state.alive.includes(a));
     this.busy = true;
     this.paintControls();
     try {
       if (this.replay) {
         const before = this.replay.state,
           command = this.replay.commands[this.replay.position];
-        await this.replay.seek(this.replay.position + 1);
-        if (generation === this.generation && command) {
-          this.presentScenes(this.replay.lastCombat, before, command, this.replay.state);
-          const event = observedFourArmyEvent(before, command, this.replay.state, this.view, this.replay.position);
+        const after = await this.replay.seek(this.replay.position + 1);
+        if (generation === this.generation && command && after) {
+          this.presentScenes(this.replay.lastCombat, before, command, after);
+          const event = observedFourArmyEvent(before, command, after, this.view, this.replay.position);
           if (event) this.presentFeedback(event);
         }
       } else if (this.count < FOUR_ARMY_COMMAND_LIMIT) await this.session.step();
@@ -1117,7 +1131,7 @@ export class FourArmyScreen {
         this.pause(text('対局は終了しました。記録を保存・再生できます。', 'The match has ended. You can save or replay the record.'));
       else if (!this.replay && this.count >= FOUR_ARMY_COMMAND_LIMIT)
         this.pause(text('記録の上限に達しました。保存・書き出しで記録を保持できます。', 'The record limit was reached. Save or export to keep the record.'));
-      this.paint();
+      else this.paint();
       return this.running;
     } catch {
       if (generation === this.generation)
@@ -1154,20 +1168,20 @@ export class FourArmyScreen {
   }
   private async seek(position: number): Promise<void> {
     if (!this.replay) return;
-    const before = this.replay.state,
-      previous = this.replay.position,
-      command = this.replay.commands[previous];
+    const previous = this.replay.position;
+    const command = position === previous + 1 ? this.replay.commands[previous] : undefined;
+    const before = command && this.replay.state;
     this.pause(undefined, false);
     const generation = this.generation;
     this.busy = true;
     this.paintControls();
     try {
-      await this.replay.seek(position);
+      const after = await this.replay.seek(position);
       if (generation === this.generation) {
         this.busy = false;
-        if (position === previous + 1 && command) {
-          this.presentScenes(this.replay.lastCombat, before, command, this.replay.state);
-          const event = observedFourArmyEvent(before, command, this.replay.state, this.view, position);
+        if (before && command && after) {
+          this.presentScenes(this.replay.lastCombat, before, command, after);
+          const event = observedFourArmyEvent(before, command, after, this.view, position);
           if (event) this.presentFeedback(event);
         }
         this.paint();
@@ -1178,7 +1192,8 @@ export class FourArmyScreen {
   }
   private snapshot(): FourArmySpectatorSave {
     if (!this.session || !this.map) throw Error('No four-army match');
-    const engine = this.session.state.engineVersion;
+    const state = this.session.state;
+    const engine = state.engineVersion;
     const recordsControlHistory = engine >= 6 || isFourArmyCpuCompatible(this.cpuVersion, 2) || this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
@@ -1194,9 +1209,9 @@ export class FourArmyScreen {
       speed: this.speed,
       archive: {
         format: 'ministr-four-army-save',
-        schemaVersion: this.session.state.engineVersion,
-        ruleset: fourArmyArchiveRuleset(this.session.state.engineVersion),
-        payload: { map: this.map, commands: [...this.prefix, ...this.session.commands], state: this.session.state },
+        schemaVersion: engine,
+        ruleset: fourArmyArchiveRuleset(engine),
+        payload: { map: this.map, commands: [...this.prefix, ...this.session.commands], state },
       },
     } as FourArmySpectatorSave;
   }
@@ -1209,7 +1224,7 @@ export class FourArmyScreen {
   }
   private ensureAutosave(lifecycle = false): void {
     if (!this.active || this.phase !== 'watch' || this.replay || !this.session) return;
-    const state = this.session.state;
+    const state = this.frame?.live ?? this.session.state;
     const waiting = waitingFourArmyReservations(state).some((army) => this.controllers[army] === 'human') && state.outcome.type === 'ongoing';
     if (!this.rawHumanTurn && !waiting && !lifecycle) return;
     const turn = lifecycle ? 'lifecycle:' + this.count : waiting ? 'arrival:' + state.round.round : this.turnKey(state);
@@ -1372,7 +1387,6 @@ export class FourArmyScreen {
     if (status) status.textContent = this.feedback ? fourArmyEventText(this.feedback) : '';
     const target = this.feedback?.to ?? this.feedback?.from;
     if (target) this.query(`#four-board > button[data-x="${target.x}"][data-y="${target.y}"]`)?.classList.add('four-action-focus');
-    this.paintAutosave();
     this.ensureAutosave();
   }
   private undo(): void {
@@ -1399,8 +1413,7 @@ export class FourArmyScreen {
     this.selected = { ...selected };
     if (unit?.position) this.humanSource = { ...unit.position };
     this.notice = text('1手戻しました。情報取得・戦闘・CPU進行をまたいでは戻せません。', 'Last action undone. Undo cannot cross discoveries, combat or CPU progress.');
-    this.shell();
-    this.locate();
+    this.shell('board');
   }
   private rematch(): void {
     if (!this.session || !this.map || this.replay || this.session.state.outcome.type === 'ongoing' || this.deps.conflicted() || !this.replaceAllowed()) return;
@@ -1425,7 +1438,7 @@ export class FourArmyScreen {
   }
   private async save(slot?: number): Promise<void> {
     if (!this.session) return;
-    this.pause();
+    this.pause(undefined, false);
     if (slot !== undefined && (!this.deps.writable() || this.deps.conflicted())) {
       this.notice = text('このタブでは保存できません。JSONを書き出してください。', 'Saving is unavailable in this tab. Export JSON instead.');
       this.paint();
@@ -1433,7 +1446,10 @@ export class FourArmyScreen {
     }
     if (slot !== undefined) {
       try {
-        if (this.deps.storage.getItem(FOUR_ARMY_SAVE_KEYS[slot]!) !== null && !window.confirm(text('この4軍保存を上書きしますか？', 'Overwrite this four-army save?'))) return;
+        if (this.deps.storage.getItem(FOUR_ARMY_SAVE_KEYS[slot]!) !== null && !window.confirm(text('この4軍保存を上書きしますか？', 'Overwrite this four-army save?'))) {
+          this.paint();
+          return;
+        }
       } catch {
         this.notice = text('保存領域を読み出せません。', 'Saved data could not be read.');
         this.paint();
@@ -1841,14 +1857,14 @@ export class FourArmyScreen {
         this.paint();
         return;
       }
-      this.pause();
+      this.pause(undefined, false);
       // Applied live commands and imported prefixes are already verified. Reuse their snapshots.
       this.replay = this.createReplay();
-      this.shell(true);
+      this.shell('replay');
       return;
     }
     if (id === 'four-replay-close') {
-      this.pause();
+      this.pause(undefined, false);
       this.replay = undefined;
       this.shell();
       return;
@@ -1977,7 +1993,9 @@ export class FourArmyScreen {
     }
     if (input.id === 'four-deployment-trial') {
       this.deploymentTrial = input.checked;
-      this.shell();
+      // Only the rule description changes. Keep the map preview and the focused checkbox.
+      const summary = this.query('#four-rule-summary');
+      if (summary) summary.outerHTML = this.ruleSummary(this.setupOpening());
       return;
     }
     if (input.id === 'four-tactics') {
@@ -2350,7 +2368,7 @@ export class FourArmyScreen {
   }
   private applyMusic(): void {
     if (!this.active || !this.deps.onMusic) return;
-    const state = this.replay?.state ?? this.session?.state;
+    const state = this.shownState;
     const actor = this.phase === 'watch' && !this.concealed && this.preferences.music.armyTracks ? state?.round.order[state.round.index] : undefined;
     if (this.musicApplied?.settings === this.preferences.music && this.musicApplied.actor === actor) return;
     this.musicApplied = { settings: this.preferences.music, actor };
@@ -2417,6 +2435,21 @@ export class FourArmyScreen {
     return `<details id="${id}" class="four-setup-section" ${open ? 'open' : ''}><summary><strong>${escapeHtml(title)}</strong><span>${escapeHtml(current)}</span></summary><div class="four-setup-fields">${fields}</div></details>`;
   }
 
+  private ruleSummary(openingMap: GameResult<FourArmyMap>): string {
+    const practice = this.setupDailyPractice;
+    const ruleLabel =
+      practice?.generation === 'd3'
+        ? text('拡張規則・統合戦術', 'Expanded rules · Combined tactics')
+        : practice?.generation === 'd4'
+          ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
+          : !this.expandedRules
+            ? text('従来の4軍規則', 'Original four-army rules')
+            : this.tacticalRules
+              ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
+              : text('海空規則', 'Sea and air rules');
+    return `<p id="four-rule-summary" class="four-hint" data-rule-version="${openingMap.ok ? fourArmyRuleVersion(openingMap.value.rules) : ''}">${ruleLabel}${openingMap.ok && openingMap.value.rules?.deploymentMove === 1 ? ' · ' + text('降車後の追加移動を試験', 'Deployment step trial') : ''}</p>`;
+  }
+
   private setupMenu(music: string, locale: string, sceneSettings: string, titleAction: string, closeLabel: string): string {
     const open = this.query<HTMLDetailsElement>('#four-setup-options')?.open ?? false;
     const armies = this.setupArmies.length;
@@ -2480,16 +2513,6 @@ export class FourArmyScreen {
     const coordination = this.canCoordinateFixedTeams
       ? `<label><input id="four-fixed-coordination" type="checkbox" ${this.fixedCoordination ? 'checked' : ''}>${text('固定チームCPUの援護・狭路退避', 'Fixed-team CPU support and passage clearing')}</label>`
       : '';
-    const ruleLabel =
-      practice?.generation === 'd3'
-        ? text('拡張規則・統合戦術', 'Expanded rules · Combined tactics')
-        : practice?.generation === 'd4'
-          ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
-          : !this.expandedRules
-            ? text('従来の4軍規則', 'Original four-army rules')
-            : this.tacticalRules
-              ? text('海空規則・統合戦術', 'Sea and air rules · Combined tactics')
-              : text('海空規則', 'Sea and air rules');
     const presentation = this.setupPresentation ?? this.titlePresentation;
     const zoom = presentation.zoom === 'auto' ? text('自動倍率', 'Auto zoom') : `${boardZoomPercent(presentation.zoom)}%`;
     const overview = `<p id="four-start-summary" class="briefing-copy"><strong>${this.heading}</strong><br>${width} × ${height} · ${controls} · ${format} · ${ending} · <span id="four-unit-limit">${capacity}</span></p>
@@ -2500,7 +2523,7 @@ export class FourArmyScreen {
       ${armies >= 3 ? endingPicker : ''}
       ${handicap.controls}
       ${practice ? `<p class="four-hint">${text('練習対局の勝利は日替わりの成績に反映されません。', 'Practice wins are excluded from daily results.')}</p>` : ''}
-      <p id="four-rule-summary" class="four-hint" data-rule-version="${openingMap.ok ? fourArmyRuleVersion(openingMap.value.rules) : ''}">${ruleLabel}${openingMap.ok && openingMap.value.rules?.deploymentMove === 1 ? ' · ' + text('降車後の追加移動を試験', 'Deployment step trial') : ''}</p>
+      ${this.ruleSummary(openingMap)}
       <p class="four-map-description">${
         this.openBattle
           ? text(
@@ -2648,7 +2671,7 @@ export class FourArmyScreen {
     return `<details class="four-objectives"><summary>${text('作戦目標', 'Objectives')}</summary><p>${win}</p>${objective ? '<p id="four-hold-progress"></p>' : ''}${reserve ? '<p id="four-arrival-status"></p>' : ''}<p>${text('司令部または全部隊を失うと脱落します。', 'An army is eliminated if it loses its headquarters or all of its units.')}</p>${decision ? `<p>${decision}</p>` : ''}</details>${match?.version === 4 ? `<details class="four-objectives" open><summary>${text('対局情報・参入予約', 'Match information and arrivals')}</summary><div class="four-reservation-status"></div></details>` : ''}`;
   }
 
-  private shell(openingReplay = false): void {
+  private shell(focusTarget: 'preserve' | 'replay' | 'board' = 'preserve'): void {
     if (this.concealed) {
       this.renderConcealed();
       return;
@@ -2661,7 +2684,7 @@ export class FourArmyScreen {
     this.rosterMarkup = '';
     this.historyMarkupKey = '';
     this.resultMarkup = '';
-    const focus = openingReplay ? 'four-replay-start' : (document.activeElement as HTMLElement | null)?.id;
+    const focus = focusTarget === 'replay' ? 'four-replay-start' : focusTarget === 'preserve' ? document.activeElement?.id : undefined;
     const music = renderFourArmyMusic(this.preferences.music, this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false);
     const legend = renderTerrainLegend(this.terrainTheme, this.query<HTMLDetailsElement>('#four-terrain-legend')?.open ?? false, 'four-terrain-legend');
     const sceneSettings = renderBattleSceneSetting('multiArmy', this.preferences.battleScenes) + renderActionSceneSetting('multiArmy', this.preferences.actionScenes);
@@ -2669,7 +2692,7 @@ export class FourArmyScreen {
     const closeLabel = titleAction ? text('対局を閉じる', 'Close match') : text('タイトルへ', 'Title');
     const locale = `<label>${text('言語', 'Language')}<select id="four-locale"><option value="ja" ${getLocale() === 'ja' ? 'selected' : ''}>日本語</option><option value="en" ${getLocale() === 'en' ? 'selected' : ''}>English</option></select></label>`;
     const contextState = readContextPanel(this.root);
-    if (openingReplay) contextState.sheet = false;
+    if (focusTarget === 'replay') contextState.sheet = false;
     const head = `<header class="four-header command-bar"><div><p class="four-kicker">MINISTR / MULTI-ARMY</p><h1 id="four-heading" tabindex="-1">${this.heading}</h1></div>${locale}${titleAction}<button id="four-close">${closeLabel}</button></header><div id="four-storage"></div><p id="four-notice" role="status"></p>`;
     const replayControls = this.replay
       ? `<section class="four-replay-controls"><strong>${text('リプレイ', 'Replay')}</strong><button id="four-replay-start">|◀</button><button id="four-previous">◀</button><label>${text('命令位置', 'Command position')}<input id="four-position" type="range" min="0" max="${this.replay.commands.length}" value="${this.replay.position}"></label><output id="four-replay-count"></output><button id="four-replay-end">▶|</button><button id="four-replay-close">${text('対局へ戻る', 'Return to match')}</button></section>`
@@ -2737,11 +2760,11 @@ export class FourArmyScreen {
       if (button.textContent !== label) button.textContent = label;
       const pressed = String(this.running || this.busy);
       if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-      button.hidden = !this.replay && (this.rawHumanTurn || this.session?.state.outcome.type !== 'ongoing');
+      button.hidden = !this.replay && (this.rawHumanTurn || this.liveState?.outcome.type !== 'ongoing');
       button.disabled =
         (!!this.replay && this.replay.position >= this.replay.commands.length) ||
         (!!this.session &&
-          (this.deps.conflicted() || (!this.replay && (this.rawHumanTurn || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.session.state.outcome.type !== 'ongoing'))));
+          (this.deps.conflicted() || (!this.replay && (this.rawHumanTurn || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.liveState?.outcome.type !== 'ongoing'))));
     }
     const step = this.query<HTMLButtonElement>('#four-step');
     if (step)
@@ -2749,7 +2772,7 @@ export class FourArmyScreen {
         this.busy ||
         this.running ||
         this.deps.conflicted() ||
-        (!this.replay && (this.rawHumanTurn || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.session?.state.outcome.type !== 'ongoing')) ||
+        (!this.replay && (this.rawHumanTurn || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.liveState?.outcome.type !== 'ongoing')) ||
         (!!this.replay && this.replay.position >= this.replay.commands.length);
     this.saveButtons.forEach((b) => (b.disabled = !this.session || this.busy || !this.deps.writable()));
     const exp = this.query<HTMLButtonElement>('#four-export');
@@ -2762,6 +2785,16 @@ export class FourArmyScreen {
     this.settingInputs.forEach((s) => (s.disabled = !!this.replay || !!this.daily));
   }
   private paint(): void {
+    const previous = this.frame;
+    const live = this.session?.state;
+    this.frame = live && { live, shown: this.replay?.state ?? live };
+    try {
+      this.paintFrame();
+    } finally {
+      this.frame = previous;
+    }
+  }
+  private paintFrame(): void {
     this.applyMusic();
     if (this.concealed) {
       this.renderConcealed();
@@ -2788,8 +2821,8 @@ export class FourArmyScreen {
     if (this.lockedView) this.view = this.humanArmy!;
     this.paintAutosave();
     this.paintControls();
-    if (this.phase !== 'watch' || !this.session) return;
-    const state = this.replay?.state ?? this.session.state;
+    if (this.phase !== 'watch' || !this.frame) return;
+    const state = this.frame.shown;
     this.paintMobilization(state);
     const reserve = fourArmyArrival(state.match);
     const arrivalStatus = this.query('#four-arrival-status');
@@ -2810,8 +2843,9 @@ export class FourArmyScreen {
       const owner = state.objectiveHold.army ? armyName(state.objectiveHold.army) : text('中立', 'Neutral');
       holdProgress.textContent = `${owner} · ${state.objectiveHold.rounds}/${hold.rounds}`;
     }
-    const display = fourArmyDisplay(state, this.view),
-      actor = state.round.order[state.round.index]!;
+    const intel = this.boardIntel(state);
+    const { display } = intel;
+    const actor = state.round.order[state.round.index]!;
     const round = state.decision?.round ?? state.round.round;
     const limit = state.match?.roundLimit;
     const turnLabel = `${text('ラウンド', 'Round')} ${round} · ${armyName(actor)}`;
@@ -2848,7 +2882,7 @@ export class FourArmyScreen {
     const progress = turn.closest('.map-turn-status');
     if (progress) progress.className = 'map-turn-status four-turn ' + actor;
     const names = fourArmyUnitNames(display.units);
-    this.paintHuman(display, names);
+    this.paintHuman(state, intel, names);
     const facilities = { army1: 0, army2: 0, army3: 0, army4: 0 };
     display.board.terrain.forEach((row, y) =>
       row.forEach((tile, x) => {
@@ -2856,7 +2890,8 @@ export class FourArmyScreen {
       }),
     );
     const participants = fourArmyParticipants(state);
-    this.query('#four-army-info')!.innerHTML = participants
+    const info = this.query('#four-army-info')!;
+    const armyRows = participants
       .map((army) => {
         const player = display.players[army];
         const restricted = !player;
@@ -2881,12 +2916,11 @@ export class FourArmyScreen {
         <span>${facilitiesLabel} ${facilities[army]} · ${unitCount}</span><span>${player ? `${player.gold.toLocaleString()} G · +${player.income.toLocaleString()}` : text('資金非公開', 'Funds hidden')}</span></div>`;
       })
       .join('');
+    if (info.innerHTML !== armyRows) info.innerHTML = armyRows;
     const board = this.query<HTMLElement>('#four-board')!;
     this.query<HTMLButtonElement>('#four-cancel-transport-target')!.hidden = this.humanAction !== 'disembark' && this.humanAction !== 'deployCargo';
     const boardKey = [
-      this.count,
-      this.replay?.position ?? 'live',
-      this.view,
+      intel.key,
       getLocale(),
       this.selected.x,
       this.selected.y,
@@ -2905,8 +2939,7 @@ export class FourArmyScreen {
       const choices = this.humanChoices.filter(
         (c) => this.matchesDeployment(c) && (c.command.type !== 'attack' || this.weaponSlot === undefined || c.command.weaponSlot === this.weaponSlot),
       );
-      const supplyObservation = this.showSupply && this.view !== 'all' ? observeFourArmy(state, this.view) : undefined;
-      const supply = supplyObservation?.ok ? supplyRange(fourArmyPlanningView(supplyObservation.value), 'red') : undefined;
+      const supply = this.showSupply && this.view !== 'all' ? (intel.supply ??= supplyRange(intel.projection, 'red')) : undefined;
       const theme = this.map?.match?.sourceMapId === 'wide-homelands' ? (row: number) => (row >= 23 ? 'desert' : 'coastal') : this.terrainTheme;
       const boarding = this.humanAction ? undefined : new Set(this.loadingOrders.map(({ target }) => `${target.x},${target.y}`));
       this.boardView.update(board, fourArmyBoardCells(display, this.selected, this.humanSource, choices, this.humanAction, this.threat, supply, theme, boarding), 'four-army');
@@ -2933,13 +2966,10 @@ export class FourArmyScreen {
     this.query<HTMLButtonElement>('#four-zoom-out')!.disabled = this.zoomIndex === 0;
     this.query<HTMLButtonElement>('#four-zoom-in')!.disabled = this.zoomIndex === BOARD_ZOOM_LEVELS.length - 1;
     this.selection(display, names);
-    const intel = this.observationCache;
-    if (intel) {
-      const kind = fourArmyMovementKind(intel.observation, this.humanSource ?? this.selected);
-      const details = this.query('#four-tile-rows')!;
-      const markup = renderFourArmyTileInfo(display, this.selected, intel.projection, kind);
-      if (details.innerHTML !== markup) details.innerHTML = markup;
-    }
+    const kind = fourArmyMovementKind(intel.observation, this.humanSource ?? this.selected);
+    const details = this.query('#four-tile-rows')!;
+    const markup = renderFourArmyTileInfo(display, this.selected, intel.projection, kind);
+    if (details.innerHTML !== markup) details.innerHTML = markup;
     const supplyControl = this.query<HTMLInputElement>('#four-show-supply')!;
     const threatControl = this.query<HTMLInputElement>('#four-show-threats')!;
     supplyControl.disabled = threatControl.disabled = this.view === 'all';
@@ -2962,11 +2992,14 @@ export class FourArmyScreen {
     this.paintSupport(state);
     this.paintUnitMenu(names);
   }
-  private attackChoice(): FourArmyHumanChoice | undefined {
+  private attackChoice(projection?: GameState): FourArmyHumanChoice | undefined {
     if (!this.session || !this.humanArmy || !this.humanSource) return;
-    const observed = observeFourArmy(this.session.state, this.humanArmy);
-    if (!observed.ok) return;
-    const view = fourArmyPlanningView(observed.value);
+    let view = projection;
+    if (!view) {
+      const observed = observeFourArmy(this.session.state, this.humanArmy);
+      if (!observed.ok) return;
+      view = fourArmyPlanningView(observed.value);
+    }
     const attacker = view.units.find((u) => u.owner === 'red' && u.position?.x === this.humanSource?.x && u.position?.y === this.humanSource?.y);
     const target = view.units.find((u) => u.owner === 'blue' && u.position?.x === this.selected.x && u.position.y === this.selected.y);
     if (!attacker || !target) return;
@@ -3228,21 +3261,26 @@ export class FourArmyScreen {
       ],
     });
   }
-  private paintHuman(display: FourArmyDisplay, names: ReadonlyMap<string, string>): void {
+  private boardIntel(state: FourArmyState): BoardIntel {
+    const viewer = this.view === 'all' ? (this.humanArmy ?? state.round.order[state.round.index]!) : this.view;
+    const key = `${this.count}:${this.replay?.position ?? 'live'}:${this.view}:${viewer}`;
+    if (this.observationCache?.key === key) return this.observationCache;
+    const result = observeFourArmy(state, viewer);
+    if (!result.ok) throw Error(result.error);
+    const observation = result.value;
+    const projection = fourArmyPlanningView(observation);
+    if (this.view === 'all') projection.units = state.units.map((u) => ({ ...u, owner: u.owner === viewer ? 'red' : 'blue' }));
+    const display = this.view === 'all' ? fourArmyDisplay(state, 'all') : observedFourArmyDisplay(observation);
+    const visible = display.visible ?? new Set(state.board.terrain.flatMap((row, y) => row.map((_, x) => `${x},${y}`)));
+    this.observationCache = { key, observation, projection, display, visible };
+    return this.observationCache;
+  }
+  private paintHuman(state: FourArmyState, intel: BoardIntel, names: ReadonlyMap<string, string>): void {
     const panel = this.query<HTMLElement>('#four-human-panel');
     if (!panel || !this.session) return;
     panel.hidden = !this.humanArmy;
-    const state = this.replay?.state ?? this.session.state;
-    const viewer = this.view === 'all' ? (this.humanArmy ?? state.round.order[state.round.index]!) : this.view;
-    const observationKey = `${this.count}:${this.replay?.position ?? 'live'}:${this.view}`;
-    const cached = this.observationCache?.key === observationKey ? this.observationCache : undefined;
-    const observed = cached ? { ok: true as const, value: cached.observation } : observeFourArmy(state, viewer);
-    if (!observed.ok) return;
-    const projection = cached?.projection ?? fourArmyPlanningView(observed.value);
-    if (!cached) {
-      if (this.view === 'all') projection.units = state.units.map((u) => ({ ...u, owner: u.owner === viewer ? 'red' : 'blue' }));
-      this.observationCache = { key: observationKey, observation: observed.value, projection };
-    }
+    const { key: observationKey, display, observation, projection } = intel;
+    const viewer = observation.viewer;
     const source = this.humanSource;
     const unit = source && projection.units.find((u) => u.owner === 'red' && u.position?.x === source.x && u.position.y === source.y);
     const canAct = this.humanTurn && !this.busy && !this.deps.conflicted() && this.count < FOUR_ARMY_COMMAND_LIMIT;
@@ -3252,32 +3290,25 @@ export class FourArmyScreen {
     const threatKey = union || inspected ? `${observationKey}:${union ? 'all' : inspected!.id}:${targetKind ?? ''}` : '';
     if (threatKey !== this.threatKey) {
       this.threatKey = threatKey;
-      this.threat = threatKey ? fourArmyThreats(observed.value, projection, union ? undefined : inspected?.id, targetKind) : undefined;
+      this.threat = threatKey ? fourArmyThreats(observation, projection, union ? undefined : inspected?.id, targetKind) : undefined;
     }
-    const cacheKey = canAct ? `${this.count}:${source?.x},${source?.y}` : '';
+    const cacheKey = canAct ? `${observationKey}:${source?.x},${source?.y}` : '';
     if (!cacheKey) {
       this.humanChoices = [];
       this.loadingOrders = [];
       this.choicesKey = '';
     } else if (cacheKey !== this.choicesKey) {
       // No selection means only the turn control is available; facilities have their own menu.
-      this.humanChoices = fourArmyHumanChoices(observed.value, source ?? { x: -1, y: -1 });
-      this.loadingOrders = unit ? fourArmyLoadingOrders(observed.value, unit.id, projection).filter((order) => !order.move || this.count + 2 <= FOUR_ARMY_COMMAND_LIMIT) : [];
+      this.humanChoices = fourArmyHumanChoices(observation, source ?? { x: -1, y: -1 });
+      this.loadingOrders = unit ? fourArmyLoadingOrders(observation, unit.id, projection).filter((order) => !order.move || this.count + 2 <= FOUR_ARMY_COMMAND_LIMIT) : [];
       this.choicesKey = cacheKey;
     }
     const displayedUnit = display.units.find((u) => u.id === unit?.id) ?? display.units.find((u) => u.position?.x === this.selected.x && u.position.y === this.selected.y);
     this.query('.hud-selection-summary')!.textContent = displayedUnit ? `${armyName(displayedUnit.owner)} · ${names.get(displayedUnit.id)} · HP ${displayedUnit.hp}` : '';
-    const brief = renderUnitBrief(
-      projection,
-      'red',
-      this.view === 'all' ? new Set(state.board.terrain.flatMap((row, y) => row.map((_, x) => `${x},${y}`))) : new Set(observed.value.visible.map((p) => `${p.x},${p.y}`)),
-      unit?.id,
-      this.selected,
-      this.weaponSlot,
-      canAct,
-      this.view === 'all',
-      { heading: displayedUnit && `${armyName(displayedUnit.owner)} · ${names.get(displayedUnit.id)!}`, showCoordinates: false },
-    )
+    const brief = renderUnitBrief(projection, 'red', intel.visible, unit?.id, this.selected, this.weaponSlot, canAct, this.view === 'all', {
+      heading: displayedUnit && `${armyName(displayedUnit.owner)} · ${names.get(displayedUnit.id)!}`,
+      showCoordinates: false,
+    })
       .replace('id="unit-brief"', 'id="four-unit-brief"')
       .replace('id="attack-weapon"', 'id="four-attack-weapon"');
     const briefRoot = this.query('#four-brief')!;
@@ -3301,12 +3332,12 @@ export class FourArmyScreen {
     productionButton.disabled = !canAct;
     const cargoHost = this.query<HTMLElement>('#four-cargo')!;
     const cargo =
-      unit && this.humanArmy && observed.value.units.some((candidate) => candidate.id === unit.id && candidate.owner === this.humanArmy)
+      unit && this.humanArmy && observation.units.some((candidate) => candidate.id === unit.id && candidate.owner === this.humanArmy)
         ? renderSeaAirCargo(
             projection,
             unit,
             canAct,
-            new Set(observed.value.units.filter((candidate) => candidate.owner === this.humanArmy).map((candidate) => candidate.id)),
+            new Set(observation.units.filter((candidate) => candidate.owner === this.humanArmy).map((candidate) => candidate.id)),
             'four',
             true,
           )
@@ -3336,10 +3367,10 @@ export class FourArmyScreen {
     else if (!this.humanTurn) html += `<p>${text('敵CPUの手番です。停止中はCPU進行で続けられます。', 'Enemy CPU turn. Choose Run CPUs when paused.')}</p>`;
     else if (!canAct) html += `<p>${text('現在は命令できません。記録を書き出して保持してください。', 'Commands are unavailable. Export to keep the record.')}</p>`;
     else {
-      html += `<p>${observed.value.player.gold.toLocaleString()} G · ${observed.value.units.filter((u) => u.owner === this.humanArmy).length}/${fourArmyUnitLimit(observed.value.match, observed.value.unitLimitPerArmy ?? 16, this.humanArmy, observed.value.setupVersion)}</p>`;
+      html += `<p>${observation.player.gold.toLocaleString()} G · ${observation.units.filter((u) => u.owner === this.humanArmy).length}/${fourArmyUnitLimit(observation.match, observation.unitLimitPerArmy ?? 16, this.humanArmy, observation.setupVersion)}</p>`;
       html += `<p class="four-human-source">${unit ? escapeHtml(names.get(unit.id)!) : text('部隊を選択してください', 'Select a unit')}</p>`;
-      if (observed.value.extensions)
-        html += `<button id="four-recon" ${observed.value.extensions.recon.remaining > 0 ? '' : 'disabled'}>${text('広域偵察', 'Recon')} ${observed.value.extensions.recon.remaining}/2</button>`;
+      if (observation.extensions)
+        html += `<button id="four-recon" ${observation.extensions.recon.remaining > 0 ? '' : 'disabled'}>${text('広域偵察', 'Recon')} ${observation.extensions.recon.remaining}/2</button>`;
       if (projection.tactics)
         html += `<p>${text('陸戦統合戦術', 'Land tactics')} · ${weatherAt(projection) === 'rain' ? text('雨：視界−1', 'Rain: vision −1') : text('晴れ', 'Clear')} · ${text('同時射撃・ZOC', 'Simultaneous fire, ZOC')}${unit?.ambush !== undefined ? ' · ' + text('待伏せ準備中', 'Ambush prepared') : ''}</p>`;
 
@@ -3351,10 +3382,11 @@ export class FourArmyScreen {
       });
       html += renderUnitActionCluster(actions);
       if (source) html += `<button id="four-human-cancel" class="save-action">${text('選択解除', 'Clear selection')} <kbd>Esc</kbd></button>`;
+      const attack = this.humanAction ? undefined : this.attackChoice(projection);
       const preview = this.humanAction
         ? this.actionName(this.humanAction) + ' · ' + text('枠で示した対象を選択', 'Choose an outlined target')
-        : this.attackChoice()
-          ? this.choiceName(this.attackChoice()!)
+        : attack
+          ? this.choiceName(attack)
           : text('部隊→移動先・敵を選択して操作', 'Select a unit, then a destination or enemy');
       html += `<p id="four-human-preview" class="four-hint" role="status">${escapeHtml(preview)}</p>`;
       const attacks = this.humanChoices.filter((c) => c.command.type === 'attack' && (this.weaponSlot === undefined || c.command.weaponSlot === this.weaponSlot));
@@ -3372,22 +3404,22 @@ export class FourArmyScreen {
                 )
               : undefined;
             const choice = choices.find((c) => c.command.type === 'attack' && predicted?.ok && c.command.weaponSlot === predicted.value.attackWeapon) ?? choices[0]!;
-            const target = observed.value.units.find((u) => u.id === id)!;
+            const target = observation.units.find((u) => u.id === id)!;
             return `<button class="save-action four-forecast" data-forecast-target="${escapeHtml(id)}">${escapeHtml(armyName(target.owner) + ' ' + names.get(id)!)} · HP ${target.hp} · ${escapeHtml(this.choiceName(choice))}</button>`;
           })
           .join('')}</section>`;
     }
-    if (observed.value.rules) {
-      const ownView: GameState = isExpandedBattle(observed.value.match)
+    if (observation.rules) {
+      const ownView: GameState = isExpandedBattle(observation.match)
         ? {
             ...projection,
-            units: observed.value.units.map((unit) => ({ ...unit, owner: unit.owner === viewer ? 'red' : 'blue' })),
+            units: observation.units.map((unit) => ({ ...unit, owner: unit.owner === viewer ? 'red' : 'blue' })),
             board: {
               ...projection.board,
               terrain: projection.board.terrain.map((row, y) =>
                 row.map((t, x) => ({
                   ...t,
-                  owner: observed.value.board.terrain[y]![x]!.owner === undefined ? undefined : observed.value.board.terrain[y]![x]!.owner === viewer ? 'red' : 'blue',
+                  owner: observation.board.terrain[y]![x]!.owner === undefined ? undefined : observation.board.terrain[y]![x]!.owner === viewer ? 'red' : 'blue',
                 })),
               ),
             },
@@ -3395,7 +3427,7 @@ export class FourArmyScreen {
         : projection;
       roster += renderLogisticsRoster(ownView, 'red', canAct, unit?.id, 'four-', names);
     }
-    const unacted = canAct ? fourArmyReadyUnits(observed.value) : [];
+    const unacted = canAct ? fourArmyReadyUnits(observation) : [];
     if (canAct)
       roster += `<section class="unit-queue-card"><div><p class="card-kicker">UNIT STATUS</p><h2>${text('未行動部隊', 'Ready units')} <strong>${unacted.length}</strong></h2></div><ol>${unacted.map((u) => `<li><button class="unit-queue-item" data-four-unit="${escapeHtml(u.id)}"><span class="${u.owner}" aria-hidden="true">${u.owner.slice(-1)}</span>${escapeHtml(names.get(u.id)!)}<em>${u.hp}</em></button></li>`).join('')}</ol><button id="four-next-unit" class="save-action" ${unacted.length ? '' : 'disabled'}>${text('次の未行動部隊', 'Next ready unit')} <kbd>N</kbd></button></section>`;
     if (canAct)
@@ -3409,7 +3441,7 @@ export class FourArmyScreen {
       readyRoster.innerHTML = roster;
       this.rosterMarkup = roster;
     }
-    if (observed.value.rules)
+    if (observation.rules)
       bindLogisticsRoster(
         readyRoster,
         () => this.paint(),
@@ -3418,8 +3450,8 @@ export class FourArmyScreen {
             void this.applyHuman({ action: command.type, command: { ...command, actor: this.humanArmy } });
         },
         (id) => {
-          const own = observed.value.units.find((u) => u.id === id && u.owner === this.humanArmy);
-          const deployed = own?.position ? own : observed.value.units.find((u) => u.id === own?.embarkedIn && u.owner === this.humanArmy);
+          const own = observation.units.find((u) => u.id === id && u.owner === this.humanArmy);
+          const deployed = own?.position ? own : observation.units.find((u) => u.id === own?.embarkedIn && u.owner === this.humanArmy);
           if (deployed?.position) {
             this.clearHuman();
             this.selected = { ...deployed.position };

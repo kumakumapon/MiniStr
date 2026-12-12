@@ -3,6 +3,7 @@ import { uiText } from './strings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FourArmyScreen } from './fourArmyScreen';
 import { FourArmyCpuSession } from './fourArmyCpuSession';
+import { FourArmyReplay } from './fourArmyReplay';
 import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { setLocale } from './locale';
 import * as locale from './locale';
@@ -495,6 +496,22 @@ describe('four-army spectator controller', () => {
     });
     expect(bad).toMatchObject({ fieldTrack: 'march', armyTracks: false });
   });
+  it('returns keyboard focus to the restored tile even when another undo remains available', () => {
+    change('#four-mode', 'human');
+    start();
+    for (let i = 0; i < 2; i++) {
+      click('#four-next-unit');
+      click('[data-human-action="wait"]');
+    }
+    query('#four-undo').focus();
+    click('#four-undo');
+    expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(false);
+    const tile = document.activeElement as HTMLElement;
+    expect(tile.closest('#four-board')?.id).toBe('four-board');
+    const x = Number(tile.dataset.x);
+    tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect((document.activeElement as HTMLElement).dataset.x).toBe(String(x + 1));
+  });
   it('autosaves the initial human turn separately and rewinds an own wait together with history', async () => {
     change('#four-mode', 'human');
     values.set(FOUR_ARMY_SAVE_KEYS[1], 'manual original');
@@ -785,6 +802,48 @@ describe('four-army spectator controller', () => {
     click('[data-delete-slot="0"]');
     expect(values.has(FOUR_ARMY_SAVE_KEYS[0])).toBe(false);
   });
+  it('reuses the setup preview and checkbox when only the deployment rule changes', () => {
+    change('#four-map', 'strait');
+    const preview = query('.briefing-preview');
+    const trial = query<HTMLInputElement>('#four-deployment-trial');
+    const initial = query('#four-rule-summary').dataset.ruleVersion;
+    trial.click();
+    expect(query('#four-rule-summary').textContent).toContain('Deployment step trial');
+    expect(query('#four-rule-summary').dataset.ruleVersion).not.toBe(initial);
+    expect(query('#four-deployment-trial')).toBe(trial);
+    expect(query('.briefing-preview')).toBe(preview);
+    trial.click();
+    expect(query('#four-rule-summary').dataset.ruleVersion).toBe(initial);
+    expect(query('#four-rule-summary').textContent).not.toContain('Deployment step trial');
+  });
+
+  it('reads one defensive snapshot per source on replay repaint and refreshes vision when the viewer changes', () => {
+    start();
+    click('#four-replay');
+    change('#four-view', 'army1');
+    const live = vi.spyOn(FourArmyCpuSession.prototype, 'state', 'get');
+    const replay = vi.spyOn(FourArmyReplay.prototype, 'state', 'get');
+    const firstRow = query('#four-army-info').firstChild;
+    const units = () => [...screen.root.querySelectorAll('#four-board .unit')].map((unit) => unit.className);
+    const first = units();
+    expect(first.some((c) => c.includes('army1'))).toBe(true);
+    expect(first.some((c) => c.includes('army4'))).toBe(false);
+    screen.refreshStorage();
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(replay).toHaveBeenCalledTimes(1);
+    expect(query('#four-army-info').firstChild).toBe(firstRow);
+    expect(units()).toEqual(first);
+    change('#four-view', 'all');
+    expect(query('#four-board .fog')).toBeNull();
+    expect(units().length).toBeGreaterThan(first.length);
+    change('#four-view', 'army4');
+    expect(query('#four-board .fog')).not.toBeNull();
+    expect(query('#four-board .unit.army4')).not.toBeNull();
+    expect(query('#four-board .unit.army1')).toBeNull();
+    change('#four-view', 'army1');
+    expect(units()).toEqual(first);
+  });
+
   it('leaves the live state unchanged when seeking or closing its replay', async () => {
     values.set(FOUR_ARMY_SAVE_KEYS[0], JSON.stringify(fourArmySpectatorFixture(24)));
     screen.open();

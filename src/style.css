@@ -143,7 +143,7 @@ button:disabled, select:disabled { cursor: not-allowed; opacity: .45; }
 .objective-group.decision li { grid-template-columns: minmax(0, 1fr); }
 .objective-group.decision li strong { white-space: normal; }
 
-.briefing-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 35%, #263c35ee, #08100fee 72%); backdrop-filter: blur(5px); }
+.briefing-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 35%, #263c35, #08100f 72%); }
 .briefing-card { width: min(680px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 30px; border: 1px solid #d2aa49; border-radius: 10px; background: linear-gradient(155deg, #1c2d27 0 55%, #131e1a); box-shadow: 0 28px 80px #000c, inset 0 1px #fff1b21a; }
 .briefing-card > h2 { margin: 4px 0 12px; color: #fff2bd; font-size:clamp(2rem, 6vw, 3.125rem); }
 .briefing-mode { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 0; padding: 10px 14px; color: #e7eee4; border: 1px solid #40594f; border-radius: 6px; }
@@ -442,7 +442,7 @@ button, select, .tile { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) { .presentation-effect { display: none; }.turn-feedback { animation: none !important; } }
 
 /* Title screen (#143): the first screen, listing maps to compare before a briefing. */
-.title-overlay { position: fixed; inset: 0; z-index: 125; display: grid; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 18%, #304a40f2, #07100ef7 74%); backdrop-filter: blur(6px); }
+.title-overlay { position: fixed; inset: 0; z-index: 125; display: grid; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 18%, #304a40, #07100e 74%); }
 .title-screen { width: min(1040px, 100%); max-height: min(100dvh - 40px, 100vh - 40px); overflow: auto; padding: 28px; border: 1px solid #d2aa49; border-radius: 10px; background: linear-gradient(150deg, #1c2d27, #101a17); box-shadow: 0 28px 80px #000c; }
 .title-hero h2 { margin: 2px 0 6px; color: #fff2bd; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-stretch: condensed; font-size:clamp(2.5rem, 8vw, 4rem); letter-spacing: .02em; }
 .title-hero > p:last-child { margin: 0; color: #b8cbbf; font-size:0.8125rem; }
@@ -640,7 +640,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 @keyframes battle-scene-enter { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes battle-time-elapse { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes battle-phase-light { from { color: #9badb5; border-color: #526671; } to { color: var(--battle-gold); border-color: var(--battle-gold); } }
-@keyframes battle-unit-fire { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(calc(var(--recoil-direction) * 7%)); } }
 @keyframes battle-unit-recoil { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(calc(var(--recoil-direction) * 4%)); } 60% { transform: translateX(calc(var(--recoil-direction) * -2%)); } }
 @keyframes battle-muzzle { 0%, 100% { opacity: 0; } 20%, 55% { opacity: 1; } }
 @keyframes battle-unit-disable { to { opacity: .3; filter: grayscale(1) brightness(.5); } }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderBattleScene, type BattleParticipant, type BattleScene } from './battleScene';
+import { BATTLE_SCENE_TIMING, renderBattleScene, type BattleParticipant, type BattleScene } from './battleScene';
 
 function render(terrain: BattleScene['terrain'], left: BattleParticipant['kind'], right: BattleParticipant['kind'], damage = 30) {
   const root = document.createElement('div');
@@ -46,5 +46,32 @@ describe('battle landscape and hit effects', () => {
     expect(root.querySelector('.battle-attacker .battle-projectile.battle-target-air')).not.toBeNull();
     expect(root.querySelector('.battle-impact')).toBeNull();
     expect(root.querySelector('.battle-defender .battle-hp')?.getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it.each(['landingShip', 'transportHelicopter'] as const)('lets %s move and react to damage without returning fire', (kind) => {
+    const root = render('sea', 'fighter', kind);
+    const defender = root.querySelector('.battle-defender')!;
+    expect(defender.querySelector('.battle-unit-stage[aria-hidden="true"] .battle-trail')).not.toBeNull();
+    expect(defender.querySelector('.battle-impact')).not.toBeNull();
+    expect(defender.querySelector('.battle-projectile')).toBeNull();
+    expect(defender.classList.contains('battle-firing')).toBe(false);
+    expect(root.querySelector('.battle-phase-counter')).toBeNull();
+  });
+
+  it.each([true, false])('keeps firing and hit motions independent during exchanges (simultaneous %s)', (simultaneous) => {
+    const root = document.createElement('div');
+    root.innerHTML = renderBattleScene({
+      terrain: 'sea',
+      attacker: { kind: 'fighter', owner: 'army1', position: { x: 1, y: 0 }, hpBefore: 100, hpAfter: 65, weapon: 'airMissile' },
+      defender: { kind: 'helicopter', owner: 'army4', position: { x: 2, y: 0 }, hpBefore: 100, hpAfter: 48, weapon: 'machineGun' },
+      counterFired: true,
+      simultaneous: simultaneous || undefined,
+    });
+    const scene = root.querySelector<HTMLElement>('.battle-scene')!;
+    expect(scene.querySelectorAll('.battle-hit.battle-firing .battle-sprite .battle-trail')).toHaveLength(2);
+    expect(scene.querySelectorAll('.battle-projectile.battle-target-air')).toHaveLength(2);
+    expect(scene.querySelectorAll('.battle-impact')).toHaveLength(2);
+    expect(scene.style.getPropertyValue('--battle-counterFire')).toBe(`${simultaneous ? BATTLE_SCENE_TIMING.fire : BATTLE_SCENE_TIMING.counterFire}ms`);
+    expect(scene.style.getPropertyValue('--battle-counterImpact')).toBe(`${simultaneous ? BATTLE_SCENE_TIMING.impact : BATTLE_SCENE_TIMING.counterImpact}ms`);
   });
 });

@@ -97,7 +97,11 @@ export function renderBattleScene(scene: BattleScene, spectating = false): strin
     const airborneTarget = unitDefinitions[target.kind].movementProfile === 'air';
     return `<article class="battle-combatant battle-${role} battle-team-${escapeHtml(unit.owner)} battle-${profile}${hitClass}${fireClass}${after === 0 ? ' battle-destroyed-unit' : ''}">
       <div class="battle-unit-stage" aria-hidden="true">
-        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}"><span class="unit-art"></span>${fires ? `<span class="battle-projectile battle-weapon-${escapeHtml(unit.weapon ?? 'cannon')}${airborneTarget ? ' battle-target-air' : ''}"></span>` : ''}</span>
+        <span class="unit battle-sprite ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}">
+          <span class="unit-art"></span>
+          <span class="battle-trail"></span>
+          ${fires ? `<span class="battle-projectile battle-weapon-${escapeHtml(unit.weapon ?? 'cannon')}${airborneTarget ? ' battle-target-air' : ''}"></span>` : ''}
+        </span>
         ${incomingDamage > 0 ? '<span class="battle-impact"></span>' : ''}
       </div>
       <div class="battle-status">
