@@ -835,7 +835,7 @@ export class FourArmyScreen {
       this.root.hidden = false;
     }
     this.phase = 'watch';
-    this.shell(!!this.replay);
+    this.shell(this.replay ? 'replay' : 'preserve');
   }
 
   private suspend(): void {
@@ -1413,7 +1413,7 @@ export class FourArmyScreen {
     this.selected = { ...selected };
     if (unit?.position) this.humanSource = { ...unit.position };
     this.notice = text('1手戻しました。情報取得・戦闘・CPU進行をまたいでは戻せません。', 'Last action undone. Undo cannot cross discoveries, combat or CPU progress.');
-    this.shell();
+    this.shell('board');
   }
   private rematch(): void {
     if (!this.session || !this.map || this.replay || this.session.state.outcome.type === 'ongoing' || this.deps.conflicted() || !this.replaceAllowed()) return;
@@ -1860,7 +1860,7 @@ export class FourArmyScreen {
       this.pause(undefined, false);
       // Applied live commands and imported prefixes are already verified. Reuse their snapshots.
       this.replay = this.createReplay();
-      this.shell(true);
+      this.shell('replay');
       return;
     }
     if (id === 'four-replay-close') {
@@ -2671,7 +2671,7 @@ export class FourArmyScreen {
     return `<details class="four-objectives"><summary>${text('作戦目標', 'Objectives')}</summary><p>${win}</p>${objective ? '<p id="four-hold-progress"></p>' : ''}${reserve ? '<p id="four-arrival-status"></p>' : ''}<p>${text('司令部または全部隊を失うと脱落します。', 'An army is eliminated if it loses its headquarters or all of its units.')}</p>${decision ? `<p>${decision}</p>` : ''}</details>${match?.version === 4 ? `<details class="four-objectives" open><summary>${text('対局情報・参入予約', 'Match information and arrivals')}</summary><div class="four-reservation-status"></div></details>` : ''}`;
   }
 
-  private shell(openingReplay = false): void {
+  private shell(focusTarget: 'preserve' | 'replay' | 'board' = 'preserve'): void {
     if (this.concealed) {
       this.renderConcealed();
       return;
@@ -2684,7 +2684,7 @@ export class FourArmyScreen {
     this.rosterMarkup = '';
     this.historyMarkupKey = '';
     this.resultMarkup = '';
-    const focus = openingReplay ? 'four-replay-start' : (document.activeElement as HTMLElement | null)?.id;
+    const focus = focusTarget === 'replay' ? 'four-replay-start' : focusTarget === 'preserve' ? document.activeElement?.id : undefined;
     const music = renderFourArmyMusic(this.preferences.music, this.query<HTMLDetailsElement>('#four-music-settings')?.open ?? false);
     const legend = renderTerrainLegend(this.terrainTheme, this.query<HTMLDetailsElement>('#four-terrain-legend')?.open ?? false, 'four-terrain-legend');
     const sceneSettings = renderBattleSceneSetting('multiArmy', this.preferences.battleScenes) + renderActionSceneSetting('multiArmy', this.preferences.actionScenes);
@@ -2692,7 +2692,7 @@ export class FourArmyScreen {
     const closeLabel = titleAction ? text('対局を閉じる', 'Close match') : text('タイトルへ', 'Title');
     const locale = `<label>${text('言語', 'Language')}<select id="four-locale"><option value="ja" ${getLocale() === 'ja' ? 'selected' : ''}>日本語</option><option value="en" ${getLocale() === 'en' ? 'selected' : ''}>English</option></select></label>`;
     const contextState = readContextPanel(this.root);
-    if (openingReplay) contextState.sheet = false;
+    if (focusTarget === 'replay') contextState.sheet = false;
     const head = `<header class="four-header command-bar"><div><p class="four-kicker">MINISTR / MULTI-ARMY</p><h1 id="four-heading" tabindex="-1">${this.heading}</h1></div>${locale}${titleAction}<button id="four-close">${closeLabel}</button></header><div id="four-storage"></div><p id="four-notice" role="status"></p>`;
     const replayControls = this.replay
       ? `<section class="four-replay-controls"><strong>${text('リプレイ', 'Replay')}</strong><button id="four-replay-start">|◀</button><button id="four-previous">◀</button><label>${text('命令位置', 'Command position')}<input id="four-position" type="range" min="0" max="${this.replay.commands.length}" value="${this.replay.position}"></label><output id="four-replay-count"></output><button id="four-replay-end">▶|</button><button id="four-replay-close">${text('対局へ戻る', 'Return to match')}</button></section>`

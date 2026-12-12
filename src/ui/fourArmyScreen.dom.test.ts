@@ -496,6 +496,22 @@ describe('four-army spectator controller', () => {
     });
     expect(bad).toMatchObject({ fieldTrack: 'march', armyTracks: false });
   });
+  it('returns keyboard focus to the restored tile even when another undo remains available', () => {
+    change('#four-mode', 'human');
+    start();
+    for (let i = 0; i < 2; i++) {
+      click('#four-next-unit');
+      click('[data-human-action="wait"]');
+    }
+    query('#four-undo').focus();
+    click('#four-undo');
+    expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(false);
+    const tile = document.activeElement as HTMLElement;
+    expect(tile.closest('#four-board')?.id).toBe('four-board');
+    const x = Number(tile.dataset.x);
+    tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect((document.activeElement as HTMLElement).dataset.x).toBe(String(x + 1));
+  });
   it('autosaves the initial human turn separately and rewinds an own wait together with history', async () => {
     change('#four-mode', 'human');
     values.set(FOUR_ARMY_SAVE_KEYS[1], 'manual original');
