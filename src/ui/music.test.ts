@@ -92,14 +92,28 @@ describe('field track setting', () => {
     expect(saveMusicSettings(target, { ...defaultMusicSettings, fieldTrack: 'jazz' as never })).toBe(false);
   });
 
-  it('ships an audio file for every selectable track', () => {
+  it('ships complete stereo loops and a single 3.5 second battle cue', () => {
+    const bpm = { march: 144, dawn: 136, drive: 156, wasteland: 144, mist: 132, 'rock-red': 160, 'rock-blue': 148, 'night-patrol': 132, 'wave-signal': 108 };
+    const verifyTheme = (file: string, seconds: number) => {
+      const bytes = readFileSync(`public/assets/${file}.ogg`);
+      expect(bytes.subarray(0, 4).toString()).toBe('OggS');
+      const header = bytes.subarray(0, 128).indexOf('vorbis');
+      expect(header).toBeGreaterThan(0);
+      expect(bytes[header - 1]).toBe(1); // Vorbis identification packet
+      expect(bytes[header + 10]).toBe(2);
+      expect(bytes.readUInt32LE(header + 11)).toBe(44100);
+      // The final Ogg page stores the sample count including a partial last block.
+      const last = bytes.lastIndexOf('OggS');
+      expect(last).toBeGreaterThan(header);
+      expect(bytes.readBigUInt64LE(last + 6)).toBe(BigInt(Math.round(44100 * seconds)));
+    };
     for (const track of FIELD_TRACKS) {
       expect(FIELD_TRACK_FILES[track]).toMatch(/-theme$/);
-      const bytes = readFileSync(`public/assets/${FIELD_TRACK_FILES[track]}.ogg`);
-      expect(bytes.subarray(0, 4).toString()).toBe('OggS');
-      expect(bytes.subarray(0, 128).toString()).toContain('vorbis');
+      const beats = track === 'wave-signal' ? 2 : 4;
+      verifyTheme(FIELD_TRACK_FILES[track], (16 * beats * 60) / bpm[track]);
       expect(FIELD_TRACK_LABELS[track]).not.toBe('');
     }
+    verifyTheme('battle-theme', 3.5);
     expect(new Set(FIELD_TRACKS.map((track) => FIELD_TRACK_FILES[track])).size).toBe(FIELD_TRACKS.length);
   });
 });

@@ -1,12 +1,14 @@
-# Frontier theme
+# 行進 / Frontier
 
-`frontier-theme.ogg` は MiniStr 用に作曲・合成したオリジナル音源です。
-外部の楽曲や録音サンプルは使用していません。リポジトリと同じ MIT ライセンスで配布します。
+`frontier-theme.ogg` は MiniStr 用のオリジナル合成音源です。外部の楽曲・録音サンプルは使用せず、リポジトリと同じ MIT ライセンスで配布します。
 
-- 144 BPM、ニ短調、16小節、約26.67秒のループ（勇壮でテンポのよい行進曲）
-- 立ち上がりと音の切れを明確にしたホルンの付点リズム、オクターブ重ね、強拍に応答する金管和音。後半は高音のトランペット風を追加
-- 冒頭から16分で刻む低弦、サブベースの8分パルス、控えめな弦パッド、ハープ風アルペジオ
-- 太鼓・キック・強めのスネアの行進リズム、弱いスネアの装飾打音、4小節ごとのシンバル、8・16小節目のスネアロール
-- ステレオの残響。ループ境界で尾が折り返され、つなぎ目が目立たない
-- Ogg Vorbis / 44.1 kHz / stereo / quality 3、約359 KiB。エンコード時に -5 dB 調整
-- 生成: 出力用ディレクトリで `node /path/to/scripts/generate-music.mjs battle frontier`、続けて `ffmpeg -i frontier.wav -af volume=-5dB -c:a libvorbis -q:a 3 frontier-theme.ogg`
+144 BPM、ニ短調、4/4拍子、約26.67秒の16小節ループです。付点リズムの金管主題に、低いホルンの上行・下行の返しを加えました。弦の16分音符は各和音の長短に合わせて音を変えます。後半は高い金管のユニゾンを広げ、スネアロールと太鼓で冒頭に戻ります。
+
+残響はループの先頭に折り返し、両端を3 msずつ滑らかにしています。Ogg Vorbis、44.1 kHz ステレオで、書き出し後の統合ラウドネスは -16.9 LUFS です。
+
+出力先ディレクトリで次のコマンドを実行します。曲ごとに乱数シードが固定され、単独でも同じ WAV を生成できます。
+
+```sh
+node /path/to/scripts/generate-music.mjs frontier
+ffmpeg -i frontier.wav -af volume=-3.9dB -c:a libvorbis -q:a 3 frontier-theme.ogg
+```

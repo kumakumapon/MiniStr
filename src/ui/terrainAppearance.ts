@@ -2,21 +2,23 @@ import atlasUrl from '../assets/terrain-atlas.webp';
 import type { ScenarioTheme, TerrainKind } from '../game';
 import { roadSurface, STRAIGHT_ROAD } from './roadAppearance';
 
-/** One atlas layout for the board, title miniature and terrain key. */
+/** Twelve square cells, shared by the board, title miniature and terrain key. */
+const columns = 4;
+const rows = 3;
 const cells: Record<TerrainKind, readonly [number, number]> = {
+  plain: [0, 0],
+  road: [0, 0], // Connected road surface over the same meadow.
   forest: [1, 0],
   mountain: [2, 0],
-  road: [3, 0],
+  beach: [3, 0],
   swamp: [0, 1],
   sea: [1, 1],
-  beach: [3, 2],
   city: [2, 1],
   factory: [3, 1],
   airport: [0, 2],
   port: [1, 2],
   capital: [2, 2],
-  plain: [3, 2],
-  supplyDepot: [2, 1],
+  supplyDepot: [3, 2],
 };
 const themes: readonly ScenarioTheme[] = ['temperate', 'desert', 'snow', 'urban', 'coastal'];
 const terrainKinds = Object.keys(cells) as TerrainKind[];
@@ -25,12 +27,13 @@ const safeTheme = (theme: ScenarioTheme): ScenarioTheme => themes.find((known) =
 
 export function terrainFilter(kind: TerrainKind, theme: ScenarioTheme): string {
   kind = safeKind(kind);
-  if (kind === 'beach') return 'sepia(1) saturate(1.25) brightness(1.5)';
+  // The summer meadow turns nearly sand-colored in the desert theme.
+  if (kind === 'beach') return theme === 'desert' ? 'saturate(0.7) brightness(1.15)' : 'none';
   switch (safeTheme(theme)) {
     case 'desert':
       return kind === 'sea' || kind === 'port' ? 'none' : kind === 'forest' ? 'sepia(0.35)' : 'sepia(0.95) saturate(1.5) hue-rotate(350deg) brightness(1.05)';
     case 'snow':
-      return kind === 'plain' ? 'grayscale(1) brightness(1.75)' : kind === 'road' ? 'grayscale(1) brightness(1.4)' : 'saturate(0.6) brightness(1.12)';
+      return kind === 'plain' || kind === 'road' ? 'grayscale(1) brightness(1.32)' : 'saturate(0.6) brightness(1.12)';
     case 'urban':
       return 'grayscale(0.75) brightness(0.88)';
     case 'coastal':
@@ -40,30 +43,22 @@ export function terrainFilter(kind: TerrainKind, theme: ScenarioTheme): string {
   }
 }
 
-/** A fixed, ID-free pattern works in every miniature and avoids SVG ID clashes. */
-const depotPattern = '<rect width="16" height="16" fill="#646b3f"/><path d="M-8 0H0L16 16H8ZM8 0H16L32 16H24Z" fill="#8e8d54"/>';
-
 export function renderTerrainArt(kind: TerrainKind, theme: ScenarioTheme, mask = STRAIGHT_ROAD): string {
   kind = safeKind(kind);
-  const [x, y] = cells[kind === 'road' ? 'plain' : kind];
+  const [x, y] = cells[kind];
   const filter = terrainFilter(kind, theme);
-  if (kind === 'supplyDepot')
-    return `<span class="terrain-art" data-terrain-art="${kind}" style="filter:${filter}" aria-hidden="true"><svg viewBox="0 0 16 16">${depotPattern}</svg></span>`;
   const road = kind === 'road' ? `<svg viewBox="0 0 64 64" preserveAspectRatio="none">${roadSurface(mask)}</svg>` : '';
-  return `<span class="terrain-art" data-terrain-art="${kind}"${road ? ` data-road-mask="${mask}"` : ''} style="background-image:url('${atlasUrl}');background-size:400% 400%;background-position:${(x * 100) / 3}% ${(y * 100) / 3}%;filter:${filter}" aria-hidden="true">${road}</span>`;
+  const position = `${(x * 100) / (columns - 1)}% ${(y * 100) / (rows - 1)}%`;
+  return `<span class="terrain-art" data-terrain-art="${kind}"${road ? ` data-road-mask="${mask}"` : ''} style="background-image:url('${atlasUrl}');background-size:${columns * 100}% ${rows * 100}%;background-position:${position};filter:${filter}" aria-hidden="true">${road}</span>`;
 }
 
 /** One small pattern per used terrain, then cheap row runs in the miniature. */
 export function renderTerrainPattern(kind: TerrainKind, id: string, mask = STRAIGHT_ROAD): string {
   kind = safeKind(kind);
-  if (kind === 'road') {
-    const [column, row] = cells.plain;
-    return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1" height="1" viewBox="0 0 64 64" overflow="hidden"><image href="${atlasUrl}" x="${-64 * column}" y="${-64 * row}" width="256" height="256"/>${roadSurface(mask)}</pattern>`;
-  }
-  const [column, row] = cells[kind];
-  const viewBox = kind === 'supplyDepot' ? '0 0 16 16' : `${column} ${row} 1 1`;
-  const image = kind === 'supplyDepot' ? depotPattern : `<image href="${atlasUrl}" width="4" height="4"/>`;
-  return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1" height="1" viewBox="${viewBox}" overflow="hidden">${image}</pattern>`;
+  const [x, y] = cells[kind];
+  const size = kind === 'road' ? 64 : 1;
+  const road = kind === 'road' ? roadSurface(mask) : '';
+  return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="1" height="1" viewBox="${x * size} ${y * size} ${size} ${size}" overflow="hidden"><image href="${atlasUrl}" width="${columns * size}" height="${rows * size}"/>${road}</pattern>`;
 }
 
 /** WebKit ignores CSS filter functions on SVG graphics. Use SVG 1.1 filter

@@ -279,7 +279,8 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
     ];
   });
   await page.goto('/');
-  const { scenes, frameProblems } = await page.evaluate(async (html) => {
+  const samplesToCheck = { html: samples.join(''), expectedFrames: unitKinds.length + 1 };
+  const { scenes, frameProblems } = await page.evaluate(async ({ html, expectedFrames }) => {
     const probe = document.createElement('div');
     probe.inert = true;
     probe.style.cssText = 'position: fixed; inset: 0; visibility: hidden; pointer-events: none';
@@ -300,24 +301,25 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
       const unit = key(el);
       const reference = board.get(unit)!;
       const actual = artwork(el);
-      // Classic combat adds a red or blue glow to identify the two sides.
-      const classicBattle = el.closest('.battle-team-red, .battle-team-blue');
       const combatant = el.closest('.battle-combatant');
       const infantryInBattle = !!combatant && unit.endsWith('unit-infantry');
-      const sameSource = infantryInBattle
-        ? actual.backgroundImage !== reference.backgroundImage && actual.backgroundImage.startsWith('url(')
-        : actual.backgroundImage === reference.backgroundImage;
-      const sameFrame = sameSource && actual.backgroundPosition === reference.backgroundPosition && actual.backgroundSize === reference.backgroundSize;
-      const matches = sameFrame && actual.backgroundColor === reference.backgroundColor && (classicBattle || actual.filter === reference.filter);
+      const sameSource = actual.backgroundImage.startsWith('url(') && actual.backgroundImage === reference.backgroundImage;
+      const correctPose = infantryInBattle ? actual.backgroundPosition !== reference.backgroundPosition : actual.backgroundPosition === reference.backgroundPosition;
+      const matches =
+        sameSource &&
+        correctPose &&
+        actual.backgroundSize === reference.backgroundSize &&
+        actual.backgroundColor === reference.backgroundColor &&
+        actual.filter === reference.filter;
       const facing = getComputedStyle(el).transform;
-      if (combatant && (infantryInBattle || unit.endsWith('unit-submarine'))) {
+      if (combatant) {
         const attacker = combatant.classList.contains('battle-attacker');
         const projectile = el.parentElement!.querySelector<HTMLElement>('.battle-projectile');
-        const expectedX = infantryInBattle ? 82 : 92;
+        const expectedX = infantryInBattle ? 95 : unit.endsWith('unit-submarine') ? 92 : undefined;
         const offset = projectile ? getComputedStyle(projectile)[attacker ? 'left' : 'right'] : '';
         const ratio = offset.endsWith('%') ? parseFloat(offset) : (parseFloat(offset) / (el.parentElement as HTMLElement).clientWidth) * 100;
-        const aim = Math.abs(ratio - expectedX) < 1;
-        const correctFacing = infantryInBattle ? (attacker ? facing === 'none' : new DOMMatrix(facing).a < -0.9) : Math.abs(new DOMMatrix(facing).b - (attacker ? 1 : -1)) < 0.01;
+        const aim = expectedX === undefined ? ratio > 50 && ratio < 100 : Math.abs(ratio - expectedX) < 1;
+        const correctFacing = attacker ? facing === 'none' : new DOMMatrix(facing).a < -0.9;
         if (!aim || !correctFacing)
           return [
             `${unit} ${attacker ? 'attacker' : 'defender'} facing ${facing}, projectile ${projectile ? getComputedStyle(projectile)[attacker ? 'left' : 'right'] : 'missing'}`,
@@ -327,8 +329,12 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
     });
     const frames = [...board.entries()].filter(([unit, art]) => unit.startsWith('army1 ') && art.backgroundImage.includes('unit-sprites-'));
     const frameProblems: string[] = [];
+    const pose = probe.querySelector('.battle-combatant .unit-infantry.army1 .unit-art')!;
+    frames.push(['infantry combat', artwork(pose)]);
+    const colors = new Set(['army1', 'army2', 'army3', 'army4'].map((team) => board.get(team + ' unit-tank')!.filter));
+    if (colors.size !== 4 || board.get('red unit-tank')!.filter === board.get('blue unit-tank')!.filter) frameProblems.push('Team colors are not distinct');
     const positions = new Set(frames.map(([, art]) => art.backgroundSize + '/' + art.backgroundPosition));
-    if (frames.length !== 13 || positions.size !== frames.length) frameProblems.push('Expected 13 distinct atlas frames');
+    if (frames.length !== expectedFrames || positions.size !== frames.length) frameProblems.push('Expected a distinct atlas frame per unit and one combat infantry pose');
     if (frames[0]) {
       const source = new Image();
       source.src = frames[0][1].backgroundImage.slice(5, -2);
@@ -377,7 +383,31 @@ test('scenes use isolated artwork with the dedicated infantry combat frame', asy
     }
     probe.remove();
     return { scenes: mismatches, frameProblems };
-  }, samples.join(''));
+  }, samplesToCheck);
   expect(scenes).toEqual([]);
   expect(frameProblems).toEqual([]);
+});
+
+test('the sea battle keeps its terrain, HP and skip control when motion is reduced', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const position = { x: 0, y: 0 };
+  const html = renderBattleScene({
+    terrain: 'sea',
+    attacker: { kind: 'submarine', owner: 'red', position, hpBefore: 100, hpAfter: 100, weapon: 'torpedo' },
+    defender: { kind: 'destroyer', owner: 'blue', position: { x: 1, y: 0 }, hpBefore: 80, hpAfter: 30 },
+  });
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const scene = page.locator('.battle-scene');
+  await expect(scene.locator('.battle-landscape')).toHaveCSS('background-image', /battle-sea-/);
+  await expect(scene.locator('.battle-impact')).toBeHidden();
+  await expect(scene.locator('.battle-projectile')).toBeHidden();
+  await expect(scene.locator('.battle-attacker .battle-sprite')).toHaveCSS('animation-name', 'none');
+  await expect(scene.locator('.battle-defender .battle-hp')).toHaveAttribute('aria-valuenow', '30');
+  await expect(scene.locator('#battle-scene-skip')).toBeInViewport({ ratio: 1 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(scene.locator('.battle-impact')).toHaveCSS('background-image', /battle-impact-/);
+  await expect(scene.locator('.battle-impact')).toHaveCSS('background-position-y', '100%');
+  await expect(scene.locator('.battle-projectile')).toHaveCSS('animation-name', 'battle-flight');
 });
