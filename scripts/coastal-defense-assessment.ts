@@ -1,10 +1,12 @@
-import { chooseFourArmyCpuCommand } from '../src/ai/fourArmyCpu';
+import { prepareTransportFixture, transportEvents } from './transport-assessment';
+import { HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../src/game/asymmetricFourSites';
+import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import type { CpuDifficulty } from '../src/ai/rules';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
-import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand } from '../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
 import { isGroundUnit } from '../src/game/logistics';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../src/game/replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION, STRAIT_SUPPLY_LAYOUT_VERSION } from '../src/game/replacementBattlefieldTerrain';
 import { supportsStandardEnding } from '../src/game/smallBattle';
 import { manhattanDistance } from '../src/game/terrain';
 import { isTransportTrial } from '../src/game/transportTrial';
@@ -16,13 +18,16 @@ function value<T>(result: GameResult<T>): T {
   return result.value;
 }
 
-const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', transportTrial] = process.argv.slice(2);
+const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
+const transportTrial = rule === 'standard' ? undefined : rule;
+const current = mode === 'current' || mode === 'current-step';
 const seeds = seedsText.split(',').map(Number);
 const shard = Number(shardText),
   shards = Number(shardsText);
 if (
   (source !== 'strait' && source !== 'four-homelands' && source !== 'marsh' && source !== 'outpost') ||
-  !['baseline', 'placement', 'cpu', 'release', 'trial'].includes(mode) ||
+  (!current && !['baseline', 'placement', 'cpu', 'release', 'trial'].includes(mode)) ||
+  (fixture !== undefined && (source !== 'strait' || (fixture !== 'airlift' && fixture !== 'deck' && fixture !== 'deck-ready' && fixture !== 'convoy'))) ||
   (transportTrial !== undefined && !isTransportTrial(transportTrial)) ||
   seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) ||
   !Number.isInteger(shards) ||
@@ -30,14 +35,18 @@ if (
   shard < 0 ||
   shard >= shards
 ) {
-  throw Error('Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial] [shard] [shards] [transportTrial]');
+  throw Error(
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+  );
 }
-const cpu = transportTrial ? 'four-army-cpu-v19' : mode === 'baseline' || mode === 'placement' ? 'four-army-cpu-v17' : 'four-army-cpu-v18';
+const cpu = current ? 'four-army-cpu-v20' : transportTrial ? 'four-army-cpu-v19' : mode === 'baseline' || mode === 'placement' ? 'four-army-cpu-v17' : 'four-army-cpu-v18';
 const count = source === 'strait' ? 2 : source === 'four-homelands' ? 4 : 3;
 const participants = FOUR_ARMY_IDS.slice(0, count);
 const difficulties: CpuDifficulty[] = source === 'strait' ? ['normal', 'hard'] : ['normal'];
-const layoutVersion =
-  source === 'strait' ? (mode === 'baseline' || mode === 'cpu' ? EXPANDED_TERRAIN_LAYOUT_VERSION : STRAIT_DUEL_LAYOUT_VERSION) : latestExpandedBattleLayout(source, count);
+// Keep the published #412 controls reproducible even after a layout upgrade.
+const straitLayout = mode === 'baseline' || mode === 'cpu' ? EXPANDED_TERRAIN_LAYOUT_VERSION : current ? STRAIT_SUPPLY_LAYOUT_VERSION : STRAIT_DUEL_LAYOUT_VERSION;
+const homelandLayout = current ? HOMELAND_SUPPLY_LAYOUT_VERSION : HIGHLAND_HOMELAND_LAYOUT_VERSION;
+const layoutVersion = source === 'strait' ? straitLayout : source === 'four-homelands' ? homelandLayout : latestExpandedBattleLayout(source, count);
 let index = 0;
 for (const seed of seeds) {
   for (const first of [0, 1]) {
@@ -54,7 +63,7 @@ for (const seed of seeds) {
             participants,
             order,
             ending: supportsStandardEnding(source, count) ? 'standard' : 'short',
-            rules: { version: 2, tactics: true, ...(mode === 'trial' ? { deploymentMove: 1 } : {}), ...(transportTrial ? { transportTrial } : {}) },
+            rules: { version: 2, tactics: true, ...(mode === 'trial' || mode === 'current-step' ? { deploymentMove: 1 } : {}), ...(transportTrial ? { transportTrial } : {}) },
             setupVersion: source === 'strait' ? 1 : 2,
             ...(source === 'four-homelands' || source === 'marsh' ? { siteArmies: sites } : {}),
           }),
@@ -69,14 +78,20 @@ for (const seed of seeds) {
           // unmodified CPU does not board an APC in these opening conditions.
           map.units.push({ id, owner: 'army1', kind: 'apc', position, hp: 100, hasMoved: false, hasActed: false });
         }
+        if (fixture) prepareTransportFixture(map, fixture);
         let state = value(createFourArmyState(map));
+        const events = transportEvents();
+        events.compare(new Map(map.units.map((unit) => [unit.id, unit])), state);
+        const landings = { closer: 0, captured: 0, resupplied: 0 };
+        const ashore = new Set<string>();
+        const northeast = { forwardProduction: 0, portCaptured: 0, depotCaptured: 0 };
+        const rejections: { round: number; cmd: FourArmyCommand; visible?: boolean; error: string; ready: number; applied: FourArmyCommand }[] = [];
         const island = source === 'four-homelands' ? sites[3] : undefined;
         const shore = { boarded: 0, landed: 0, escorted: 0, captured: 0, factory: 0, resupplied: 0, lost: 0 };
         const landed = new Set<string>();
         const deployments = new Map<string, { position: Position; army: FourArmyId; round: number; advanced: boolean }>();
         const onward = { deployed: 0, evaluated: 0, advanced: 0 };
         let commands = 0,
-          fallbacks = 0,
           trialSteps = 0,
           defenseAttacks = 0;
         const reachedCapital: Partial<Record<FourArmyId, number>> = {};
@@ -100,12 +115,32 @@ for (const seed of seeds) {
           const cmd = orderedLanding ?? chooseFourArmyCpuCommand(observer, { difficulty, policy: 'balanced' }, cpu);
           if (!cmd) throw Error('No command selected in an active turn');
           const result = applyFourArmyCommand(state, cmd);
-          if (!result.ok) fallbacks++;
-          const next = result.ok ? result.value : value(applyFourArmyCommand(state, { actor, type: 'endTurn' }));
+          const applied = result.ok ? cmd : rejectedFourArmyCpuOrder(cmd);
+          if (!result.ok) {
+            const visible = cmd.type === 'produce' ? observer.visible.some((p) => manhattanDistance(cmd.factory, p) === 0) : undefined;
+            rejections.push({
+              round: state.round.round,
+              cmd,
+              visible,
+              error: result.error,
+              ready: observer.units.filter((u) => u.owner === actor && u.position && !u.hasActed).length,
+              applied,
+            });
+          }
+          const next = result.ok ? result.value : value(applyFourArmyCommand(state, applied));
+          events.compare(before, next);
+          if (result.ok && source === 'four-homelands' && actor === sites[1] && cmd.type === 'produce' && cmd.factory.x === 12 && cmd.factory.y === 4)
+            northeast.forwardProduction++;
           if (result.ok && cmd.type === 'move' && before.get(cmd.unitId)?.deploymentStep === true) trialSteps++;
           if (result.ok && cmd.type === 'move') {
             const deployment = deployments.get(cmd.unitId);
             const position = next.units.find((unit) => unit.id === cmd.unitId)?.position;
+            const start = before.get(cmd.unitId)?.position;
+            if (ashore.has(cmd.unitId) && start && position) {
+              const distance = (p: Position) =>
+                Math.min(...state.round.order.filter((a) => a !== actor && state.alive.includes(a)).map((a) => manhattanDistance(p, state.capitals[a])));
+              if (distance(position) < distance(start)) landings.closer++;
+            }
             if (deployment && position && manhattanDistance(deployment.position, position) > 0) deployment.advanced = true;
           }
           if (result.ok && cmd.type === 'attack') {
@@ -116,6 +151,8 @@ for (const seed of seeds) {
             const old = before.get(unit.id);
             if (!old) continue;
             if (old.embarkedIn && unit.position && isGroundUnit(unit.kind)) {
+              const carrier = before.get(old.embarkedIn);
+              if (carrier?.kind === 'landingShip') ashore.add(unit.id);
               deployments.set(unit.id, { position: unit.position, army: unit.owner, round: state.round.round, advanced: false });
               onward.deployed++;
             }
@@ -123,6 +160,9 @@ for (const seed of seeds) {
               const enemy = participants.find((army) => army !== unit.owner && manhattanDistance(state.capitals[army], unit.position!) === 0);
               if (enemy) reachedCapital[unit.owner] ??= state.round.round;
             }
+            if (unit.embarkedIn) ashore.delete(unit.id);
+            const supplied = (unit.fuel ?? 0) > (old.fuel ?? 0) || unit.hp > old.hp || (unit.ammo ?? 0) > (old.ammo ?? 0);
+            if (ashore.has(unit.id) && supplied) landings.resupplied++;
             if (unit.owner !== island) continue;
             if (!old.embarkedIn && unit.embarkedIn) shore.boarded++;
             if (old.embarkedIn && unit.position && isGroundUnit(unit.kind)) {
@@ -139,7 +179,7 @@ for (const seed of seeds) {
                   shore.escorted++;
               }
             }
-            if (landed.has(unit.id) && ((unit.fuel ?? 0) > (old.fuel ?? 0) || unit.hp > old.hp || (unit.ammo ?? 0) > (old.ammo ?? 0))) shore.resupplied++;
+            if (landed.has(unit.id) && supplied) shore.resupplied++;
           }
           if (result.ok && cmd.type === 'capture') {
             const p = before.get(cmd.unitId)?.position;
@@ -147,6 +187,11 @@ for (const seed of seeds) {
               const oldTile = state.board.terrain[p.y]![p.x]!;
               const tile = next.board.terrain[p.y]![p.x]!;
               if (oldTile.kind === 'capital') captureStarted[actor] ??= state.round.round;
+              if (source === 'four-homelands' && actor === sites[1] && oldTile.owner !== actor && tile.owner === actor) {
+                if (p.x === 13 && p.y === 6) northeast.portCaptured++;
+                if (p.x === 11 && p.y === 5) northeast.depotCaptured++;
+              }
+              if (ashore.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) landings.captured++;
               if (actor === island && landed.has(cmd.unitId) && oldTile.owner !== actor && tile.owner === actor) {
                 shore.captured++;
                 if (tile.kind === 'factory') shore.factory++;
@@ -158,7 +203,7 @@ for (const seed of seeds) {
           }
           for (const [id, deployment] of deployments) {
             const lost = !next.units.some((unit) => unit.id === id);
-            if (lost || (actor === deployment.army && state.round.round > deployment.round && (cmd.type === 'endTurn' || !result.ok))) {
+            if (lost || (actor === deployment.army && state.round.round > deployment.round && applied.type === 'endTurn')) {
               onward.evaluated++;
               if (deployment.advanced) onward.advanced++;
               deployments.delete(id);
@@ -167,6 +212,7 @@ for (const seed of seeds) {
           state = next;
           commands++;
         }
+        if (state.outcome.type === 'ongoing') throw Error('Match exceeded the assessment command limit');
         const winner = state.outcome.type === 'victory' ? state.outcome.winner : undefined;
         console.log(
           JSON.stringify({
@@ -185,13 +231,17 @@ for (const seed of seeds) {
             round: state.decision?.round ?? state.round.round,
             result: state.decision ? 'deadline' : state.outcome.type,
             commands,
-            fallbacks,
+            fallbacks: rejections.length,
+            rejections,
+            fixture,
+            transport: events.counts,
+            landings,
             reachedCapital,
             captureStarted,
             defenseAttacks,
             trialSteps,
             onward,
-            ...(source === 'four-homelands' ? { shore } : {}),
+            ...(source === 'four-homelands' ? { shore, northeast } : {}),
           }),
         );
       }

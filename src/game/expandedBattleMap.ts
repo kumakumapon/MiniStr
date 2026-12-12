@@ -22,7 +22,14 @@ import type { GameResult, Position, UnitKind } from './types';
 import { unitStats } from './units';
 import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, frontierTerrain, hasReplacementExpandedTerrain, STRAIT_DUEL_LAYOUT_VERSION, straitTerrain } from './replacementBattlefieldTerrain';
+import {
+  EXPANDED_TERRAIN_LAYOUT_VERSION,
+  frontierTerrain,
+  hasReplacementExpandedTerrain,
+  isStraitDuelLayout,
+  STRAIT_SUPPLY_LAYOUT_VERSION,
+  straitTerrain,
+} from './replacementBattlefieldTerrain';
 import { isPropertyTerrainKind } from './facilities';
 import { manhattanDistance, positionKey, terrainRules } from './terrain';
 
@@ -46,7 +53,7 @@ export interface ExpandedBattleOptions {
 }
 export { expandedBattleDimensions } from './smallBattle';
 export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId'], count: number): ExpandedBattle['layoutVersion'] {
-  if (source === 'strait' && count === 2) return STRAIT_DUEL_LAYOUT_VERSION;
+  if (source === 'strait' && count === 2) return STRAIT_SUPPLY_LAYOUT_VERSION;
   if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
   if (source === 'encirclement') return 7;
@@ -138,7 +145,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     sea = sourceMapId === 'strait',
     triangular = participants.length === 3;
   const replacementTerrain =
-    layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || layoutVersion === STRAIT_DUEL_LAYOUT_VERSION ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
+    layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || isStraitDuelLayout(layoutVersion) ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
   const board: FourArmyMap['board'] = {
     width,
     height,
@@ -148,7 +155,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
   };
   const put = (p: Position, kind: FourArmyTerrain['kind'], owner?: FourArmyId) => {
     if (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height) throw Error('Preset outside board');
-    board.terrain[p.y]![p.x] = { kind, ...(owner ? { owner } : {}), ...(['capital', 'factory', 'city', 'airport', 'port'].includes(kind) ? { capturePoints: 20 } : {}) };
+    board.terrain[p.y]![p.x] = { kind, ...(owner ? { owner } : {}), ...(isPropertyTerrainKind(kind) ? { capturePoints: 20 } : {}) };
   };
   const allHomes: Position[] = triangular
     ? wide
@@ -211,11 +218,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
         ['infantry', triangular ? local(i, 0, 1) : local(i, 0, 2), undefined],
         ['landingShip', port, undefined],
         ['infantry', undefined, carrierId],
-        [
-          triangular ? 'destroyer' : 'engineer',
-          triangular ? shipPosition : layoutVersion === STRAIT_DUEL_LAYOUT_VERSION ? home : { x: port.x, y: port.y + (home.y < 7 ? -1 : 1) },
-          undefined,
-        ],
+        [triangular ? 'destroyer' : 'engineer', triangular ? shipPosition : isStraitDuelLayout(layoutVersion) ? home : { x: port.x, y: port.y + (home.y < 7 ? -1 : 1) }, undefined],
       ] as const) {
         const st = unitStats[kind];
         units.push({
@@ -304,6 +307,16 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       { x: 6, y: 9 },
     ])
       put(p, 'city');
+    if (layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION) {
+      // Beach ramps at both bridge exits plus the southeast approach. The
+      // trial derives beaches from these plains without changing older maps.
+      put({ x: 3, y: 6 }, 'plain');
+      put({ x: 13, y: 8 }, 'plain');
+      put({ x: 14, y: 8 }, 'plain');
+      // A captured depot supplies the adjacent shore; a port only services ships.
+      put({ x: 2, y: 5 }, 'supplyDepot');
+      put({ x: 14, y: 9 }, 'supplyDepot');
+    }
   } else {
     participants.forEach((_army, i) => {
       const distance = wide ? 7 : triangular && match.layoutVersion === 3 && i === 0 ? 3 : 4;

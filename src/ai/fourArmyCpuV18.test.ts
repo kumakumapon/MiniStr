@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../game/expandedBattleMap';
 import { parseFourArmyArchive, serializeFourArmyArchive } from '../game/fourArmyArchive';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyState } from '../game/fourArmyEngine';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { suppliedByDepot } from '../game/logistics';
 import { samePosition } from '../game/terrain';
 import { canUseLandingShore } from '../game/transportTrial';
 import type { GameResult } from '../game/types';
@@ -23,8 +24,24 @@ it('puts a defender on each new duel capital and loads the original strait openi
   const options = { sourceMapId: 'strait', participants: ['army1', 'army2'], rules } as const;
   const latest = value(createExpandedBattleMap({ ...options, layoutVersion: latestExpandedBattleLayout('strait', 2) }));
   const original = value(createExpandedBattleMap({ ...options, layoutVersion: EXPANDED_TERRAIN_LAYOUT_VERSION }));
-  expect(latest.match?.layoutVersion).toBe(STRAIT_DUEL_LAYOUT_VERSION);
-  expect(latest.board).toEqual(original.board);
+  const defended = value(createExpandedBattleMap({ ...options, layoutVersion: STRAIT_DUEL_LAYOUT_VERSION }));
+  expect(latest.match?.layoutVersion).toBe(STRAIT_SUPPLY_LAYOUT_VERSION);
+  expect(defended.board).toEqual(original.board);
+  expect(latest.units).toEqual(defended.units);
+  const trial = { ...rules, transportTrial: 'coastal-beaches-v1' as const };
+  for (const map of [latest, defended]) {
+    const recorded = { ...map, rules: trial };
+    const state = value(createFourArmyState(recorded));
+    for (const [x, y] of [
+      [3, 6],
+      [13, 8],
+      [14, 8],
+    ] as const) {
+      expect(state.board.terrain[y]![x]!.kind).toBe(map === latest ? 'beach' : original.board.terrain[y]![x]!.kind);
+    }
+    expect(value(parseFourArmyArchive(value(serializeFourArmyArchive(recorded, [], state)))).payload.state).toEqual(state);
+  }
+  expect(createExpandedBattleMap({ ...options, participants: ['army1', 'army2', 'army3'], layoutVersion: STRAIT_SUPPLY_LAYOUT_VERSION }).ok).toBe(false);
   for (const army of options.participants) {
     const engineer = latest.units.find((unit) => unit.owner === army && unit.kind === 'engineer')!;
     expect(engineer.position).toEqual(latest.capitals[army]);
@@ -36,6 +53,28 @@ it('puts a defender on each new duel capital and loads the original strait openi
   const parsed = value(parseFourArmyArchive(value(serializeFourArmyArchive(original, [], state))));
   expect(parsed.payload.map.match?.layoutVersion).toBe(EXPANDED_TERRAIN_LAYOUT_VERSION);
   expect(parsed.payload.state.units).toEqual(state.units);
+});
+
+it('allows the two new depots to supply the landing beaches after capture', () => {
+  const map = value(
+    createExpandedBattleMap({
+      sourceMapId: 'strait',
+      participants: ['army1', 'army2'],
+      layoutVersion: STRAIT_SUPPLY_LAYOUT_VERSION,
+      rules: { ...rules, transportTrial: 'coastal-beaches-v1' },
+    }),
+  );
+  for (const [x, y, shoreY, army] of [
+    [2, 5, 6, 'army2'],
+    [14, 9, 8, 'army1'],
+  ] as const) {
+    expect(map.board.terrain[y]![x]).toEqual({ kind: 'supplyDepot', capturePoints: 20 });
+    const state = value(createFourArmyState(map));
+    expect(state.board.terrain[shoreY]![x]!.kind).toBe('beach');
+    expect(suppliedByDepot(fourArmyPlanningView(value(observeFourArmy(state, army))), { x, y: shoreY }, 'red')).toBe(false);
+    state.board.terrain[y]![x]!.owner = army;
+    expect(suppliedByDepot(fourArmyPlanningView(value(observeFourArmy(state, army))), { x, y: shoreY }, 'red')).toBe(true);
+  }
 });
 
 it('holds the guard on the strait capital during the opening', () => {
