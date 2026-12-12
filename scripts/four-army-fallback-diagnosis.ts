@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createFourArmyMap32 } from '../src/game/fourArmyMap32';
 import { createFourArmyState, observeFourArmy, applyFourArmyCommand, type FourArmyCommand } from '../src/game/fourArmyEngine';
-import { chooseFourArmyCpuCommand, isObservedFourArmyCommand } from '../src/ai/fourArmyCpu';
+import { chooseFourArmyCpuCommand, isObservedFourArmyCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import type { FairnessCase } from './fourArmyFairness';
 import type { GameResult } from '../src/game/types';
 
@@ -48,8 +48,7 @@ const results = reports.map((report, i) => {
       if (examples.length < 12)
         examples.push({ at: count + 1, command, reason, observationAllowed, knownOccupant: observed.units.some(occupies), actualOccupied: state.units.some(occupies) });
       // Diagnosis may inspect the rejected state, but planning and the fallback remain unchanged.
-      const unitId = 'unitId' in command ? command.unitId : 'transportId' in command ? command.transportId : undefined;
-      command = unitId ? { actor, type: 'wait', unitId } : { actor, type: 'endTurn' };
+      command = rejectedFourArmyCpuOrder(command);
       next = applyFourArmyCommand(state, command);
       fallbacks++;
     }

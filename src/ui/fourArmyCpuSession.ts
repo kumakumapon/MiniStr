@@ -2,7 +2,7 @@ import type { CombatSummary } from '../game/combatSummary';
 import { fourArmyParticipants } from '../game/smallBattle';
 import { normalizeFourArmyControllers, type FourArmyControllers } from '../game/fourArmyControl';
 import { type FourArmyId } from '../game/fourArmyFoundation';
-import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, isObservedFourArmyCommand, type FourArmyCpuSettings } from '../ai/fourArmyCpu';
+import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, isObservedFourArmyCommand, rejectedFourArmyCpuOrder, type FourArmyCpuSettings } from '../ai/fourArmyCpu';
 import { applyFourArmyCommandWithCombat, isFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyState } from '../game/fourArmyEngine';
 import { samePosition } from '../game/terrain';
 import { FourArmyCpuPlanner } from './fourArmyCpuPlanner';
@@ -161,9 +161,7 @@ export class FourArmyCpuSession {
       if (!command || this.stopped || !this.running || revision !== this.revision) return undefined;
       let next = applyFourArmyCommandWithCombat(this.current, command);
       if (!next.ok) {
-        // Observations intentionally omit hidden occupants. Do not probe alternatives using private state.
-        const unitId = 'unitId' in command ? command.unitId : 'transportId' in command ? command.transportId : undefined;
-        const fallback: FourArmyCommand = unitId ? { actor, type: 'wait', unitId } : { actor, type: 'endTurn' };
+        const fallback = rejectedFourArmyCpuOrder(command);
         next = applyFourArmyCommandWithCombat(this.current, fallback);
         command = fallback;
       }

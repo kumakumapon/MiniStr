@@ -646,6 +646,31 @@ const homelandHighlands: Battlefield = {
     ...homelandBeachhead.terrain.slice(6),
   ],
 };
+export const HOMELAND_SUPPLY_LAYOUT_VERSION = 26;
+const homelandSupply: Battlefield = {
+  ...homelandHighlands,
+  terrain: replaceTerrain(homelandHighlands.terrain, [
+    [15, 3, '.'],
+    [13, 5, '='],
+    [13, 6, 'p'],
+    [11, 5, 'd'],
+  ]),
+  sites: [
+    homelandHighlands.sites[0],
+    {
+      ...homelandHighlands.sites[1],
+      // Move the single factory forward. Keep two cities so that the
+      // northeast can reinforce the road without doubling production.
+      facilities: [
+        ['city', 13, 2],
+        ['city', 14, 1],
+        ['factory', 12, 4],
+      ],
+    },
+    homelandHighlands.sites[2],
+    homelandHighlands.sites[3],
+  ],
+};
 const canal = authoredFourSites['canal-crossroads'];
 const easternCanal: Battlefield = {
   ...canal,
@@ -680,6 +705,7 @@ const defendedDelayed: Battlefield = {
 /** Site resources are versioned because they are part of the replay origin. */
 export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
   if (source === 'ocean-alliance' && layoutVersion === 15) return inlandOceanCapital;
+  if (source === 'four-homelands' && layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION) return homelandSupply;
   if (source === 'four-homelands' && layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION) return homelandHighlands;
   if (source === 'four-homelands' && layoutVersion === 16) return homelandBeachhead;
   if (source === 'four-homelands' && layoutVersion === 12) return supportedHomelands;
@@ -693,7 +719,7 @@ export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: n
 const authoredLayouts = {
   'ocean-alliance': [8, 15],
   'sandwiched-alliance': [8],
-  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION],
+  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
   'outpost-assault': [17],

@@ -3,7 +3,7 @@ import { isObservedFourArmyCommand, chooseFourArmyCpuCommand } from '../ai/fourA
 import { crossingDistances } from '../ai/crossing';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { asymmetricDuelData } from './asymmetricDuels';
-import { authoredBattlefield, authoredFourSources, HIGHLAND_HOMELAND_LAYOUT_VERSION, latestAuthoredFourLayout } from './asymmetricFourSites';
+import { authoredBattlefield, authoredFourSources, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION, latestAuthoredFourLayout } from './asymmetricFourSites';
 import { createExpandedBattleMap } from './expandedBattleMap';
 import { parseFourArmyArchive, serializeFourArmyArchive } from './fourArmyArchive';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from './fourArmyEngine';
@@ -119,7 +119,7 @@ it('retains the old coastal capitals and keeps new crossings open to both ground
 
 it('adds a northeast mountain range while retaining the old Four Homelands setup and playable roads', () => {
   const old = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion: 16 }));
-  const current = value(createExpandedBattleMap({ sourceMapId: 'four-homelands' }));
+  const current = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion: HIGHLAND_HOMELAND_LAYOUT_VERSION }));
   const northeast = current.board.terrain.slice(0, 6).flatMap((row) => row.slice(11));
   expect(northeast.filter((tile) => tile.kind === 'mountain')).toHaveLength(23);
   expect(current).toMatchObject({ capitals: old.capitals, players: old.players, units: old.units, bridges: old.bridges });
@@ -131,14 +131,41 @@ it('adds a northeast mountain range while retaining the old Four Homelands setup
   expect(road.has(positionKey({ x: 11, y: 7 }))).toBe(true);
 });
 
-it.each([8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION] as const)('restores the original Four Homelands map with layout %i', async (layoutVersion) => {
-  const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion }));
+it('connects the second site to a neutral port and depot without increasing starting properties or troops', () => {
+  const options = { sourceMapId: 'four-homelands', siteArmies: ['army2', 'army3', 'army4', 'army1'] } as const;
+  const previous = value(createExpandedBattleMap({ ...options, layoutVersion: HIGHLAND_HOMELAND_LAYOUT_VERSION }));
+  const map = value(createExpandedBattleMap(options));
+  expect(map.match?.layoutVersion).toBe(HOMELAND_SUPPLY_LAYOUT_VERSION);
+  expect(map.units).toEqual(previous.units);
+  expect(map.players).toEqual(previous.players);
+  const owned = (terrain: typeof map.board.terrain) => terrain.flat().filter((tile) => tile.owner === 'army3');
+  expect(owned(map.board.terrain)).toHaveLength(owned(previous.board.terrain).length);
+  const tiles = map.board.terrain;
+  expect(owned(tiles).filter((tile) => tile.kind === 'factory')).toHaveLength(1);
+  expect(tiles[2]![13]).toMatchObject({ kind: 'city', owner: 'army3' });
+  expect(tiles[4]![12]).toMatchObject({ kind: 'factory', owner: 'army3' });
+  expect(tiles[5]![13]!.kind).toBe('road');
+  expect(tiles[6]![13]).toEqual({ kind: 'port', capturePoints: 20 });
+  expect(tiles[5]![11]).toEqual({ kind: 'supplyDepot', capturePoints: 20 });
+  expect(previous.board.terrain[3]![15]).toMatchObject({ kind: 'city', owner: 'army3' });
+  expect(previous.board.terrain[5]![13]!.kind).toBe('mountain');
   const start = value(createFourArmyState(map));
-  const command = { type: 'endTurn', actor: 'army1' } as const;
-  const next = value(applyFourArmyCommand(start, command));
-  const parsed = value(parseFourArmyArchive(value(serializeFourArmyArchive(map, [command], next))));
-  expect(parsed.payload.map.board).toEqual(map.board);
-  const replay = new FourArmyReplay(parsed.payload.map, parsed.payload.commands);
-  expect(await replay.seek(1)).toEqual(next);
-  expect(await replay.seek(0)).toEqual(start);
+  const view = fourArmyPlanningView(value(observeFourArmy(start, 'army3')));
+  const route = crossingDistances(view, 'infantry', [{ x: 12, y: 4 }]);
+  expect(route.get('13,6')).toBe(3);
+  expect(route.get('11,5')).toBe(2);
 });
+it.each([8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION] as const)(
+  'restores the original Four Homelands map with layout %i',
+  async (layoutVersion) => {
+    const map = value(createExpandedBattleMap({ sourceMapId: 'four-homelands', layoutVersion }));
+    const start = value(createFourArmyState(map));
+    const command = { type: 'endTurn', actor: 'army1' } as const;
+    const next = value(applyFourArmyCommand(start, command));
+    const parsed = value(parseFourArmyArchive(value(serializeFourArmyArchive(map, [command], next))));
+    expect(parsed.payload.map.board).toEqual(map.board);
+    const replay = new FourArmyReplay(parsed.payload.map, parsed.payload.commands);
+    expect(await replay.seek(1)).toEqual(next);
+    expect(await replay.seek(0)).toEqual(start);
+  },
+);

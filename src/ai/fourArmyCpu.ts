@@ -1,8 +1,8 @@
 import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, STRAIT_DUEL_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
-import { HIGHLAND_HOMELAND_LAYOUT_VERSION } from '../game/asymmetricFourSites';
+import { HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -79,9 +79,17 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
   return actor === o.viewer && applyGameCommand(fourArmyPlanningView(o), c).ok;
 }
 
+/** A rejected order must never be used to probe private occupancy. */
+export function rejectedFourArmyCpuOrder(command: FourArmyCommand): FourArmyCommand {
+  const { actor } = command;
+  const unitId = 'unitId' in command ? command.unitId : 'transportId' in command ? command.transportId : undefined;
+  return unitId ? { actor, type: 'wait', unitId } : { actor, type: 'endTurn' };
+}
+
 /** Routine production target. Emergency reinforcements may use the remaining legal slots. */
 export function fourArmyProductionTarget(rosterLimit: number, count: number, difficulty: CpuDifficulty, version: FourArmyCpuVersion, minority = false): number {
-  const reinforcedProduction = version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18' || version === 'four-army-cpu-v19';
+  const reinforcedProduction =
+    version === 'four-army-cpu-v16' || version === 'four-army-cpu-v17' || version === 'four-army-cpu-v18' || version === 'four-army-cpu-v19' || version === 'four-army-cpu-v20';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -96,7 +104,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19';
+  const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19' || cpuVersion === 'four-army-cpu-v20';
   const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
   const fullProduction = cpuVersion === 'four-army-cpu-v15' || cpuVersion === 'four-army-cpu-v16' || wetlandStrategy;
   const coordination = cpuVersion === 'four-army-cpu-v14' || fullProduction;
@@ -170,7 +178,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const coastalStart = continental ? (continentalDefense ? 5 : 3) : source === 'ocean-alliance' ? 10 : 6;
   const straitCampaign =
     straitStrategy &&
-    (source === 'strait-revised' || (source === 'strait' && (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || o.match?.layoutVersion === STRAIT_DUEL_LAYOUT_VERSION)));
+    (source === 'strait-revised' || (source === 'strait' && (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || isStraitDuelLayout(o.match?.layoutVersion))));
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
@@ -261,6 +269,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   // A usable bridge can still require a long detour around the channel.
   const straitRange = straitCampaign ? crossingDistances(view, 'infantry', coastalHomes) : undefined;
   const troopTransport = (u: Unit) => u.kind === 'landingShip' || u.kind === 'transportHelicopter';
+  // A helicopter pickup square is not the enemy capital. Moving to another
+  // pickup square must not outrank boarding a ready transport.
+  const airPickup =
+    cpuVersion === 'four-army-cpu-v20' && straitCampaign && ready.some((unit) => unit.kind === 'transportHelicopter' && !unit.hasMoved && freeCargoSlots(view, unit) > 0);
   const neighbours = (p: Position): Position[] => [
     { x: p.x - 1, y: p.y },
     { x: p.x + 1, y: p.y },
@@ -314,7 +326,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const mainlandProperties = coastal ? properties.filter((p) => mainland?.has(positionKey(p))) : [];
   const coastalOrders = coastal && mainland && !mainland.has(positionKey(o.capitals[actor]));
   const landingFactory =
-    coastalDefense && homelandCampaign && catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION && catalogMatch.siteArmies?.[3] === actor
+    coastalDefense &&
+    homelandCampaign &&
+    (catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION || catalogMatch?.layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION) &&
+    catalogMatch.siteArmies?.[3] === actor
       ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
       : undefined;
   const factoryApproach = landingFactory ? crossingDistances(view, 'infantry', [landingFactory], 6) : undefined;
@@ -581,7 +596,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (!improved || captureEconomy || (!canAdvanceOnCapital && (threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
       )
         score += late ? 500 : 240;
-      if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && (!frontierAssault || !embarkTargets.length)) {
+      if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && (!(frontierAssault || airPickup) || !embarkTargets.length)) {
         score += 42 * (currentDistance - d);
         if (d === 0) score += straitCampaign || frontierAssault ? 6000 : 1450;
         else if ((straitCampaign || frontierAssault) && d <= 6 && currentDistance > d) score += 380;
@@ -691,12 +706,14 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     o.board.terrain.some((row) => row.some((tile) => tile.kind === 'airport' && tile.owner === actor))
       ? unitCost('transportHelicopter', view.ruleVersion)
       : 0;
+  // In the last Outpost round a new unit has no next turn. Avoid speculative
+  // production there without consulting the hidden occupant of a factory.
+  const lastOutpostTurn = cpuVersion === 'four-army-cpu-v20' && source === 'outpost' && o.round.round === o.match?.roundLimit;
   if ((own.length < limit || captureReinforcement || forwardReinforcement || ferryNeeded) && o.units.length < FOUR_ARMY_UNIT_CEILING)
     for (let y = 0; y < o.board.height; y++)
       for (let x = 0; x < o.board.width; x++) {
         const tile = o.board.terrain[y]![x]!;
-        // Avoid discarding a turn to an unobserved blocker on the strait’s landing route.
-        if ((coastal || canal || lateArrival || (o.rules?.version === 2 && straitCampaign)) && !visible.has(positionKey({ x, y }))) continue;
+        if ((lastOutpostTurn || coastal || canal || lateArrival || (o.rules?.version === 2 && straitCampaign)) && !visible.has(positionKey({ x, y }))) continue;
         if (tile.owner !== actor || view.units.some((u) => u.position?.x === x && u.position.y === y)) continue;
         const kinds = productionKindsForRule('facility-v2', o.rules?.version === 2 ? view.ruleVersion : 12)[tile.kind] ?? [];
         for (const kind of kinds) {

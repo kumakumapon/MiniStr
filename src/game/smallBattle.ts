@@ -5,6 +5,7 @@ import {
   authoredArmyCounts,
   authoredBattlefield,
   HIGHLAND_HOMELAND_LAYOUT_VERSION,
+  HOMELAND_SUPPLY_LAYOUT_VERSION,
   isAuthoredFourSource,
   supportsAuthoredReservations,
   validAuthoredFourLayout,
@@ -17,7 +18,13 @@ import type { FourArmyMap, FourArmyState } from './fourArmyEngine';
 import { isPropertyTerrainKind } from './facilities';
 import { samePosition } from './terrain';
 import type { Position } from './types';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, hasReplacementExpandedTerrain, STRAIT_DUEL_LAYOUT_VERSION } from './replacementBattlefieldTerrain';
+import {
+  EXPANDED_TERRAIN_LAYOUT_VERSION,
+  hasReplacementExpandedTerrain,
+  isStraitDuelLayout,
+  STRAIT_DUEL_LAYOUT_VERSION,
+  STRAIT_SUPPLY_LAYOUT_VERSION,
+} from './replacementBattlefieldTerrain';
 
 /** Immutable contract of the authored compact variants; absent on all legacy games. */
 export interface LegacySmallBattle {
@@ -54,6 +61,8 @@ export interface ExpandedBattle {
     | 19
     | 20
     | typeof STRAIT_DUEL_LAYOUT_VERSION
+    | typeof STRAIT_SUPPLY_LAYOUT_VERSION
+    | typeof HOMELAND_SUPPLY_LAYOUT_VERSION
     | typeof EXPANDED_TERRAIN_LAYOUT_VERSION
     | typeof RIDGE_AND_WETLAND_LAYOUT_VERSION
     | typeof HIGHLAND_HOMELAND_LAYOUT_VERSION;
@@ -221,7 +230,7 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
             : m.layoutVersion !== 2 &&
               !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
               !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId)) &&
-              !(m.layoutVersion === STRAIT_DUEL_LAYOUT_VERSION && m.sourceMapId === 'strait' && Array.isArray(ids) && ids.length === 2)) ||
+              !(isStraitDuelLayout(m.layoutVersion) && m.sourceMapId === 'strait' && Array.isArray(ids) && ids.length === 2)) ||
       (!authored && !['skirmish', 'outpost', 'strait', 'frontier', 'wide'].includes(String(m.sourceMapId))) ||
       !Array.isArray(ids) ||
       ids.length < 2 ||
