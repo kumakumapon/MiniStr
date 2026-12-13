@@ -1,0 +1,60 @@
+import { expect, it } from 'vitest';
+import { chooseFourArmyCpuCommand, isObservedFourArmyCommand } from '../src/ai/fourArmyCpu';
+import { FOUR_ARMY_LATEST_CPU_VERSION } from '../src/ai/fourArmyCpuVersion';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
+import { parseFourArmyArchive, serializeFourArmyArchive } from '../src/game/fourArmyArchive';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
+import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
+import type { GameResult } from '../src/game/types';
+import { inspectStraitOpening } from './straitOpening';
+
+const value = <T>(result: GameResult<T>): T => {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+};
+const base = { sourceMapId: 'strait', seed: 40111, setupVersion: 1, rules: { version: 2, tactics: true }, ending: 'short' } as const;
+const settings = { difficulty: 'normal', policy: 'balanced' } as const;
+it.each(['army1', 'army2'] as const)('keeps the second engineer guarding HQ when %s opens the strait duel', (first) => {
+  const layoutVersion = latestExpandedBattleLayout('strait', 2);
+  expect(layoutVersion).toBe(25);
+  const opening = inspectStraitOpening({ seed: base.seed, first, difficulty: settings.difficulty, limit: 8, layoutVersion: 25, cpu: FOUR_ARMY_LATEST_CPU_VERSION }, 1);
+  const guard = opening.guards[0];
+  expect(guard).toMatchObject({ round: 1, kind: 'engineer' });
+  const wait = { actor: opening.second, type: 'wait', unitId: guard!.id };
+  expect(opening.decisions).toContainEqual(expect.objectContaining({ chosen: wait, legal: expect.arrayContaining([wait]), used: true }));
+});
+
+it.each([2, 3, 4])('retains layout 21 and the first recorded order on restart with %i armies', (count) => {
+  const participants = FOUR_ARMY_IDS.slice(0, count);
+  const order = [...participants].reverse();
+  const actor = order[0]!;
+  if (count !== 2) expect(latestExpandedBattleLayout('strait', count)).toBe(21);
+  const map = value(createExpandedBattleMap({ ...base, layoutVersion: 21, participants, order }));
+  const initial = value(createFourArmyState(map));
+  const cpu = count === 2 ? 'four-army-cpu-v16' : 'four-army-cpu-v22';
+  const view = value(observeFourArmy(initial, actor));
+  const command = chooseFourArmyCpuCommand(view, settings, cpu)!;
+  const next = value(applyFourArmyCommand(initial, command));
+  const { payload } = value(parseFourArmyArchive(value(serializeFourArmyArchive(map, [command], next))));
+  expect(payload.state).toEqual(next);
+  const restart = value(createFourArmyState(payload.map));
+  expect(restart).toEqual(initial);
+  const replayView = value(observeFourArmy(restart, actor));
+  expect(chooseFourArmyCpuCommand(replayView, settings, count === 2 ? cpu : FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(command);
+});
+
+it.each(['army1', 'army2'] as const)('accepts a manual HQ wait by either side with %s first', (first) => {
+  const second = first === 'army1' ? 'army2' : 'army1';
+  const map = value(createExpandedBattleMap({ ...base, layoutVersion: 25, participants: ['army1', 'army2'], order: [first, second] }));
+  let state = value(createFourArmyState(map));
+  for (const actor of [first, second] as const) {
+    const view = value(observeFourArmy(state, actor));
+    const guard = view.units.find((u) => u.owner === actor && u.kind === 'engineer')!;
+    expect(guard.position).toEqual(view.capitals[actor]);
+    const wait = { actor, type: 'wait', unitId: guard.id } as const;
+    expect(isObservedFourArmyCommand(view, wait)).toBe(true);
+    state = value(applyFourArmyCommand(state, wait));
+    expect(state.units.find((u) => u.id === guard.id)?.hasActed).toBe(true);
+    state = value(applyFourArmyCommand(state, { actor, type: 'endTurn' }));
+  }
+});
