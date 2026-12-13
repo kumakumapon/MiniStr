@@ -20,7 +20,7 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const routeCpu = mode === 'routes-v23' ? 'four-army-cpu-v23' : mode === 'routes-v22' ? 'four-army-cpu-v22' : undefined;
+const routeCpu = mode === 'routes-v24' ? 'four-army-cpu-v24' : mode === 'routes-v23' ? 'four-army-cpu-v23' : mode === 'routes-v22' ? 'four-army-cpu-v22' : undefined;
 const routes = mode === 'routes' || routeCpu !== undefined;
 const revised = routes || mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
 const current = revised || mode === 'current' || mode === 'current-step';
@@ -41,7 +41,7 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23|routes-v24] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
 const cpu = revised
@@ -116,6 +116,10 @@ for (const seed of seeds) {
         const landed = new Set<string>();
         const deployments = new Map<string, { position: Position; army: FourArmyId; round: number; advanced: boolean }>();
         const onward = { deployed: 0, evaluated: 0, advanced: 0 };
+        // One snapshot per round. Count a queue only when the bridge itself is occupied.
+        const pass = { bridgeQueues: 0, bridgeMoves: 0, northeastThreatRounds: 0, capitalContinuations: 0, capitalCompletions: 0 };
+        const eastBridge = { x: 13, y: 8 };
+
         const eliminations: { round: number; actorSite: number; eliminatedSite: number; command: FourArmyCommand['type'] }[] = [];
         let commands = 0,
           trialSteps = 0,
@@ -248,6 +252,33 @@ for (const seed of seeds) {
               deployments.delete(id);
             }
           }
+          if (routes) {
+            const home = state.capitals[sites[1]!];
+            if (applied.type === 'move') {
+              const at = next.units.find((u) => u.id === applied.unitId)?.position;
+              if (at && manhattanDistance(at, eastBridge) === 0) pass.bridgeMoves++;
+            }
+            if (applied.type === 'capture') {
+              const p = before.get(applied.unitId)?.position;
+              if (p && state.board.terrain[p.y]![p.x]!.kind === 'capital') {
+                if ((state.board.terrain[p.y]![p.x]!.capturePoints ?? 20) < 20) pass.capitalContinuations++;
+                if (next.board.terrain[p.y]![p.x]!.owner === actor) pass.capitalCompletions++;
+              }
+            }
+            if (state.round.round !== next.round.round) {
+              const nearBridge = state.units.filter((u) => u.position && manhattanDistance(u.position, eastBridge) <= 2);
+              if (
+                nearBridge.some((u) => manhattanDistance(u.position!, eastBridge) === 0) &&
+                nearBridge.filter((u) => isGroundUnit(u.kind) && manhattanDistance(u.position!, eastBridge) > 0).length >= 2
+              )
+                pass.bridgeQueues++;
+              if (
+                state.alive.includes(sites[1]!) &&
+                state.units.some((u) => u.owner === sites[0] && u.position && unitStats[u.kind].capturePower > 0 && manhattanDistance(home, u.position) <= 3)
+              )
+                pass.northeastThreatRounds++;
+            }
+          }
           for (const loss of next.eliminations.slice(state.eliminations.length)) {
             eliminations.push({ round: loss.round, actorSite: sites.indexOf(actor), eliminatedSite: sites.indexOf(loss.army), command: applied.type });
           }
@@ -284,7 +315,7 @@ for (const seed of seeds) {
             defenseAttacks,
             trialSteps,
             onward,
-            ...(source === 'four-homelands' ? { shore, northeast, approaches, eliminations } : {}),
+            ...(source === 'four-homelands' ? { shore, northeast, approaches, eliminations, ...(routes ? { pass } : {}) } : {}),
           }),
         );
       }

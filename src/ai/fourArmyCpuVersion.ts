@@ -1,6 +1,6 @@
 export const FOUR_ARMY_CPU_VERSION = 'four-army-cpu-v4' as const;
 /** Explicit for new games and user-requested upgrades; legacy API defaults stay pinned. */
-export const FOUR_ARMY_LATEST_CPU_VERSION = 'four-army-cpu-v23' as const;
+export const FOUR_ARMY_LATEST_CPU_VERSION = 'four-army-cpu-v24' as const;
 const versions = [
   'four-army-cpu-v1',
   'four-army-cpu-v2',
@@ -24,6 +24,7 @@ const versions = [
   'four-army-cpu-v20',
   'four-army-cpu-v21',
   'four-army-cpu-v22',
+  'four-army-cpu-v23',
   FOUR_ARMY_LATEST_CPU_VERSION,
 ] as const;
 export type FourArmyCpuVersion = (typeof versions)[number];

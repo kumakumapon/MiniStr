@@ -58,3 +58,9 @@ it.each(['army1', 'army2'] as const)('accepts a manual HQ wait by either side wi
     state = value(applyFourArmyCommand(state, { actor, type: 'endTurn' }));
   }
 });
+
+it.each(['army1', 'army2'] as const)('protects the second crossing after the initial guard period with %s first', (first) => {
+  const opening = inspectStraitOpening({ seed: base.seed, first, difficulty: settings.difficulty, limit: 8, layoutVersion: 25, cpu: FOUR_ARMY_LATEST_CPU_VERSION }, 6);
+  expect(opening.guards[5]).toMatchObject({ round: 6, kind: 'engineer' });
+  expect(opening.decisions).toContainEqual(expect.objectContaining({ round: 6, used: true, chosen: { actor: opening.second, type: 'wait', unitId: opening.guards[5]!.id } }));
+});
