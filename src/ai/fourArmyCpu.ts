@@ -95,7 +95,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v19' ||
     version === 'four-army-cpu-v20' ||
     version === 'four-army-cpu-v21' ||
-    version === 'four-army-cpu-v22';
+    version === 'four-army-cpu-v22' ||
+    version === 'four-army-cpu-v23';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -110,7 +111,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const recovery = cpuVersion === 'four-army-cpu-v21' || cpuVersion === 'four-army-cpu-v22';
+  const shoreStrategy = cpuVersion === 'four-army-cpu-v22' || cpuVersion === 'four-army-cpu-v23';
+  const recovery = cpuVersion === 'four-army-cpu-v21' || shoreStrategy;
   const improvedPickup = recovery || cpuVersion === 'four-army-cpu-v20';
   const coastalDefense = cpuVersion === 'four-army-cpu-v18' || cpuVersion === 'four-army-cpu-v19' || improvedPickup;
   const wetlandStrategy = cpuVersion === 'four-army-cpu-v17' || coastalDefense;
@@ -168,7 +170,24 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const opposingSites = fullProduction && (source === 'outpost' || source === 'frontier') ? o.match!.participants.filter((army) => !alliedArmies(o.match, army, actor)) : [];
   const minority = opposingSites.length === 3 && opposingSites.every((army) => alliedArmies(o.match, opposingSites[0]!, army));
   const home = o.capitals[actor];
-  const attackersNearHome = minority ? enemies.filter((unit) => isGroundUnit(unit.kind) && manhattanDistance(unit.position!, home) <= 6) : [];
+  const homelandFront =
+    cpuVersion === 'four-army-cpu-v23' &&
+    catalogMatch?.sourceMapId === 'four-homelands' &&
+    catalogMatch.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION &&
+    catalogMatch.ending === 'standard' &&
+    catalogMatch.participants.length === 4 &&
+    new Set(Object.values(catalogMatch.teams)).size === 4 &&
+    o.rules?.version === 2 &&
+    !o.rules.transportTrial &&
+    !o.rules.deploymentMove;
+  // The northeast factory sits in front of the pass. Respond to an observed
+  // capture threat there until the first elimination opens a second front.
+  const defendPass =
+    homelandFront &&
+    catalogMatch.siteArmies?.[1] === actor &&
+    o.alive.length === 4 &&
+    enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 3);
+  const attackersNearHome = minority || defendPass ? enemies.filter((unit) => isGroundUnit(unit.kind) && manhattanDistance(unit.position!, home) <= 6) : [];
   const protectCapital = attackersNearHome.some((unit) => unitStats[unit.kind].capturePower > 0 && manhattanDistance(unit.position!, home) <= 4);
   const capitalGuard = protectCapital ? own.find((unit) => unit.position && positionKey(unit.position) === positionKey(home)) : undefined;
   const outpostBreakthrough =
@@ -190,7 +209,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
   // Restrict the change to ordinary shore access. The beach trial has its own limited pickup cells.
   const straitBoarding = recovery && straitDuel && o.rules?.version === 2 && o.rules.transportTrial !== 'coastal-beaches-v1';
-  const shoreSupply = cpuVersion === 'four-army-cpu-v22' && straitBoarding && o.rules?.deploymentMove === 1 && o.match?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION;
+  const shoreSupply = shoreStrategy && straitBoarding && o.rules?.deploymentMove === 1 && o.match?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION;
   const openingGuard = o.round.round <= 5;
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
@@ -209,6 +228,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const secureLanding = islandLanding || openingLanding;
   const homelandCampaign = modernCoast && source === 'four-homelands' && coastalOffensive;
   const capitalPush = source !== 'four-homelands' || o.round.round >= 11;
+  // Retain the normal approach from round 11. In the last 12 rounds of
+  // the standard match, give an immediate HQ capture priority over combat.
+  const homelandAssault = homelandFront && o.round.round >= 21;
   const canal = source === 'canal-crossroads';
   const lateArrival = source === 'delayed-power' && !(isExpandedBattle(o.match) && o.match.variant === 'open');
   const homePressure = coastalCampaign && continental && enemies.some((e) => manhattanDistance(e.position!, o.capitals[actor]) <= 5);
@@ -436,7 +458,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     const capturePower = (unitStats[u.kind].capturePower * u.hp) / 100;
     if (capturePower > 0 && isPropertyTerrainKind(tile.kind) && tile.owner !== 'red') {
       let bonus = late ? 600 : 0;
-      if (tile.kind === 'capital') bonus = straitCampaign || frontierAssault ? 8000 : 1000;
+      if (tile.kind === 'capital') bonus = straitCampaign || frontierAssault || homelandAssault ? 8000 : 1000;
       // Moving away resets capture progress. Secure a depot in one action before
       // the capital rush, leaving the opening guard and deadline push intact.
       else if (shoreSupply && !openingGuard && !late && tile.kind === 'supplyDepot' && (tile.capturePoints ?? 20) <= capturePower) bonus = 7000;
@@ -453,7 +475,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (!shot.ok || shot.value.damageToDefender <= 0) continue;
       const score =
         (centralPower && target.position && manhattanDistance(target.position, o.capitals[actor]) === 0 ? 2500 : 300) +
-        (straitDuel && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
+        ((straitDuel || defendPass) && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
         (landingInfantry && manhattanDistance(landingInfantry.position, target.position) <= 2 ? 480 : 0) +
         (shot.value.damageToDefender * unitStats[target.kind].cost) / 100 -
         ((shot.value.damageToAttacker * unitStats[u.kind].cost) / 100) * cautious +
@@ -642,7 +664,11 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       }
       if (pickup.length && !returning && Number.isFinite(d)) score += currentDistance > d ? 260 : -100;
       if (ferryRoutes && !returning && Number.isFinite(d) && d < currentDistance) score += 240;
-      if (frontierAssault && !captureUnit && !cargo && hostileHomes.some((home) => manhattanDistance(home, p) === 0)) score -= 700;
+      // Keep a clear approach for the capturer even if another objective is closer.
+      if ((frontierAssault || homelandAssault) && hostileHomes.some((home) => manhattanDistance(home, p) === 0)) {
+        if (homelandAssault && captureUnit) score += 6500;
+        if (!captureUnit && !cargo) score -= 700;
+      }
       if ((centralPower || encirclement) && passAssault && unitStats[u.kind].capturePower > 0 && !returning && Number.isFinite(currentDistance) && d < currentDistance)
         score += (encirclement ? 110 : 220) * (currentDistance - d);
       if (wetlandPursuit && captureUnit && !returning && threats < u.hp && Number.isFinite(currentDistance) && d < currentDistance) score += 25 * (currentDistance - d);
