@@ -19,8 +19,8 @@ function needsSupply(u: FourArmyUnit) {
 
 const [seedList = '19817,19841,19867,19913', mode = 'all'] = process.argv.slice(2);
 const seeds = seedList.split(',').map(Number);
-if (!['all', 'step', 'control', 'v21', 'v22'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
-  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22]');
+if (!['all', 'step', 'control', 'v21', 'v22', 'paired'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
+  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired]');
 
 for (const seed of seeds)
   for (const order of [
@@ -28,9 +28,9 @@ for (const seed of seeds)
     ['army2', 'army1'],
   ] as const)
     for (const difficulty of ['normal', 'hard'] as const)
-      for (const variant of ['control', 'v21', 'v22'] as const) {
-        if (mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
-        const cpu = variant === 'v22' ? 'four-army-cpu-v22' : 'four-army-cpu-v21';
+      for (const variant of mode === 'paired' ? (['old', 'standard', 'extra'] as const) : (['control', 'v21', 'v22'] as const)) {
+        if (mode !== 'paired' && mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
+        const cpu = variant === 'old' ? 'four-army-cpu-v23' : mode === 'paired' ? 'four-army-cpu-v24' : variant === 'v22' ? 'four-army-cpu-v22' : 'four-army-cpu-v21';
         const map = value(
           createExpandedBattleMap({
             sourceMapId: 'strait',
@@ -39,13 +39,13 @@ for (const seed of seeds)
             participants: ['army1', 'army2'],
             order: [...order],
             ending: 'short',
-            rules: { version: 2, tactics: true, ...(variant === 'control' ? {} : { deploymentMove: 1 }) },
+            rules: { version: 2, tactics: true, ...(variant === 'control' || variant === 'old' || variant === 'standard' ? {} : { deploymentMove: 1 }) },
             setupVersion: 1,
           }),
         );
         let state = value(createFourArmyState(map));
         // A second landing by the same unit starts a fresh interval.
-        const landings: { stepped: boolean; needed: boolean; supplied: boolean; captures: number; depots: number; capitals: number }[] = [];
+        const landings: { actor: string; round: number; stepped: boolean; needed: boolean; supplied: boolean; captures: number; depots: number; capitals: number }[] = [];
         const ashore = new Map<string, (typeof landings)[number]>();
         let commands = 0,
           fallbacks = 0;
@@ -64,7 +64,7 @@ for (const seed of seeds)
             if (u.embarkedIn) ashore.delete(u.id);
             if (!u.position) continue;
             if (old.embarkedIn && before.get(old.embarkedIn)?.kind === 'landingShip' && isGroundUnit(u.kind)) {
-              const visit = { stepped: false, needed: false, supplied: false, captures: 0, depots: 0, capitals: 0 };
+              const visit = { actor: u.owner, round: state.round.round, stepped: false, needed: false, supplied: false, captures: 0, depots: 0, capitals: 0 };
               landings.push(visit);
               ashore.set(u.id, visit);
             }

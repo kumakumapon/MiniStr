@@ -27,10 +27,11 @@ function passThreat(siteArmies: readonly FourArmyId[], overrides: ExpandedBattle
   return { ...state, units: state.units.map((u) => (u.id === 'u1' ? { ...u, position: { x: 12, y: 1 } } : u.id === 'u3' ? { ...u, position: { x: 11, y: 2 } } : u)) };
 }
 it.each([0, 1])('prioritizes the visible capturer next to the northeast HQ with site shift %i', (shift) => {
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v23');
+  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v24');
   const rotated = [...sites.slice(shift), ...sites.slice(0, shift)];
   const state = passThreat(rotated);
   expect(decide(state, 'four-army-cpu-v22')).toMatchObject({ type: 'attack', actor: rotated[1], targetId: 'u3' });
+  expect(decide(state, 'four-army-cpu-v23')).toMatchObject({ type: 'attack', actor: rotated[1], targetId: 'u1' });
   expect(decide(state)).toMatchObject({ type: 'attack', actor: rotated[1], targetId: 'u1' });
 });
 it('retains v22 orders for other layouts, teams, trial rules and deadlines', () => {
@@ -65,4 +66,19 @@ it('enters an open enemy HQ and starts capture before an unrelated attack in the
   expect(claim).toEqual({ actor: 'army1', type: 'capture', unitId: 'u1' });
   const captured = value(applyFourArmyCommand(entered, claim));
   expect(captured.board.terrain[1]![13]!.capturePoints).toBe(10);
+});
+
+it.each([0, 1])('covers the empty pass HQ when the observed infantry reaches the next tile, shift %i', (shift) => {
+  const rotated = [...sites.slice(shift), ...sites.slice(0, shift)];
+  const initial = passThreat(rotated);
+  const actor = rotated[1]!;
+  const threat = (x: number, y: number) => ({
+    ...initial,
+    units: initial.units.map((u) => (u.id === 'u1' ? { ...u, position: { x, y } } : u.id === 'u3' ? { ...u, position: { x: 5, y: 2 } } : u)),
+  });
+  const adjacent = threat(14, 1);
+  expect(value(observeFourArmy(adjacent, actor)).units.some((u) => u.id === 'u1')).toBe(true);
+  expect(decide(adjacent)).toEqual({ actor, type: 'move', unitId: 'u10', destination: adjacent.capitals[actor] });
+  const distant = threat(11, 2);
+  expect(decide(distant)).toMatchObject({ actor, type: 'attack', targetId: 'u1' });
 });
