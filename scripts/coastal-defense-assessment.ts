@@ -20,7 +20,8 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const routes = mode === 'routes';
+const routeCpu = mode === 'routes-v23' ? 'four-army-cpu-v23' : mode === 'routes-v22' ? 'four-army-cpu-v22' : undefined;
+const routes = mode === 'routes' || routeCpu !== undefined;
 const revised = routes || mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
 const current = revised || mode === 'current' || mode === 'current-step';
 const seeds = seedsText.split(',').map(Number);
@@ -40,11 +41,11 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
 const cpu = revised
-  ? 'four-army-cpu-v21'
+  ? (routeCpu ?? 'four-army-cpu-v21')
   : current
     ? 'four-army-cpu-v20'
     : transportTrial
@@ -115,6 +116,7 @@ for (const seed of seeds) {
         const landed = new Set<string>();
         const deployments = new Map<string, { position: Position; army: FourArmyId; round: number; advanced: boolean }>();
         const onward = { deployed: 0, evaluated: 0, advanced: 0 };
+        const eliminations: { round: number; actorSite: number; eliminatedSite: number; command: FourArmyCommand['type'] }[] = [];
         let commands = 0,
           trialSteps = 0,
           defenseAttacks = 0;
@@ -246,6 +248,9 @@ for (const seed of seeds) {
               deployments.delete(id);
             }
           }
+          for (const loss of next.eliminations.slice(state.eliminations.length)) {
+            eliminations.push({ round: loss.round, actorSite: sites.indexOf(actor), eliminatedSite: sites.indexOf(loss.army), command: applied.type });
+          }
           state = next;
           commands++;
         }
@@ -279,7 +284,7 @@ for (const seed of seeds) {
             defenseAttacks,
             trialSteps,
             onward,
-            ...(source === 'four-homelands' ? { shore, northeast, approaches } : {}),
+            ...(source === 'four-homelands' ? { shore, northeast, approaches, eliminations } : {}),
           }),
         );
       }

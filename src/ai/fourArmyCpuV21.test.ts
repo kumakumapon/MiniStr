@@ -121,11 +121,12 @@ function depotApproach(settings: FourArmyRules) {
 }
 
 it('v22 secures the last ten points of a depot and resupplies before moving inland', () => {
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v22');
+  expect(isFourArmyCpuVersion('four-army-cpu-v22')).toBe(true);
   const { state, troop } = depotApproach({ ...rules, deploymentMove: 1 });
   const advance = { actor: 'army1', type: 'move', unitId: troop.id, destination: state.capitals.army2 };
   expect(decide(state)).toEqual(advance);
-  const capture = decide(state, FOUR_ARMY_LATEST_CPU_VERSION);
+  const capture = decide(state, 'four-army-cpu-v22');
+  expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(capture);
   expect(capture).toEqual({ actor: 'army1', type: 'capture', unitId: troop.id });
   const next = nextTurn(value(applyFourArmyCommand(state, capture)));
   expect(next.board.terrain[9]![14]!.owner).toBe('army1');
