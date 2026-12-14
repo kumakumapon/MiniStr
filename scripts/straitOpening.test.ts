@@ -83,3 +83,23 @@ it('releases a small unthreatened force after round six while preserving the rec
   expect(advance).toMatchObject({ type: 'move', unitId: 'u4' });
   expect(applyFourArmyCommand(state, advance).ok).toBe(true);
 });
+
+it('holds the northwest engineer for the ninth round when the second crossing has reinforcements', () => {
+  const map = value(createExpandedBattleMap({ ...base, seed: 40627, layoutVersion: 25, participants: ['army1', 'army2'], order: ['army1', 'army2'] }));
+  let state = value(createFourArmyState(map));
+  const hard = { ...settings, difficulty: 'hard' } as const;
+  for (let i = 0; i < 500 && state.round.round <= 9 && state.outcome.type === 'ongoing'; i++) {
+    const actor = state.round.order[state.round.index]!;
+    const view = value(observeFourArmy(state, actor));
+    const cmd = chooseFourArmyCpuCommand(view, hard, 'four-army-cpu-v25')!;
+    if (state.round.round === 9 && actor === 'army1' && cmd.type === 'move' && cmd.unitId === 'u4') {
+      expect(view.units.filter((u) => u.owner === actor).length).toBeGreaterThanOrEqual(6);
+      const hold = chooseFourArmyCpuCommand(view, hard, 'four-army-cpu-v26')!;
+      expect(hold).toEqual({ actor, type: 'wait', unitId: 'u4' });
+      expect(applyFourArmyCommand(state, hold).ok).toBe(true);
+      return;
+    }
+    state = value(applyFourArmyCommand(state, cmd));
+  }
+  throw Error('The v25 engineer never left the HQ in round nine');
+}, 20000);

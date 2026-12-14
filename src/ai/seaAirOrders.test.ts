@@ -1,3 +1,4 @@
+import { repairCost } from '../game/logistics';
 import { expect, it } from 'vitest';
 import { createBoard, createGameState } from '../game/state';
 import { applyGameCommand } from '../game/session';
@@ -251,4 +252,18 @@ it('fills the second slot before leaving the peninsula when one passenger is alr
   expect(order).toEqual({ type: 'embarkCargo', transportId: ship.id, unitIds: [second!.id] });
   expect(applyGameCommand(setup, order).ok).toBe(true);
   expect(chooseCpuAction({ ...setup, ruleVersion: 14 })).toMatchObject({ type: 'move', unitId: ship.id });
+});
+
+it('budgets full repair steps up to 90 HP for new pickups without spending the same funds twice', () => {
+  const ship = placed('ship', 'carrier', 4, 4);
+  const first = placed('first', 'fighter', 3, 4, { hp: 71 });
+  const second = placed('second', 'fighter', 4, 3, { hp: 79 });
+  const game = recoveryTrial(ship, first, second);
+  const step = repairCost('fighter', 10, game.ruleVersion);
+  game.players.red.gold = step * 4;
+  const pick = (reserve: number) => carrierRecoveryOrder({ ...game, repairReserve: { red: reserve, blue: 0 } }, ship, undefined, true);
+  expect(pick(0)).toMatchObject({ type: 'embarkCargo', unitIds: [first.id, second.id] });
+  expect(pick(step)).toMatchObject({ type: 'embarkCargo', unitIds: [first.id] });
+  expect(pick(step * 2 + 1)).toBeUndefined();
+  expect(carrierRecoveryOrder({ ...game, repairReserve: { red: step * 3, blue: 0 } }, ship)).toMatchObject({ type: 'embarkCargo', unitIds: [first.id, second.id] });
 });
