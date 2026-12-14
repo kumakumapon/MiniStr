@@ -140,7 +140,21 @@ it('v22 secures the last ten points of a depot and resupplies before moving inla
   expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(advance);
 });
 
-it.each([rules, { ...rules, deploymentMove: 1, transportTrial: 'coastal-beaches-v1' }] as const)('keeps v21 depot orders under %o', (settings) => {
+it.each([rules, { ...rules, deploymentMove: 1, transportTrial: 'coastal-beaches-v1' }] as const)('v24 keeps v21 depot orders under %o', (settings) => {
   const { state } = depotApproach(settings);
+  expect(decide(state, 'four-army-cpu-v24')).toEqual(decide(state));
+});
+
+it('keeps the beach trial separate from standard depot capture', () => {
+  const { state } = depotApproach({ ...rules, deploymentMove: 1, transportTrial: 'coastal-beaches-v1' });
   expect(decide(state, FOUR_ARMY_LATEST_CPU_VERSION)).toEqual(decide(state));
+});
+
+it('v25 secures a standard depot in one action and receives fuel before advancing', () => {
+  const { state, troop } = depotApproach(rules);
+  const capture = decide(state, FOUR_ARMY_LATEST_CPU_VERSION);
+  expect(capture).toEqual({ actor: 'army1', type: 'capture', unitId: troop.id });
+  const next = nextTurn(value(applyFourArmyCommand(state, capture)));
+  expect(next.board.terrain[9]![14]!.owner).toBe('army1');
+  expect(next.units.find((unit) => unit.id === troop.id)?.fuel).toBe(99);
 });
