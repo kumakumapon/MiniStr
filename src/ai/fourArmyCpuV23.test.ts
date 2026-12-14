@@ -27,7 +27,7 @@ function passThreat(siteArmies: readonly FourArmyId[], overrides: ExpandedBattle
   return { ...state, units: state.units.map((u) => (u.id === 'u1' ? { ...u, position: { x: 12, y: 1 } } : u.id === 'u3' ? { ...u, position: { x: 11, y: 2 } } : u)) };
 }
 it.each([0, 1])('prioritizes the visible capturer next to the northeast HQ with site shift %i', (shift) => {
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v24');
+  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v25');
   const rotated = [...sites.slice(shift), ...sites.slice(0, shift)];
   const state = passThreat(rotated);
   expect(decide(state, 'four-army-cpu-v22')).toMatchObject({ type: 'attack', actor: rotated[1], targetId: 'u3' });
@@ -81,4 +81,46 @@ it.each([0, 1])('covers the empty pass HQ when the observed infantry reaches the
   expect(decide(adjacent)).toEqual({ actor, type: 'move', unitId: 'u10', destination: adjacent.capitals[actor] });
   const distant = threat(11, 2);
   expect(decide(distant)).toMatchObject({ actor, type: 'attack', targetId: 'u1' });
+});
+
+it('moves the northeast factory occupant first when the pass is safe and production has room', () => {
+  const start = value(createFourArmyState(value(createExpandedBattleMap(options))));
+  const state = value(applyFourArmyCommand(start, { type: 'endTurn', actor: 'army1' }));
+  const ready = {
+    ...state,
+    units: state.units.map((u) => {
+      if (u.id === 'u6') return { ...u, position: { x: 12, y: 4 } };
+      if (u.id === 'u7') return { ...u, position: state.capitals.army2 };
+      return u.owner === 'army2' ? { ...u, hasMoved: true, hasActed: true } : u;
+    }),
+  };
+  expect(ready.board.terrain[4]![12]).toMatchObject({ kind: 'factory', owner: 'army2' });
+  expect(decide(ready, 'four-army-cpu-v24')).toMatchObject({ type: 'move', unitId: 'u7' });
+  const move = decide(ready);
+  expect(move).toMatchObject({ type: 'move', unitId: 'u6' });
+  const next = value(applyFourArmyCommand(ready, move));
+  expect(next.units.some((u) => u.position?.x === 12 && u.position.y === 4)).toBe(false);
+});
+
+it('prioritizes the visible defender next to a rival HQ in the final push', () => {
+  let state = value(createFourArmyState(value(createExpandedBattleMap(options))));
+  while (state.round.round < 21) {
+    state = value(applyFourArmyCommand(state, { actor: state.round.order[state.round.index]!, type: 'endTurn' }));
+  }
+  const positions: Record<string, { x: number; y: number }> = {
+    u1: { x: 11, y: 2 },
+    u5: { x: 10, y: 1 },
+    u6: { x: 12, y: 1 },
+    u7: { x: 8, y: 1 },
+  };
+  const ready = {
+    ...state,
+    units: state.units.map((unit) => ({
+      ...unit,
+      ...(positions[unit.id] ? { position: positions[unit.id] } : {}),
+      ...(unit.owner === 'army1' && unit.id !== 'u5' ? { hasMoved: true, hasActed: true } : {}),
+    })),
+  };
+  expect(decide(ready, 'four-army-cpu-v24')).toMatchObject({ type: 'attack', unitId: 'u5', targetId: 'u7' });
+  expect(decide(ready)).toMatchObject({ type: 'attack', unitId: 'u5', targetId: 'u6' });
 });

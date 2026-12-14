@@ -97,7 +97,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v21' ||
     version === 'four-army-cpu-v22' ||
     version === 'four-army-cpu-v23' ||
-    version === 'four-army-cpu-v24';
+    version === 'four-army-cpu-v24' ||
+    version === 'four-army-cpu-v25';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -112,7 +113,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const revisedCoast = cpuVersion === 'four-army-cpu-v24';
+  const coastalFollowup = cpuVersion === 'four-army-cpu-v25';
+  const revisedCoast = coastalFollowup || cpuVersion === 'four-army-cpu-v24';
   const shoreStrategy = revisedCoast || cpuVersion === 'four-army-cpu-v22' || cpuVersion === 'four-army-cpu-v23';
   const recovery = cpuVersion === 'four-army-cpu-v21' || shoreStrategy;
   const improvedPickup = recovery || cpuVersion === 'four-army-cpu-v20';
@@ -186,11 +188,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   // capture threat there until the first elimination opens a second front.
   // Keep the factory approach staffed in the opening unless capture is imminent.
   const passRadius = revisedCoast && o.round.round < 11 ? 1 : 3;
-  const defendPass =
-    homelandFront &&
-    catalogMatch.siteArmies?.[1] === actor &&
-    o.alive.length === 4 &&
-    enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= passRadius);
+  const northeastPass = homelandFront && catalogMatch.siteArmies?.[1] === actor && o.alive.length === 4;
+  const defendPass = northeastPass && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= passRadius);
   const attackersNearHome = minority || defendPass ? enemies.filter((unit) => isGroundUnit(unit.kind) && manhattanDistance(unit.position!, home) <= 6) : [];
   const protectCapital = attackersNearHome.some((unit) => unitStats[unit.kind].capturePower > 0 && manhattanDistance(unit.position!, home) <= 4);
   const capitalGuard = protectCapital ? own.find((unit) => unit.position && positionKey(unit.position) === positionKey(home)) : undefined;
@@ -213,10 +212,15 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
   // Restrict the change to ordinary shore access. The beach trial has its own limited pickup cells.
   const straitBoarding = recovery && straitDuel && o.rules?.version === 2 && o.rules.transportTrial !== 'coastal-beaches-v1';
-  const shoreSupply = shoreStrategy && straitBoarding && o.rules?.deploymentMove === 1 && o.match?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION;
+  const supplyDuel = straitBoarding && !o.rules?.transportTrial && catalogMatch?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION;
+  const shoreSupply =
+    (coastalFollowup && supplyDuel) || (shoreStrategy && straitBoarding && o.rules?.deploymentMove === 1 && o.match?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION);
   const openingGuard = o.round.round <= 5;
   // Cover the second crossing without delaying loading or depot capture.
-  const coverReinforcements = revisedCoast && straitBoarding && !o.rules?.transportTrial && catalogMatch?.layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION && o.round.round <= 8;
+  // A depleted force needs the engineer back after round six. Visible HQ
+  // threats still take precedence, regardless of the number of survivors.
+  const guardThrough = coastalFollowup && own.length < 6 ? 6 : 8;
+  const coverReinforcements = revisedCoast && supplyDuel && o.round.round <= guardThrough;
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
     straitDuel && (capitalThreat || openingGuard || coverReinforcements)
@@ -482,6 +486,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       const shot = forecastCombat(view, u, target);
       if (!shot.ok || shot.value.damageToDefender <= 0) continue;
       const score =
+        (coastalFollowup && homelandAssault && hostileHomes.some((p) => manhattanDistance(p, target.position!) <= 1) ? 1500 : 0) +
         (centralPower && target.position && manhattanDistance(target.position, o.capitals[actor]) === 0 ? 2500 : 300) +
         ((straitDuel || defendPass) && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
         (landingInfantry && manhattanDistance(landingInfantry.position, target.position) <= 2 ? 480 : 0) +
@@ -666,7 +671,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (defendingCapital && !returning && d < currentDistance) score += 45 * (currentDistance - d);
       if ((protectCapital || capitalThreat) && isGroundUnit(u.kind) && positionKey(p) === positionKey(home)) score += 1200;
       if (u === landingInfantry && !returning && d < currentDistance && threats < u.hp) score += d === 0 ? 700 : 65 * (currentDistance - d);
-      if (minority && own.length < rosterLimit && !returning && !repairing) {
+      // Keep the approach open for production unless immediate HQ defense takes priority.
+      if ((minority || (coastalFollowup && northeastPass && !defendPass)) && own.length < rosterLimit && !returning && !repairing) {
         const destination = terrainAt(view.board, p);
         if (tile.kind === 'factory' && tile.owner === 'red') score += 100;
         if (destination?.kind === 'factory' && destination.owner === 'red') score -= 140;

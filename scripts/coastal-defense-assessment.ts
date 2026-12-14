@@ -20,7 +20,16 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const routeCpu = mode === 'routes-v24' ? 'four-army-cpu-v24' : mode === 'routes-v23' ? 'four-army-cpu-v23' : mode === 'routes-v22' ? 'four-army-cpu-v22' : undefined;
+const routeCpu =
+  mode === 'routes-v25'
+    ? 'four-army-cpu-v25'
+    : mode === 'routes-v24'
+      ? 'four-army-cpu-v24'
+      : mode === 'routes-v23'
+        ? 'four-army-cpu-v23'
+        : mode === 'routes-v22'
+          ? 'four-army-cpu-v22'
+          : undefined;
 const routes = mode === 'routes' || routeCpu !== undefined;
 const revised = routes || mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
 const current = revised || mode === 'current' || mode === 'current-step';
@@ -41,7 +50,7 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23|routes-v24] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23|routes-v24|routes-v25] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
 const cpu = revised
@@ -117,7 +126,17 @@ for (const seed of seeds) {
         const deployments = new Map<string, { position: Position; army: FourArmyId; round: number; advanced: boolean }>();
         const onward = { deployed: 0, evaluated: 0, advanced: 0 };
         // One snapshot per round. Count a queue only when the bridge itself is occupied.
-        const pass = { bridgeQueues: 0, bridgeMoves: 0, northeastThreatRounds: 0, capitalContinuations: 0, capitalCompletions: 0 };
+        const interrupted: { round: number; at: Position; unitId: string; cause: 'lost' | 'left' | 'reset'; remaining: number }[] = [];
+        const pass = {
+          interrupted,
+          westGuardRounds: 0,
+          factoryOccupiedRounds: 0,
+          bridgeQueues: 0,
+          bridgeMoves: 0,
+          northeastThreatRounds: 0,
+          capitalContinuations: 0,
+          capitalCompletions: 0,
+        };
         const eastBridge = { x: 13, y: 8 };
 
         const eliminations: { round: number; actorSite: number; eliminatedSite: number; command: FourArmyCommand['type'] }[] = [];
@@ -254,6 +273,17 @@ for (const seed of seeds) {
           }
           if (routes) {
             const home = state.capitals[sites[1]!];
+            for (const at of Object.values(state.capitals)) {
+              const tile = state.board.terrain[at.y]![at.x]!;
+              const remaining = tile.capturePoints ?? 20;
+              const after = next.board.terrain[at.y]![at.x]!;
+              if (remaining >= 20 || (after.capturePoints ?? 20) < 20) continue;
+              const occupier = state.units.find((u) => u.position && manhattanDistance(u.position, at) === 0);
+              if (!occupier || after.owner === occupier.owner) continue;
+              const survivor = next.units.find((u) => u.id === occupier.id);
+              const cause = !survivor ? 'lost' : !survivor.position || manhattanDistance(survivor.position, at) > 0 ? 'left' : 'reset';
+              interrupted.push({ round: state.round.round, at, unitId: occupier.id, cause, remaining });
+            }
             if (applied.type === 'move') {
               const at = next.units.find((u) => u.id === applied.unitId)?.position;
               if (at && manhattanDistance(at, eastBridge) === 0) pass.bridgeMoves++;
@@ -266,6 +296,9 @@ for (const seed of seeds) {
               }
             }
             if (state.round.round !== next.round.round) {
+              const defenders = state.units.filter((u) => u.owner === sites[1] && u.position);
+              if (defenders.some((u) => u.position?.x === home.x - 1 && u.position.y === home.y)) pass.westGuardRounds++;
+              if (defenders.some((u) => u.position?.x === 12 && u.position.y === 4)) pass.factoryOccupiedRounds++;
               const nearBridge = state.units.filter((u) => u.position && manhattanDistance(u.position, eastBridge) <= 2);
               if (
                 nearBridge.some((u) => manhattanDistance(u.position!, eastBridge) === 0) &&

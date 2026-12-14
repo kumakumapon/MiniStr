@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { CURRENT_RULE_VERSION } from '../game/types';
-import { dailyConditions, DAILY_ERRORS, type DailyRecord } from '../game/dailyChallenge';
+import { dailyCoastalConditions, dailyConditions, DAILY_ERRORS, type DailyRecord } from '../game/dailyChallenge';
 import { renderDailyBriefingNote, renderDailyCard, renderDailyResult } from './dailyChallenge';
 import { localizeControls, setLocale } from './locale';
 
@@ -89,6 +89,13 @@ describe('daily challenge card', () => {
   it('escapes notices', () => {
     const root = mount(renderDailyCard({ conditions, catalog: { schemaVersion: 1, records: [] }, notice: '<img src=x onerror=alert(1)>', recordsOpen: false }));
     expect(root.querySelector('img')).toBeNull();
+  });
+  it.each(['2026-12-14', '2026-12-21'])('translates the coastal rules on the daily card for %s', (date) => {
+    setLocale('en');
+    const card = mount(renderDailyCard({ conditions: dailyCoastalConditions(date)!, notice: '', recordsOpen: false }));
+    expectNoJapanese(card);
+    expect(card.querySelector('.daily-facts > div:last-child dt')?.textContent).toBe('Rules');
+    expect(card.querySelector('.daily-facts > div:last-child dd')?.textContent).toBe('Sea and air rules');
   });
   it('is fully English, including dynamic text', () => {
     setLocale('en');

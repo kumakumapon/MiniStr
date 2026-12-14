@@ -19,8 +19,8 @@ function needsSupply(u: FourArmyUnit) {
 
 const [seedList = '19817,19841,19867,19913', mode = 'all'] = process.argv.slice(2);
 const seeds = seedList.split(',').map(Number);
-if (!['all', 'step', 'control', 'v21', 'v22', 'paired'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
-  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired]');
+if (!['all', 'step', 'control', 'v21', 'v22', 'paired', 'followup'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
+  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired|followup]');
 
 for (const seed of seeds)
   for (const order of [
@@ -28,9 +28,22 @@ for (const seed of seeds)
     ['army2', 'army1'],
   ] as const)
     for (const difficulty of ['normal', 'hard'] as const)
-      for (const variant of mode === 'paired' ? (['old', 'standard', 'extra'] as const) : (['control', 'v21', 'v22'] as const)) {
-        if (mode !== 'paired' && mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
-        const cpu = variant === 'old' ? 'four-army-cpu-v23' : mode === 'paired' ? 'four-army-cpu-v24' : variant === 'v22' ? 'four-army-cpu-v22' : 'four-army-cpu-v21';
+      for (const variant of mode === 'followup'
+        ? (['standard', 'revised', 'step25'] as const)
+        : mode === 'paired'
+          ? (['old', 'standard', 'extra'] as const)
+          : (['control', 'v21', 'v22'] as const)) {
+        if (mode !== 'followup' && mode !== 'paired' && mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
+        const cpu = {
+          control: 'four-army-cpu-v21',
+          v21: 'four-army-cpu-v21',
+          v22: 'four-army-cpu-v22',
+          old: 'four-army-cpu-v23',
+          standard: 'four-army-cpu-v24',
+          extra: 'four-army-cpu-v24',
+          revised: 'four-army-cpu-v25',
+          step25: 'four-army-cpu-v25',
+        } as const;
         const map = value(
           createExpandedBattleMap({
             sourceMapId: 'strait',
@@ -39,25 +52,41 @@ for (const seed of seeds)
             participants: ['army1', 'army2'],
             order: [...order],
             ending: 'short',
-            rules: { version: 2, tactics: true, ...(variant === 'control' || variant === 'old' || variant === 'standard' ? {} : { deploymentMove: 1 }) },
+            rules: { version: 2, tactics: true, ...(variant === 'control' || variant === 'old' || variant === 'standard' || variant === 'revised' ? {} : { deploymentMove: 1 }) },
             setupVersion: 1,
           }),
         );
         let state = value(createFourArmyState(map));
         // A second landing by the same unit starts a fresh interval.
         const landings: { actor: string; round: number; stepped: boolean; needed: boolean; supplied: boolean; captures: number; depots: number; capitals: number }[] = [];
+        const claims: { actor: string; round: number; unitId: string; kind: string; remaining: number; completed: boolean }[] = [];
         const ashore = new Map<string, (typeof landings)[number]>();
         let commands = 0,
           fallbacks = 0;
         while (state.outcome.type === 'ongoing' && commands++ < 12000) {
           const actor = state.round.order[state.round.index]!;
           const observer = value(observeFourArmy(state, actor));
-          const cmd = chooseFourArmyCpuCommand(observer, { difficulty, policy: 'balanced' }, cpu);
+          const cmd = chooseFourArmyCpuCommand(observer, { difficulty, policy: 'balanced' }, cpu[variant]);
           if (!cmd) throw Error('No command selected');
           const result = applyFourArmyCommand(state, cmd);
           if (!result.ok) fallbacks++;
           const next = result.ok ? result.value : value(applyFourArmyCommand(state, rejectedFourArmyCpuOrder(cmd)));
           const before = new Map(state.units.map((u) => [u.id, u]));
+          if (result.ok && cmd.type === 'capture') {
+            const p = before.get(cmd.unitId)?.position;
+            if (p) {
+              const tile = next.board.terrain[p.y]![p.x]!;
+              if (tile.kind === 'capital' || tile.kind === 'supplyDepot')
+                claims.push({
+                  actor,
+                  round: state.round.round,
+                  unitId: cmd.unitId,
+                  kind: tile.kind,
+                  remaining: tile.owner === actor ? 0 : (tile.capturePoints ?? 20),
+                  completed: tile.owner === actor,
+                });
+            }
+          }
           for (const u of next.units) {
             const old = before.get(u.id);
             if (!old) continue;
@@ -92,7 +121,8 @@ for (const seed of seeds)
             first: order[0],
             difficulty,
             variant,
-            cpu,
+            cpu: cpu[variant],
+            claims,
             fallbacks,
             round: state.decision?.round ?? state.round.round,
             natural: !state.decision,

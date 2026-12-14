@@ -1329,6 +1329,8 @@ export const englishResources: readonly (readonly [string, string])[] = [
     'Play as Army 1 against normal, balanced CPUs. All armies are opponents. Victories by Army 1 are recorded.',
   ],
   ['参加軍数', 'Participating armies'],
+  ['ゲーム規則', 'Rules'],
+  ['海空規則', 'Sea and air rules'],
   ['今日の役割', "Today's role"],
   ['防衛', 'Defense'],
   ['突破', 'Breakthrough'],
