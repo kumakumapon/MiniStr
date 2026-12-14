@@ -64,3 +64,22 @@ it.each(['army1', 'army2'] as const)('protects the second crossing after the ini
   expect(opening.guards[5]).toMatchObject({ round: 6, kind: 'engineer' });
   expect(opening.decisions).toContainEqual(expect.objectContaining({ round: 6, used: true, chosen: { actor: opening.second, type: 'wait', unitId: opening.guards[5]!.id } }));
 });
+
+it('releases a small unthreatened force after round six while preserving the recorded guard order', () => {
+  const map = value(createExpandedBattleMap({ ...base, layoutVersion: 25, participants: ['army1', 'army2'], order: ['army1', 'army2'] }));
+  let state = value(createFourArmyState(map));
+  while (state.round.round < 7) {
+    state = value(applyFourArmyCommand(state, { actor: state.round.order[state.round.index]!, type: 'endTurn' }));
+  }
+  const view = value(observeFourArmy(state, 'army1'));
+  expect(chooseFourArmyCpuCommand(view, settings, 'four-army-cpu-v24')).toEqual({ type: 'wait', actor: 'army1', unitId: 'u4' });
+  const decide = () => chooseFourArmyCpuCommand(value(observeFourArmy(state, 'army1')), settings, 'four-army-cpu-v25')!;
+  for (const type of ['move', 'capture'] as const) {
+    const command = decide();
+    expect(command).toMatchObject({ type, unitId: 'u1' });
+    state = value(applyFourArmyCommand(state, command));
+  }
+  const advance = decide();
+  expect(advance).toMatchObject({ type: 'move', unitId: 'u4' });
+  expect(applyFourArmyCommand(state, advance).ok).toBe(true);
+});
