@@ -1,4 +1,4 @@
-import { affordableRepair, isServiceTile, REPAIR_HP_STEP } from '../game/logistics';
+import { affordableRepair, isServiceTile, repairCost, REPAIR_HP_STEP } from '../game/logistics';
 import { logisticsOrder } from '../game/logisticsOrders';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deployCargo, embarkCargo, freeCargoSlots, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
@@ -51,7 +51,12 @@ function needsDeckRepair(state: GameState, plane: Unit): boolean {
 }
 
 /** Reserve both actions before the ship sails or a damaged aircraft attacks. */
-export function carrierRecoveryOrder(state: GameState, carrier: Unit, ownIds?: ReadonlySet<string>): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
+export function carrierRecoveryOrder(
+  state: GameState,
+  carrier: Unit,
+  ownIds?: ReadonlySet<string>,
+  budgetRecovery = false,
+): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
   if (state.transportTrial !== 'carrier-repair-v1' || carrier.kind !== 'carrier' || carrier.hasActed || !isDeployedUnit(carrier)) return;
   const aircraft = state.units.filter(
     (unit) => unit.owner === carrier.owner && (!ownIds || ownIds.has(unit.id)) && canCarryUnit(carrier.kind, unit.kind, state.ruleVersion) && needsDeckRepair(state, unit),
@@ -77,13 +82,20 @@ export function carrierRecoveryOrder(state: GameState, carrier: Unit, ownIds?: R
     .filter(isDeployedUnit)
     .filter((plane) => !plane.hasActed && !isServiceTile(state, plane.position, plane.kind, carrier.owner) && !state.units.some((u) => u.embarkedIn === plane.id))
     .sort((a, b) => a.hp - b.hp);
+  // Each turn buys one full repair step. Estimate the entire trip to the
+  // relaunch threshold before diverting a plane, without locking future funds.
+  let available = state.players[carrier.owner].gold - (state.repairReserve?.[carrier.owner] ?? 0);
+  const cost = (plane: Unit) => (budgetRecovery ? repairCost(plane.kind, Math.ceil((90 - plane.hp) / REPAIR_HP_STEP) * REPAIR_HP_STEP, state.ruleVersion) : 0);
   const unitIds: string[] = [];
   for (const plane of ready) {
-    if (embarkCargo(state, carrier.id, [...unitIds, plane.id]).ok) unitIds.push(plane.id);
+    if (cost(plane) <= available && embarkCargo(state, carrier.id, [...unitIds, plane.id]).ok) {
+      unitIds.push(plane.id);
+      available -= cost(plane);
+    }
   }
   if (unitIds.length) return { type: 'embarkCargo', transportId: carrier.id, unitIds };
   for (const plane of ready) {
-    if (plane.hasMoved) continue;
+    if (plane.hasMoved || cost(plane) > available) continue;
     const destination = reachablePositionsForPlayer(state, plane.id, plane.owner)
       .filter((p) => manhattanDistance(p, position) === 1)
       .sort((a, b) => manhattanDistance(a, plane.position) - manhattanDistance(b, plane.position))[0];

@@ -20,16 +20,8 @@ function value<T>(result: GameResult<T>): T {
 
 const [source = 'strait', seedsText = '19311,19329', mode = 'release', shardText = '0', shardsText = '1', rule, fixture] = process.argv.slice(2);
 const transportTrial = rule === 'standard' ? undefined : rule;
-const routeCpu =
-  mode === 'routes-v25'
-    ? 'four-army-cpu-v25'
-    : mode === 'routes-v24'
-      ? 'four-army-cpu-v24'
-      : mode === 'routes-v23'
-        ? 'four-army-cpu-v23'
-        : mode === 'routes-v22'
-          ? 'four-army-cpu-v22'
-          : undefined;
+const routeVersion = (['v22', 'v23', 'v24', 'v25', 'v26'] as const).find((version) => mode === `routes-${version}`);
+const routeCpu = routeVersion && (`four-army-cpu-${routeVersion}` as const);
 const routes = mode === 'routes' || routeCpu !== undefined;
 const revised = routes || mode === 'revised' || mode === 'revised-step' || mode === 'beach-27';
 const current = revised || mode === 'current' || mode === 'current-step';
@@ -50,7 +42,7 @@ if (
   shard >= shards
 ) {
   throw Error(
-    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23|routes-v24|routes-v25] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
+    'Usage: coastal-defense-assessment.ts strait|four-homelands|marsh|outpost [seeds] [baseline|placement|cpu|release|trial|current|current-step|revised|revised-step|beach-27|routes|routes-v22|routes-v23|routes-v24|routes-v25|routes-v26] [shard] [shards] [standard|transportTrial] [airlift|deck|deck-ready|convoy]',
   );
 }
 const cpu = revised
@@ -128,6 +120,10 @@ for (const seed of seeds) {
         // One snapshot per round. Count a queue only when the bridge itself is occupied.
         const interrupted: { round: number; at: Position; unitId: string; cause: 'lost' | 'left' | 'reset'; remaining: number }[] = [];
         const pass = {
+          southeastClaims: 0,
+          southeastCompletions: 0,
+          supportedClaims: 0,
+          loneClaims: 0,
           interrupted,
           westGuardRounds: 0,
           factoryOccupiedRounds: 0,
@@ -292,6 +288,12 @@ for (const seed of seeds) {
               const p = before.get(applied.unitId)?.position;
               if (p && state.board.terrain[p.y]![p.x]!.kind === 'capital') {
                 if ((state.board.terrain[p.y]![p.x]!.capturePoints ?? 20) < 20) pass.capitalContinuations++;
+                if (actor === island) {
+                  pass.southeastClaims++;
+                  if (next.board.terrain[p.y]![p.x]!.owner === actor) pass.southeastCompletions++;
+                }
+                if (state.units.some((u) => u.id !== applied.unitId && u.owner === actor && u.position && manhattanDistance(p, u.position) <= 2)) pass.supportedClaims++;
+                else pass.loneClaims++;
                 if (next.board.terrain[p.y]![p.x]!.owner === actor) pass.capitalCompletions++;
               }
             }

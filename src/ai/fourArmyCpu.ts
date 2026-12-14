@@ -98,7 +98,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v22' ||
     version === 'four-army-cpu-v23' ||
     version === 'four-army-cpu-v24' ||
-    version === 'four-army-cpu-v25';
+    version === 'four-army-cpu-v25' ||
+    version === 'four-army-cpu-v26';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -113,7 +114,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const coastalFollowup = cpuVersion === 'four-army-cpu-v25';
+  const islandSupport = cpuVersion === 'four-army-cpu-v26';
+  const coastalFollowup = islandSupport || cpuVersion === 'four-army-cpu-v25';
   const revisedCoast = coastalFollowup || cpuVersion === 'four-army-cpu-v24';
   const shoreStrategy = revisedCoast || cpuVersion === 'four-army-cpu-v22' || cpuVersion === 'four-army-cpu-v23';
   const recovery = cpuVersion === 'four-army-cpu-v21' || shoreStrategy;
@@ -220,7 +222,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   // A depleted force needs the engineer back after round six. Visible HQ
   // threats still take precedence, regardless of the number of survivors.
   const guardThrough = coastalFollowup && own.length < 6 ? 6 : 8;
-  const coverReinforcements = revisedCoast && supplyDuel && o.round.round <= guardThrough;
+  // The northwestern engineer joins the second crossing too early when
+  // other units can already cover it. Use the physical site, not turn order.
+  const northReserve = islandSupport && home.y < o.board.height / 2 && own.length >= 6;
+  const coverReinforcements = revisedCoast && supplyDuel && o.round.round <= (northReserve ? 9 : guardThrough);
   const capitalThreat = straitDuel && enemies.some((enemy) => unitStats[enemy.kind].capturePower > 0 && manhattanDistance(home, enemy.position) <= 4);
   const straitGuard =
     straitDuel && (capitalThreat || openingGuard || coverReinforcements)
@@ -239,9 +244,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     o.round.round >= 3;
   const secureLanding = islandLanding || openingLanding;
   const homelandCampaign = modernCoast && source === 'four-homelands' && coastalOffensive;
-  const capitalPush = source !== 'four-homelands' || o.round.round >= 11;
-  // Retain the normal approach from round 11. In the last 12 rounds of
-  // the standard match, give an immediate HQ capture priority over combat.
+  const supporting = islandSupport && homelandFront;
+  const southeastIsland = supporting && catalogMatch.siteArmies?.[3] === actor;
+  const capitalPush = source !== 'four-homelands' || o.round.round >= (southeastIsland ? 10 : 11);
+  // In the last 12 rounds of a standard match, prioritize an immediate HQ capture.
   const homelandAssault = homelandFront && o.round.round >= 21;
   const canal = source === 'canal-crossroads';
   const lateArrival = source === 'delayed-power' && !(isExpandedBattle(o.match) && o.match.variant === 'open');
@@ -310,6 +316,11 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         !alliedArmies(o.match, a, actor) && (!focus || a === focus) && (!assaultTarget || a === assaultTarget) && o.board.terrain[o.capitals[a].y]![o.capitals[a].x]!.owner === a,
     )
     .map((a) => o.capitals[a]);
+  // Only a friendly capturer on an opposing HQ warrants diverting escorts.
+  const occupiedHomes = supporting
+    ? opponents.map((a) => o.capitals[a]).filter((h) => own.some((u) => u.position && unitStats[u.kind].capturePower > 0 && manhattanDistance(u.position, h) === 0))
+    : [];
+  const threatensClaim = (target: Unit & { position: Position }) => occupiedHomes.some((h) => manhattanDistance(h, target.position) <= 2);
   const coastalHomes = frontierAssault ? hostileHomes : coastalOffensive ? opponents.map((a) => o.capitals[a]) : [];
   const outpostCapitalRoutes = outpostBreakthrough && hostileHomes.length ? crossingDistances(view, 'infantry', hostileHomes) : undefined;
   // A usable bridge can still require a long detour around the channel.
@@ -447,7 +458,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         const closer = (distance.get(positionKey(destination)) ?? Infinity) < from;
         const safer = exposure < risk;
         const retreat = safer && risk >= unit.hp && exposure < unit.hp;
-        const advance = closer && !holdShore && exposure === 0;
+        const suppliedAdvance = !islandSupport || !supplyDuel || o.round.round > guardThrough || fixedSupplyAvailable(serviceView, destination, unit.kind, 'red');
+        const advance = closer && !holdShore && exposure === 0 && suppliedAdvance;
         if (straitBoarding ? retreat || advance : closer || safer)
           add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure);
       }
@@ -456,7 +468,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
   for (const u of ready) {
     if (!u.position) continue;
     if (u.kind === 'carrier') {
-      const recover = recovery && carrierRecoveryOrder(serviceView, u, ownIds);
+      const recover = recovery && carrierRecoveryOrder(serviceView, u, ownIds, islandSupport);
       if (recover) {
         add({ ...recover, actor }, 9000);
         continue;
@@ -486,6 +498,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       const shot = forecastCombat(view, u, target);
       if (!shot.ok || shot.value.damageToDefender <= 0) continue;
       const score =
+        (threatensClaim(target) ? 2200 : 0) +
         (coastalFollowup && homelandAssault && hostileHomes.some((p) => manhattanDistance(p, target.position!) <= 1) ? 1500 : 0) +
         (centralPower && target.position && manhattanDistance(target.position, o.capitals[actor]) === 0 ? 2500 : 300) +
         ((straitDuel || defendPass) && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
@@ -702,7 +715,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         const moved = { ...u, position: p, hasMoved: true };
         for (const target of enemies) {
           const shot = forecastCombat(view, moved, target);
-          if (shot.ok && (options.difficulty === 'hard' || shot.value.outgoing.min >= target.hp))
+          if (shot.ok && (options.difficulty === 'hard' || threatensClaim(target) || shot.value.outgoing.min >= target.hp))
             score = Math.max(
               score,
               200 +
@@ -719,6 +732,8 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         else if (clearingLane && !retreating && threats < 25 && d <= currentDistance + 2) score += 95;
         if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, u.position, p);
       }
+      // Entering under lethal projected fire risks resetting the entire claim.
+      if (supporting && captureUnit && threats >= u.hp && coastalHomes.some((h) => manhattanDistance(p, h) === 0)) score -= 9000;
       if (holdingCapital) score -= 750;
       add({ actor, type: 'move', unitId: u.id, destination: p }, score);
     }
@@ -801,6 +816,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           let score = 80 + (kind === 'infantry' ? (capturers < 2 ? 180 : 10) : kind === 'tank' || kind === 'fighter' || kind === 'destroyer' ? 100 : 0) - cost / 1000;
           if (improved) score += fourArmyCounterProduction(kind, own, enemies);
           if (ferry) score += frontierAssault ? 540 : 240;
+          // Layout 28 connects this factory to the island bridge. Other factories
+          // should remain available to produce escorts.
+          if (southeastIsland && x === 11 && y === 11 && kind === 'infantry' && capturers < 4) score += 250;
           if (forwardCapturer) score += 180 - capitalDistance * 9;
           if (minority && kind === 'infantry' && capturers < 3) score += 150;
           if (minority && kind === 'apc' && frontNeedsSupplies.length && !own.some((unit) => unit.kind === 'apc')) score += 220;

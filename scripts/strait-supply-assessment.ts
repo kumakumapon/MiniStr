@@ -19,8 +19,30 @@ function needsSupply(u: FourArmyUnit) {
 
 const [seedList = '19817,19841,19867,19913', mode = 'all'] = process.argv.slice(2);
 const seeds = seedList.split(',').map(Number);
-if (!['all', 'step', 'control', 'v21', 'v22', 'paired', 'followup'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
-  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired|followup]');
+if (!['all', 'step', 'control', 'v21', 'v22', 'paired', 'followup', 'support'].includes(mode) || seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
+  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired|followup|support]');
+
+const comparisons = {
+  paired: ['old', 'standard', 'extra'],
+  followup: ['standard', 'revised', 'step25'],
+  support: ['revised', 'support', 'step26'],
+} as const;
+const variants =
+  mode === 'paired' || mode === 'followup' || mode === 'support'
+    ? comparisons[mode]
+    : (['control', 'v21', 'v22'] as const).filter((v) => mode === 'all' || (mode === 'step' ? v !== 'control' : mode === v));
+const cpu = {
+  control: 'four-army-cpu-v21',
+  v21: 'four-army-cpu-v21',
+  v22: 'four-army-cpu-v22',
+  old: 'four-army-cpu-v23',
+  standard: 'four-army-cpu-v24',
+  extra: 'four-army-cpu-v24',
+  revised: 'four-army-cpu-v25',
+  step25: 'four-army-cpu-v25',
+  support: 'four-army-cpu-v26',
+  step26: 'four-army-cpu-v26',
+} as const;
 
 for (const seed of seeds)
   for (const order of [
@@ -28,22 +50,8 @@ for (const seed of seeds)
     ['army2', 'army1'],
   ] as const)
     for (const difficulty of ['normal', 'hard'] as const)
-      for (const variant of mode === 'followup'
-        ? (['standard', 'revised', 'step25'] as const)
-        : mode === 'paired'
-          ? (['old', 'standard', 'extra'] as const)
-          : (['control', 'v21', 'v22'] as const)) {
-        if (mode !== 'followup' && mode !== 'paired' && mode !== 'all' && (mode === 'step' ? variant === 'control' : mode !== variant)) continue;
-        const cpu = {
-          control: 'four-army-cpu-v21',
-          v21: 'four-army-cpu-v21',
-          v22: 'four-army-cpu-v22',
-          old: 'four-army-cpu-v23',
-          standard: 'four-army-cpu-v24',
-          extra: 'four-army-cpu-v24',
-          revised: 'four-army-cpu-v25',
-          step25: 'four-army-cpu-v25',
-        } as const;
+      for (const variant of variants) {
+        const extraStep = ['v21', 'v22', 'extra', 'step25', 'step26'].includes(variant);
         const map = value(
           createExpandedBattleMap({
             sourceMapId: 'strait',
@@ -52,7 +60,11 @@ for (const seed of seeds)
             participants: ['army1', 'army2'],
             order: [...order],
             ending: 'short',
-            rules: { version: 2, tactics: true, ...(variant === 'control' || variant === 'old' || variant === 'standard' || variant === 'revised' ? {} : { deploymentMove: 1 }) },
+            rules: {
+              version: 2,
+              tactics: true,
+              ...(extraStep ? { deploymentMove: 1 } : {}),
+            },
             setupVersion: 1,
           }),
         );

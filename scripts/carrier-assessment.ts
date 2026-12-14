@@ -25,7 +25,7 @@ const [name, seedText, setup = 'standard', layout = 'study', cpu = 'four-army-cp
 const sourceMapId = Object.keys(layouts).find((s): s is keyof typeof layouts => s === name);
 const seeds = seedText?.split(',').map((s) => (/^\d+$/.test(s) ? Number(s) : NaN));
 if (
-  (cpu !== 'four-army-cpu-v21' && cpu !== 'four-army-cpu-v23' && cpu !== 'four-army-cpu-v24') ||
+  (cpu !== 'four-army-cpu-v21' && cpu !== 'four-army-cpu-v23' && cpu !== 'four-army-cpu-v24' && cpu !== 'four-army-cpu-v25' && cpu !== 'four-army-cpu-v26') ||
   !sourceMapId ||
   (layout !== 'study' && layout !== 'latest') ||
   !seeds ||
@@ -33,7 +33,7 @@ if (
   seeds.some((s) => !Number.isSafeInteger(s) || s < 0 || s > 0xffffffff) ||
   !(setup === 'standard' || (setup === 'air' && supportsCoastalAirSetup(sourceMapId)))
 )
-  throw Error('Expected source, seeds, standard|air, study|latest, optional CPU v21/v23/v24');
+  throw Error('Expected source, seeds, standard|air, study|latest, optional CPU v21/v23/v24/v25/v26');
 
 const setupVersion = setup === 'air' ? COASTAL_AIR_SETUP : 2;
 const layoutVersion = layout === 'study' ? layouts[sourceMapId] : latestExpandedBattleLayout(sourceMapId, 4);
