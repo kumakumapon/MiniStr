@@ -75,3 +75,19 @@ npm run --silent cpu:analyze -- --pairs reverse.jsonl control.jsonl
 `--pairs` は隣り合う2ファイルを1組として、CPU版・比較指定・加点除外以外の開始条件を照合する。`first` は最初に異なる選択命令（同じなら null）。`sameTurnCommands` はその手番の残り命令の種類・対象・引数と回数が順序を除いて同一かを示す。順番の違いだけでも結果は変わり得る。異なる版を最後まで比較する場合は、それぞれの版でログを1本ずつ作る。
 
 [固定戦域と四つの国土の集計・再現手順](reviews/cpu-trace-analysis.md)
+
+## 敵司令部への接近を調べる
+
+複数軍方式の2〜4軍戦で `--approach` を指定する。[調査結果と再現条件](reviews/cpu-approach.md)も参照。分析対象は各時点で生存している敵軍の司令部。中立になった旧司令部、味方、同盟の司令部は除く。最初の占領命令で接近の記録を終了し、対局自体は続ける。
+
+```sh
+npm run --silent cpu:trace -- --multi four-homelands --seed 21637 --shift 1 --version 26 --approach > approach.jsonl
+jq -c 'select(.type=="result") | .approach' approach.jsonl
+jq -c 'select(.type=="decision" and (.approach.entry or .approach.deferredCapture or .approach.arrival or .approach.start)) | {step,round,actor,command,selected:.top[0],approach}' approach.jsonl
+```
+
+- 終局行の `approach.opening` は各軍の初手時点で盤上の占領可能な部隊が最寄りの敵司令部へ徒歩で着くまでの最短移動回数。毎回燃料十分、他部隊なし、現在の地形・橋を固定し、実際の移動コストで1回ごとの到達範囲を逆にたどる。徒歩経路がない場合などは null。輸送や増援を含めた最速記録ではない。
+- `arrival` は占領能力のある部隊が敵司令部にいることを最初に確認した命令、`start` は最初に適用された敵司令部占領命令。いずれも対局全体の初回で、未発生なら null。軍・部隊が同じかも確認する。到着後に同じ部隊が別の行動を選ぶと、採点済みで観測上有効な占領候補を `deferredCapture` に残す。
+- `actions` は移動・行動前で敵司令部外の占領可能な部隊を単独指定した適用命令の件数。移動後の行動や輸送側の一括指示は数えない。`before/after` は適用前の地形・敵司令部集合で測った最短移動回数。短縮を「前進」と呼ぶ。回数が同じでも物理的には近づくことがある。`losses` は盤上・搭載中を含む全軍の占領可能部隊の消失数で、原因の判定には適用命令を照合する。
+- `advanced` は前進、`interrupted` は前進する移動先を選んだが短縮できず、`disconnected` は出発地点から徒歩経路なし。`restricted` は観測上の前進先がゼロ。敵の支配領域による停止だけを無効にして前進できれば `zoc`、さらに他部隊を除いて前進できれば `occupancy`、それでも進めなければ `movement-budget`。複合要因はこの順で分類する。
+- 前進可能でも有効な前進候補が順位表にない場合は `unranked`。候補があり別の行動を選ぶと `outscored`（同点を含む）。`alternative` に同じ部隊で最上位の有効な前進候補を残す。残り1回なら選択前の実盤面にその候補と占領を順に試し、`entry` に移動拒否・途中停止・占領不可・占領開始可（`rejected/stopped/cannot-start/can-start`）を記録する。試行結果はCPUの判断・本対局に戻さない。

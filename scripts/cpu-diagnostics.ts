@@ -17,13 +17,21 @@ export function resumeTrace(state: FourArmyState) {
 
 type Factor = { reason: string; delta: number };
 
+export type ScoredOrder = { command: FourArmyCommand; score: number; factors: Factor[] };
+
 /** Each checkpoint is a subtotal in the actual scoring path, including max() overrides. */
-export function explainFourArmyDecision(observation: FourArmyObservation, options: FourArmyCpuOptions, version: FourArmyCpuVersion, omitIslandBonus = false) {
+export function explainFourArmyDecision(
+  observation: FourArmyObservation,
+  options: FourArmyCpuOptions,
+  version: FourArmyCpuVersion,
+  omitIslandBonus = false,
+  audit?: ScoredOrder[],
+) {
   if (omitIslandBonus && version !== 'four-army-cpu-v26') throw Error('Island control requires v26');
   const scores = new Map<FourArmyCommand, Factor[]>();
   let parts: Factor[] = [];
   let previous = 0;
-  const top: { command: FourArmyCommand; score: number; factors: Factor[] }[] = [];
+  const top: ScoredOrder[] = [];
   let skipped = 0;
   const trace: FourArmyDecisionTrace = {
     checkpoint(reason, subtotal) {
@@ -51,6 +59,7 @@ export function explainFourArmyDecision(observation: FourArmyObservation, option
           })
           .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en'));
       }
+      if (audit) for (const { command, score } of ranked) audit.push({ command, score, factors: scores.get(command)! });
       for (const { command, score } of ranked) {
         if (!isObservedFourArmyCommand(observation, command)) {
           if (!top.length) skipped++;

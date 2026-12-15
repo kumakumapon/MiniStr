@@ -1,3 +1,4 @@
+import { ApproachTracker } from './cpu-approach';
 import { parseArgs } from 'node:util';
 import { balanceInitialState } from '../src/ai/balance';
 import { explainCpuAction } from '../src/ai/rules';
@@ -10,10 +11,11 @@ import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { supportsStandardEnding } from '../src/game/smallBattle';
-import { captureProgress, ClaimTracker, explainFourArmyDecision, resumeTrace } from './cpu-diagnostics';
+import { type ScoredOrder, captureProgress, ClaimTracker, explainFourArmyDecision, resumeTrace } from './cpu-diagnostics';
 
 const { values: args } = parseArgs({
   options: {
+    approach: { type: 'boolean' },
     classic: { type: 'string' },
     multi: { type: 'string' },
     count: { type: 'string' },
@@ -54,7 +56,7 @@ let step = 0,
   rejected = 0;
 const session = { seed, difficulty, policy: 'balanced', limit };
 if (args.classic && args.multi === undefined) {
-  if ([args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined)) throw Error('Multi-army options require --multi');
+  if ([args.approach, args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined)) throw Error('Multi-army options require --multi');
   const scenario = scenarioById(args.classic);
   if (!scenario) throw Error('Unknown scenario');
   let state = value(balanceInitialState(scenario, 'modern', seed));
@@ -138,6 +140,7 @@ if (args.classic && args.multi === undefined) {
     rules: map.rules,
     deadline: map.match?.roundLimit,
   });
+  const tracker = args.approach ? new ApproachTracker() : undefined;
   let firstDifference: number | undefined;
   while (state.outcome.type === 'ongoing' && step < limit) {
     const actor = state.round.order[state.round.index]!;
@@ -152,7 +155,8 @@ if (args.classic && args.multi === undefined) {
     }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const decision = explainFourArmyDecision(observation, options, cpu, control);
+    const audit: ScoredOrder[] | undefined = tracker && !tracker.summary.start ? [] : undefined;
+    const decision = explainFourArmyDecision(observation, options, cpu, control, audit);
     const command = decision.command;
     const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
     const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
@@ -168,6 +172,7 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      approach: audit && tracker?.record(observation, state, next, applied, step, audit),
       ...(result.ok && command.type === 'capture' && { progress: captureProgress(state, command.unitId, round, state.match?.roundLimit) }),
       ...(differs && { alternative: other }),
       ...(!result.ok && { error: result.error, applied }),
@@ -177,5 +182,5 @@ if (args.classic && args.multi === undefined) {
   }
   const result = state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : state.outcome.type;
   const ended = claims.finish(result === 'deadline' || result === 'limit' ? result : 'match-end');
-  emit({ type: 'result', step, rejected, result, outcome: state.outcome, firstDifference, ended, claims: claims.totals });
+  emit({ type: 'result', step, rejected, result, outcome: state.outcome, approach: tracker?.summary, firstDifference, ended, claims: claims.totals });
 } else throw Error('Specify --classic <scenario> or --multi <battlefield> [--count 2|3|4]');
