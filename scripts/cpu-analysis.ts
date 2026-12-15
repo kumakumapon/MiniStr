@@ -1,0 +1,266 @@
+import { isDeepStrictEqual } from 'node:util';
+
+type Row = Record<string, unknown>;
+function record(input: unknown): Row {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Expected a trace object');
+  return input as Row;
+}
+function positive(input: unknown) {
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 1) throw Error('Expected a positive integer');
+  return input;
+}
+function text(input: unknown) {
+  if (typeof input !== 'string' || !input) throw Error('Expected a trace identifier');
+  return input;
+}
+
+function location(input: unknown) {
+  const { x, y } = record(input);
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0) throw Error('Invalid property position');
+  return { x, y };
+}
+function counters() {
+  return {
+    starts: 0,
+    completed: 0,
+    neutralCompletions: 0,
+    lost: 0,
+    left: 0,
+    reset: 0,
+    deadline: 0,
+    'match-end': 0,
+    limit: 0,
+    shortAtStart: 0,
+    shortAfterStart: 0,
+    lostWithCapital: 0,
+    shortAtDeadline: 0,
+    lostOnAttack: 0,
+    leftByMove: 0,
+  };
+}
+type Claim = {
+  start: number;
+  round: number;
+  army: string;
+  unitId: string;
+  at: ReturnType<typeof location>;
+  property: string;
+  required: number;
+  available?: number;
+  attempts: number;
+  firstShortStep?: number;
+};
+type Order = { actor: string; round: number; command: Row };
+const ends = ['completed', 'lost', 'left', 'reset', 'deadline', 'match-end', 'limit'] as const;
+
+/** Read only confirmed actions. A capture that spans turns is one observation. */
+export function analyzeTrace(lines: Iterable<string>) {
+  let setup: Row | undefined;
+  let result: Row | undefined;
+  const orders: Order[] = [];
+  const active = new Map<string, Claim>();
+  const all = counters(),
+    capital = counters();
+  const episodes = [];
+  const rejections = [];
+  let changed = 0;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const row = record(JSON.parse(line));
+    if (!setup) {
+      if (row.type !== 'setup' || !!row.classic === !!row.multi) throw Error('Missing trace setup');
+      setup = row;
+      continue;
+    }
+    if (result) throw Error('Unexpected data after result');
+    let applied: Row | undefined;
+    if (row.type === 'decision') {
+      if (row.step !== orders.length + 1) throw Error('Nonconsecutive step');
+      const actor = text(row.actor),
+        round = positive(row.round),
+        command = record(row.command);
+      text(command.type);
+      orders.push({ actor, round, command });
+      if (row.originalCommand) changed++;
+      applied = row.error === undefined ? command : record(row.applied);
+      if (row.error !== undefined) {
+        const factors = Array.isArray(row.top) && row.top.length ? record(row.top[0]).factors : undefined;
+        const unseenFactory = Array.isArray(factors) && factors.some((f) => record(f).reason === 'unseen-factory');
+        rejections.push({ step: row.step, round, actor, command, error: text(row.error), applied, unseenFactory });
+      }
+      if ((applied.type === 'capture') !== (row.progress !== undefined)) throw Error('Missing or spurious capture progress');
+      if (applied.type === 'capture') {
+        const progress = record(row.progress);
+        const unitId = text(applied.unitId),
+          at = location(progress.at);
+        const key = JSON.stringify([at.x, at.y]);
+        const claim: Claim = active.get(key) ?? {
+          start: orders.length,
+          round,
+          army: actor,
+          unitId,
+          at,
+          property: text(progress.property),
+          required: positive(progress.required),
+          available: progress.available === undefined ? undefined : positive(progress.available),
+          attempts: 0,
+        };
+        if (claim.army !== actor || claim.unitId !== unitId || claim.property !== progress.property) throw Error('Capture changed without a terminal event');
+        if (progress.available !== undefined && positive(progress.required) > positive(progress.available)) claim.firstShortStep ??= orders.length;
+        claim.attempts++;
+        active.set(key, claim);
+      }
+    } else if (row.type === 'result') {
+      if (row.step !== orders.length || row.rejected !== rejections.length) throw Error('Inconsistent result counts');
+      result = row;
+    } else throw Error('Unexpected trace row');
+    if (!Array.isArray(row.ended)) throw Error('Missing terminal events');
+    const fallen = new Set(
+      row.ended
+        .map(record)
+        .filter((e) => e.property === 'capital' && e.end === 'completed')
+        .map((e) => e.previousOwner),
+    );
+    for (const event of row.ended) {
+      const e = record(event),
+        at = location(e.at),
+        key = JSON.stringify([at.x, at.y]);
+      const claim = active.get(key);
+      const end = ends.find((name) => name === e.end);
+      if (
+        !end ||
+        !claim ||
+        claim.start !== e.start ||
+        claim.round !== e.round ||
+        claim.unitId !== e.unitId ||
+        claim.army !== e.army ||
+        claim.property !== e.property ||
+        claim.attempts !== e.attempts
+      )
+        throw Error('Unmatched or duplicate terminal event');
+      if (result) {
+        const expected = result.result === 'limit' ? 'limit' : result.result === 'deadline' || result.result === 'decision' ? 'deadline' : 'match-end';
+        if (end !== expected) throw Error('Invalid final outcome');
+      } else if (['deadline', 'match-end', 'limit'].includes(end)) throw Error('Invalid terminal event timing');
+      active.delete(key);
+      const short = claim.available !== undefined && claim.required > claim.available;
+      const lostWithCapital = end === 'lost' && fallen.has(claim.army);
+      const attacked = end === 'lost' && applied?.type === 'attack' && applied.targetId === claim.unitId;
+      const moved = end === 'left' && applied?.type === 'move' && applied.unitId === claim.unitId;
+      for (const counts of claim.property === 'capital' ? [all, capital] : [all]) {
+        counts.starts++;
+        counts[end]++;
+        if (end === 'completed' && e.previousOwner === undefined) counts.neutralCompletions++;
+        if (short) counts.shortAtStart++;
+        else if (claim.firstShortStep !== undefined) counts.shortAfterStart++;
+        if (lostWithCapital) counts.lostWithCapital++;
+        if (short && end === 'deadline') counts.shortAtDeadline++;
+        if (attacked) counts.lostOnAttack++;
+        if (moved) counts.leftByMove++;
+      }
+      episodes.push({
+        ...claim,
+        end,
+        stop: orders.length,
+        previousOwner: e.previousOwner,
+        remaining: e.remaining,
+        trigger: applied?.type ?? 'result',
+        directAttack: attacked,
+        lostWithCapital,
+        ownMove: moved,
+      });
+    }
+  }
+  if (!setup || !result || active.size) throw Error('Incomplete trace');
+  const totals = Object.fromEntries(ends.filter((k) => all[k]).map((k) => [k, all[k]]));
+  if (!isDeepStrictEqual(totals, result.claims)) throw Error('Claim totals disagree');
+  const outcome = result.outcome === undefined ? undefined : record(result.outcome);
+  const capitalStarts = episodes.filter((e) => e.property === 'capital').map((e) => e.round);
+  const firstCapitalRound = capitalStarts.length ? Math.min(...capitalStarts) : undefined;
+  const summary = {
+    setup,
+    firstCapitalRound,
+    result: text(result.result),
+    winner: outcome?.winner ?? result.winner,
+    steps: orders.length,
+    resumes: orders.filter((order) => order.command.type === 'resume').length,
+    rejected: rejections.length,
+    changed,
+    all,
+    capital,
+  };
+  return { summary, episodes, orders, rejections };
+}
+
+type Trace = ReturnType<typeof analyzeTrace>;
+
+export function summarizeTraces(summaries: Trace['summary'][]) {
+  const all = counters(),
+    capital = counters();
+  let deadlines = 0,
+    deadlinesWithoutCapitalAttempt = 0,
+    resumes = 0,
+    limits = 0,
+    rejected = 0,
+    steps = 0,
+    changed = 0;
+  for (const match of summaries) {
+    if (match.result === 'deadline' || match.result === 'decision') {
+      deadlines++;
+      if (!match.capital.starts) deadlinesWithoutCapitalAttempt++;
+    }
+    if (match.result === 'limit') limits++;
+    rejected += match.rejected;
+    changed += match.changed;
+    steps += match.steps;
+    resumes += match.resumes;
+    for (const key of Object.keys(all) as (keyof typeof all)[]) {
+      all[key] += match.all[key];
+      capital[key] += match.capital[key];
+    }
+  }
+  return { matches: summaries.length, deadlines, deadlinesWithoutCapitalAttempt, resumes, limits, rejected, changed, steps, all, capital };
+}
+
+/** Compare identical starting conditions. A change of order alone can still affect play. */
+export function compareTraces(a: Trace, b: Trace) {
+  function conditions(t: Trace) {
+    const setup = { ...t.summary.setup };
+    delete setup.cpu;
+    delete setup.compare;
+    delete setup.control;
+    return setup;
+  }
+  if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
+  let i = 0;
+  while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
+  if (i === a.orders.length && i === b.orders.length) return null;
+  function remainder(orders: Order[]) {
+    const first = orders[i];
+    if (!first) return [];
+    const commands = [];
+    for (let n = i; n < orders.length; n++) {
+      const order = orders[n]!;
+      if (order.actor !== first.actor || order.round !== first.round) break;
+      commands.push(order.command);
+    }
+    return commands;
+  }
+  function sameCommands() {
+    const remaining = remainder(b.orders);
+    for (const command of remainder(a.orders)) {
+      const idx = remaining.findIndex((other) => isDeepStrictEqual(command, other));
+      if (idx < 0) return false;
+      remaining.splice(idx, 1);
+    }
+    return !remaining.length;
+  }
+  const left = a.orders[i],
+    right = b.orders[i];
+  return {
+    step: i + 1,
+    left,
+    right,
+    sameTurnCommands: !!left && !!right && left.actor === right.actor && left.round === right.round && sameCommands(),
+  };
+}
