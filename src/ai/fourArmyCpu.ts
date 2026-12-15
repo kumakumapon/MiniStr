@@ -109,8 +109,20 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
   return reinforcedProduction && count >= 3 && difficulty === 'normal' ? Math.min(rosterLimit, Math.max(compactGoal, scaledLimit)) : scaledLimit;
 }
 
+/** Optional diagnostics for offline matches. No game state or private occupancy is passed to the observer. */
+export interface FourArmyDecisionTrace {
+  checkpoint(reason: string, subtotal: number): void;
+  candidate(command: FourArmyCommand, score: number): void;
+  ranked(candidates: readonly { command: FourArmyCommand; score: number }[]): void;
+}
+
 /** One deterministic decision; only sanitized observations enter this function or the Worker. */
-export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION): FourArmyCommand | undefined {
+export function chooseFourArmyCpuCommand(
+  input: unknown,
+  options: unknown,
+  cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION,
+  trace?: FourArmyDecisionTrace,
+): FourArmyCommand | undefined {
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
@@ -164,6 +176,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
     visible = new Set(o.visible.map(positionKey));
   const add = (command: FourArmyCommand, score: number) => {
     if (ownIds && (command.type === 'embark' || command.type === 'disembark')) command = { ...withCargoManifest(view, command, ownIds), actor: command.actor };
+    trace?.candidate(command, score);
     if (Number.isFinite(score)) candidates.push({ command, score, key: modern ? order.key(command) : JSON.stringify(command) });
   };
   const actor = o.viewer,
@@ -492,19 +505,23 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         else if (!homeIsland?.has(positionKey(u.position)) && (u.hasMoved || (tile.capturePoints ?? 20) <= capturePower)) bonus = 3000;
       }
       if (u === landingInfantry && landingFactory && manhattanDistance(u.position, landingFactory) === 0) bonus += 720;
+      trace?.checkpoint('capture', 1000);
+      trace?.checkpoint(tile.kind, 1000 + bonus);
       add({ actor, type: 'capture', unitId: u.id }, 1000 + bonus);
     }
     for (const target of enemies) {
       const shot = forecastCombat(view, u, target);
       if (!shot.ok || shot.value.damageToDefender <= 0) continue;
+      const damage = (shot.value.damageToDefender * unitStats[target.kind].cost) / 100;
+      const risk = ((shot.value.damageToAttacker * unitStats[u.kind].cost) / 100) * cautious;
       const score =
         (threatensClaim(target) ? 2200 : 0) +
         (coastalFollowup && homelandAssault && hostileHomes.some((p) => manhattanDistance(p, target.position!) <= 1) ? 1500 : 0) +
         (centralPower && target.position && manhattanDistance(target.position, o.capitals[actor]) === 0 ? 2500 : 300) +
         ((straitDuel || defendPass) && unitStats[target.kind].capturePower > 0 && manhattanDistance(home, target.position) <= 1 ? 3800 : 0) +
         (landingInfantry && manhattanDistance(landingInfantry.position, target.position) <= 2 ? 480 : 0) +
-        (shot.value.damageToDefender * unitStats[target.kind].cost) / 100 -
-        ((shot.value.damageToAttacker * unitStats[u.kind].cost) / 100) * cautious +
+        damage -
+        risk +
         (shot.value.outgoing.min >= target.hp ? 500 : 0) +
         ((straitCampaign || frontierAssault) && target.position && (frontierAssault ? hostileHomes : coastalHomes).some((p) => manhattanDistance(p, target.position!) <= 1)
           ? 1000
@@ -513,6 +530,9 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (minority && isGroundUnit(target.kind) ? Math.max(0, 5 - manhattanDistance(target.position!, home)) * (unitStats[target.kind].capturePower ? 180 : 80) : 0) +
         (hold && canal && target.position && manhattanDistance(target.position, hold) <= 1 && unitStats[target.kind].capturePower > 0 ? 300 : 0) +
         (alliancePlan?.attackBonus(target) ?? 0);
+      trace?.checkpoint('damage', damage);
+      trace?.checkpoint('counter-risk', damage - risk);
+      trace?.checkpoint('target-priority', score);
       add({ actor, type: 'attack', unitId: u.id, targetId: target.id, weaponSlot: shot.value.attackWeapon }, score);
     }
     const repairing = isServiceTile(serviceView, u.position, u.kind, 'red') && u.hp < 85;
@@ -523,7 +543,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       u.hp < 75 &&
       o.player.gold >= (o.extensions?.repairReserve ?? 0) + repairCost(u.kind, REPAIR_HP_STEP);
     const waitScore = repairing ? (stagingRepair ? 900 : 250) : late && tile.owner === 'red' && isPropertyTerrainKind(tile.kind) ? 80 : 1;
-    add({ actor, type: 'wait', unitId: u.id }, holdingCapital ? Math.max(waitScore, u === straitGuard ? 1800 : 750) : waitScore);
+    trace?.checkpoint(repairing ? 'repair' : 'wait', waitScore);
+    const waitPriority = holdingCapital ? Math.max(waitScore, u === straitGuard ? 1800 : 750) : waitScore;
+    trace?.checkpoint('capital-guard', waitPriority);
+    add({ actor, type: 'wait', unitId: u.id }, waitPriority);
     if ((cpuVersion === 'four-army-cpu-v4' || cpuVersion === 'four-army-cpu-v5' || modernSix) && o.rules && !u.hasMoved) {
       if (u.kind === 'engineer') add({ actor, type: 'fortify', unitId: u.id }, options.policy === 'defensive' ? 260 : 30);
       const near = enemies.some((e) => e.position && manhattanDistance(e.position, u.position!) <= 4);
@@ -666,6 +689,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       const threats = danger(u, p),
         retreating = u.hp < 45 || (u.fuel ?? unitStats[u.kind].fuel) < unitStats[u.kind].movement;
       let score = Number.isFinite(currentDistance) && Number.isFinite(d) ? 60 + (currentDistance - d) * 15 - d : -20;
+      trace?.checkpoint('distance', score);
       if (
         unitStats[u.kind].capturePower > 0 &&
         isPropertyTerrainKind(terrainAt(view.board, p)!.kind) &&
@@ -673,11 +697,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         (!improved || captureEconomy || (!canAdvanceOnCapital && (threeWay || !assault) && o.round.round < 40) || !hostileHomes.length || d < currentDistance)
       )
         score += late ? 500 : 240;
+      trace?.checkpoint('property', score);
       if (canAdvanceOnCapital && !redirected && !returning && captureUnit && Number.isFinite(d) && !staging) {
         score += 42 * (currentDistance - d);
         if (d === 0) score += straitCampaign || frontierAssault ? 6000 : 1450;
         else if ((straitCampaign || frontierAssault) && d <= 6 && currentDistance > d) score += 380;
       }
+      trace?.checkpoint('capital-route', score);
       if (preparingBeachhead && !returning && d < currentDistance) score += secureLanding && d === 0 ? 2500 : 230;
       if (captureEconomy && !returning && d < currentDistance && threats < u.hp) score += d === 0 ? 380 : 42 * (currentDistance - d);
       if (revisedCoast && defendPass && !capitalGuard && isGroundUnit(u.kind) && manhattanDistance(p, home) === 0) score += 2500;
@@ -690,8 +716,10 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         if (tile.kind === 'factory' && tile.owner === 'red') score += 100;
         if (destination?.kind === 'factory' && destination.owner === 'red') score -= 140;
       }
+      trace?.checkpoint('approach-and-defense', score);
       if (pickup.length && !returning && Number.isFinite(d)) score += currentDistance > d ? 260 : -100;
       if (ferryRoutes && !returning && Number.isFinite(d) && d < currentDistance) score += 240;
+      trace?.checkpoint('transport', score);
       // Keep a clear approach for the capturer even if another objective is closer.
       if ((frontierAssault || homelandAssault) && hostileHomes.some((home) => manhattanDistance(home, p) === 0)) {
         if (homelandAssault && captureUnit) score += 6500;
@@ -706,11 +734,13 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
       if (hold && p.x === hold.x && p.y === hold.y && unitStats[u.kind].capturePower > 0 && terrainAt(view.board, p)?.owner !== 'red') score += 600;
       if (options.policy === 'defensive' && enemies.some((e) => e.position && manhattanDistance(e.position, o.capitals[actor]) <= 5))
         score += (manhattanDistance(u.position, o.capitals[actor]) - manhattanDistance(p, o.capitals[actor])) * 25;
+      trace?.checkpoint('objective', score);
       if (retreating && isServiceTile(serviceView, p, u.kind, 'red')) score += 500;
       if (returning && Number.isFinite(d)) score += 550;
       score -= threats * cautious * (retreating ? 2 : 1);
       if (homePressure) score -= threats;
       if (repairing && !retreating) score -= 300;
+      trace?.checkpoint('risk-and-recovery', score);
       if (options.difficulty !== 'easy') {
         const moved = { ...u, position: p, hasMoved: true };
         for (const target of enemies) {
@@ -725,6 +755,7 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
             );
         }
       }
+      trace?.checkpoint('strike-opportunity', score);
       if (alliancePlan && !returning) {
         if (alliancePlan.blocksCapture(p)) score -= captureUnit ? 460 : 900;
         const blocksLane = alliancePlan.occupiedLane(u, p);
@@ -732,9 +763,12 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
         else if (clearingLane && !retreating && threats < 25 && d <= currentDistance + 2) score += 95;
         if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, u.position, p);
       }
+      trace?.checkpoint('alliance', score);
       // Entering under lethal projected fire risks resetting the entire claim.
       if (supporting && captureUnit && threats >= u.hp && coastalHomes.some((h) => manhattanDistance(p, h) === 0)) score -= 9000;
+      trace?.checkpoint('capture-risk', score);
       if (holdingCapital) score -= 750;
+      trace?.checkpoint('guard', score);
       add({ actor, type: 'move', unitId: u.id, destination: p }, score);
     }
     // Cargo stays tied to its actual army; unload near a capturable objective or from a naval transport onto land.
@@ -814,11 +848,15 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           if (own.length >= limit && !(captureReinforcement && unitStats[kind].capturePower > 0) && !(forwardReinforcement && forwardCapturer) && !ferry) continue;
           const capturers = healthyCapturers;
           let score = 80 + (kind === 'infantry' ? (capturers < 2 ? 180 : 10) : kind === 'tank' || kind === 'fighter' || kind === 'destroyer' ? 100 : 0) - cost / 1000;
+          trace?.checkpoint('unit-cost-and-role', score);
           if (improved) score += fourArmyCounterProduction(kind, own, enemies);
+          trace?.checkpoint('counter-production', score);
           if (ferry) score += frontierAssault ? 540 : 240;
+          trace?.checkpoint('ferry', score);
           // Layout 28 connects this factory to the island bridge. Other factories
           // should remain available to produce escorts.
           if (southeastIsland && x === 11 && y === 11 && kind === 'infantry' && capturers < 4) score += 250;
+          trace?.checkpoint('island-factory', score);
           if (forwardCapturer) score += 180 - capitalDistance * 9;
           if (minority && kind === 'infantry' && capturers < 3) score += 150;
           if (minority && kind === 'apc' && frontNeedsSupplies.length && !own.some((unit) => unit.kind === 'apc')) score += 220;
@@ -827,12 +865,16 @@ export function chooseFourArmyCpuCommand(input: unknown, options: unknown, cpuVe
           if (kind === 'longRangeAntiAir' && enemies.filter((unit) => unitCategory[unit.kind] === 'air').length >= 2 && !own.some((unit) => unit.kind === kind)) score += 540;
           if (kind === 'carrier') score += aircraft >= 2 ? 155 : 105;
           if (kind === 'submarine') score += 140;
+          trace?.checkpoint('reinforcements', score);
           // Unobserved production can be rejected by a hidden occupant. Finish known unit actions first;
           // retain fog production without probing private occupancy or discarding those actions on rejection.
-          add({ actor, type: 'produce', factory: { x, y }, kind }, modern && !visible.has(`${x},${y}`) ? score - 1000 : score);
+          if (modern && !visible.has(`${x},${y}`)) score -= 1000;
+          trace?.checkpoint('unseen-factory', score);
+          add({ actor, type: 'produce', factory: { x, y }, kind }, score);
         }
       }
   candidates.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en'));
+  trace?.ranked(candidates);
   for (const c of candidates) if (isObservedFourArmyCommand(o, c.command)) return c.command;
   return { actor, type: 'endTurn' };
 }

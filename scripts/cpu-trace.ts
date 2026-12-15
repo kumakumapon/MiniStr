@@ -1,0 +1,155 @@
+import { parseArgs } from 'node:util';
+import { balanceInitialState } from '../src/ai/balance';
+import { explainCpuAction } from '../src/ai/rules';
+import { rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
+import { FOUR_ARMY_LATEST_CPU_VERSION, isFourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
+import { applyGameCommand, scenarioById, type GameCommand, type GameResult } from '../src/game';
+import { decisionRound, victoryReason } from '../src/game/victory';
+import { isAsymmetricSource } from '../src/game/asymmetricBattlefield';
+import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
+import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
+import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
+import { supportsStandardEnding } from '../src/game/smallBattle';
+import { captureProgress, ClaimTracker, explainFourArmyDecision } from './cpu-diagnostics';
+
+const { values: args } = parseArgs({
+  options: {
+    classic: { type: 'string' },
+    multi: { type: 'string' },
+    count: { type: 'string' },
+    seed: { type: 'string', default: '21653' },
+    difficulty: { type: 'string', default: 'normal' },
+    version: { type: 'string' },
+    compare: { type: 'string' },
+    reverse: { type: 'boolean' },
+    shift: { type: 'string' },
+    limit: { type: 'string', default: '12000' },
+  },
+});
+function integer(input: string, min: number, max: number) {
+  const n = Number(input);
+  if (!/^\d+$/.test(input) || !Number.isSafeInteger(n) || n < min || n > max) throw Error('Invalid number: ' + input);
+  return n;
+}
+function value<T>(result: GameResult<T>): T {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+}
+function version(input: string) {
+  const cpu = 'four-army-cpu-v' + input;
+  if (!isFourArmyCpuVersion(cpu)) throw Error('Invalid CPU version: ' + input);
+  return cpu;
+}
+const seed = integer(args.seed, 0, 0xffffffff);
+const limit = integer(args.limit, 1, 12000);
+const difficulty = args.difficulty;
+if (difficulty !== 'easy' && difficulty !== 'normal' && difficulty !== 'hard') throw Error('Invalid difficulty');
+const claims = new ClaimTracker();
+const emit = (row: object) => console.log(JSON.stringify(row));
+let step = 0,
+  rejected = 0;
+const session = { seed, difficulty, policy: 'balanced', limit };
+if (args.classic && args.multi === undefined) {
+  if ([args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined)) throw Error('Multi-army options require --multi');
+  const scenario = scenarioById(args.classic);
+  if (!scenario) throw Error('Unknown scenario');
+  let state = value(balanceInitialState(scenario, 'modern', seed));
+  const deadline = decisionRound(state);
+  emit({ type: 'setup', ...session, classic: scenario.id, ruleVersion: state.ruleVersion, deadline });
+  while (!state.winner && !state.draw && step < limit) {
+    const round = state.turn;
+    const decision = explainCpuAction(state, difficulty);
+    const { action: command, ...explanation } = decision;
+    const result = applyGameCommand(state, command);
+    let applied: GameCommand = command;
+    if (!result.ok) {
+      rejected++;
+      const unitId =
+        'unitId' in command && ['bridge', 'fortify', 'move', 'wait', 'evacuate', 'attack', 'merge', 'capture', 'embark'].includes(command.type)
+          ? command.unitId
+          : command.type === 'disembark'
+            ? command.transportId
+            : undefined;
+      applied = unitId ? { type: 'wait', unitId } : { type: 'endTurn' };
+      if (!applyGameCommand(state, applied).ok) applied = { type: 'endTurn' };
+    }
+    const next = result.ok ? result.value : value(applyGameCommand(state, applied));
+    step++;
+    emit({
+      type: 'decision',
+      step,
+      round,
+      actor: state.activePlayer,
+      command,
+      ...explanation,
+      ...(result.ok && command.type === 'capture' && { progress: captureProgress(state, command.unitId, round, deadline) }),
+      ...(!result.ok && { error: result.error, applied }),
+      ended: claims.step(state, next, applied, step, round),
+    });
+    state = next;
+  }
+  const result = victoryReason(state) ?? (state.draw ? 'draw' : state.winner ? 'victory' : 'limit');
+  const ended = claims.finish(result === 'decision' ? 'deadline' : result === 'limit' ? 'limit' : 'match-end');
+  emit({ type: 'result', step, rejected, result, winner: state.winner, ended, claims: claims.totals });
+} else if (args.multi && args.classic === undefined) {
+  const source = args.multi;
+  if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
+    throw Error('Unknown battlefield');
+  const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
+  const compare = args.compare === undefined ? undefined : version(args.compare);
+  const count = integer(args.count ?? '4', 2, 4);
+  const shift = integer(args.shift ?? '0', 0, count - 1);
+  if (shift && !isAsymmetricSource(source)) throw Error('Site shift requires an asymmetric battlefield');
+  const participants = FOUR_ARMY_IDS.slice(0, count);
+  const order = args.reverse ? [...participants].reverse() : participants;
+  const siteArmies = isAsymmetricSource(source) ? [...participants.slice(shift), ...participants.slice(0, shift)] : undefined;
+  const layoutVersion = latestExpandedBattleLayout(source, count);
+  const setupVersion = count === 2 || source === 'strait' ? 1 : 2;
+  const map = value(
+    createExpandedBattleMap({
+      sourceMapId: source,
+      participants,
+      order,
+      siteArmies,
+      seed,
+      layoutVersion,
+      setupVersion,
+      ...(supportsStandardEnding(source, count) ? { ending: 'standard' } : {}),
+      rules: { version: 2, tactics: true },
+    }),
+  );
+  let state = value(createFourArmyState(map));
+  emit({ type: 'setup', ...session, multi: source, order, siteArmies, layoutVersion, setupVersion, cpu, compare, rules: map.rules, deadline: map.match?.roundLimit });
+  let firstDifference: number | undefined;
+  while (state.outcome.type === 'ongoing' && step < limit) {
+    const actor = state.round.order[state.round.index]!;
+    const round = state.round.round;
+    const observation = value(observeFourArmy(state, actor));
+    const options = { difficulty, policy: 'balanced' } as const;
+    const decision = explainFourArmyDecision(observation, options, cpu);
+    const command = decision.command;
+    const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
+    const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
+    const result = applyFourArmyCommand(state, command);
+    const applied = result.ok ? command : rejectedFourArmyCpuOrder(command);
+    if (!result.ok) rejected++;
+    const next = result.ok ? result.value : value(applyFourArmyCommand(state, applied));
+    step++;
+    if (differs) firstDifference = step;
+    emit({
+      type: 'decision',
+      step,
+      round,
+      actor,
+      ...decision,
+      ...(result.ok && command.type === 'capture' && { progress: captureProgress(state, command.unitId, round, state.match?.roundLimit) }),
+      ...(differs && { alternative: other }),
+      ...(!result.ok && { error: result.error, applied }),
+      ended: claims.step(state, next, applied, step, round),
+    });
+    state = next;
+  }
+  const result = state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : state.outcome.type;
+  const ended = claims.finish(result === 'deadline' || result === 'limit' ? result : 'match-end');
+  emit({ type: 'result', step, rejected, result, outcome: state.outcome, firstDifference, ended, claims: claims.totals });
+} else throw Error('Specify --classic <scenario> or --multi <battlefield> [--count 2|3|4]');

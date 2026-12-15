@@ -930,10 +930,10 @@ export function createCpuPlanningContext(state: GameState, player: PlayerId, con
 }
 
 /** Select the next legal high-level CPU order. The caller applies it with the game command layer. */
-export function chooseCpuAction(state: GameState, difficulty: CpuDifficulty = 'normal', player: PlayerId = state.activePlayer, policy: ArmyPolicy = 'balanced', adaptTactics = true): CpuAction {
+export function chooseCpuAction(state: GameState, difficulty: CpuDifficulty = 'normal', player: PlayerId = state.activePlayer, policy: ArmyPolicy = 'balanced', adaptTactics = true, onRule?: (rule: string) => void): CpuAction {
   if (state.winner || state.draw || player !== state.activePlayer) return { type: 'endTurn' };
   const oriented = player === 'blue' ? bluePlanningState(state) : state;
-  const action = withCargoManifest(oriented, chooseOrientedCpuAction(oriented, difficulty, player, (state.ruleVersion ?? 0) >= 12 ? policy : 'balanced', adaptTactics));
+  const action = withCargoManifest(oriented, chooseOrientedCpuAction(oriented, difficulty, player, (state.ruleVersion ?? 0) >= 12 ? policy : 'balanced', adaptTactics, onRule));
   if (player !== 'blue') return action;
   if (action.type === 'move' || action.type === 'disembark' || action.type === 'bridge' || action.type === 'destroyBridge') return { ...action, destination: rotatePosition(action.destination, state.board) };
   if (action.type === 'produce') return { ...action, factory: rotatePosition(action.factory, state.board) };
@@ -1052,8 +1052,13 @@ function engineeringAction(state: GameState, player: PlayerId, context: CpuPlann
   return engineer ? { type: 'fortify', unitId: engineer.id } : undefined;
 }
 
-function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, player: PlayerId, policy: ArmyPolicy = 'balanced', adaptTactics = true): CpuAction {
+function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, player: PlayerId, policy: ArmyPolicy = 'balanced', adaptTactics = true, onRule?: (rule: string) => void): CpuAction {
   if (state.winner || state.draw || player !== state.activePlayer) return { type: 'endTurn' };
+  // Report only the first successful rule. Keep the short-circuit order intact.
+  function pick<T extends CpuAction | undefined>(rule: string, action: T): T {
+    if (action) onRule?.(rule);
+    return action;
+  }
   state = observeLogistics(state, player);
   if (usesLogisticsOrders(state)) {
     for (const unit of state.units.filter(u => u.owner === player && u.deploymentStep === undefined).sort((a, b) => a.id.localeCompare(b.id))) {
@@ -1061,31 +1066,31 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
       const empty = weaponsForUnit(unit.kind, state).some((w, i) => w.attack > 0 && weaponAmmo(unit, i === 0 ? 0 : 1) === 0);
       const desired = { priority: fuelLow || empty, resource: fuelLow ? 'fuel' as const : 'ammo' as const, repair: true };
       const current = logisticsOrder(state, unit);
-      if (current.priority !== desired.priority || current.resource !== desired.resource || !current.repair) return { type: 'logistics', unitId: unit.id, order: desired };
+      if (current.priority !== desired.priority || current.resource !== desired.resource || !current.repair) return pick('logistics', { type: 'logistics', unitId: unit.id, order: desired });
     }
   }
   // Never abandon a win secured by ending this turn (notably a completed hold
   // objective) in order to seek an optional attack or move.
-  if (endTurn(state).winner === player) return { type: 'endTurn' };
+  if (endTurn(state).winner === player) return pick('secured-victory', { type: 'endTurn' });
   const config = { ...policyConfig(cpuDifficultyConfig[difficulty], policy), tacticalPlanning: adaptTactics };
   // Fill a relief vacancy before consuming its replacement on an unrelated
   // capture or engineering order. Ending the turn to win remains first.
   const relief = config.coordinatedDefense ? defensiveHoldRelief(state, player, getVisibleEnemies(state, player)) : undefined;
-  if (relief) return relief;
+  if (relief) return pick('hold-relief', relief);
   const readyUnits = orderedUnits(state, player);
   const replacementFor = (unit: DeployedUnit) => readyUnits.some(ally => ally.id !== unit.id && unitStats[ally.kind].capturePower > 0
     && !ally.hasMoved && !ally.hasActed && ally.hp >= Math.max(60, unit.hp + 30)
     && manhattanDistance(ally.position, unit.position) <= unitStats[ally.kind].movement);
   const capture = readyUnits.find(unit => !isEvacuationTarget(state, unit.id, player) && canCapture(state, unit) && (unit.hp >= 35 || !replacementFor(unit)));
-  if (capture) return { type: 'capture', unitId: capture.id };
+  if (capture) return pick('capture', { type: 'capture', unitId: capture.id });
   if (state.transportTrial === 'carrier-repair-v1') {
     for (const carrier of readyUnits) {
       const recover = carrierRecoveryOrder(state, carrier);
-      if (recover) return recover;
+      if (recover) return pick('carrier-recovery', recover);
     }
   }
   const scan = chooseReconCenter(state, player);
-  if (scan) return { type: 'recon', center: scan };
+  if (scan) return pick('recon', { type: 'recon', center: scan });
   const context = createCpuPlanningContext(state, player, config);
   if (usesDeploymentTrial(state)) {
     for (const unit of state.units.filter(isDeployedUnit).filter(unit => unit.owner === player && deploymentStepAvailable(state, unit))) {
@@ -1095,17 +1100,17 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
         .map(position => ({ position, score: score(position) }))
         .filter(candidate => candidate.score > before)
         .sort((a, b) => b.score - a.score || a.position.y - b.position.y || a.position.x - b.position.x)[0]?.position;
-      if (destination) return { type: 'move', unitId: unit.id, destination };
+      if (destination) return pick('deployment-step', { type: 'move', unitId: unit.id, destination });
     }
   }
   const missionExit = clearMissionExit(state, player, context.visibleEnemies);
-  if (missionExit) return missionExit;
+  if (missionExit) return pick('mission-exit', missionExit);
   const crossing = chooseBridgeAction(state, player, context.targets, context.visibleEnemies);
-  if (crossing) return crossing;
+  if (crossing) return pick('bridge', crossing);
   const clearance = clearBridgeLane(state, player, context.targets, context.visibleEnemies);
-  if (clearance) return clearance;
+  if (clearance) return pick('clear-bridge', clearance);
   const evacuation = evacuationAction(state, player, config, context);
-  if (evacuation) return evacuation;
+  if (evacuation) return pick('evacuation', evacuation);
   const capturers = orderedUnits(state, player).filter(unit => unitStats[unit.kind].capturePower > 0 && !unit.hasActed);
   const obstructing = readyUnits.filter(unit => !unit.hasActed && !unit.hasMoved
     && terrainAt(state.board, unit.position)?.owner !== player
@@ -1119,17 +1124,17 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
       .filter(position => manhattanDistance(position, obstructing.position) === 1)
       .sort((a, b) => evaluateCpuPosition(state, player, obstructing, b, context.targets, config, context.visibleEnemies)
         - evaluateCpuPosition(state, player, obstructing, a, context.targets, config, context.visibleEnemies))[0];
-    if (destination) return { type: 'move', unitId: obstructing.id, destination };
+    if (destination) return pick('vacate-property', { type: 'move', unitId: obstructing.id, destination });
     const clear = clearCaptureLane(state, player, obstructing, readyUnits);
-    if (clear) return clear;
+    if (clear) return pick('clear-capture-lane', clear);
   }
-  return attackAction(state, player, config, context.visibleEnemies)
-    ?? strikeAction(state, player, config, context.visibleEnemies)
-    ?? (adaptTactics ? chooseTacticalAction(state, player, policy === 'defensive') : undefined)
-    ?? chooseDemolition(state, player, context.visibleEnemies)
-    ?? engineeringAction(state, player, context)
-    ?? mergeAction(state, player)
-    ?? (difficulty !== 'easy' ? supplyRendezvous(state, player, readyUnits, (truck, position) => {
+  return pick('attack', attackAction(state, player, config, context.visibleEnemies))
+    ?? pick('strike', strikeAction(state, player, config, context.visibleEnemies))
+    ?? pick('tactical', (adaptTactics ? chooseTacticalAction(state, player, policy === 'defensive') : undefined))
+    ?? pick('demolition', chooseDemolition(state, player, context.visibleEnemies))
+    ?? pick('engineering', engineeringAction(state, player, context))
+    ?? pick('merge', mergeAction(state, player))
+    ?? pick('supply-rendezvous', (difficulty !== 'easy' ? supplyRendezvous(state, player, readyUnits, (truck, position) => {
       if (coordinationValue(state, player, truck, position, context.targets) <= -100) return Number.NEGATIVE_INFINITY;
       const moved = { ...truck, position };
       const projected = { ...state, units: state.units.map(unit => unit.id === truck.id ? moved : unit) };
@@ -1139,15 +1144,15 @@ function chooseOrientedCpuAction(state: GameState, difficulty: CpuDifficulty, pl
       }, 0);
       if (incoming >= truck.hp / 2) return Number.NEGATIVE_INFINITY;
       return evaluateCpuPosition(state, player, truck, position, context.targets, config, context.visibleEnemies);
-    }) : undefined)
-    ?? clearNavalServiceLane(state, player, readyUnits)
-    ?? readyUnits.filter((unit) => unit.kind === 'carrier').flatMap((carrier) => carrierOrder(state, carrier, context.targets) ?? [])[0]
-    ?? chooseAirliftAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics)
-    ?? (adaptTactics ? peninsulaLandingAction(state, player, context.visibleEnemies) : undefined)
-    ?? transportAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics)
-    ?? productionAction(state, player, config, context)
-    ?? moveAction(state, player, config, context)
-    ?? { type: 'endTurn' };
+    }) : undefined))
+    ?? pick('naval-lane', clearNavalServiceLane(state, player, readyUnits))
+    ?? pick('carrier', readyUnits.filter((unit) => unit.kind === 'carrier').flatMap((carrier) => carrierOrder(state, carrier, context.targets) ?? [])[0])
+    ?? pick('airlift', chooseAirliftAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics))
+    ?? pick('peninsula-landing', (adaptTactics ? peninsulaLandingAction(state, player, context.visibleEnemies) : undefined))
+    ?? pick('transport', transportAction(state, player, context.targets, context.landComponents, context.visibleEnemies, adaptTactics))
+    ?? pick('production', productionAction(state, player, config, context))
+    ?? pick('movement', moveAction(state, player, config, context))
+    ?? pick('no-action', { type: 'endTurn' });
 }
 
 /** Merge badly damaged peers only when no immediate attack was selected. */
@@ -1166,7 +1171,8 @@ export function explainCpuAction(state: GameState, difficulty: CpuDifficulty = '
   const observed = observeLogistics(state, player);
   const config = cpuDifficultyConfig[difficulty];
   const context = createCpuPlanningContext(observed, player, config);
-  const action = chooseCpuAction(state, difficulty);
+  let rule = 'inactive';
+  const action = chooseCpuAction(state, difficulty, player, 'balanced', true, selected => { rule = selected; });
   const unit = 'unitId' in action ? observed.units.find(candidate => candidate.id === action.unitId) : undefined;
   const destination = action.type === 'move' ? action.destination : unit?.position;
   const evaluation = unit && isDeployedUnit(unit) && destination ? {
@@ -1175,5 +1181,5 @@ export function explainCpuAction(state: GameState, difficulty: CpuDifficulty = '
     defensePercent: terrainDefenseReduction(terrainAt(state.board, destination)!, unit.hp),
     supplyValue: supplyVehicleValue(observed, player, unit, destination),
   } : undefined;
-  return { action, reason: action.type, role: unit ? cpuRole(observed, player, unit.id) : undefined, visibleEnemies: context.visibleEnemies.length, evaluation };
+  return { action, rule, reason: action.type, role: unit ? cpuRole(observed, player, unit.id) : undefined, visibleEnemies: context.visibleEnemies.length, evaluation };
 }

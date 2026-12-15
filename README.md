@@ -46,6 +46,8 @@ npm run dev
 
 TypeScriptとViteを使用します。`src/game/` はゲーム規則・状態・保存、`src/ai/` はCPUの判断、`src/ui/` は画面・操作・演出を担当し、`src/main.ts` がアプリを起動します。個別モジュールと調査の起点は実装ガイドにまとめています。 [実装ガイド](docs/implementation-guide.md)
 
+CPUの採用理由・比較候補・占領中断を調べるには、[CPU対局の診断手順](docs/cpu-trace.md)を参照してください。
+
 ## CIとデプロイ
 
 プルリクエストと `main` で書式・型・lint・依存監査、Vitest、Playwrightの3ブラウザー検証、Node 22.13互換を確認します。GitHub Pagesには、`main` の全検証に成功した実行で生成したビルドを公開します。 [CIと依存関係の運用](docs/ci-maintenance.md)・[検証コマンド](docs/implementation-guide.md#10-開発検証)
