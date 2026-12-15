@@ -1,13 +1,25 @@
 import { chooseFourArmyCpuCommand, isObservedFourArmyCommand, type FourArmyCpuOptions, type FourArmyDecisionTrace } from '../src/ai/fourArmyCpu';
+import { fourArmyCpuOrder } from '../src/ai/fourArmyCpuOrder';
 import type { FourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
-import type { FourArmyCommand, FourArmyObservation } from '../src/game/fourArmyEngine';
+import { applyFourArmyCommand, type FourArmyState, type FourArmyCommand, type FourArmyObservation } from '../src/game/fourArmyEngine';
 import { propertyCaptureProgress } from '../src/game/commands';
 import type { Position, Unit } from '../src/game/types';
+
+// Unlimited spectator matches pause every 100 rounds, before CPU observation.
+export function resumeTrace(state: FourArmyState) {
+  if (!state.paused) return;
+  const actor = state.round.order[state.round.index]!;
+  const command = { actor, type: 'resume' } as const;
+  const next = applyFourArmyCommand(state, command);
+  if (!next.ok) throw Error(next.error);
+  return { command, next: next.value };
+}
 
 type Factor = { reason: string; delta: number };
 
 /** Each checkpoint is a subtotal in the actual scoring path, including max() overrides. */
-export function explainFourArmyDecision(observation: FourArmyObservation, options: FourArmyCpuOptions, version: FourArmyCpuVersion) {
+export function explainFourArmyDecision(observation: FourArmyObservation, options: FourArmyCpuOptions, version: FourArmyCpuVersion, omitIslandBonus = false) {
+  if (omitIslandBonus && version !== 'four-army-cpu-v26') throw Error('Island control requires v26');
   const scores = new Map<FourArmyCommand, Factor[]>();
   let parts: Factor[] = [];
   let previous = 0;
@@ -25,7 +37,21 @@ export function explainFourArmyDecision(observation: FourArmyObservation, option
       previous = 0;
     },
     ranked(candidates) {
-      for (const { command, score } of candidates) {
+      // Offline counterfactual only. Re-rank all candidates (including those outside
+      // the normal top three) with the same tie-break and observation checks.
+      let ranked = candidates;
+      if (omitIslandBonus) {
+        const order = fourArmyCpuOrder(observation);
+        ranked = candidates
+          .map(({ command, score }) => {
+            const factors = scores.get(command)!;
+            const bonus = factors.find((f) => f.reason === 'island-factory');
+            if (bonus) factors.push({ reason: 'control-remove-island-factory', delta: -bonus.delta });
+            return { command, score: score - (bonus?.delta ?? 0), key: order.key(command) };
+          })
+          .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en'));
+      }
+      for (const { command, score } of ranked) {
         if (!isObservedFourArmyCommand(observation, command)) {
           if (!top.length) skipped++;
           continue;
@@ -37,7 +63,8 @@ export function explainFourArmyDecision(observation: FourArmyObservation, option
   };
   const command = chooseFourArmyCpuCommand(observation, options, version, trace);
   if (!command) throw Error('Expected an active CPU turn');
-  return { command, version, skipped, top };
+  const selected = omitIslandBonus && top.length ? top[0]!.command : command;
+  return { command: selected, version, skipped, top, ...(selected !== command && { originalCommand: command }) };
 }
 
 interface Snapshot {

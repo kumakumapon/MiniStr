@@ -10,7 +10,7 @@ import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { supportsStandardEnding } from '../src/game/smallBattle';
-import { captureProgress, ClaimTracker, explainFourArmyDecision } from './cpu-diagnostics';
+import { captureProgress, ClaimTracker, explainFourArmyDecision, resumeTrace } from './cpu-diagnostics';
 
 const { values: args } = parseArgs({
   options: {
@@ -21,6 +21,7 @@ const { values: args } = parseArgs({
     difficulty: { type: 'string', default: 'normal' },
     version: { type: 'string' },
     compare: { type: 'string' },
+    'without-island-bonus': { type: 'boolean' },
     reverse: { type: 'boolean' },
     shift: { type: 'string' },
     limit: { type: 'string', default: '12000' },
@@ -44,6 +45,9 @@ const seed = integer(args.seed, 0, 0xffffffff);
 const limit = integer(args.limit, 1, 12000);
 const difficulty = args.difficulty;
 if (difficulty !== 'easy' && difficulty !== 'normal' && difficulty !== 'hard') throw Error('Invalid difficulty');
+const control = args['without-island-bonus'];
+if (control && (args.multi !== 'four-homelands' || (args.count ?? '4') !== '4' || args.compare !== undefined))
+  throw Error('Island control requires four-homelands with four armies and no --compare');
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
 let step = 0,
@@ -108,6 +112,7 @@ if (args.classic && args.multi === undefined) {
   const map = value(
     createExpandedBattleMap({
       sourceMapId: source,
+      ...(source === 'wide' ? { variant: 'open' } : {}),
       participants,
       order,
       siteArmies,
@@ -119,14 +124,35 @@ if (args.classic && args.multi === undefined) {
     }),
   );
   let state = value(createFourArmyState(map));
-  emit({ type: 'setup', ...session, multi: source, order, siteArmies, layoutVersion, setupVersion, cpu, compare, rules: map.rules, deadline: map.match?.roundLimit });
+  emit({
+    type: 'setup',
+    ...session,
+    multi: source,
+    ...(control && { control: 'without-island-bonus' }),
+    order,
+    siteArmies,
+    layoutVersion,
+    setupVersion,
+    cpu,
+    compare,
+    rules: map.rules,
+    deadline: map.match?.roundLimit,
+  });
   let firstDifference: number | undefined;
   while (state.outcome.type === 'ongoing' && step < limit) {
     const actor = state.round.order[state.round.index]!;
     const round = state.round.round;
+    const resumed = resumeTrace(state);
+    if (resumed) {
+      const { command, next } = resumed;
+      step++;
+      emit({ type: 'decision', step, round, actor, command, rule: 'session-resume', ended: claims.step(state, next, command, step, round) });
+      state = next;
+      continue;
+    }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const decision = explainFourArmyDecision(observation, options, cpu);
+    const decision = explainFourArmyDecision(observation, options, cpu, control);
     const command = decision.command;
     const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
     const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
