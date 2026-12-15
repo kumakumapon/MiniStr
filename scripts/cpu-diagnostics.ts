@@ -1,0 +1,124 @@
+import { chooseFourArmyCpuCommand, isObservedFourArmyCommand, type FourArmyCpuOptions, type FourArmyDecisionTrace } from '../src/ai/fourArmyCpu';
+import type { FourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
+import type { FourArmyCommand, FourArmyObservation } from '../src/game/fourArmyEngine';
+import { propertyCaptureProgress } from '../src/game/commands';
+import type { Position, Unit } from '../src/game/types';
+
+type Factor = { reason: string; delta: number };
+
+/** Each checkpoint is a subtotal in the actual scoring path, including max() overrides. */
+export function explainFourArmyDecision(observation: FourArmyObservation, options: FourArmyCpuOptions, version: FourArmyCpuVersion) {
+  const scores = new Map<FourArmyCommand, Factor[]>();
+  let parts: Factor[] = [];
+  let previous = 0;
+  const top: { command: FourArmyCommand; score: number; factors: Factor[] }[] = [];
+  let skipped = 0;
+  const trace: FourArmyDecisionTrace = {
+    checkpoint(reason, subtotal) {
+      if (subtotal !== previous) parts.push({ reason, delta: subtotal - previous });
+      previous = subtotal;
+    },
+    candidate(command, score) {
+      trace.checkpoint(command.type, score);
+      if (Number.isFinite(score)) scores.set(command, parts);
+      parts = [];
+      previous = 0;
+    },
+    ranked(candidates) {
+      for (const { command, score } of candidates) {
+        if (!isObservedFourArmyCommand(observation, command)) {
+          if (!top.length) skipped++;
+          continue;
+        }
+        top.push({ command, score, factors: scores.get(command)! });
+        if (top.length === 3) break;
+      }
+    },
+  };
+  const command = chooseFourArmyCpuCommand(observation, options, version, trace);
+  if (!command) throw Error('Expected an active CPU turn');
+  return { command, version, skipped, top };
+}
+
+interface Snapshot {
+  units: readonly { id: string; owner: string; position?: Position }[];
+  board: { terrain: readonly (readonly { kind: string; owner?: string; capturePoints?: number }[])[] };
+}
+// Read the acting unit and its tile only. This estimate assumes unchanged HP and one claim per round.
+export function captureProgress(
+  state: Pick<Snapshot, 'board'> & { units: readonly Pick<Unit, 'id' | 'position' | 'hp' | 'kind'>[] },
+  unitId: string,
+  round: number,
+  deadline?: number,
+) {
+  const unit = state.units.find((u) => u.id === unitId)!;
+  const at = unit.position!;
+  const tile = state.board.terrain[at.y]![at.x]!;
+  const { before, power } = propertyCaptureProgress(tile, unit);
+  return { at, property: tile.kind, before, power, required: Math.ceil(before / power), available: deadline === undefined ? undefined : deadline - round + 1 };
+}
+
+interface Claim {
+  start: number;
+  round: number;
+  unitId: string;
+  army: string;
+  at: Position;
+  property: string;
+  previousOwner?: string;
+  remaining: number;
+  attempts: number;
+}
+type End = 'completed' | 'lost' | 'left' | 'reset' | 'deadline' | 'match-end' | 'limit';
+
+/** Post-command analysis only. Never pass either snapshot or results back into a planner. */
+export class ClaimTracker {
+  private readonly open = new Map<string, Claim>();
+  readonly totals: Partial<Record<End, number>> = {};
+  private close(key: string, claim: Claim, end: End) {
+    this.open.delete(key);
+    this.totals[end] = (this.totals[end] ?? 0) + 1;
+    return { ...claim, end };
+  }
+
+  step(before: Snapshot, after: Snapshot, applied: { type: string; unitId?: string }, step: number, round: number) {
+    if (applied.type === 'capture') {
+      const unit = before.units.find((u) => u.id === applied.unitId)!;
+      const at = unit.position!;
+      const tile = before.board.terrain[at.y]![at.x]!;
+      const key = at.x + ',' + at.y;
+      const claim = this.open.get(key) ?? {
+        start: step,
+        round,
+        unitId: unit.id,
+        army: unit.owner,
+        at,
+        property: tile.kind,
+        previousOwner: tile.owner,
+        attempts: 0,
+        remaining: tile.capturePoints ?? 20,
+      };
+      claim.attempts++;
+      this.open.set(key, claim);
+    }
+    const ended = [];
+    for (const [key, claim] of this.open) {
+      const { x, y } = claim.at;
+      const tile = after.board.terrain[y]![x]!;
+      const unit = after.units.find((u) => u.id === claim.unitId);
+      const remaining = tile.capturePoints ?? 20;
+      if (tile.owner === claim.army && applied.type === 'capture' && applied.unitId === claim.unitId) {
+        claim.remaining = 0;
+        ended.push(this.close(key, claim, 'completed'));
+      } else if (!unit) ended.push(this.close(key, claim, 'lost'));
+      else if (unit.position?.x !== x || unit.position.y !== y) ended.push(this.close(key, claim, 'left'));
+      else if (remaining >= 20) ended.push(this.close(key, claim, 'reset'));
+      else claim.remaining = remaining;
+    }
+    return ended;
+  }
+
+  finish(end: 'deadline' | 'match-end' | 'limit') {
+    return [...this.open].map(([key, claim]) => this.close(key, claim, end));
+  }
+}

@@ -39,7 +39,8 @@
     "four-army:path-compare": "vite-node scripts/four-army-path-comparison.ts",
     "four-army:fairness": "vite-node scripts/four-army-fairness-report.ts",
     "four-army:fallback-diagnosis": "vite-node scripts/four-army-fallback-diagnosis.ts",
-    "four-army:save-continuation": "vite-node scripts/four-army-save-continuation.ts"
+    "four-army:save-continuation": "vite-node scripts/four-army-save-continuation.ts",
+    "cpu:trace": "vite-node scripts/cpu-trace.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
