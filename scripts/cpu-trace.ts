@@ -1,3 +1,4 @@
+import { SupportTracker, overrideMove, supportMove } from './cpu-support';
 import { CapitalTrial } from './cpu-capital-trial';
 import { ApproachTracker } from './cpu-approach';
 import { parseArgs } from 'node:util';
@@ -17,6 +18,8 @@ import { type ScoredOrder, captureProgress, ClaimTracker, explainFourArmyDecisio
 const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
+    support: { type: 'boolean' },
+    'support-move': { type: 'string' },
     approach: { type: 'boolean' },
     classic: { type: 'string' },
     multi: { type: 'string' },
@@ -55,6 +58,9 @@ if (control && (args.multi !== 'four-homelands' || (args.count ?? '4') !== '4' |
 const mode = args['capital-trial'];
 if (mode !== undefined && (!args.multi || (mode !== 'baseline' && mode !== 'priority') || args.compare !== undefined || control))
   throw Error('Use --capital-trial baseline|priority with --multi and no other comparison');
+const branch = args['support-move'] === undefined ? undefined : supportMove(args['support-move']);
+if (branch && (!args.multi || !args.support || control || mode || args.compare !== undefined))
+  throw Error('Use --support-move with --multi --support only, without another comparison');
 const trial = mode && new CapitalTrial(mode);
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
@@ -62,7 +68,8 @@ let step = 0,
   rejected = 0;
 const session = { seed, difficulty, policy: 'balanced', limit };
 if (args.classic && args.multi === undefined) {
-  if ([args.approach, args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined)) throw Error('Multi-army options require --multi');
+  if ([args.support, args.approach, args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined))
+    throw Error('Multi-army options require --multi');
   const scenario = scenarioById(args.classic);
   if (!scenario) throw Error('Unknown scenario');
   let state = value(balanceInitialState(scenario, 'modern', seed));
@@ -137,6 +144,7 @@ if (args.classic && args.multi === undefined) {
     ...session,
     multi: source,
     ...(control && { control: 'without-island-bonus' }),
+    ...(branch && { control: 'support-move-' + args['support-move'] }),
     ...(trial && { control: 'capital-' + trial.mode }),
     order,
     siteArmies,
@@ -147,7 +155,9 @@ if (args.classic && args.multi === undefined) {
     rules: map.rules,
     deadline: map.match?.roundLimit,
   });
+  const support = args.support ? new SupportTracker() : undefined;
   const tracker = args.approach || trial ? new ApproachTracker() : undefined;
+  let appliedBranch = false;
   let firstDifference: number | undefined;
   while (state.outcome.type === 'ongoing' && step < limit) {
     const actor = state.round.order[state.round.index]!;
@@ -162,9 +172,13 @@ if (args.classic && args.multi === undefined) {
     }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const audit: ScoredOrder[] | undefined = trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    const audit: ScoredOrder[] | undefined = support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit);
-    const decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
+    let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
+    if (branch && step + 1 === branch.step && audit) {
+      decision = { ...normal, ...overrideMove(observation, normal.command, audit, branch) };
+      appliedBranch = true;
+    }
     const command = decision.command;
     const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
     const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
@@ -174,6 +188,7 @@ if (args.classic && args.multi === undefined) {
     const next = result.ok ? result.value : value(applyFourArmyCommand(state, applied));
     step++;
     trial?.observe(next);
+    const ended = claims.step(state, next, applied, step, round);
     if (differs) firstDifference = step;
     emit({
       type: 'decision',
@@ -181,14 +196,16 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      support: support && audit ? support.record({ observation, step, state, applied, ranked: audit }, next, ended) : undefined,
       approach: audit && tracker?.record(observation, state, next, applied, step, audit),
       ...(result.ok && command.type === 'capture' && { progress: captureProgress(state, command.unitId, round, state.match?.roundLimit) }),
       ...(differs && { alternative: other }),
       ...(!result.ok && { error: result.error, applied }),
-      ended: claims.step(state, next, applied, step, round),
+      ended,
     });
     state = next;
   }
+  if (branch && !appliedBranch) throw Error('Support move step not reached');
   const result = state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : state.outcome.type;
   const ended = claims.finish(result === 'deadline' || result === 'limit' ? result : 'match-end');
   emit({

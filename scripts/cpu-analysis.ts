@@ -38,7 +38,9 @@ function counters() {
     leftByMove: 0,
   };
 }
+const supportReasons = ['supported', 'available', 'before-arrival', 'no-option', 'unseen'] as const;
 type Claim = {
+  hits?: { step: number; attacker: string; before: number; after: number; reason: (typeof supportReasons)[number] }[];
   start: number;
   round: number;
   army: string;
@@ -130,6 +132,34 @@ export function analyzeTrace(lines: Iterable<string>) {
         if (progress.available !== undefined && positive(progress.required) > positive(progress.available)) claim.firstShortStep ??= orders.length;
         claim.attempts++;
         active.set(key, claim);
+      }
+      if (row.support !== undefined) {
+        const hit = record(row.support),
+          source = record(hit.claim),
+          at = location(source.at);
+        const claim = active.get(JSON.stringify([at.x, at.y]));
+        const reason = supportReasons.find((k) => k === hit.reason);
+        const attacker = text(hit.attacker),
+          before = positive(hit.before),
+          after = hit.after;
+        if (
+          !claim ||
+          claim.property !== 'capital' ||
+          source.start !== claim.start ||
+          source.actor !== claim.army ||
+          source.unitId !== claim.unitId ||
+          applied.type !== 'attack' ||
+          applied.unitId !== attacker ||
+          applied.targetId !== claim.unitId ||
+          !reason ||
+          typeof after !== 'number' ||
+          !Number.isSafeInteger(after) ||
+          after < 0 ||
+          after > before ||
+          before > 100
+        )
+          throw Error('Invalid support evidence');
+        (claim.hits ??= []).push({ step: orders.length, attacker, before, after, reason });
       }
     } else if (row.type === 'result') {
       if (row.step !== orders.length || row.rejected !== rejections.length) throw Error('Inconsistent result counts');
