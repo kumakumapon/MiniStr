@@ -175,3 +175,51 @@ export class ClaimTracker {
     return [...this.open].map(([key, claim]) => this.close(key, claim, end));
   }
 }
+
+// Inspect an already applied departure. Neither the probe nor the alternative
+// ranking feeds back into the match. Remove the strike increment on *all*
+// moves by this claimant, so a second destination cannot mask the result.
+export function explainDeparture(
+  state: FourArmyState,
+  next: FourArmyState,
+  observation: FourArmyObservation,
+  applied: FourArmyCommand,
+  ranked: ScoredOrder[],
+  ended: ReturnType<ClaimTracker['step']>,
+) {
+  if (applied.type !== 'move') return;
+  const event = ended.find((e) => e.end === 'left' && e.unitId === applied.unitId);
+  if (!event) return;
+  const unit = observation.units.find((u) => u.id === applied.unitId)!;
+  const progress = captureProgress(observation, unit.id, observation.round.round);
+  const { x, y } = event.at;
+  const capture = { type: 'capture', actor: applied.actor, unitId: unit.id } as const;
+  const probe = applyFourArmyCommand(state, capture);
+  const tile = probe.ok ? probe.value.board.terrain[y]![x]! : undefined;
+  const completed = tile?.owner === applied.actor;
+  const option = ranked.find((r) => r.command.type === 'capture' && r.command.unitId === unit.id);
+  const move = ranked.find((r) => r.command === applied);
+  if (!move) throw Error('Missing ranked departure');
+  const order = fourArmyCpuOrder(observation);
+  const alternatives = ranked
+    .map(({ command, score, factors }) => {
+      const ownMove = command.type === 'move' && command.unitId === unit.id;
+      const delta = ownMove ? (factors.find((f) => f.reason === 'strike-opportunity')?.delta ?? 0) : 0;
+      return { command, score: score - delta, key: order.key(command) };
+    })
+    .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en'));
+  const first = (sameUnit: boolean) => {
+    const winner = alternatives.find(({ command }) => (!sameUnit || ('unitId' in command && command.unitId === unit.id)) && isObservedFourArmyCommand(observation, command));
+    if (winner) return { command: winner.command, score: winner.score };
+  };
+  return {
+    start: event.start,
+    hp: unit.hp,
+    progress,
+    move,
+    afterMove: next.board.terrain[y]![x]!.capturePoints ?? 20,
+    capture: option && { ...option, rank: ranked.indexOf(option) + 1 },
+    probe: probe.ok ? { completed, remaining: completed ? 0 : (tile?.capturePoints ?? 20) } : { error: probe.error },
+    withoutStrike: { unit: first(true), army: first(false) },
+  };
+}

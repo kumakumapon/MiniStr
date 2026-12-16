@@ -6,7 +6,7 @@ import { fourCpuMap, fourCpuUnit } from '../src/ai/fourArmyCpu.fixture';
 import { applyGameCommand, scenarioById, type GameResult } from '../src/game';
 import { createFourArmyState, observeFourArmy, applyFourArmyCommand } from '../src/game/fourArmyEngine';
 import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
-import { captureProgress, ClaimTracker, explainFourArmyDecision } from './cpu-diagnostics';
+import { captureProgress, ClaimTracker, explainDeparture, explainFourArmyDecision } from './cpu-diagnostics';
 
 function value<T>(r: GameResult<T>): T {
   if (!r.ok) throw Error(r.error);
@@ -97,4 +97,34 @@ it('measures the remaining capture window including the current round', () => {
   const state = { ...snapshot(10), units: [{ id: 'r', position: start, hp: 50, kind: 'infantry' as const }] };
   expect(captureProgress(state, 'r', 32, 32)).toMatchObject({ required: 2, available: 1, before: 10, power: 5 });
   expect(captureProgress(state, 'r', 32).available).toBeUndefined();
+});
+
+it.each([100, 50])('checks a departure against a fresh capture from the same snapshot at HP %i', (hp) => {
+  const map = fourCpuMap();
+  map.units[0]!.position = map.capitals.army2;
+  map.units[0]!.hp = hp;
+  const state = value(createFourArmyState(map));
+  state.board.terrain[0]![7]!.capturePoints = 10;
+  const before = structuredClone(state);
+  const view = value(observeFourArmy(state, 'army1'));
+  const move = { actor: 'army1', unitId: 'u1', type: 'move', destination: { x: 6, y: 0 } } as const;
+  const next = value(applyFourArmyCommand(state, move));
+  const event = { start: 1, round: 1, unitId: 'u1', army: 'army1', at: map.capitals.army2, property: 'capital', attempts: 1, remaining: 10, end: 'left' } as const;
+  const capture = { type: 'capture', unitId: 'u1', actor: 'army1' } as const;
+  const ranked = [
+    { command: move, score: 2600, factors: [{ reason: 'strike-opportunity', delta: 2598 }] },
+    { command: { ...move, destination: { x: 7, y: 1 } }, score: 2500, factors: [{ reason: 'strike-opportunity', delta: 2498 }] },
+    { command: { ...move, unitId: 'u5' }, score: 2400, factors: [] },
+    { command: capture, score: 2000, factors: [] },
+  ];
+  expect(explainDeparture(state, next, view, move, ranked, [])).toBeUndefined();
+  const report = explainDeparture(state, next, view, move, ranked, [event]);
+  expect(report).toMatchObject({
+    hp,
+    afterMove: 20,
+    capture: { rank: 4 },
+    probe: { completed: hp === 100, remaining: hp === 100 ? 0 : 5 },
+    withoutStrike: { unit: { command: capture }, army: { command: capture } },
+  });
+  expect(state).toEqual(before);
 });

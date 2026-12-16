@@ -13,11 +13,12 @@ import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { supportsStandardEnding } from '../src/game/smallBattle';
-import { type ScoredOrder, captureProgress, ClaimTracker, explainFourArmyDecision, resumeTrace } from './cpu-diagnostics';
+import { type ScoredOrder, captureProgress, ClaimTracker, explainDeparture, explainFourArmyDecision, resumeTrace } from './cpu-diagnostics';
 
 const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
+    departures: { type: 'boolean' },
     support: { type: 'boolean' },
     'support-bonus': { type: 'string' },
     'support-move': { type: 'string' },
@@ -64,6 +65,7 @@ if (branch && (!args.multi || !args.support || control || mode || args.compare !
   throw Error('Use --support-move with --multi --support only, without another comparison');
 const supportBonus = args['support-bonus'] === undefined ? undefined : integer(args['support-bonus'], 0, 2200);
 if (supportBonus !== undefined && (!args.multi || branch || mode || control || args.compare !== undefined)) throw Error('Use --support-bonus with --multi and no other comparison');
+if (args.departures && (!args.multi || branch || mode || control || args.compare !== undefined)) throw Error('Use --departures with --multi, optionally with --support-bonus');
 const trial = mode && new CapitalTrial(mode);
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
@@ -118,7 +120,7 @@ if (args.classic && args.multi === undefined) {
   if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
     throw Error('Unknown battlefield');
   const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
-  if (supportBonus !== undefined && cpu !== 'four-army-cpu-v26') throw Error('Support experiment requires v26');
+  if ((args.departures || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26') throw Error('Departure and support diagnostics require v26');
   const compare = args.compare === undefined ? undefined : version(args.compare);
   const count = integer(args.count ?? '4', 2, 4);
   const shift = integer(args.shift ?? '0', 0, count - 1);
@@ -147,6 +149,7 @@ if (args.classic && args.multi === undefined) {
     type: 'setup',
     ...session,
     multi: source,
+    ...(args.departures && { departures: true }),
     ...(supportBonus !== undefined && { supportBonus }),
     ...(control && { control: 'without-island-bonus' }),
     ...(branch && { control: 'support-move-' + args['support-move'] }),
@@ -177,7 +180,7 @@ if (args.classic && args.multi === undefined) {
     }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const audit: ScoredOrder[] | undefined = support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    const audit: ScoredOrder[] | undefined = args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     if (branch && step + 1 === branch.step && audit) {
@@ -201,6 +204,7 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      departure: args.departures && audit ? explainDeparture(state, next, observation, applied, audit, ended) : undefined,
       support: support && audit ? support.record({ observation, step, state, applied, ranked: audit }, next, ended) : undefined,
       approach: audit && tracker?.record(observation, state, next, applied, step, audit),
       ...(result.ok && command.type === 'capture' && { progress: captureProgress(state, command.unitId, round, state.match?.roundLimit) }),
