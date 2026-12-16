@@ -1,3 +1,4 @@
+import { finishModes } from './cpu-finish-trial';
 import { SupportTracker, overrideMove, supportMove } from './cpu-support';
 import { CapitalTrial } from './cpu-capital-trial';
 import { ApproachTracker } from './cpu-approach';
@@ -18,6 +19,7 @@ import { type ScoredOrder, captureProgress, ClaimTracker, explainDeparture, expl
 const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
+    'finish-trial': { type: 'string' },
     departures: { type: 'boolean' },
     support: { type: 'boolean' },
     'support-bonus': { type: 'string' },
@@ -66,6 +68,9 @@ if (branch && (!args.multi || !args.support || control || mode || args.compare !
 const supportBonus = args['support-bonus'] === undefined ? undefined : integer(args['support-bonus'], 0, 2200);
 if (supportBonus !== undefined && (!args.multi || branch || mode || control || args.compare !== undefined)) throw Error('Use --support-bonus with --multi and no other comparison');
 if (args.departures && (!args.multi || branch || mode || control || args.compare !== undefined)) throw Error('Use --departures with --multi, optionally with --support-bonus');
+const finishMode = finishModes.find((m) => m === args['finish-trial']);
+if (args['finish-trial'] !== undefined && (!finishMode || !args.multi || branch || mode || control || args.compare !== undefined || supportBonus !== undefined))
+  throw Error('Use --finish-trial baseline|priority|penalty|both with --multi and no other comparison');
 const trial = mode && new CapitalTrial(mode);
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
@@ -120,7 +125,7 @@ if (args.classic && args.multi === undefined) {
   if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
     throw Error('Unknown battlefield');
   const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
-  if ((args.departures || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26') throw Error('Departure and support diagnostics require v26');
+  if ((args.departures || finishMode || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26') throw Error('Departure and support diagnostics require v26');
   const compare = args.compare === undefined ? undefined : version(args.compare);
   const count = integer(args.count ?? '4', 2, 4);
   const shift = integer(args.shift ?? '0', 0, count - 1);
@@ -149,6 +154,7 @@ if (args.classic && args.multi === undefined) {
     type: 'setup',
     ...session,
     multi: source,
+    finishMode,
     ...(args.departures && { departures: true }),
     ...(supportBonus !== undefined && { supportBonus }),
     ...(control && { control: 'without-island-bonus' }),
@@ -181,7 +187,7 @@ if (args.classic && args.multi === undefined) {
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
     const audit: ScoredOrder[] | undefined = args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
-    const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus);
+    const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     if (branch && step + 1 === branch.step && audit) {
       decision = { ...normal, ...overrideMove(observation, normal.command, audit, branch) };

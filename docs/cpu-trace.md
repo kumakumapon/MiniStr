@@ -154,3 +154,18 @@ npm run --silent cpu:analyze -- --episodes leave.jsonl | jq '.episodes[] | selec
 - `move` は選んだ移動、`capture` は同じ部隊の占領候補。占領が上位3件にない場合も、全採点候補での順位（観測による除外前、1始まり）、得点、内訳を残す。候補がないときは省略する。
 - `probe` は移動直前の実盤面で占領を1回だけ試した結果。取得できたときは `completed=true`、残り0。拒否された場合は `error` に理由を残す。試行後の盤面は破棄する。
 - `withoutStrike` は本人の全移動候補から `strike-opportunity` による増分だけを除き、同点順と視界の判定を保って再評価した結果。`unit` は本人の最上位、`army` は自軍全体の次の命令。他の部隊が先に動くと、その後の選択は変わり得る。診断は元の対局の命令を変更しない。
+
+### 次の1回で完了する敵司令部の占領と移動減点
+
+複数軍 v26 の `--finish-trial` は、現行の `baseline`、占領完了優先の `priority`、占領進捗を失う移動の減点 `penalty`、併用の `both` を選択する。ほかの比較指定とは併用できない。`--departures` を付けると離脱の内訳も調べられる。[実験条件と結果](reviews/cpu-finish-trial.md)を参照。
+
+```bash
+for mode in baseline priority penalty both; do
+  npm run --silent cpu:trace -- --multi four-homelands --count 4 --version 26 --seed 21803 --finish-trial "$mode" --departures > "$mode.jsonl"
+done
+npm run --silent cpu:analyze -- --pairs --episodes baseline.jsonl priority.jsonl baseline.jsonl penalty.jsonl baseline.jsonl both.jsonl
+```
+
+- `finish-capital` は観測上有効で、敵の現役司令部の占領を今のHPで完了できる候補を元の最高点より1点上にする。元々1位のときも記録する。`lost-progress` は占領途中の部隊が移動すると失う進捗1点につき100点を引く。全施設に適用し、攻撃や待機は減点しない。
+- `top` は再評価後の上位候補。命令が変わった場合は `originalCommand` が同じ局面の現行判断、`originalFactors` がその候補の再評価後の内訳。現行の点数を復元するには実験の増減分を除いて合計する。
+- `--pairs` は同じ条件の baseline、変更側の順。最初の分岐と元の命令を照合する。`finishTrial.promoted` は完了優先を適用した回数、`promotionChanges` はそのうち選択が変わった回数、`penaltyChanges` はそれ以外の減点による変更回数。併用時に両方が作用した場合は完了優先に数える。`starts/completed/lost` は中立を除く司令部マスの占領開始・完了・部隊消失。

@@ -1,3 +1,4 @@
+import { finishEvaluation, type FinishMode } from './cpu-finish-trial';
 import { supportDestinations, type SupportTarget } from './cpu-support-bonus';
 import { chooseFourArmyCpuCommand, isObservedFourArmyCommand, type FourArmyCpuOptions, type FourArmyDecisionTrace } from '../src/ai/fourArmyCpu';
 import { fourArmyCpuOrder } from '../src/ai/fourArmyCpuOrder';
@@ -28,8 +29,10 @@ export function explainFourArmyDecision(
   omitIslandBonus = false,
   audit?: ScoredOrder[],
   supportBonus?: number,
+  finishMode?: FinishMode,
 ) {
   if (omitIslandBonus && version !== 'four-army-cpu-v26') throw Error('Island control requires v26');
+  const finish = finishMode && finishEvaluation(observation, finishMode);
   const evaluate = supportBonus === undefined ? undefined : supportDestinations(observation);
   const support = new Map<FourArmyCommand, SupportTarget[]>();
   const scores = new Map<FourArmyCommand, Factor[]>();
@@ -52,11 +55,24 @@ export function explainFourArmyDecision(
       // Offline counterfactual only. Re-rank all candidates (including those outside
       // the normal top three) with the same tie-break and observation checks.
       let ranked = candidates;
-      if (omitIslandBonus || evaluate) {
+      if (omitIslandBonus || evaluate || finish) {
+        // The first eligible capture already wins ties against other eligible
+        // captures. Promote only that order, irrespective of the score scale.
+        const priority = finish && candidates.find((c) => finish.priority(c.command));
         const order = fourArmyCpuOrder(observation);
         ranked = candidates
           .map(({ command, score }) => {
             const factors = scores.get(command)!;
+            const loss = finish?.penalty(command);
+            if (loss) {
+              factors.push({ reason: 'lost-progress', delta: -loss });
+              score -= loss;
+            }
+            if (priority && priority.command === command) {
+              const delta = candidates[0]!.score + 1 - score;
+              factors.push({ reason: 'finish-capital', delta });
+              score += delta;
+            }
             const targets = evaluate?.(command);
             if (targets?.length) {
               support.set(command, targets);
@@ -82,7 +98,7 @@ export function explainFourArmyDecision(
   };
   const command = chooseFourArmyCpuCommand(observation, options, version, trace);
   if (!command) throw Error('Expected an active CPU turn');
-  const selected = (omitIslandBonus || (evaluate && supportBonus)) && top.length ? top[0]!.command : command;
+  const selected = (omitIslandBonus || finish || (evaluate && supportBonus)) && top.length ? top[0]!.command : command;
   return {
     command: selected,
     version,
@@ -90,6 +106,7 @@ export function explainFourArmyDecision(
     top,
     ...(support.has(selected) && { supportTargets: support.get(selected) }),
     ...(selected !== command && { originalCommand: command }),
+    ...(finish && selected !== command && { originalFactors: scores.get(command) }),
   };
 }
 
