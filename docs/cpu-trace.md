@@ -108,3 +108,20 @@ jq -c 'select(.competingCapture) | {step,round,actor,command,originalCommand,com
 2. `competingCapture` は両条件で記録する。優先側だけ、選んだ攻撃を `originalCommand` に保存し、占領を `command` として適用する。`top` は元の採点順を保つ。移動や生産の採点は変更しない。初回の占領開始後も終局まで同じ条件を適用する。
 3. `cpu:analyze --pairs` には「現行、優先」の順でファイルを渡す。開始条件、CPU版、初回の競合と分岐位置を照合する。`capitalTrial.first` は両条件で同じ局面になる最初の競合。`survival` はこの部隊が次の自軍手番を迎えた時点の生存（alive）、それまでの消失（lost）、生存したまま先に終局・計測終了（censored）を表す。競合のない対局では両項目を省略する。
 4. `capitalTrial.opportunities` は対局全体の競合命令数。分岐後は盤面が変わるため、両条件の2回目以降を一対一には比較しない。`capitalTrial.starts/completed/lost/firstRound` は所有者のある司令部に絞った占領開始件数、完了件数、占領中の部隊消失件数、初着手ラウンド。通常の `capital` 集計は中立地点も含む。占領の継続は同じ1件にまとめる。
+
+## 敵司令部の占領部隊に対する味方の支援
+
+複数軍方式の診断に `--support` を付けると、敵軍が所有する司令部マスの占領開始から終了まで、占領部隊への攻撃命令に `support` が付く。所有軍の本来の司令部と異なる旧司令部には `support.claim.former` が付く。中立マスは除く。占領中に自軍司令部を失う場合などは `cpu:analyze --episodes` の `lostWithCapital` も参照。[分析結果と分岐の再現](reviews/cpu-support.md)に検証条件をまとめた。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21653 --shift 1 --reverse --support > support.jsonl
+jq -c 'select(.support) | {step,round,support}' support.jsonl
+npm run --silent cpu:analyze -- --episodes support.jsonl | jq '.episodes[] | select(.property=="capital" and .end=="lost")'
+```
+
+- 攻撃した部隊のIDを事後に照合し、直前の占領側の自軍手番で見えていたかを各判断時点の観測から調べる。`turnStart/turnEnd` はその手番の命令範囲。`lastSeen` はその中で最後に観測した位置、`position` は実際に攻撃した位置。`before/after` は占領部隊のHP。`hits` は集計時に開始命令番号、部隊、地点、適用命令を照合した記録。
+- 支援の対象は、占領部隊を除く同一軍の部隊が、その相手を直接または移動後に攻撃する機会。各判断時点の視界内で全到達先を試す。CPUの採点対象外の移動も含む。別軍の同盟相手、補給、進路封鎖、別の相手への攻撃、複数部隊の行動順の組み替えは含まない。
+- `supported` は実際に味方がその相手を攻撃。`available` は占領部隊が現地にいる間に機会があったが未実行。`before-arrival` は現地にいる前だけ機会あり。`no-option` は相手を観測しても機会なし。`unseen` は手番を通して未観測。先に該当する分類を採用する。敵の生産・移動はその後にも起こり得る。
+- `reachGap` は、相手を観測した各時点で行動可能な他の自軍部隊について、相手までのマンハッタン距離からゲーム内の移動と射程の上限を引いた最小値。正なら地形・交通・燃料・弾薬・相性を無視しても届かない。ゼロ以下でも実行可能とは限らない。計算対象がなければ省略する。
+- `choices` は各支援部隊の代表例。占領部隊が現地にいる時点を優先し、予測ダメージ最大、同値なら先に見つかった候補を記録。`option.score` は最初の命令の点数で、順位表にない場合は省略。`selected` は同時点の実際の適用命令で、別部隊の場合がある。`probe` は実盤面を分岐して試した相手の残りHP、または途中停止・命令拒否。実盤面の情報をCPUに返さない。
+- `--support-move 命令番号,部隊ID,x,y` を併用すると、指定した1件だけ同じ部隊の通常移動または司令部以外の占領を、観測上有効で採点済みの別の移動に差し替える。以降はCPUが判断する。`top` は元の順位、`originalCommand` は元の命令。`--capital-trial` など他の比較とは併用しない。
