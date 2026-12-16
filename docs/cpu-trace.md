@@ -140,3 +140,17 @@ npm run --silent cpu:analyze -- --pairs --episodes support-0.jsonl support-1100.
 - 現在の視界で敵司令部にいる自軍の占領可能部隊を狙える敵に、味方が移動することで初めて有効な攻撃ができるなら、その移動に一度だけ加点する。0点では通常の命令を採用する。
 - 選択した支援移動の `supportTargets` は占領部隊と敵のIDの組。加点は `top[].factors` の `capture-support`、選択が変わった場合の同じ盤面での元の命令は `originalCommand` に残る。移動後の攻撃は強制しない。
 - `--pairs` は同条件の0点、正の点数の順に指定する。最初の分岐と元の命令を照合する。`supportTrial.moves` は適用された支援移動数、`followUps` は同じ手番にその部隊が対象の敵を攻撃した件数。いずれも自発的な支援を含む。`changed` は加点で選択が変わった命令数。`supportTrial.starts/completed/lost/firstRound` は中立を除く司令部マスの占領開始数、完了数、部隊消失数、初回開始ラウンド。
+
+### 占領役自身の移動による中断
+
+複数軍 v26 の `--departures` で、占領開始後に本人の移動で離脱したときだけ `departure` を記録する。`--support-bonus` との併用も可能。[分析結果](reviews/cpu-claim-departure.md)を参照。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --count 4 --version 26 --seed 21803 --departures > leave.jsonl
+npm run --silent cpu:analyze -- --episodes leave.jsonl | jq '.episodes[] | select(.departure) | {start,stop,property,departure}'
+```
+
+- `progress.before/power/required` は離脱直前の残り占領値、現在の占領力、同じHPで必要な占領回数。`afterMove` は実際の移動後の元のマスの占領値。
+- `move` は選んだ移動、`capture` は同じ部隊の占領候補。占領が上位3件にない場合も、全採点候補での順位（観測による除外前、1始まり）、得点、内訳を残す。候補がないときは省略する。
+- `probe` は移動直前の実盤面で占領を1回だけ試した結果。取得できたときは `completed=true`、残り0。拒否された場合は `error` に理由を残す。試行後の盤面は破棄する。
+- `withoutStrike` は本人の全移動候補から `strike-opportunity` による増分だけを除き、同点順と視界の判定を保って再評価した結果。`unit` は本人の最上位、`army` は自軍全体の次の命令。他の部隊が先に動くと、その後の選択は変わり得る。診断は元の対局の命令を変更しない。

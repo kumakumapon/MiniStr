@@ -138,3 +138,21 @@ it('keeps the rejection and visibility evidence separate from the applied order'
   expect(t.rejections).toMatchObject([{ step: 1, unseenFactory: true, applied: { type: 'endTurn' } }]);
   expect(t.summary.all.starts).toBe(0);
 });
+
+it('links departure evidence to the applied move and the original claimant only', () => {
+  const command = { actor: 'army1', unitId: 'u1', type: 'move', destination: { x: 12, y: 3 } };
+  const move = { command, score: 2600, factors: [] };
+  const evidence = { start: 1, hp: 100, progress: tile, move, capture: { command: { ...capture.command, actor: 'army1' }, rank: 4 }, probe: { completed: true, remaining: 0 } };
+  const run = (departure: unknown) =>
+    read(
+      { ...setup, departures: true },
+      capture,
+      { ...capture, step: 2, command, top: [move], progress: undefined, departure, ended: [{ ...claim, end: 'left' }] },
+      { ...result, step: 2, ended: [], claims: { left: 1 } },
+    );
+  expect(run(evidence).episodes[0]).toMatchObject({ departure: evidence, ownMove: true });
+  expect(() => run(undefined)).toThrow('Unmatched departure');
+  expect(() => run({ ...evidence, start: 2 })).toThrow('Unmatched departure');
+  expect(() => run({ ...evidence, capture: { command: { ...evidence.capture.command, unitId: 'u2' }, rank: 4 } })).toThrow('alternative');
+  expect(() => run({ ...evidence, probe: { completed: true, remaining: 10 } })).toThrow('evidence');
+});

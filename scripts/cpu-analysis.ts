@@ -221,6 +221,8 @@ export function analyzeTrace(lines: Iterable<string>) {
         .filter((e) => e.property === 'capital' && e.end === 'completed')
         .map((e) => e.previousOwner),
     );
+    const departure = row.departure === undefined ? undefined : record(row.departure);
+    let linked = false;
     for (const event of row.ended) {
       const e = record(event),
         at = location(e.at),
@@ -247,6 +249,29 @@ export function analyzeTrace(lines: Iterable<string>) {
       const lostWithCapital = end === 'lost' && fallen.has(claim.army);
       const attacked = end === 'lost' && applied?.type === 'attack' && applied.targetId === claim.unitId;
       const moved = end === 'left' && applied?.type === 'move' && applied.unitId === claim.unitId;
+      if (moved && setup.departures) {
+        if (!departure || linked || departure.start !== claim.start || row.actor !== claim.army) throw Error('Unmatched departure');
+        const progress = record(departure.progress);
+        const probe = record(departure.probe);
+        const move = record(departure.move);
+        if (
+          !isDeepStrictEqual(move.command, applied) ||
+          !Array.isArray(row.top) ||
+          !isDeepStrictEqual(move, row.top[0]) ||
+          !isDeepStrictEqual(location(progress.at), at) ||
+          progress.property !== claim.property ||
+          positive(departure.hp) > 100 ||
+          (probe.error === undefined && (typeof probe.completed !== 'boolean' || probe.completed !== (probe.remaining === 0)))
+        )
+          throw Error('Invalid departure evidence');
+        if (departure.capture !== undefined) {
+          const capture = record(departure.capture);
+          const command = record(capture.command);
+          if (command.type !== 'capture' || command.actor !== row.actor || command.unitId !== claim.unitId || positive(capture.rank) < 2)
+            throw Error('Invalid departure alternative');
+        }
+        linked = true;
+      }
       for (const counts of claim.property === 'capital' ? [all, capital] : [all]) {
         counts.starts++;
         counts[end]++;
@@ -268,8 +293,10 @@ export function analyzeTrace(lines: Iterable<string>) {
         directAttack: attacked,
         lostWithCapital,
         ownMove: moved,
+        ...(moved && departure && { departure }),
       });
     }
+    if (departure && !linked) throw Error('Spurious departure');
   }
   if (!setup || !result || active.size) throw Error('Incomplete trace');
   const totals = Object.fromEntries(ends.filter((k) => all[k]).map((k) => [k, all[k]]));
