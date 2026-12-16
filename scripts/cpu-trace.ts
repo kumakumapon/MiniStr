@@ -19,6 +19,7 @@ const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
     support: { type: 'boolean' },
+    'support-bonus': { type: 'string' },
     'support-move': { type: 'string' },
     approach: { type: 'boolean' },
     classic: { type: 'string' },
@@ -61,6 +62,8 @@ if (mode !== undefined && (!args.multi || (mode !== 'baseline' && mode !== 'prio
 const branch = args['support-move'] === undefined ? undefined : supportMove(args['support-move']);
 if (branch && (!args.multi || !args.support || control || mode || args.compare !== undefined))
   throw Error('Use --support-move with --multi --support only, without another comparison');
+const supportBonus = args['support-bonus'] === undefined ? undefined : integer(args['support-bonus'], 0, 2200);
+if (supportBonus !== undefined && (!args.multi || branch || mode || control || args.compare !== undefined)) throw Error('Use --support-bonus with --multi and no other comparison');
 const trial = mode && new CapitalTrial(mode);
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
@@ -115,6 +118,7 @@ if (args.classic && args.multi === undefined) {
   if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
     throw Error('Unknown battlefield');
   const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
+  if (supportBonus !== undefined && cpu !== 'four-army-cpu-v26') throw Error('Support experiment requires v26');
   const compare = args.compare === undefined ? undefined : version(args.compare);
   const count = integer(args.count ?? '4', 2, 4);
   const shift = integer(args.shift ?? '0', 0, count - 1);
@@ -143,6 +147,7 @@ if (args.classic && args.multi === undefined) {
     type: 'setup',
     ...session,
     multi: source,
+    ...(supportBonus !== undefined && { supportBonus }),
     ...(control && { control: 'without-island-bonus' }),
     ...(branch && { control: 'support-move-' + args['support-move'] }),
     ...(trial && { control: 'capital-' + trial.mode }),
@@ -155,8 +160,8 @@ if (args.classic && args.multi === undefined) {
     rules: map.rules,
     deadline: map.match?.roundLimit,
   });
-  const support = args.support ? new SupportTracker() : undefined;
-  const tracker = args.approach || trial ? new ApproachTracker() : undefined;
+  const support = args.support || supportBonus !== undefined ? new SupportTracker() : undefined;
+  const tracker = args.approach || trial || supportBonus !== undefined ? new ApproachTracker() : undefined;
   let appliedBranch = false;
   let firstDifference: number | undefined;
   while (state.outcome.type === 'ongoing' && step < limit) {
@@ -173,7 +178,7 @@ if (args.classic && args.multi === undefined) {
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
     const audit: ScoredOrder[] | undefined = support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
-    const normal = explainFourArmyDecision(observation, options, cpu, control, audit);
+    const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     if (branch && step + 1 === branch.step && audit) {
       decision = { ...normal, ...overrideMove(observation, normal.command, audit, branch) };

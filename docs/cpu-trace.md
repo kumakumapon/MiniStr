@@ -125,3 +125,18 @@ npm run --silent cpu:analyze -- --episodes support.jsonl | jq '.episodes[] | sel
 - `reachGap` は、相手を観測した各時点で行動可能な他の自軍部隊について、相手までのマンハッタン距離からゲーム内の移動と射程の上限を引いた最小値。正なら地形・交通・燃料・弾薬・相性を無視しても届かない。ゼロ以下でも実行可能とは限らない。計算対象がなければ省略する。
 - `choices` は各支援部隊の代表例。占領部隊が現地にいる時点を優先し、予測ダメージ最大、同値なら先に見つかった候補を記録。`option.score` は最初の命令の点数で、順位表にない場合は省略。`selected` は同時点の実際の適用命令で、別部隊の場合がある。`probe` は実盤面を分岐して試した相手の残りHP、または途中停止・命令拒否。実盤面の情報をCPUに返さない。
 - `--support-move 命令番号,部隊ID,x,y` を併用すると、指定した1件だけ同じ部隊の通常移動または司令部以外の占領を、観測上有効で採点済みの別の移動に差し替える。以降はCPUが判断する。`top` は元の順位、`originalCommand` は元の命令。`--capital-trial` など他の比較とは併用しない。
+
+### 占領部隊を支援する移動の比較
+
+`--support-bonus` は複数軍エンジンの v26 専用。0～2200 の整数で、他の比較指定とは併用しない。支援と到達の記録を自動で有効化する。[比較結果と全条件](reviews/cpu-support-bonus.md)も参照。
+
+```bash
+for bonus in 0 1100 2200; do
+  npm run --silent cpu:trace -- --multi four-homelands --count 4 --seed 21637 --shift 1 --version 26 --support-bonus "$bonus" > "support-$bonus.jsonl"
+done
+npm run --silent cpu:analyze -- --pairs --episodes support-0.jsonl support-1100.jsonl support-0.jsonl support-2200.jsonl
+```
+
+- 現在の視界で敵司令部にいる自軍の占領可能部隊を狙える敵に、味方が移動することで初めて有効な攻撃ができるなら、その移動に一度だけ加点する。0点では通常の命令を採用する。
+- 選択した支援移動の `supportTargets` は占領部隊と敵のIDの組。加点は `top[].factors` の `capture-support`、選択が変わった場合の同じ盤面での元の命令は `originalCommand` に残る。移動後の攻撃は強制しない。
+- `--pairs` は同条件の0点、正の点数の順に指定する。最初の分岐と元の命令を照合する。`supportTrial.moves` は適用された支援移動数、`followUps` は同じ手番にその部隊が対象の敵を攻撃した件数。いずれも自発的な支援を含む。`changed` は加点で選択が変わった命令数。`supportTrial.starts/completed/lost/firstRound` は中立を除く司令部マスの占領開始数、完了数、部隊消失数、初回開始ラウンド。
