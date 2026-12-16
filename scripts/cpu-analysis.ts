@@ -1,3 +1,4 @@
+import { classifyDeadline } from './cpu-deadline';
 import { isDeepStrictEqual } from 'node:util';
 import { finishModes } from './cpu-finish-trial';
 
@@ -369,7 +370,72 @@ export function analyzeTrace(lines: Iterable<string>) {
       throw Error('Capital trial totals disagree');
     trialSummary = { opportunities, first: firstOpportunity, survival, ...hostileSummary };
   }
+  let deadlineReview;
+  if (result.deadlineReview !== undefined) {
+    const review = record(result.deadlineReview);
+    if (!setup.multi || !Array.isArray(review.phases) || !review.phases.length || !Array.isArray(review.alive)) throw Error('Invalid deadline review');
+    const phases = review.phases.map(record);
+    const last = phases.at(-1)!;
+    const alive = review.alive.map(text);
+    if (!Array.isArray(setup.order)) throw Error('Missing army order');
+    let armies = setup.order.map(text).sort();
+    let previous = 0;
+    for (const [index, phase] of phases.entries()) {
+      const stop = phase === last ? orders.length : positive(phases[index + 1]!.start) - 1;
+      const start = positive(phase.start);
+      if (
+        start <= previous ||
+        (!previous && start !== 1) ||
+        orders[start - 1]?.round !== phase.round ||
+        !Array.isArray(phase.armies) ||
+        !isDeepStrictEqual(phase.armies.map(text).sort(), armies) ||
+        !Array.isArray(phase.eliminated) ||
+        (phase !== last && !phase.eliminated.length) ||
+        !Array.isArray(phase.claims)
+      )
+        throw Error('Invalid deadline phase');
+      previous = start;
+      for (const item of [phase.arrival, phase.closest, phase.entry]) {
+        if (item === undefined) continue;
+        const event = record(item),
+          step = positive(event.step);
+        if (step < start || step > stop || event.round !== orders[step - 1]?.round || !armies.includes(text(event.actor)) || !text(event.unitId))
+          throw Error('Invalid deadline event');
+      }
+      for (const item of phase.claims) {
+        const c = record(item);
+        if (
+          positive(c.stop) < start ||
+          positive(c.stop) > stop ||
+          !armies.includes(text(c.army)) ||
+          c.army === c.target ||
+          !armies.includes(text(c.target)) ||
+          !episodes.some(
+            (e) =>
+              e.property === 'capital' && e.previousOwner === c.target && e.start === c.start && e.stop === c.stop && e.end === c.end && e.unitId === c.unitId && e.army === c.army,
+          )
+        )
+          throw Error('Invalid deadline claim');
+      }
+      const removed = phase.eliminated.map(text);
+      if (new Set(removed).size !== removed.length || removed.some((a) => !armies.includes(a))) throw Error('Invalid elimination');
+      armies = armies.filter((a) => !removed.includes(a));
+    }
+    if (!isDeepStrictEqual(armies, [...alive].sort())) throw Error('Inconsistent survivors');
+    const category =
+      result.result === 'deadline'
+        ? classifyDeadline({
+            claims: (last.claims as unknown[]).map((c) => ({ end: text(record(c).end) })),
+            arrival: last.arrival,
+            entry: last.entry,
+            closest: last.closest === undefined ? undefined : { turns: positive(record(last.closest).turns) },
+          })
+        : text(result.result);
+    if (category !== review.category) throw Error('Inconsistent deadline classification');
+    deadlineReview = { category, alive, phases };
+  }
   const summary = {
+    ...(deadlineReview && { deadlineReview }),
     ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
     ...(setup.supportBonus !== undefined && { supportTrial: { moves, followUps, firstChange, ...hostileSummary } }),
     ...(trialSummary && { capitalTrial: trialSummary }),
@@ -399,7 +465,12 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
     rejected = 0,
     steps = 0,
     changed = 0;
+  const categories: Record<string, number> = {};
   for (const match of summaries) {
+    if (match.deadlineReview && match.result === 'deadline') {
+      const key = match.deadlineReview.category;
+      categories[key] = (categories[key] ?? 0) + 1;
+    }
     if (match.result === 'deadline' || match.result === 'decision') {
       deadlines++;
       if (!match.capital.starts) deadlinesWithoutCapitalAttempt++;
@@ -414,7 +485,19 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
       capital[key] += match.capital[key];
     }
   }
-  return { matches: summaries.length, deadlines, deadlinesWithoutCapitalAttempt, resumes, limits, rejected, changed, steps, all, capital };
+  return {
+    ...(Object.keys(categories).length && { deadlineCategories: categories }),
+    matches: summaries.length,
+    deadlines,
+    deadlinesWithoutCapitalAttempt,
+    resumes,
+    limits,
+    rejected,
+    changed,
+    steps,
+    all,
+    capital,
+  };
 }
 
 /** Compare identical starting conditions. A change of order alone can still affect play. */

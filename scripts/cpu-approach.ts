@@ -42,7 +42,7 @@ function homes(o: FourArmyObservation) {
 }
 
 // Disable zones first, then clear the board. These probes never feed back into selection.
-function restriction(view: GameState, u: Unit, closer: (p: Position) => boolean) {
+export function restriction(view: GameState, u: Unit, closer: (p: Position) => boolean) {
   const possible = (state: GameState) => reachablePositionsForPlayer(state, u.id, 'red').some(closer);
   if (view.tactics && possible({ ...view, tactics: { ...view.tactics, options: { ...view.tactics.options, zoc: false } } })) return 'zoc';
   if (possible({ ...view, units: [u] })) return 'occupancy';
