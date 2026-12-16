@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { finishModes } from './cpu-finish-trial';
 
 type Row = Record<string, unknown>;
 function record(input: unknown): Row {
@@ -66,6 +67,8 @@ export function analyzeTrace(lines: Iterable<string>) {
   const episodes = [];
   const rejections = [];
   let changed = 0;
+  let promoted = 0,
+    promotionChanges = 0;
   let moves = 0,
     followUps = 0;
   let firstChange: { step: number; original: Row } | undefined;
@@ -90,6 +93,16 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.supportBonus > 2200)
       )
         throw Error('Invalid support bonus setup');
+      if (
+        row.finishMode !== undefined &&
+        (!finishModes.some((m) => m === row.finishMode) ||
+          row.cpu !== 'four-army-cpu-v26' ||
+          !row.multi ||
+          row.compare !== undefined ||
+          row.control !== undefined ||
+          row.supportBonus !== undefined)
+      )
+        throw Error('Invalid finish trial setup');
       setup = row;
       continue;
     }
@@ -103,6 +116,37 @@ export function analyzeTrace(lines: Iterable<string>) {
       text(command.type);
       orders.push({ actor, round, command });
       if (row.originalCommand) changed++;
+      if (setup.finishMode && command.type !== 'resume') {
+        const top = Array.isArray(row.top) && row.top.length ? record(row.top[0]) : undefined;
+        const priority = Array.isArray(top?.factors) && top.factors.some((f) => record(f).reason === 'finish-capital');
+        if (priority) {
+          const progress = record(row.progress);
+          if (
+            (setup.finishMode !== 'priority' && setup.finishMode !== 'both') ||
+            command.type !== 'capture' ||
+            !isDeepStrictEqual(top?.command, command) ||
+            progress.property !== 'capital' ||
+            progress.required !== 1 ||
+            !Array.isArray(row.ended) ||
+            !row.ended.some((e) => record(e).end === 'completed' && record(e).unitId === command.unitId && record(e).previousOwner !== undefined)
+          )
+            throw Error('Invalid immediate HQ capture');
+          promoted++;
+        }
+        if (row.originalCommand) {
+          const original = record(row.originalCommand);
+          if (!isDeepStrictEqual(top?.command, command) || isDeepStrictEqual(original, command) || original.actor !== actor) throw Error('Invalid finish trial change');
+          if (priority) promotionChanges++;
+          else if (
+            (setup.finishMode !== 'penalty' && setup.finishMode !== 'both') ||
+            original.type !== 'move' ||
+            !Array.isArray(row.originalFactors) ||
+            !row.originalFactors.some((f) => record(f).reason === 'lost-progress' && Number(record(f).delta) < 0)
+          )
+            throw Error('Missing progress penalty');
+          firstChange ??= { step: orders.length, original };
+        }
+      }
       if (row.competingCapture !== undefined) {
         const candidate = record(record(row.competingCapture).command);
         const attack = record(row.originalCommand ?? command);
@@ -326,6 +370,7 @@ export function analyzeTrace(lines: Iterable<string>) {
     trialSummary = { opportunities, first: firstOpportunity, survival, ...hostileSummary };
   }
   const summary = {
+    ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
     ...(setup.supportBonus !== undefined && { supportTrial: { moves, followUps, firstChange, ...hostileSummary } }),
     ...(trialSummary && { capitalTrial: trialSummary }),
     setup,
@@ -380,6 +425,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.compare;
     delete setup.control;
     delete setup.supportBonus;
+    delete setup.finishMode;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
@@ -397,6 +443,12 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   if (leftTrial && leftTrial.first?.step !== (identical ? undefined : i + 1)) throw Error('Unexpected capital trial divergence');
+  const finish = b.summary.finishTrial;
+  if (a.summary.finishTrial || finish) {
+    if (!finish || a.summary.setup.finishMode !== 'baseline' || b.summary.setup.finishMode === 'baseline') throw Error('Expected baseline then finish variant');
+    if (finish.firstChange?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(finish.firstChange?.original, a.orders[i]?.command)))
+      throw Error('Unexpected finish trial divergence');
+  }
   const support = b.summary.supportTrial;
   if (a.summary.supportTrial || support) {
     if (!support || a.summary.setup.supportBonus !== 0 || !b.summary.setup.supportBonus) throw Error('Expected zero bonus then positive bonus');
