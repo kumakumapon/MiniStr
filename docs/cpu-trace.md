@@ -169,3 +169,20 @@ npm run --silent cpu:analyze -- --pairs --episodes baseline.jsonl priority.jsonl
 - `finish-capital` は観測上有効で、敵の現役司令部の占領を今のHPで完了できる候補を元の最高点より1点上にする。元々1位のときも記録する。`lost-progress` は占領途中の部隊が移動すると失う進捗1点につき100点を引く。全施設に適用し、攻撃や待機は減点しない。
 - `top` は再評価後の上位候補。命令が変わった場合は `originalCommand` が同じ局面の現行判断、`originalFactors` がその候補の再評価後の内訳。現行の点数を復元するには実験の増減分を除いて合計する。
 - `--pairs` は同じ条件の baseline、変更側の順。最初の分岐と元の命令を照合する。`finishTrial.promoted` は完了優先を適用した回数、`promotionChanges` はそのうち選択が変わった回数、`penaltyChanges` はそれ以外の減点による変更回数。併用時に両方が作用した場合は完了優先に数える。`starts/completed/lost` は中立を除く司令部マスの占領開始・完了・部隊消失。
+
+### 期限判定を最後の脱落後の進み具合で分類する
+
+複数軍の期限あり対局に `--deadline-review` を付ける。[27対局の分析と再現手順](reviews/cpu-deadline.md)も参照。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --seed 21713 --shift 1 --version 26 --deadline-review > review.jsonl
+npm run --silent cpu:analyze -- review.jsonl | jq '.deadlineReview'
+npm run --silent cpu:analyze -- --summary review.jsonl | jq '.deadlineCategories'
+```
+
+- `deadlineReview.phases` は残存軍の構成が同じ期間。脱落を生じた命令をその期間の最後とし、次の命令で新しい期間を始める。`start` と `round` は開始命令番号とラウンド。`armies` は開始時の軍、`eliminated` はこの期間に脱落した軍。`alive` は終局時の残存軍。
+- `arrival` は占領可能部隊が現役の敵司令部にいた最初の観測。期間開始前に到着済みの場合も含む。`claims` はその期間に終了した現役の敵司令部での占領。占領開始が前の期間でも、終了時の期間に1回だけ記録する。中立・他軍が取得済みの旧司令部は除外する。
+- `closest.turns` は行動可能な自軍占領役の手番で調べた、現在地から最も近い敵司令部までの最小徒歩移動回数。司令部上の部隊を除き、他部隊なし、燃料満タンで地形と橋を考慮する。`entry` は到達を記録する前に観測上選べた移動について、当時の盤面を分岐して実際に移動・占領開始ができた最初の例。後続の対局には反映しない。
+- `actions` は未移動・未行動で徒歩経路がある占領役本人の命令を集計する。`advanced` は徒歩回数が減った、`other` は減らせる移動先が見えていたが減らなかった、`zoc` は支配領域の制約を外すと前進できた、`occupancy` はさらに他部隊を除くと前進できた、`movement-budget` はそれでも前進できなかった場合。最短回数が同じマスへの移動も非前進に含む。
+- `blockers` は `occupancy` を再検査した結果。支配領域を無効にした同じ観測盤面で、他の味方だけを除くと前進可能なら `friendly`、敵だけなら `enemy`、どちらか片方でよければ `either`、両方が必要なら `both`。`firstBlock` は最初の該当命令。`losses` は盤面から消えた占領可能部隊数で、軍の脱落による消失も含む。
+- `category` は期限判定対局について最終期間で分類する。自然決着は `victory`、命令上限で中断した対局は `limit` として期限判定の集計から除く。`--summary` の `deadlineCategories` は診断付きの期限判定のみを集計する。

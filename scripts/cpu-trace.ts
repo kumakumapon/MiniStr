@@ -1,3 +1,4 @@
+import { DeadlineTracker } from './cpu-deadline';
 import { finishModes } from './cpu-finish-trial';
 import { SupportTracker, overrideMove, supportMove } from './cpu-support';
 import { CapitalTrial } from './cpu-capital-trial';
@@ -20,6 +21,7 @@ const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
     'finish-trial': { type: 'string' },
+    'deadline-review': { type: 'boolean' },
     departures: { type: 'boolean' },
     support: { type: 'boolean' },
     'support-bonus': { type: 'string' },
@@ -72,6 +74,8 @@ const finishMode = finishModes.find((m) => m === args['finish-trial']);
 if (args['finish-trial'] !== undefined && (!finishMode || !args.multi || branch || mode || control || args.compare !== undefined || supportBonus !== undefined))
   throw Error('Use --finish-trial baseline|priority|penalty|both with --multi and no other comparison');
 const trial = mode && new CapitalTrial(mode);
+if (args['deadline-review'] && !args.multi) throw Error('Use --deadline-review with --multi');
+const review = args['deadline-review'] ? new DeadlineTracker() : undefined;
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
 let step = 0,
@@ -149,6 +153,7 @@ if (args.classic && args.multi === undefined) {
       rules: { version: 2, tactics: true },
     }),
   );
+  if (review && !map.match?.roundLimit) throw Error('Deadline review requires a finite round limit');
   let state = value(createFourArmyState(map));
   emit({
     type: 'setup',
@@ -203,6 +208,7 @@ if (args.classic && args.multi === undefined) {
     step++;
     trial?.observe(next);
     const ended = claims.step(state, next, applied, step, round);
+    review?.record(observation, state, next, applied, step, ended);
     if (differs) firstDifference = step;
     emit({
       type: 'decision',
@@ -231,6 +237,7 @@ if (args.classic && args.multi === undefined) {
     outcome: state.outcome,
     approach: tracker?.summary,
     capitalTrial: trial?.report(),
+    deadlineReview: review?.report(state, ended, step),
     firstDifference,
     ended,
     claims: claims.totals,
