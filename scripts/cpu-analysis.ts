@@ -66,6 +66,11 @@ export function analyzeTrace(lines: Iterable<string>) {
   const episodes = [];
   const rejections = [];
   let changed = 0;
+  let moves = 0,
+    followUps = 0;
+  let firstChange: { step: number; original: Row } | undefined;
+  const pending = new Map<string, string[]>();
+  let lastTurn = '';
   let opportunities = 0;
   let firstOpportunity: { step: number; round: number; actor: string; unitId: string } | undefined;
   for (const line of lines) {
@@ -73,6 +78,18 @@ export function analyzeTrace(lines: Iterable<string>) {
     const row = record(JSON.parse(line));
     if (!setup) {
       if (row.type !== 'setup' || !!row.classic === !!row.multi) throw Error('Missing trace setup');
+      if (
+        row.supportBonus !== undefined &&
+        (row.cpu !== 'four-army-cpu-v26' ||
+          !row.multi ||
+          row.control !== undefined ||
+          row.compare !== undefined ||
+          typeof row.supportBonus !== 'number' ||
+          !Number.isSafeInteger(row.supportBonus) ||
+          row.supportBonus < 0 ||
+          row.supportBonus > 2200)
+      )
+        throw Error('Invalid support bonus setup');
       setup = row;
       continue;
     }
@@ -110,6 +127,38 @@ export function analyzeTrace(lines: Iterable<string>) {
         const factors = Array.isArray(row.top) && row.top.length ? record(row.top[0]).factors : undefined;
         const unseenFactory = Array.isArray(factors) && factors.some((f) => record(f).reason === 'unseen-factory');
         rejections.push({ step: row.step, round, actor, command, error: text(row.error), applied, unseenFactory });
+      }
+      if (setup.supportBonus !== undefined) {
+        const turn = actor + ':' + round;
+        if (lastTurn !== turn) pending.clear();
+        lastTurn = turn;
+        if (applied.type === 'attack' && pending.get(text(applied.unitId))?.includes(text(applied.targetId))) {
+          followUps++;
+          pending.delete(text(applied.unitId));
+        }
+        if (row.originalCommand) {
+          if (!setup.supportBonus || !row.supportTargets) throw Error('Unexpected support override');
+          firstChange ??= { step: orders.length, original: record(row.originalCommand) };
+        }
+        if (row.supportTargets !== undefined) {
+          if (!Array.isArray(row.supportTargets) || !row.supportTargets.length || command.type !== 'move' || !Array.isArray(row.top)) throw Error('Invalid support move');
+          const winner = record(row.top[0]);
+          if (!isDeepStrictEqual(winner.command, command) || !Array.isArray(winner.factors)) throw Error('Missing support winner');
+          const deltas = winner.factors
+            .map(record)
+            .filter((f) => f.reason === 'capture-support')
+            .map((f) => f.delta);
+          if (!isDeepStrictEqual(deltas, setup.supportBonus ? [setup.supportBonus] : [])) throw Error('Incorrect support bonus');
+          const targets = row.supportTargets.map((t) => {
+            const { claimant, enemy } = record(t);
+            if (text(claimant) === command.unitId) throw Error('A unit cannot support itself');
+            return text(enemy);
+          });
+          if (applied.type === 'move') {
+            moves++;
+            pending.set(text(applied.unitId), targets);
+          }
+        }
       }
       if ((applied.type === 'capture') !== (row.progress !== undefined)) throw Error('Missing or spurious capture progress');
       if (applied.type === 'capture') {
@@ -229,6 +278,13 @@ export function analyzeTrace(lines: Iterable<string>) {
   const capitalStarts = episodes.filter((e) => e.property === 'capital').map((e) => e.round);
   const firstCapitalRound = capitalStarts.length ? Math.min(...capitalStarts) : undefined;
   const trial = setup.control === 'capital-baseline' || setup.control === 'capital-priority';
+  const hostile = episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
+  const hostileSummary = {
+    starts: hostile.length,
+    completed: hostile.filter((e) => e.end === 'completed').length,
+    lost: hostile.filter((e) => e.end === 'lost').length,
+    firstRound: hostile.length ? Math.min(...hostile.map((e) => e.round)) : undefined,
+  };
   let trialSummary;
   if (trial) {
     const report = record(result.capitalTrial);
@@ -240,18 +296,10 @@ export function analyzeTrace(lines: Iterable<string>) {
       changed !== (setup.control === 'capital-priority' ? opportunities : 0)
     )
       throw Error('Capital trial totals disagree');
-    const hostile = episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
-    trialSummary = {
-      opportunities,
-      first: firstOpportunity,
-      survival,
-      starts: hostile.length,
-      completed: hostile.filter((e) => e.end === 'completed').length,
-      lost: hostile.filter((e) => e.end === 'lost').length,
-      firstRound: hostile.length ? Math.min(...hostile.map((e) => e.round)) : undefined,
-    };
+    trialSummary = { opportunities, first: firstOpportunity, survival, ...hostileSummary };
   }
   const summary = {
+    ...(setup.supportBonus !== undefined && { supportTrial: { moves, followUps, firstChange, ...hostileSummary } }),
     ...(trialSummary && { capitalTrial: trialSummary }),
     setup,
     firstCapitalRound,
@@ -304,6 +352,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.cpu;
     delete setup.compare;
     delete setup.control;
+    delete setup.supportBonus;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
@@ -321,6 +370,12 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   if (leftTrial && leftTrial.first?.step !== (identical ? undefined : i + 1)) throw Error('Unexpected capital trial divergence');
+  const support = b.summary.supportTrial;
+  if (a.summary.supportTrial || support) {
+    if (!support || a.summary.setup.supportBonus !== 0 || !b.summary.setup.supportBonus) throw Error('Expected zero bonus then positive bonus');
+    if (support.firstChange?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(support.firstChange?.original, a.orders[i]?.command)))
+      throw Error('Unexpected support trial divergence');
+  }
   if (identical) return null;
   function remainder(orders: Order[]) {
     const first = orders[i];
