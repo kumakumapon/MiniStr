@@ -64,6 +64,8 @@ export function analyzeTrace(lines: Iterable<string>) {
   const episodes = [];
   const rejections = [];
   let changed = 0;
+  let opportunities = 0;
+  let firstOpportunity: { step: number; round: number; actor: string; unitId: string } | undefined;
   for (const line of lines) {
     if (!line.trim()) continue;
     const row = record(JSON.parse(line));
@@ -82,6 +84,25 @@ export function analyzeTrace(lines: Iterable<string>) {
       text(command.type);
       orders.push({ actor, round, command });
       if (row.originalCommand) changed++;
+      if (row.competingCapture !== undefined) {
+        const candidate = record(record(row.competingCapture).command);
+        const attack = record(row.originalCommand ?? command);
+        const unitId = text(attack.unitId);
+        const priority = setup.control === 'capital-priority';
+        if (
+          (!priority && setup.control !== 'capital-baseline') ||
+          row.error !== undefined ||
+          attack.type !== 'attack' ||
+          attack.actor !== actor ||
+          candidate.type !== 'capture' ||
+          candidate.unitId !== unitId ||
+          candidate.actor !== actor ||
+          !isDeepStrictEqual(command, priority ? candidate : attack)
+        )
+          throw Error('Invalid competing capture');
+        opportunities++;
+        firstOpportunity ??= { step: orders.length, round, actor, unitId };
+      }
       applied = row.error === undefined ? command : record(row.applied);
       if (row.error !== undefined) {
         const factors = Array.isArray(row.top) && row.top.length ? record(row.top[0]).factors : undefined;
@@ -177,7 +198,31 @@ export function analyzeTrace(lines: Iterable<string>) {
   const outcome = result.outcome === undefined ? undefined : record(result.outcome);
   const capitalStarts = episodes.filter((e) => e.property === 'capital').map((e) => e.round);
   const firstCapitalRound = capitalStarts.length ? Math.min(...capitalStarts) : undefined;
+  const trial = setup.control === 'capital-baseline' || setup.control === 'capital-priority';
+  let trialSummary;
+  if (trial) {
+    const report = record(result.capitalTrial);
+    const survival = report.survival;
+    if (
+      report.opportunities !== opportunities ||
+      !isDeepStrictEqual(report.first, firstOpportunity) ||
+      (firstOpportunity ? survival !== 'alive' && survival !== 'lost' && survival !== 'censored' : survival !== undefined) ||
+      changed !== (setup.control === 'capital-priority' ? opportunities : 0)
+    )
+      throw Error('Capital trial totals disagree');
+    const hostile = episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
+    trialSummary = {
+      opportunities,
+      first: firstOpportunity,
+      survival,
+      starts: hostile.length,
+      completed: hostile.filter((e) => e.end === 'completed').length,
+      lost: hostile.filter((e) => e.end === 'lost').length,
+      firstRound: hostile.length ? Math.min(...hostile.map((e) => e.round)) : undefined,
+    };
+  }
   const summary = {
+    ...(trialSummary && { capitalTrial: trialSummary }),
     setup,
     firstCapitalRound,
     result: text(result.result),
@@ -232,9 +277,21 @@ export function compareTraces(a: Trace, b: Trace) {
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
+  const leftTrial = a.summary.capitalTrial,
+    rightTrial = b.summary.capitalTrial;
+  if (
+    (leftTrial || rightTrial) &&
+    (a.summary.setup.control !== 'capital-baseline' ||
+      b.summary.setup.control !== 'capital-priority' ||
+      a.summary.setup.cpu !== b.summary.setup.cpu ||
+      !isDeepStrictEqual(leftTrial?.first, rightTrial?.first))
+  )
+    throw Error('Expected matched capital trials in baseline, priority order');
   let i = 0;
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
-  if (i === a.orders.length && i === b.orders.length) return null;
+  const identical = i === a.orders.length && i === b.orders.length;
+  if (leftTrial && leftTrial.first?.step !== (identical ? undefined : i + 1)) throw Error('Unexpected capital trial divergence');
+  if (identical) return null;
   function remainder(orders: Order[]) {
     const first = orders[i];
     if (!first) return [];

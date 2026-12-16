@@ -1,3 +1,4 @@
+import { CapitalTrial } from './cpu-capital-trial';
 import { ApproachTracker } from './cpu-approach';
 import { parseArgs } from 'node:util';
 import { balanceInitialState } from '../src/ai/balance';
@@ -15,6 +16,7 @@ import { type ScoredOrder, captureProgress, ClaimTracker, explainFourArmyDecisio
 
 const { values: args } = parseArgs({
   options: {
+    'capital-trial': { type: 'string' },
     approach: { type: 'boolean' },
     classic: { type: 'string' },
     multi: { type: 'string' },
@@ -50,6 +52,10 @@ if (difficulty !== 'easy' && difficulty !== 'normal' && difficulty !== 'hard') t
 const control = args['without-island-bonus'];
 if (control && (args.multi !== 'four-homelands' || (args.count ?? '4') !== '4' || args.compare !== undefined))
   throw Error('Island control requires four-homelands with four armies and no --compare');
+const mode = args['capital-trial'];
+if (mode !== undefined && (!args.multi || (mode !== 'baseline' && mode !== 'priority') || args.compare !== undefined || control))
+  throw Error('Use --capital-trial baseline|priority with --multi and no other comparison');
+const trial = mode && new CapitalTrial(mode);
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
 let step = 0,
@@ -131,6 +137,7 @@ if (args.classic && args.multi === undefined) {
     ...session,
     multi: source,
     ...(control && { control: 'without-island-bonus' }),
+    ...(trial && { control: 'capital-' + trial.mode }),
     order,
     siteArmies,
     layoutVersion,
@@ -140,7 +147,7 @@ if (args.classic && args.multi === undefined) {
     rules: map.rules,
     deadline: map.match?.roundLimit,
   });
-  const tracker = args.approach ? new ApproachTracker() : undefined;
+  const tracker = args.approach || trial ? new ApproachTracker() : undefined;
   let firstDifference: number | undefined;
   while (state.outcome.type === 'ongoing' && step < limit) {
     const actor = state.round.order[state.round.index]!;
@@ -155,8 +162,9 @@ if (args.classic && args.multi === undefined) {
     }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const audit: ScoredOrder[] | undefined = tracker && !tracker.summary.start ? [] : undefined;
-    const decision = explainFourArmyDecision(observation, options, cpu, control, audit);
+    const audit: ScoredOrder[] | undefined = trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    const normal = explainFourArmyDecision(observation, options, cpu, control, audit);
+    const decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     const command = decision.command;
     const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
     const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
@@ -165,6 +173,7 @@ if (args.classic && args.multi === undefined) {
     if (!result.ok) rejected++;
     const next = result.ok ? result.value : value(applyFourArmyCommand(state, applied));
     step++;
+    trial?.observe(next);
     if (differs) firstDifference = step;
     emit({
       type: 'decision',
@@ -182,5 +191,16 @@ if (args.classic && args.multi === undefined) {
   }
   const result = state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : state.outcome.type;
   const ended = claims.finish(result === 'deadline' || result === 'limit' ? result : 'match-end');
-  emit({ type: 'result', step, rejected, result, outcome: state.outcome, approach: tracker?.summary, firstDifference, ended, claims: claims.totals });
+  emit({
+    type: 'result',
+    step,
+    rejected,
+    result,
+    outcome: state.outcome,
+    approach: tracker?.summary,
+    capitalTrial: trial?.report(),
+    firstDifference,
+    ended,
+    claims: claims.totals,
+  });
 } else throw Error('Specify --classic <scenario> or --multi <battlefield> [--count 2|3|4]');

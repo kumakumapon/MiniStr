@@ -91,3 +91,20 @@ jq -c 'select(.type=="decision" and (.approach.entry or .approach.deferredCaptur
 - `actions` は移動・行動前で敵司令部外の占領可能な部隊を単独指定した適用命令の件数。移動後の行動や輸送側の一括指示は数えない。`before/after` は適用前の地形・敵司令部集合で測った最短移動回数。短縮を「前進」と呼ぶ。回数が同じでも物理的には近づくことがある。`losses` は盤上・搭載中を含む全軍の占領可能部隊の消失数で、原因の判定には適用命令を照合する。
 - `advanced` は前進、`interrupted` は前進する移動先を選んだが短縮できず、`disconnected` は出発地点から徒歩経路なし。`restricted` は観測上の前進先がゼロ。敵の支配領域による停止だけを無効にして前進できれば `zoc`、さらに他部隊を除いて前進できれば `occupancy`、それでも進めなければ `movement-budget`。複合要因はこの順で分類する。
 - 前進可能でも有効な前進候補が順位表にない場合は `unranked`。候補があり別の行動を選ぶと `outscored`（同点を含む）。`alternative` に同じ部隊で最上位の有効な前進候補を残す。残り1回なら選択前の実盤面にその候補と占領を順に試し、`entry` に移動拒否・途中停止・占領不可・占領開始可（`rejected/stopped/cannot-start/can-start`）を記録する。試行結果はCPUの判断・本対局に戻さない。
+
+## 敵司令部上の攻撃と占領を比較する
+
+複数軍方式の2〜4軍戦では、`--capital-trial baseline` で通常のCPU判断、`--capital-trial priority` で敵司令部上の攻撃より占領を優先した判断を再生できる。診断専用で、どちらも `--approach` を含む。`--compare`、`--without-island-bonus` とは併用しない。[比較結果](reviews/cpu-capital-trial.md)に一括再現手順を記載した。
+
+```bash
+for mode in baseline priority; do
+  npm run --silent cpu:trace -- --multi four-homelands --seed 21637 --shift 1 --version 26 --capital-trial "$mode" > "$mode.jsonl"
+done
+npm run --silent cpu:analyze -- --pairs baseline.jsonl priority.jsonl
+jq -c 'select(.competingCapture) | {step,round,actor,command,originalCommand,competingCapture,top}' priority.jsonl
+```
+
+1. 通常CPUが選んだ攻撃の実行部隊が生存中の敵軍が保持するその軍の司令部にいて、同じ部隊の占領候補が観測上有効なら、全順位からその候補を取得する。中立化した旧司令部、自軍・同盟の司令部、別部隊の攻撃は対象外。
+2. `competingCapture` は両条件で記録する。優先側だけ、選んだ攻撃を `originalCommand` に保存し、占領を `command` として適用する。`top` は元の採点順を保つ。移動や生産の採点は変更しない。初回の占領開始後も終局まで同じ条件を適用する。
+3. `cpu:analyze --pairs` には「現行、優先」の順でファイルを渡す。開始条件、CPU版、初回の競合と分岐位置を照合する。`capitalTrial.first` は両条件で同じ局面になる最初の競合。`survival` はこの部隊が次の自軍手番を迎えた時点の生存（alive）、それまでの消失（lost）、生存したまま先に終局・計測終了（censored）を表す。競合のない対局では両項目を省略する。
+4. `capitalTrial.opportunities` は対局全体の競合命令数。分岐後は盤面が変わるため、両条件の2回目以降を一対一には比較しない。`capitalTrial.starts/completed/lost/firstRound` は所有者のある司令部に絞った占領開始件数、完了件数、占領中の部隊消失件数、初着手ラウンド。通常の `capital` 集計は中立地点も含む。占領の継続は同じ1件にまとめる。
