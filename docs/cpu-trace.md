@@ -189,7 +189,7 @@ npm run --silent cpu:analyze -- --summary review.jsonl | jq '.deadlineCategories
 
 ### 占領役の先行移動と進路確保
 
-複数軍 v26 で `--traffic-trial baseline|first|clear|both` を指定する。期限判定の診断を自動で併用する。ほかの比較条件や `--departures`、`--support`、`--approach` とは組み合わせない。[実験条件・結果・集計方法](reviews/cpu-traffic.md)も参照。
+複数軍 v26 で `--traffic-trial` に現行の `baseline`、先行移動の `first`、進路確保の `clear`、両者を併用する `both`、または以下の終盤限定の条件を指定する。期限判定の診断を自動で併用する。ほかの比較条件や `--departures`、`--support`、`--approach` とは組み合わせない。[実験条件・結果・集計方法](reviews/cpu-traffic.md)も参照。
 
 ```bash
 for mode in baseline first clear both; do
@@ -198,7 +198,16 @@ done
 npm run --silent cpu:analyze -- --pairs --episodes baseline.jsonl first.jsonl baseline.jsonl clear.jsonl baseline.jsonl both.jsonl
 ```
 
-- `top` は通常評価。命令が変更された場合、`originalCommand` が元の命令、`traffic.rank` が採用した候補の元の順位。`traffic.block` は元の移動で前進先が減る占領役の一例と移動前後の選択肢数。`traffic.first` は先行移動への差し替えを示す。
-- `--pairs` は同じ初期条件の現行と変更側をこの順に指定する。最初の命令差を照合し、`trafficTrial.firstMoves/clearMoves` に先行移動とそれ以外の進路確保による変更回数を記録する。`all/capturers` は全部隊と占領可能部隊のラウンド間生存数（survived）と対象延べ数（exposed）。`starts/completed/lost` は中立を除く司令部マスでの占領開始・完了・部隊消失数。
+3・4軍戦で生存軍が2軍になった時点から、未移動・未行動の自軍占領役が、敵司令部までの最短徒歩回数を減らせる移動先を数える。占領能力のない部隊の移動を観測盤面上で仮適用し、移動前後の差で評価する。[終盤の比較結果](reviews/cpu-final-lanes.md)も参照。
+
+- `late-clear` は前進先が減れば115点減点。全期間の `clear` と同じ評価。
+- `late-last` は前進先が1つ以上からゼロになった場合だけ115点減点。
+- `late-open` はゼロから1つ以上に戻った場合だけ115点加点。移動元を空けても移動先が進路を塞ぎ続ける場合は加点しない。
+- `late-both` は `late-last` と `late-open` の併用。加点・減点は各1回までで、別の占領役の最後の前進先を奪うと相殺される。先行移動は使わない。
+
+#### 記録の読み方
+
+- `top` は通常評価。命令が変更された場合、`originalCommand` が元の命令、`traffic.rank` が採用した候補の元の順位。`traffic.block` は元の移動で前進先が減る占領役の一例と移動前後の選択肢数。`traffic.opened` は採用候補で前進先が復活する占領役の一例と選択肢数。`traffic.first` は先行移動への差し替えを示す。
+- `--pairs` は同じ初期条件の現行と変更側をこの順に指定する。最初の命令差を照合し、`trafficTrial.firstMoves/openedMoves/clearMoves` に先行移動、開通を伴う変更、それ以外の進路確保による変更回数を記録する。`all/capturers` は全部隊と占領可能部隊のラウンド間生存数（survived）と対象延べ数（exposed）。`starts/completed/lost` は中立を除く司令部マスでの占領開始・完了・部隊消失数。
 - `deadlineReview.phases[].entry` に最初に確認した進入機会の通常採点候補 `candidate` と全候補中の `rank` を追加する。採点されていないときは順位0。
 - 別実験の `--entry-at 命令番号` は、指定した攻撃・占領を同じ部隊による現役の敵司令部への移動に置き換え、直後の1命令で占領を開始する。その後は通常CPUに任せる。観測上有効な採点済み候補を選び、実盤面で移動と占領開始を検証する。失敗時や指定命令まで到達しない場合はエラーで終了する。

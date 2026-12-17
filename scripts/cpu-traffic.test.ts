@@ -70,7 +70,7 @@ it('branches only at a scored executable entry and its follow-up capture', () =>
   expect(probe.completed).toBe(true);
   expect(probe.select(17, o, state, wait, [])).toEqual({});
 });
-function read(mode: string, survived = 1) {
+function read(mode: string, survived = 1, traffic: object = { first: true, rank: 3 }) {
   const armies = ['army1', 'army2'];
   const survival = { exposed: 1, survived };
   return analyzeTrace(
@@ -83,7 +83,7 @@ function read(mode: string, survived = 1) {
         step: 1,
         ended: [],
         top: ranked,
-        ...(mode === 'baseline' ? { command: blocker } : { originalCommand: blocker, command: entry, traffic: { first: true, rank: 3 } }),
+        ...(mode === 'baseline' ? { command: blocker } : { originalCommand: blocker, command: entry, traffic }),
       },
       {
         type: 'result',
@@ -107,4 +107,42 @@ it('checks the baseline, adjustment mode and survival counts', () => {
   expect(() => read('first', 2)).toThrow('survival');
   expect(() => read('clear')).toThrow('priority');
   expect(() => read('invalid')).toThrow('traffic mode');
+});
+it('waits for eliminations and protects the final advance even when only its path is blocked', () => {
+  const { o } = fixture();
+  for (const mode of ['late-clear', 'late-last', 'late-open', 'late-both'] as const) {
+    const trial = new TrafficTrial(mode);
+    expect(trial.select(o, blocker, ranked)).toEqual({});
+    expect(trial.select({ ...o, alive: ['army1', 'army2', 'army3'] }, blocker, ranked)).toEqual({});
+    const choice = trial.select({ ...o, alive: ['army1', 'army2'] }, blocker, ranked);
+    if (mode === 'late-open') expect(choice).toEqual({});
+    else expect(choice).toMatchObject({ command: clear, traffic: { block: { unitId: 'u1', before: 1, after: 0 } } });
+  }
+});
+it('distinguishes losing some forward choices from losing the last one', () => {
+  const { o } = fixture();
+  o.alive = ['army1', 'army2'];
+  o.units.find((u) => u.id === 'u1')!.position = { x: 3, y: 0 };
+  expect(new TrafficTrial('late-clear').select(o, blocker, ranked)).toMatchObject({ command: clear });
+  expect(new TrafficTrial('late-last').select(o, blocker, ranked)).toEqual({});
+});
+it('rewards vacating an existing obstruction only if the destination restores an advance', () => {
+  const { o } = fixture();
+  o.alive = ['army1', 'army2'];
+  o.units.find((u) => u.id === 'u5')!.position = blocker.destination;
+  const stillBlocked = { ...blocker, destination: { x: 6, y: 0 } };
+  const candidates = [{ ...ranked[0]!, command: stillBlocked }, ranked[1]!];
+  expect(new TrafficTrial('late-last').select(o, stillBlocked, candidates)).toEqual({});
+  for (const mode of ['late-open', 'late-both'] as const) {
+    const trial = new TrafficTrial(mode);
+    expect(trial.select(o, stillBlocked, candidates)).toMatchObject({ command: clear, traffic: { opened: { unitId: 'u1', before: 0, after: 1 } } });
+    expect(trial.select(o, stillBlocked, [candidates[0]!, { ...ranked[1]!, score: 380 }])).toEqual({});
+  }
+});
+it('rejects partial losses, invalid openings and intervention in an original two-army match', () => {
+  const adjustment = { first: false, rank: 3 };
+  const change = { unitId: 'u6', before: 0, after: 1 };
+  expect(() => read('late-last', 1, { ...adjustment, block: { ...change, before: 2 } })).toThrow('traffic loss');
+  expect(() => read('late-open', 1, { ...adjustment, opened: { ...change, before: 1 } })).toThrow('traffic opening');
+  expect(() => read('late-open', 1, { ...adjustment, opened: change })).toThrow('outside final two');
 });
