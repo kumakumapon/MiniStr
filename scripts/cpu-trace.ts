@@ -1,3 +1,4 @@
+import { trafficModes, TrafficTrial, EntryProbe } from './cpu-traffic';
 import { DeadlineTracker } from './cpu-deadline';
 import { finishModes } from './cpu-finish-trial';
 import { SupportTracker, overrideMove, supportMove } from './cpu-support';
@@ -21,6 +22,8 @@ const { values: args } = parseArgs({
   options: {
     'capital-trial': { type: 'string' },
     'finish-trial': { type: 'string' },
+    'entry-at': { type: 'string' },
+    'traffic-trial': { type: 'string' },
     'deadline-review': { type: 'boolean' },
     departures: { type: 'boolean' },
     support: { type: 'boolean' },
@@ -75,7 +78,27 @@ if (args['finish-trial'] !== undefined && (!finishMode || !args.multi || branch 
   throw Error('Use --finish-trial baseline|priority|penalty|both with --multi and no other comparison');
 const trial = mode && new CapitalTrial(mode);
 if (args['deadline-review'] && !args.multi) throw Error('Use --deadline-review with --multi');
-const review = args['deadline-review'] ? new DeadlineTracker() : undefined;
+const trafficMode = trafficModes.find((m) => m === args['traffic-trial']);
+if (
+  args['traffic-trial'] !== undefined &&
+  (!trafficMode ||
+    !args.multi ||
+    args.departures ||
+    args.support ||
+    args.approach ||
+    branch ||
+    mode ||
+    control ||
+    args.compare !== undefined ||
+    finishMode ||
+    supportBonus !== undefined)
+)
+  throw Error('Use --traffic-trial baseline|first|clear|both with --multi and no other trial');
+const probe = args['entry-at'] === undefined ? undefined : new EntryProbe(integer(args['entry-at'], 1, limit - 1));
+if (probe && (!args.multi || branch || mode || control || finishMode || trafficMode || supportBonus !== undefined || args.compare !== undefined || args.departures))
+  throw Error('Use --entry-at with --multi and no other trial');
+const traffic = trafficMode && new TrafficTrial(trafficMode);
+const review = args['deadline-review'] || traffic ? new DeadlineTracker() : undefined;
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
 let step = 0,
@@ -129,7 +152,8 @@ if (args.classic && args.multi === undefined) {
   if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
     throw Error('Unknown battlefield');
   const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
-  if ((args.departures || finishMode || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26') throw Error('Departure and support diagnostics require v26');
+  if ((traffic || probe || args.departures || finishMode || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26')
+    throw Error('Departure, support and traffic diagnostics require v26');
   const compare = args.compare === undefined ? undefined : version(args.compare);
   const count = integer(args.count ?? '4', 2, 4);
   const shift = integer(args.shift ?? '0', 0, count - 1);
@@ -160,6 +184,8 @@ if (args.classic && args.multi === undefined) {
     ...session,
     multi: source,
     finishMode,
+    trafficMode,
+    ...(probe && { control: 'entry-' + probe.step }),
     ...(args.departures && { departures: true }),
     ...(supportBonus !== undefined && { supportBonus }),
     ...(control && { control: 'without-island-bonus' }),
@@ -191,9 +217,12 @@ if (args.classic && args.multi === undefined) {
     }
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
-    const audit: ScoredOrder[] | undefined = args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    traffic?.survival.observe(state);
+    const audit: ScoredOrder[] | undefined = traffic || probe || args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
+    if (traffic && audit) decision = { ...normal, ...traffic.select(observation, normal.command, audit) };
+    if (probe && audit) decision = { ...normal, ...probe.select(step + 1, observation, state, normal.command, audit) };
     if (branch && step + 1 === branch.step && audit) {
       decision = { ...normal, ...overrideMove(observation, normal.command, audit, branch) };
       appliedBranch = true;
@@ -208,7 +237,7 @@ if (args.classic && args.multi === undefined) {
     step++;
     trial?.observe(next);
     const ended = claims.step(state, next, applied, step, round);
-    review?.record(observation, state, next, applied, step, ended);
+    review?.record(observation, state, next, applied, step, ended, traffic ? audit : undefined);
     if (differs) firstDifference = step;
     emit({
       type: 'decision',
@@ -226,6 +255,7 @@ if (args.classic && args.multi === undefined) {
     });
     state = next;
   }
+  if (probe && !probe.completed) throw Error('Entry step not reached');
   if (branch && !appliedBranch) throw Error('Support move step not reached');
   const result = state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : state.outcome.type;
   const ended = claims.finish(result === 'deadline' || result === 'limit' ? result : 'match-end');
@@ -237,6 +267,7 @@ if (args.classic && args.multi === undefined) {
     outcome: state.outcome,
     approach: tracker?.summary,
     capitalTrial: trial?.report(),
+    survival: traffic && { all: traffic.survival.all, capturers: traffic.survival.capturers },
     deadlineReview: review?.report(state, ended, step),
     firstDifference,
     ended,
