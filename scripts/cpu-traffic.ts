@@ -10,7 +10,7 @@ import { unitStats } from '../src/game/units';
 import { walkingTurns, checkEntry } from './cpu-approach';
 import type { ScoredOrder } from './cpu-diagnostics';
 
-export const trafficModes = ['baseline', 'first', 'clear', 'both'] as const;
+export const trafficModes = ['baseline', 'first', 'clear', 'both', 'late-clear', 'late-last', 'late-open', 'late-both'] as const;
 type Mode = (typeof trafficModes)[number];
 
 // Count the same IDs at successive round openings. Do not count the
@@ -43,6 +43,10 @@ export class TrafficTrial {
   constructor(readonly mode: Mode) {}
   select(o: FourArmyObservation, normal: FourArmyCommand, ranked: ScoredOrder[]) {
     if (this.mode === 'baseline' || normal.type !== 'move') return {};
+    if (this.mode.startsWith('late-') && (o.alive.length !== 2 || o.match?.participants.length === 2)) return {};
+    const open = this.mode === 'late-open' || this.mode === 'late-both';
+    const protect = this.mode !== 'first' && this.mode !== 'late-open';
+    const last = this.mode === 'late-last' || this.mode === 'late-both';
     const units = new Map(o.units.map((u) => [u.id, u]));
     const canCapture = (id: string) => unitStats[units.get(id)!.kind].capturePower > 0;
     // Only reorder a non-capturing unit's move. Leave attacks, captures
@@ -64,32 +68,44 @@ export class TrafficTrial {
       const closer = (p: string) => (turns.get(p) ?? Infinity) < distance;
       const count = (board: GameState) => Array.from(movementCosts(board, u.id).keys()).filter(closer).length;
       const before = count(view);
-      if (before) routes.set(u.id, { count, before, closer });
+      if (before || open) routes.set(u.id, { count, before, closer });
     }
     if (!routes.size) return {};
-    const obstruction = (command: FourArmyCommand) => {
-      if (command.type !== 'move' || canCapture(command.unitId)) return;
-      const moved = { ...view, units: view.units.map((u) => (u.id === command.unitId ? { ...u, position: command.destination } : u)) };
-      for (const [unitId, route] of routes) {
-        const after = route.count(moved);
-        if (after < route.before) return { unitId, before: route.before, after };
+    type Change = { unitId: string; before: number; after: number };
+    const effect = (command: FourArmyCommand) => {
+      let block: Change | undefined, opened: Change | undefined;
+      if (command.type === 'move' && !canCapture(command.unitId)) {
+        const moved = { ...view, units: view.units.map((u) => (u.id === command.unitId ? { ...u, position: command.destination } : u)) };
+        for (const [unitId, route] of routes) {
+          const before = route.before;
+          if (before ? !protect || block : !open || opened) continue;
+          const after = route.count(moved);
+          if (after < before && (!last || !after)) block = { unitId, before, after };
+          if (!before && after) opened = { unitId, before, after };
+        }
       }
+      // One adjustment per direction. Swapping one blocked lane for another is neutral.
+      return { block, opened, delta: 115 * (Number(!!opened) - Number(!!block)) };
     };
     let selected = normal as FourArmyCommand;
-    const block = this.mode === 'first' ? undefined : obstruction(normal);
-    if (block) {
+    const original = effect(normal);
+    let opened: Change | undefined;
+    const maxGain = open && [...routes.values()].some((r) => !r.before) ? 115 : 0;
+    if (original.delta < maxGain) {
       const order = fourArmyCpuOrder(o);
-      // Non-positive adjustments cannot lift a candidate below this bound.
-      const floor = ranked.find((r) => r.command === normal)!.score - 115;
+      const floor = ranked.find((r) => r.command === normal)!.score + original.delta - maxGain;
       const rescored = [];
       for (const r of ranked) {
         if (r.score < floor) break;
-        rescored.push({ command: r.command, score: r.score - (obstruction(r.command) ? 115 : 0), key: order.key(r.command) });
+        const change = r.command === normal ? original : effect(r.command);
+        rescored.push({ command: r.command, score: r.score + change.delta, key: order.key(r.command), opened: change.opened });
       }
-      selected = rescored.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en')).find((r) => isObservedFourArmyCommand(o, r.command))!.command;
+      const best = rescored.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key, 'en')).find((r) => isObservedFourArmyCommand(o, r.command))!;
+      selected = best.command;
+      opened = best.opened;
     }
     let first = false;
-    if (this.mode !== 'clear' && selected.type === 'move' && !canCapture(selected.unitId)) {
+    if ((this.mode === 'first' || this.mode === 'both') && selected.type === 'move' && !canCapture(selected.unitId)) {
       const seen = new Set<string>();
       for (const { command: c } of ranked) {
         if (!('unitId' in c) || !routes.has(c.unitId) || seen.has(c.unitId) || !isObservedFourArmyCommand(o, c)) continue;
@@ -102,7 +118,7 @@ export class TrafficTrial {
       }
     }
     if (selected === normal) return {};
-    return { command: selected, originalCommand: normal, traffic: { first, block, rank: ranked.findIndex((r) => r.command === selected) + 1 } };
+    return { command: selected, originalCommand: normal, traffic: { first, block: original.block, opened, rank: ranked.findIndex((r) => r.command === selected) + 1 } };
   }
 }
 

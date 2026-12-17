@@ -69,7 +69,8 @@ export function analyzeTrace(lines: Iterable<string>) {
   const episodes = [];
   const rejections = [];
   let changed = 0,
-    firstMoves = 0;
+    firstMoves = 0,
+    openedMoves = 0;
   let promoted = 0,
     promotionChanges = 0;
   let moves = 0,
@@ -145,13 +146,23 @@ export function analyzeTrace(lines: Iterable<string>) {
         )
           throw Error('Invalid traffic override');
         if (intervention.first === true) {
-          if (setup.trafficMode === 'clear' || command.type !== 'move' || command.unitId === original.unitId) throw Error('Invalid priority move');
+          if ((setup.trafficMode !== 'first' && setup.trafficMode !== 'both') || command.type !== 'move' || command.unitId === original.unitId)
+            throw Error('Invalid priority move');
           firstMoves++;
-        } else if (intervention.first !== false || !intervention.block) throw Error('Missing blocking move');
+        } else if (intervention.first !== false || (!intervention.block && !intervention.opened)) throw Error('Missing traffic evidence');
+        if (intervention.opened) {
+          const gain = record(intervention.opened);
+          if ((setup.trafficMode !== 'late-open' && setup.trafficMode !== 'late-both') || command.type !== 'move' || text(gain.unitId) === command.unitId || gain.before !== 0)
+            throw Error('Invalid traffic opening');
+          positive(gain.after);
+          openedMoves++;
+        }
         if (intervention.block) {
           const b = record(intervention.block);
           if (
             setup.trafficMode === 'first' ||
+            setup.trafficMode === 'late-open' ||
+            ((setup.trafficMode === 'late-last' || setup.trafficMode === 'late-both') && b.after !== 0) ||
             text(b.unitId) === original.unitId ||
             typeof b.after !== 'number' ||
             !Number.isSafeInteger(b.after) ||
@@ -439,6 +450,15 @@ export function analyzeTrace(lines: Iterable<string>) {
         !Array.isArray(phase.claims)
       )
         throw Error('Invalid deadline phase');
+      if (
+        typeof setup.trafficMode === 'string' &&
+        setup.trafficMode.startsWith('late-') &&
+        firstChange &&
+        firstChange.step >= start &&
+        firstChange.step <= stop &&
+        (armies.length !== 2 || setup.order.length === 2)
+      )
+        throw Error('Traffic change outside final two armies');
       previous = start;
       for (const item of [phase.arrival, phase.closest, phase.entry]) {
         if (item === undefined) continue;
@@ -491,7 +511,7 @@ export function analyzeTrace(lines: Iterable<string>) {
     const all = counts(survival.all),
       capturers = counts(survival.capturers);
     if (!deadlineReview || capturers.survived > all.survived || capturers.exposed - capturers.survived > all.exposed - all.survived) throw Error('Invalid traffic result');
-    trafficTrial = { all, capturers, firstMoves, clearMoves: changed - firstMoves, firstChange, ...hostileSummary };
+    trafficTrial = { all, capturers, firstMoves, openedMoves, clearMoves: changed - firstMoves - openedMoves, firstChange, ...hostileSummary };
   }
   const summary = {
     ...(trafficTrial && { trafficTrial }),

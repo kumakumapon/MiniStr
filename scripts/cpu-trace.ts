@@ -93,7 +93,7 @@ if (
     finishMode ||
     supportBonus !== undefined)
 )
-  throw Error('Use --traffic-trial baseline|first|clear|both with --multi and no other trial');
+  throw Error(`Use --traffic-trial ${trafficModes.join('|')} with --multi and no other trial`);
 const probe = args['entry-at'] === undefined ? undefined : new EntryProbe(integer(args['entry-at'], 1, limit - 1));
 if (probe && (!args.multi || branch || mode || control || finishMode || trafficMode || supportBonus !== undefined || args.compare !== undefined || args.departures))
   throw Error('Use --entry-at with --multi and no other trial');
