@@ -1,3 +1,4 @@
+import { trafficModes } from './cpu-traffic';
 import { classifyDeadline } from './cpu-deadline';
 import { isDeepStrictEqual } from 'node:util';
 import { finishModes } from './cpu-finish-trial';
@@ -67,7 +68,8 @@ export function analyzeTrace(lines: Iterable<string>) {
     capital = counters();
   const episodes = [];
   const rejections = [];
-  let changed = 0;
+  let changed = 0,
+    firstMoves = 0;
   let promoted = 0,
     promotionChanges = 0;
   let moves = 0,
@@ -104,6 +106,17 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.supportBonus !== undefined)
       )
         throw Error('Invalid finish trial setup');
+      if (
+        row.trafficMode !== undefined &&
+        (!trafficModes.some((mode) => mode === row.trafficMode) ||
+          !row.multi ||
+          row.cpu !== 'four-army-cpu-v26' ||
+          row.finishMode !== undefined ||
+          row.control !== undefined ||
+          row.supportBonus !== undefined ||
+          row.compare !== undefined)
+      )
+        throw Error('Invalid traffic mode');
       setup = row;
       continue;
     }
@@ -117,6 +130,38 @@ export function analyzeTrace(lines: Iterable<string>) {
       text(command.type);
       orders.push({ actor, round, command });
       if (row.originalCommand) changed++;
+      if (setup.trafficMode && (row.originalCommand || row.traffic)) {
+        const original = record(row.originalCommand);
+        const intervention = record(row.traffic);
+        if (
+          setup.trafficMode === 'baseline' ||
+          original.type !== 'move' ||
+          original.actor !== actor ||
+          command.actor !== actor ||
+          !Array.isArray(row.top) ||
+          !isDeepStrictEqual(record(row.top[0]).command, original) ||
+          isDeepStrictEqual(original, command) ||
+          positive(intervention.rank) < 2
+        )
+          throw Error('Invalid traffic override');
+        if (intervention.first === true) {
+          if (setup.trafficMode === 'clear' || command.type !== 'move' || command.unitId === original.unitId) throw Error('Invalid priority move');
+          firstMoves++;
+        } else if (intervention.first !== false || !intervention.block) throw Error('Missing blocking move');
+        if (intervention.block) {
+          const b = record(intervention.block);
+          if (
+            setup.trafficMode === 'first' ||
+            text(b.unitId) === original.unitId ||
+            typeof b.after !== 'number' ||
+            !Number.isSafeInteger(b.after) ||
+            b.after < 0 ||
+            b.after >= positive(b.before)
+          )
+            throw Error('Invalid traffic loss');
+        }
+        firstChange ??= { step: orders.length, original };
+      }
       if (setup.finishMode && command.type !== 'resume') {
         const top = Array.isArray(row.top) && row.top.length ? record(row.top[0]) : undefined;
         const priority = Array.isArray(top?.factors) && top.factors.some((f) => record(f).reason === 'finish-capital');
@@ -434,7 +479,22 @@ export function analyzeTrace(lines: Iterable<string>) {
     if (category !== review.category) throw Error('Inconsistent deadline classification');
     deadlineReview = { category, alive, phases };
   }
+  let trafficTrial;
+  if (setup.trafficMode) {
+    const survival = record(result.survival);
+    function counts(value: unknown) {
+      const { exposed, survived } = record(value);
+      if (typeof exposed !== 'number' || !Number.isSafeInteger(exposed) || typeof survived !== 'number' || !Number.isSafeInteger(survived) || survived < 0 || survived > exposed)
+        throw Error('Invalid survival counts');
+      return { exposed, survived };
+    }
+    const all = counts(survival.all),
+      capturers = counts(survival.capturers);
+    if (!deadlineReview || capturers.survived > all.survived || capturers.exposed - capturers.survived > all.exposed - all.survived) throw Error('Invalid traffic result');
+    trafficTrial = { all, capturers, firstMoves, clearMoves: changed - firstMoves, firstChange, ...hostileSummary };
+  }
   const summary = {
+    ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
     ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
     ...(setup.supportBonus !== undefined && { supportTrial: { moves, followUps, firstChange, ...hostileSummary } }),
@@ -509,6 +569,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.control;
     delete setup.supportBonus;
     delete setup.finishMode;
+    delete setup.trafficMode;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
@@ -526,6 +587,12 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   if (leftTrial && leftTrial.first?.step !== (identical ? undefined : i + 1)) throw Error('Unexpected capital trial divergence');
+  const traffic = b.summary.trafficTrial;
+  if (a.summary.trafficTrial || traffic) {
+    if (!traffic || a.summary.setup.trafficMode !== 'baseline' || b.summary.setup.trafficMode === 'baseline') throw Error('Expected baseline then traffic variant');
+    if (traffic.firstChange?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(traffic.firstChange?.original, a.orders[i]?.command)))
+      throw Error('Unexpected traffic trial divergence');
+  }
   const finish = b.summary.finishTrial;
   if (a.summary.finishTrial || finish) {
     if (!finish || a.summary.setup.finishMode !== 'baseline' || b.summary.setup.finishMode === 'baseline') throw Error('Expected baseline then finish variant');

@@ -7,7 +7,7 @@ import { positionKey, samePosition } from '../src/game/terrain';
 import type { GameState, Position, Unit } from '../src/game/types';
 import { unitStats } from '../src/game/units';
 import { checkEntry, restriction, walkingTurns } from './cpu-approach';
-import type { ClaimTracker } from './cpu-diagnostics';
+import type { ClaimTracker, ScoredOrder } from './cpu-diagnostics';
 
 interface Event {
   round: number;
@@ -21,7 +21,7 @@ interface Phase {
   armies: string[];
   eliminated: string[];
   arrival?: Event;
-  entry?: Event & { target: string };
+  entry?: Event & { target: string; candidate?: ScoredOrder; rank?: number };
   closest?: Event & { turns: number };
   claims: { start: number; stop: number; end: string; army: string; unitId: string; target: string }[];
   actions: Record<string, number>;
@@ -76,7 +76,7 @@ export function occupancyCause(view: GameState, u: Unit, closer: (p: Position) =
 export class DeadlineTracker {
   private phases: Phase[] = [];
   private cache = new Map<string, Map<string, number>>();
-  record(o: FourArmyObservation, state: FourArmyState, next: FourArmyState, applied: FourArmyCommand, step: number, ended: Ended) {
+  record(o: FourArmyObservation, state: FourArmyState, next: FourArmyState, applied: FourArmyCommand, step: number, ended: Ended, ranked?: ScoredOrder[]) {
     const actor = o.viewer,
       round = o.round.round;
     let phase = this.phases.at(-1);
@@ -111,7 +111,8 @@ export class DeadlineTracker {
         for (const target of targets) {
           const move = { type: 'move', actor, unitId: u.id, destination: state.capitals[target] } as const;
           if (isObservedFourArmyCommand(o, move) && checkEntry(state, move) === 'can-start') {
-            phase.entry = { ...event, target };
+            const candidate = ranked?.find(({ command: c }) => c.type === 'move' && c.unitId === u.id && samePosition(c.destination, move.destination));
+            phase.entry = { ...event, target, candidate, rank: ranked && (candidate ? ranked.indexOf(candidate) + 1 : 0) };
             break;
           }
         }

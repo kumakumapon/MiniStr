@@ -186,3 +186,19 @@ npm run --silent cpu:analyze -- --summary review.jsonl | jq '.deadlineCategories
 - `actions` は未移動・未行動で徒歩経路がある占領役本人の命令を集計する。`advanced` は徒歩回数が減った、`other` は減らせる移動先が見えていたが減らなかった、`zoc` は支配領域の制約を外すと前進できた、`occupancy` はさらに他部隊を除くと前進できた、`movement-budget` はそれでも前進できなかった場合。最短回数が同じマスへの移動も非前進に含む。
 - `blockers` は `occupancy` を再検査した結果。支配領域を無効にした同じ観測盤面で、他の味方だけを除くと前進可能なら `friendly`、敵だけなら `enemy`、どちらか片方でよければ `either`、両方が必要なら `both`。`firstBlock` は最初の該当命令。`losses` は盤面から消えた占領可能部隊数で、軍の脱落による消失も含む。
 - `category` は期限判定対局について最終期間で分類する。自然決着は `victory`、命令上限で中断した対局は `limit` として期限判定の集計から除く。`--summary` の `deadlineCategories` は診断付きの期限判定のみを集計する。
+
+### 占領役の先行移動と進路確保
+
+複数軍 v26 で `--traffic-trial baseline|first|clear|both` を指定する。期限判定の診断を自動で併用する。ほかの比較条件や `--departures`、`--support`、`--approach` とは組み合わせない。[実験条件・結果・集計方法](reviews/cpu-traffic.md)も参照。
+
+```bash
+for mode in baseline first clear both; do
+  npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21803 --reverse --traffic-trial "$mode" > "$mode.jsonl"
+done
+npm run --silent cpu:analyze -- --pairs --episodes baseline.jsonl first.jsonl baseline.jsonl clear.jsonl baseline.jsonl both.jsonl
+```
+
+- `top` は通常評価。命令が変更された場合、`originalCommand` が元の命令、`traffic.rank` が採用した候補の元の順位。`traffic.block` は元の移動で前進先が減る占領役の一例と移動前後の選択肢数。`traffic.first` は先行移動への差し替えを示す。
+- `--pairs` は同じ初期条件の現行と変更側をこの順に指定する。最初の命令差を照合し、`trafficTrial.firstMoves/clearMoves` に先行移動とそれ以外の進路確保による変更回数を記録する。`all/capturers` は全部隊と占領可能部隊のラウンド間生存数（survived）と対象延べ数（exposed）。`starts/completed/lost` は中立を除く司令部マスでの占領開始・完了・部隊消失数。
+- `deadlineReview.phases[].entry` に最初に確認した進入機会の通常採点候補 `candidate` と全候補中の `rank` を追加する。採点されていないときは順位0。
+- 別実験の `--entry-at 命令番号` は、指定した攻撃・占領を同じ部隊による現役の敵司令部への移動に置き換え、直後の1命令で占領を開始する。その後は通常CPUに任せる。観測上有効な採点済み候補を選び、実盤面で移動と占領開始を検証する。失敗時や指定命令まで到達しない場合はエラーで終了する。
