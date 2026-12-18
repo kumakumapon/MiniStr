@@ -202,12 +202,110 @@ function operationSummary(setup: Row, orders: Order[], frames: Map<number, Row>,
   };
 }
 
+function lossSummary(
+  ops: ReturnType<typeof operationSummary>,
+  frames: Map<number, Row>,
+  events: Map<number, Row>,
+  category: string,
+  deadline: number,
+  orders: Order[],
+  phaseStart: number,
+) {
+  const cases = [];
+  const changes: Record<string, number> = {};
+  for (const [step, event] of events) {
+    const change = text(event.change),
+      status = text(event.status);
+    const current = frames.get(step)?.plan;
+    if (!['same', 'unit', 'target', 'both', 'no-plan'].includes(change) || !['kept', 'optional', 'restored', 'still-late', 'unavailable', 'lost'].includes(status))
+      throw Error('Invalid operation change');
+    if (current) {
+      const plan = record(current),
+        chosen = record(event.chosen);
+      if (chosen.unitId !== plan.unitId || chosen.target !== plan.target || chosen.finish !== plan.finish) throw Error('Mismatched operation choice');
+    } else if (event.chosen !== undefined || change !== 'no-plan') throw Error('Unexpected operation choice');
+    if (event.previous) {
+      const previous = record(event.previous);
+      const expected =
+        change === 'same' ? 'kept' : positive(previous.finish) <= deadline ? 'optional' : current && positive(record(current).finish) <= deadline ? 'restored' : 'still-late';
+      if (status !== expected) throw Error('Invalid operation status');
+    } else if (status !== 'lost' && status !== 'unavailable') throw Error('Missing former estimate');
+    if (!['same', 'no-plan'].includes(change)) {
+      const k = change + '/' + status;
+      changes[k] = (changes[k] ?? 0) + 1;
+    }
+  }
+  if (['out-of-range', 'blocked-entry', 'unused-entry'].includes(category)) {
+    for (const risk of ops.firstRisk) {
+      if (risk.transition !== 'next-turn') continue;
+      const { actor, step, previousStep } = risk;
+      const e = record(events.get(step)),
+        before = record(e.before),
+        old = record(frames.get(positive(previousStep))?.plan);
+      if (
+        e.previousStep !== previousStep ||
+        before.unitId !== old.unitId ||
+        before.target !== old.target ||
+        before.hp !== old.hp ||
+        before.finish !== old.finish ||
+        positive(e.elapsed) !== risk.round - orders[positive(previousStep) - 1]!.round ||
+        !Array.isArray(e.hits) ||
+        !Array.isArray(e.moved) ||
+        typeof e.conflict !== 'boolean'
+      )
+        throw Error('Invalid operation loss');
+      const hitSteps = [];
+      for (const item of e.hits) {
+        const hit = record(item),
+          at = positive(hit.step);
+        if (
+          at < positive(previousStep) ||
+          at >= step ||
+          orders[at - 1]?.command.type !== hit.command ||
+          typeof hit.after !== 'number' ||
+          hit.after < 0 ||
+          hit.after >= positive(hit.before)
+        )
+          throw Error('Invalid operation damage');
+        if (hit.attacker !== undefined) {
+          const command = orders[at - 1]!.command;
+          if (command.type !== 'attack' || command.unitId !== hit.attacker || command.targetId !== old.unitId) throw Error('Invalid operation attacker');
+          hitSteps.push(at);
+        }
+      }
+      function meets(value: unknown) {
+        if (value === undefined) return null;
+        const p = record(value);
+        if (p.unitId !== old.unitId || p.target !== old.target) throw Error('Expected original operation');
+        return positive(p.finish) <= deadline;
+      }
+      const alternatives = { ready: meets(e.ready), restoreUnit: meets(e.restoreUnit), undoMoves: meets(e.undoMoves), restoreBoth: meets(e.restoreBoth) };
+      if (meets(e.previous) || (e.conflict && (alternatives.undoMoves !== null || alternatives.restoreBoth !== null))) throw Error('Inconsistent operation loss');
+      // A spent action already costs one turn in the previous estimate.
+      // Count only elapsed rounds not covered by that allowance.
+      const slack = deadline - positive(old.finish);
+      const clockOnly = positive(old.finish) + positive(e.elapsed) - Number(old.delay !== 'none');
+      const extraRounds = e.chosen ? positive(record(e.chosen).finish) - deadline : undefined;
+      if (e.extraRounds !== extraRounds || before.delay !== old.delay || before.turns !== old.turns) throw Error('Inconsistent operation timing');
+      const phaseChanges: Record<string, number> = {};
+      for (const [at, event] of events) {
+        if (at < phaseStart || orders[at - 1]?.actor !== actor || ['same', 'no-plan'].includes(text(event.change))) continue;
+        const k = text(event.change) + '/' + text(event.status);
+        phaseChanges[k] = (phaseChanges[k] ?? 0) + 1;
+      }
+      cases.push({ ...risk, change: text(e.change), status: text(e.status), hitSteps, slack, clockOnly, alternatives, phaseChanges, detail: e });
+    }
+  }
+  return { cases, changes };
+}
+
 /** Read only confirmed actions. A capture that spans turns is one observation. */
 export function analyzeTrace(lines: Iterable<string>) {
   let setup: Row | undefined;
   let result: Row | undefined;
   const orders: Order[] = [];
   const frames = new Map<number, Row>();
+  const losses = new Map<number, Row>();
   const active = new Map<string, Claim>();
   const all = counters(),
     capital = counters();
@@ -275,6 +373,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.trafficMode !== undefined)
       )
         throw Error('Invalid operations setup');
+      if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
       setup = row;
       continue;
     }
@@ -289,6 +388,10 @@ export function analyzeTrace(lines: Iterable<string>) {
       orders.push({ actor, round, command });
       if (setup.operations && command.type !== 'resume') frames.set(orders.length, record(row.operation));
       else if (row.operation !== undefined) throw Error('Unexpected operation');
+      if (row.operationLoss !== undefined) {
+        if (!setup.operationLoss || !frames.has(orders.length)) throw Error('Unexpected operation loss');
+        losses.set(orders.length, record(row.operationLoss));
+      }
       if (row.originalCommand) changed++;
       if (setup.trafficMode && (row.originalCommand || row.traffic)) {
         const original = record(row.originalCommand);
@@ -676,6 +779,9 @@ export function analyzeTrace(lines: Iterable<string>) {
   const operations = setup.operations ? operationSummary(setup, orders, frames, result, positive(deadlineReview!.phases.at(-1)!.start)) : undefined;
   const summary = {
     ...(operations && { operations }),
+    ...(setup.operationLoss && operations && deadlineReview
+      ? { operationLoss: lossSummary(operations, frames, losses, deadlineReview.category, positive(setup.deadline), orders, positive(deadlineReview.phases.at(-1)!.start)) }
+      : {}),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
     ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
@@ -719,7 +825,39 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
     lanes: {} as Record<string, number>,
     reasons: {} as Record<string, number>,
   };
+  const loss = {
+    matches: 0,
+    cases: 0,
+    hit: 0,
+    clockExpired: 0,
+    noSlack: 0,
+    oneRoundShort: 0,
+    recovered: 0,
+    changes: {} as Record<string, number>,
+    phaseChanges: {} as Record<string, number>,
+    outcomes: {} as Record<string, number>,
+    probes: {} as Record<string, number>,
+  };
   for (const match of summaries) {
+    if (match.operationLoss) {
+      loss.matches++;
+      for (const [key, n] of Object.entries(match.operationLoss.changes)) loss.changes[key] = (loss.changes[key] ?? 0) + n;
+      for (const item of match.operationLoss.cases) {
+        loss.cases++;
+        if (item.clockOnly > positive(match.setup.deadline)) loss.clockExpired++;
+        if (item.slack === 0) loss.noSlack++;
+        if (item.detail.extraRounds === 1) loss.oneRoundShort++;
+        if (item.recoveredAt) loss.recovered++;
+        if (item.hitSteps.length) loss.hit++;
+        for (const [key, n] of Object.entries(item.phaseChanges)) loss.phaseChanges[key] = (loss.phaseChanges[key] ?? 0) + n;
+        const k = item.change + '/' + item.status;
+        loss.outcomes[k] = (loss.outcomes[k] ?? 0) + 1;
+        for (const [test, outcome] of Object.entries(item.alternatives)) {
+          const key = test + '/' + (outcome === null ? 'unknown' : outcome ? 'yes' : 'no');
+          loss.probes[key] = (loss.probes[key] ?? 0) + 1;
+        }
+      }
+    }
     if (match.operations) {
       operations.matches++;
       for (const k of ['episodes', 'advanced', 'threatened', 'targetReturns', 'moveReturns'] as const) operations[k] += match.operations[k];
@@ -746,6 +884,7 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
   }
   return {
     ...(operations.matches && { operations }),
+    ...(loss.matches && { operationLoss: loss }),
     ...(Object.keys(categories).length && { deadlineCategories: categories }),
     matches: summaries.length,
     deadlines,
@@ -771,6 +910,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.finishMode;
     delete setup.trafficMode;
     delete setup.operations;
+    delete setup.operationLoss;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');

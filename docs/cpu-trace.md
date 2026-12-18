@@ -234,3 +234,20 @@ npm run --silent cpu:analyze -- --summary operations.jsonl
 - `cpu:analyze` の対局別 `operations.firstOutlook/firstRisk` は最終期間の各軍の最初の判断と、初めて見込みあり以外になった判断。`--summary` は診断付き対局のみを `operations` に集計する。`reasons/threatened` は判断回数、`ends` は区間の終端、`lanes` は開通事例の終端。`targetReturns/moveReturns` は同じ軍の推定目標、同じ部隊の移動命令の目的地が連続重複を除いて A→B→A と戻る回数。実際の経路や意図とは区別する。
 
 `firstRisk.previousStep` は同じ軍の直前の判断。最終期間に入ってすぐ見込みがなければ `transition: initial`、ラウンドをまたげば `next-turn`、同一手番なら直前の担当の行動分類または `other-command`。同じ軍で後から見込みが戻った最初の命令を `recoveredAt` として記録する。回復時に目標や担当が変わっている場合も含む。
+
+### 次の自軍手番で攻略見込みを失った原因
+
+`--operation-loss` は `--operations` を自動で有効にし、担当や目標を維持した場合の見込みと、手番の間に起きた変化を記録する。対象・併用制限は作戦診断と同じ。[37軍の結果と各命令番号](reviews/cpu-operation-loss.md)も参照。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --count 4 --version 26 --seed 21637 --shift 1 --operations > before.jsonl
+npm run --silent cpu:trace -- --multi four-homelands --count 4 --version 26 --seed 21637 --shift 1 --operation-loss > loss.jsonl
+npm run --silent cpu:analyze -- --pairs before.jsonl loss.jsonl
+npm run --silent cpu:analyze -- --summary loss.jsonl
+```
+
+- `decision.operationLoss` は同じ軍の直前の候補から目標または担当が変わったときと、各期間で初めて見込みが消えた判断が手番をまたいだときに出る。軍の脱落で期間を区切る。記録と試算は通常命令の適用後だけに行い、次の判断には使わない。
+- `cpu:analyze` の `operationLoss.cases` は、最終期間の分類が out-of-range / blocked-entry / unused-entry で、かつ最初の見込み消失が next-turn の軍を1件ずつ抽出する。`previousStep` と `step` は前後の命令、`hitSteps` は旧担当のHPが減った直接攻撃の命令、`recoveredAt` は後から軍の見込みが戻った命令。目標や担当は戻る前と異なる場合がある。
+- `detail.before` は直前の候補、`previous` は同じ組を次の判断時点で再計算した結果、`chosen` は次の候補。`keepTarget` は目標だけ、`keepUnit` は担当だけを固定した最良候補。`slack` は当初の余裕、`clockOnly` は経過ラウンドから前回の見積もりに含まれた1手の遅れを差し引いた完了ラウンド。`extraRounds` は次の候補が期限を何ラウンド超えるかを表す。候補なしは省略する。
+- `alternatives` は旧目標・担当を固定し、条件を変えたとき期限に間に合うかを示す。手番終了時の観測で担当の行動権を戻す ready、次の観測で担当の損害を戻す restoreUnit、次の観測にいる移動済みの敵を移動前に戻す undoMoves、後二者を併用する restoreBoth。試算できない場合は null。詳しい完了予測とHPは `detail` を参照。
+- `--summary` の `operationLoss.outcomes` は見込み消失時、`phaseChanges` は抽出した軍の最終期間全体、`changes` は全対局の全期間での候補間の変更を数える。後二者は候補なしへの遷移と脱落による期間の境界を除く。`probes` は比較ごとに yes / no / unknown を分ける。
