@@ -211,3 +211,26 @@ npm run --silent cpu:analyze -- --pairs --episodes baseline.jsonl first.jsonl ba
 - `--pairs` は同じ初期条件の現行と変更側をこの順に指定する。最初の命令差を照合し、`trafficTrial.firstMoves/openedMoves/clearMoves` に先行移動、開通を伴う変更、それ以外の進路確保による変更回数を記録する。`all/capturers` は全部隊と占領可能部隊のラウンド間生存数（survived）と対象延べ数（exposed）。`starts/completed/lost` は中立を除く司令部マスでの占領開始・完了・部隊消失数。
 - `deadlineReview.phases[].entry` に最初に確認した進入機会の通常採点候補 `candidate` と全候補中の `rank` を追加する。採点されていないときは順位0。
 - 別実験の `--entry-at 命令番号` は、指定した攻撃・占領を同じ部隊による現役の敵司令部への移動に置き換え、直後の1命令で占領を開始する。その後は通常CPUに任せる。観測上有効な採点済み候補を選び、実盤面で移動と占領開始を検証する。失敗時や指定命令まで到達しない場合はエラーで終了する。
+
+### 敵司令部の攻略見込みと担当候補
+
+`--operations` は期限のある複数軍 v26 の診断専用。自動で `--deadline-review` を併用する。通常の命令を変える比較オプションや他の個別診断とは併用しない。[69条件の検証結果](reviews/cpu-operations.md)も参照。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21943 --shift 2 --deadline-review > base.jsonl
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21943 --shift 2 --operations > operations.jsonl
+npm run --silent cpu:analyze -- --pairs base.jsonl operations.jsonl
+npm run --silent cpu:analyze -- --summary operations.jsonl
+```
+
+- `decision.operation` は各判断の直前に自軍の観測から推定した攻略候補。実際に選んだ命令と通常の採点は従来の `command`、`top` を読む。セッション再開には付かない。CPUが内部に保持していた作戦を示すものではない。
+- `plan.target/unitId` は敵司令部の所有軍と占領担当候補。生存中の敵が保持する司令部と展開済み自軍占領役の組を調べ、期限に間に合う、占領進捗がある、完了が早い、徒歩回数が少ない順に優先。同順位は通常の自陣基準の順序を使う。間に合わなくても比較用に候補を残す。
+- `turns` は他部隊を除き燃料満タンで地形から求めた最短徒歩回数。`points` は残り占領値。視界外は `assumed: true` で初期値20とし、担当が入れ替わる場合も20に戻す。`required` は現在HPでの必要占領回数。移動直後に着手可能なら同じラウンドとして数える。
+- `plan.earliest` は地形と現在HPに基づく楽観的な完了ラウンド。`operation.earliest` は全組での最小値。`forward` は現在の燃料・観測上の占有と支配領域のもとで徒歩回数が減る移動先。`arrival/finish` は現在の移動・行動を消費済み（spent）、または今すぐ前進できないときに必要な1手分を見込んだ到達・完了ラウンド。次回以降の閉塞継続、補給、輸送、他部隊の移動、増援は予測しない。`delay` の閉塞理由は期限診断の分類に従う。
+- `reason` は見込みあり（feasible）、現在の遅れで期限超過（delay）、楽観値でも期限超過（too-late）、対象なし（no-target）、占領役なし（no-capturer）、搭載中などで徒歩経路不明（unknown-route）。期限当日の完了は見込みあり。徒歩経路不明や一時的な期限不足だけでは実際の攻略不能を意味しない。
+- `plan.attack` は今すぐ占領を始めても継続が必要な場合に、観測中の敵が現在位置から撃てる最大の一撃を仮定した感度分析。最初の占領後に被弾した場合の完了見込みを記録し、撃破なら `finish: null`。敵の移動や集中攻撃は含めない。予測に実際の被弾結果を使わない。
+- `operation.start` から `result.operations.episodes` の同一軍・目標・担当の区間を引く。変更直前で旧区間を閉じ、目標変更、担当変更、担当消失、対象消滅、軍脱落、完了、候補なし、終局を区別。完了は担当候補本人が対象司令部を占領した場合だけ。`action` は担当本人の適用命令を前進、他の移動、対象の占領、他施設の占領などに分類する。
+- `result.operations.openings` は前進先ゼロの未行動担当について、自軍の別部隊の移動直後に初めて選択肢が生じた事例。同一手番で開いたマスへの本人の移動（used）、他部隊の移動（other）、前進先消失の観測（reblocked）、別行動や手番終了（unused）などを追う。観測の変化を含むため、移動との因果や援護の意図は断定しない。
+- `cpu:analyze` の対局別 `operations.firstOutlook/firstRisk` は最終期間の各軍の最初の判断と、初めて見込みあり以外になった判断。`--summary` は診断付き対局のみを `operations` に集計する。`reasons/threatened` は判断回数、`ends` は区間の終端、`lanes` は開通事例の終端。`targetReturns/moveReturns` は同じ軍の推定目標、同じ部隊の移動命令の目的地が連続重複を除いて A→B→A と戻る回数。実際の経路や意図とは区別する。
+
+`firstRisk.previousStep` は同じ軍の直前の判断。最終期間に入ってすぐ見込みがなければ `transition: initial`、ラウンドをまたげば `next-turn`、同一手番なら直前の担当の行動分類または `other-command`。同じ軍で後から見込みが戻った最初の命令を `recoveredAt` として記録する。回復時に目標や担当が変わっている場合も含む。
