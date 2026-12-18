@@ -10,7 +10,7 @@ import { restriction, walkingTurns } from './cpu-approach';
 import { occupancyCause } from './cpu-deadline';
 
 type Army = FourArmyObservation['viewer'];
-type Plan = {
+export type Plan = {
   target: Army;
   unitId: string;
   hp: number;
@@ -41,17 +41,18 @@ export class OperationPlanner {
     if (!before) return [];
     return [...movementCosts(view, u.id).keys()].filter((k) => (turns.get(k) ?? Infinity) < before);
   }
-  inspect(o: FourArmyObservation, deadline: number) {
+  inspect(o: FourArmyObservation, deadline: number, fixed?: Partial<Pick<Plan, 'unitId' | 'target'>>) {
     const round = o.round.round,
       view = fourArmyPlanningView(o);
     const targets = o.alive.filter((a) => {
+      if (fixed?.target && fixed.target !== a) return false;
       const p = o.capitals[a];
       return !alliedArmies(o.match, o.viewer, a) && o.board.terrain[p.y]![p.x]!.owner === a;
     });
     const plans: Plan[] = [];
     const own = new Set(o.units.filter((u) => u.owner === o.viewer && unitStats[u.kind].capturePower > 0).map((u) => u.id));
     for (const u of view.units) {
-      if (!own.has(u.id) || !u.position) continue;
+      if (!own.has(u.id) || !u.position || (fixed?.unitId && fixed.unitId !== u.id)) continue;
       const ready = !u.hasMoved && !u.hasActed;
       const reachable = ready ? [...movementCosts(view, u.id).keys()] : [];
       for (const target of targets) {

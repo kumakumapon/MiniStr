@@ -1,3 +1,4 @@
+import { OperationLossTracker } from './cpu-operation-loss';
 import { OperationTracker } from './cpu-operations';
 import { trafficModes, TrafficTrial, EntryProbe } from './cpu-traffic';
 import { DeadlineTracker } from './cpu-deadline';
@@ -26,6 +27,7 @@ const { values: args } = parseArgs({
     'entry-at': { type: 'string' },
     'traffic-trial': { type: 'string' },
     operations: { type: 'boolean' },
+    'operation-loss': { type: 'boolean' },
     'deadline-review': { type: 'boolean' },
     departures: { type: 'boolean' },
     support: { type: 'boolean' },
@@ -99,6 +101,8 @@ if (
 const probe = args['entry-at'] === undefined ? undefined : new EntryProbe(integer(args['entry-at'], 1, limit - 1));
 if (probe && (!args.multi || branch || mode || control || finishMode || trafficMode || supportBonus !== undefined || args.compare !== undefined || args.departures))
   throw Error('Use --entry-at with --multi and no other trial');
+const losses = args['operation-loss'] ? new OperationLossTracker() : undefined;
+if (losses) args.operations = true;
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
   args.operations &&
@@ -205,6 +209,7 @@ if (args.classic && args.multi === undefined) {
     finishMode,
     trafficMode,
     operations: args.operations,
+    operationLoss: args['operation-loss'],
     ...(probe && { control: 'entry-' + probe.step }),
     ...(args.departures && { departures: true }),
     ...(supportBonus !== undefined && { supportBonus }),
@@ -266,6 +271,7 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      operationLoss: inspection && losses?.record(observation, inspection, applied, state, next, step, map.match!.roundLimit!),
       operation: inspection && operations?.record(observation, inspection, applied, next, step),
       departure: args.departures && audit ? explainDeparture(state, next, observation, applied, audit, ended) : undefined,
       support: support && audit ? support.record({ observation, step, state, applied, ranked: audit }, next, ended) : undefined,
