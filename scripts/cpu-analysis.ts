@@ -1,3 +1,4 @@
+import { combineForecasts, forecastReview } from './cpu-forecast-analysis';
 import { trafficModes } from './cpu-traffic';
 import { classifyDeadline } from './cpu-deadline';
 import { isDeepStrictEqual } from 'node:util';
@@ -306,6 +307,7 @@ export function analyzeTrace(lines: Iterable<string>) {
   const orders: Order[] = [];
   const frames = new Map<number, Row>();
   const losses = new Map<number, Row>();
+  const forecasts = new Map<number, Row>();
   const active = new Map<string, Claim>();
   const all = counters(),
     capital = counters();
@@ -374,6 +376,7 @@ export function analyzeTrace(lines: Iterable<string>) {
       )
         throw Error('Invalid operations setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
+      if (row.operationForecast !== undefined && (row.operationForecast !== true || !row.operationLoss)) throw Error('Invalid forecast setup');
       setup = row;
       continue;
     }
@@ -388,6 +391,10 @@ export function analyzeTrace(lines: Iterable<string>) {
       orders.push({ actor, round, command });
       if (setup.operations && command.type !== 'resume') frames.set(orders.length, record(row.operation));
       else if (row.operation !== undefined) throw Error('Unexpected operation');
+      if (row.operationForecast !== undefined) {
+        if (!setup.operationForecast || !frames.has(orders.length)) throw Error('Unexpected forecast record');
+        forecasts.set(orders.length, record(row.operationForecast));
+      }
       if (row.operationLoss !== undefined) {
         if (!setup.operationLoss || !frames.has(orders.length)) throw Error('Unexpected operation loss');
         losses.set(orders.length, record(row.operationLoss));
@@ -777,10 +784,24 @@ export function analyzeTrace(lines: Iterable<string>) {
   }
   if (setup.operations ? !deadlineReview || changed : result.operations !== undefined) throw Error('Invalid operation trace');
   const operations = setup.operations ? operationSummary(setup, orders, frames, result, positive(deadlineReview!.phases.at(-1)!.start)) : undefined;
+  const operationLoss =
+    setup.operationLoss && operations && deadlineReview
+      ? lossSummary(operations, frames, losses, deadlineReview.category, positive(setup.deadline), orders, positive(deadlineReview.phases.at(-1)!.start))
+      : undefined;
   const summary = {
     ...(operations && { operations }),
-    ...(setup.operationLoss && operations && deadlineReview
-      ? { operationLoss: lossSummary(operations, frames, losses, deadlineReview.category, positive(setup.deadline), orders, positive(deadlineReview.phases.at(-1)!.start)) }
+    ...(operationLoss && { operationLoss }),
+    ...(setup.operationForecast && operationLoss
+      ? {
+          operationForecast: forecastReview(
+            orders,
+            frames,
+            forecasts,
+            positive(setup.deadline),
+            new Set(operationLoss.cases.map((c) => c.step)),
+            new Map(rejections.map((r) => [positive(r.step), r.applied])),
+          ),
+        }
       : {}),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
@@ -882,7 +903,9 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
       capital[key] += match.capital[key];
     }
   }
+  const forecasts = summaries.flatMap((m) => (m.operationForecast ? [m.operationForecast] : []));
   return {
+    ...(forecasts.length && { operationForecast: combineForecasts(forecasts) }),
     ...(operations.matches && { operations }),
     ...(loss.matches && { operationLoss: loss }),
     ...(Object.keys(categories).length && { deadlineCategories: categories }),
@@ -911,6 +934,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.trafficMode;
     delete setup.operations;
     delete setup.operationLoss;
+    delete setup.operationForecast;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
