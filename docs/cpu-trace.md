@@ -251,3 +251,21 @@ npm run --silent cpu:analyze -- --summary loss.jsonl
 - `detail.before` は直前の候補、`previous` は同じ組を次の判断時点で再計算した結果、`chosen` は次の候補。`keepTarget` は目標だけ、`keepUnit` は担当だけを固定した最良候補。`slack` は当初の余裕、`clockOnly` は経過ラウンドから前回の見積もりに含まれた1手の遅れを差し引いた完了ラウンド。`extraRounds` は次の候補が期限を何ラウンド超えるかを表す。候補なしは省略する。
 - `alternatives` は旧目標・担当を固定し、条件を変えたとき期限に間に合うかを示す。手番終了時の観測で担当の行動権を戻す ready、次の観測で担当の損害を戻す restoreUnit、次の観測にいる移動済みの敵を移動前に戻す undoMoves、後二者を併用する restoreBoth。試算できない場合は null。詳しい完了予測とHPは `detail` を参照。
 - `--summary` の `operationLoss.outcomes` は見込み消失時、`phaseChanges` は抽出した軍の最終期間全体、`changes` は全対局の全期間での候補間の変更を数える。後二者は候補なしへの遷移と脱落による期間の境界を除く。`probes` は比較ごとに yes / no / unknown を分ける。
+
+### 手番終了時の進路と被弾の予測
+
+`--operation-forecast` は `--operation-loss` を自動で併用する。期限のある複数軍 v26 の診断で、命令や候補の順位は変えない。[比較実験の結果](reviews/cpu-operation-forecast.md)も参照。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21637 --reverse --operation-loss > loss.jsonl
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21637 --reverse --operation-forecast > forecast.jsonl
+npm run --silent cpu:analyze -- --pairs loss.jsonl forecast.jsonl
+npm run --silent cpu:analyze -- --summary forecast.jsonl
+```
+
+- 最終ラウンドより前の手番終了で、推定担当が行動済み、または移動を使い切り今後も移動が必要な場合（delay が spent）、`decision.operationForecast.prediction` に旧目標・担当を固定した完了ラウンドを記録する。視界外の敵や未来の実行結果は入力しない。
+- `finish.baseline` は従来の見込み。`route` は今の観測配置と燃料を維持し、ラウンドを1つ進め担当の行動権を戻して前進先を再計算する。移動と占領着手の重複は数えない。司令部に未到達で前進先がなければ従来値にさらに1手を加える。`forward` と `delay` はこの推定局面の前進先と制約。
+- `stationary` は見えている敵がその場から与えうる最大の一撃、`damage` は移動後の攻撃も含む最大の一撃を従来値に反映する。`combined` は進路と移動込みの一撃、`focus` は進路と最大二撃を併用する。二撃は攻撃元の部隊と射撃位置が両方異なる組に限定する。`shots` に攻撃候補と予測損害を記録する。HP低下後の占領力で残りの必要回数を再計算し、予測損害がHP以上なら完了ラウンドは null。
+- `operationForecast.check` は次の自軍判断から元の命令番号を参照する。新しい担当が選ばれた場合も同じ担当と敵司令部の組を再評価する。次の判断がない場合は unfinished、手番を飛ばした場合は skipped、目標消滅は target-gone、徒歩経路不明は unknown。旧担当の消失は lost とし、目標消滅を優先する。
+- `cpu:analyze` の `operationForecast` は上記の比較不能と従来値で期限超過の alreadyLate を除いた checked 件を集計する。失敗（failed）は旧担当消失または次手番の再評価で期限超過。各予測の期限超過または撃破を警告として、検出 detected、誤警告 falseAlarm、見逃し missed、正しく警告なし clear に分ける。lethal と falseLethal は撃破予測のうち消失した件数と生存した件数。priorDetected は前回の未到達・手番またぎの該当例 prior に対する検出数。
+- exposed は移動込みの一撃が可能、reduced は次手番でHPが純減または担当消失、exposedReduced はその両方を満たす件数。途中の修理や合流もあり、HP差だけで攻撃の有無は決められない。
