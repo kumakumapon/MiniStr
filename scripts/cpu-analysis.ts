@@ -58,11 +58,156 @@ type Claim = {
 type Order = { actor: string; round: number; command: Row };
 const ends = ['completed', 'lost', 'left', 'reset', 'deadline', 'match-end', 'limit'] as const;
 
+// Count A -> B -> A, ignoring consecutive duplicates. Destinations are
+// movement orders, not evidence of the actual path through hidden tiles.
+function reversals(history: Map<string, string[]>, key: string, value: string) {
+  const recent = history.get(key) ?? [];
+  if (recent.at(-1) === value) return 0;
+  history.set(key, [...recent.slice(-1), value]);
+  return Number(recent[0] === value);
+}
+
+function operationSummary(setup: Row, orders: Order[], frames: Map<number, Row>, result: Row, lastStart: number) {
+  const report = record(result.operations);
+  const deadline = positive(setup.deadline);
+  if (!Array.isArray(report.episodes) || !Array.isArray(report.openings) || !Array.isArray(setup.order)) throw Error('Invalid operation report');
+  const history = new Map<number, Row>(),
+    lastStop = new Map<string, number>();
+  const ends: Record<string, number> = {},
+    lanes: Record<string, number> = {},
+    reasons: Record<string, number> = {};
+  const targets = new Map<string, string[]>(),
+    destinations = new Map<string, string[]>();
+  let targetReturns = 0,
+    moveReturns = 0;
+  for (const { command } of orders) {
+    if (command.type === 'move') {
+      const p = location(command.destination);
+      moveReturns += reversals(destinations, text(command.unitId), p.x + ',' + p.y);
+    }
+  }
+  for (const item of report.episodes) {
+    const e = record(item),
+      start = positive(e.start),
+      stop = positive(e.stop),
+      actor = text(e.actor),
+      end = text(e.end);
+    if (
+      start <= (lastStop.get(actor) ?? 0) ||
+      stop < start ||
+      stop > orders.length ||
+      orders[start - 1]?.actor !== actor ||
+      frames.get(start)?.start !== start ||
+      !setup.order.includes(e.target) ||
+      e.target === actor ||
+      !['completed', 'retargeted', 'reassigned', 'eliminated', 'target-gone', 'lost', 'no-capturer', 'unknown-route', 'no-target', result.result].includes(end)
+    )
+      throw Error('Invalid operation episode');
+    const command = orders[stop - 1]!.command;
+    if (end === 'completed' && (command.type !== 'capture' || command.unitId !== e.unitId)) throw Error('Invalid operation completion');
+    targetReturns += reversals(targets, actor, text(e.target));
+    history.set(start, e);
+    lastStop.set(actor, stop);
+    ends[end] = (ends[end] ?? 0) + 1;
+  }
+  const firstRisk = new Map<
+    string,
+    { actor: string; step: number; round: number; reason: string; delay: unknown; previousStep?: number; transition: string; recoveredAt?: number }
+  >();
+  const previousStep = new Map<string, number>();
+  const firstOutlook = new Map<string, string>();
+  let advanced = 0,
+    threatened = 0;
+  for (const [step, f] of frames) {
+    const { actor, round } = orders[step - 1]!,
+      reason = text(f.reason);
+    if (step >= lastStart && !firstOutlook.has(actor)) firstOutlook.set(actor, reason);
+    if (!f.plan) {
+      if (f.start !== undefined || !['no-capturer', 'unknown-route', 'no-target'].includes(reason)) throw Error('Invalid absent operation');
+    } else {
+      const plan = record(f.plan),
+        e = history.get(positive(f.start));
+      if (!e || e.actor !== actor || text(plan.unitId) !== e.unitId || plan.target !== e.target || positive(e.start) > step || step > positive(e.stop))
+        throw Error('Unmatched operation');
+      const optimistic = positive(plan.earliest),
+        finish = positive(plan.finish),
+        earliest = positive(f.earliest);
+      if (
+        typeof plan.turns !== 'number' ||
+        !Number.isSafeInteger(plan.turns) ||
+        plan.turns < 0 ||
+        !Array.isArray(plan.forward) ||
+        optimistic !== round + Math.max(0, plan.turns - 1) + positive(plan.required) - 1 ||
+        earliest > optimistic ||
+        !['none', 'spent', 'movement-budget', 'friendly', 'enemy', 'both', 'either', 'zoc'].includes(text(plan.delay)) ||
+        plan.arrival !== round + Math.max(0, plan.turns - 1) + Number(plan.turns > 0 && plan.delay !== 'none') ||
+        finish !== optimistic + Number(plan.delay !== 'none') ||
+        reason !== (earliest > deadline ? 'too-late' : finish > deadline ? 'delay' : 'feasible')
+      )
+        throw Error('Invalid operation estimate');
+      if (plan.attack) threatened++;
+      if (f.action === 'advanced') advanced++;
+    }
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
+    if (step >= lastStart) {
+      const risk = firstRisk.get(actor);
+      if (reason !== 'feasible' && !risk) {
+        const before = previousStep.get(actor);
+        const transition = before === undefined ? 'initial' : orders[before - 1]!.round !== round ? 'next-turn' : text(frames.get(before)?.action ?? 'other-command');
+        firstRisk.set(actor, { actor, step, round, reason, delay: f.plan && record(f.plan).delay, previousStep: before, transition });
+      }
+      if (risk && reason === 'feasible') risk.recoveredAt ??= step;
+      previousStep.set(actor, step);
+    }
+  }
+  const seen = new Set<number>();
+  for (const item of report.openings) {
+    const event = record(item),
+      step = positive(event.step),
+      stop = positive(event.stop),
+      end = text(event.end);
+    const order = orders[step - 1],
+      frame = frames.get(step),
+      plan = record(frame?.plan);
+    if (
+      seen.has(step) ||
+      stop <= step ||
+      stop > orders.length ||
+      order?.actor !== event.actor ||
+      order?.command.type !== 'move' ||
+      order.command.unitId !== event.by ||
+      event.unitId !== plan.unitId ||
+      event.target !== plan.target ||
+      !Array.isArray(plan.forward) ||
+      plan.forward.length ||
+      !Array.isArray(event.tiles) ||
+      !event.tiles.length ||
+      !['used', 'other', 'unused', 'reblocked', result.result].includes(end)
+    )
+      throw Error('Invalid operation opening');
+    seen.add(step);
+    lanes[end] = (lanes[end] ?? 0) + 1;
+  }
+  return {
+    episodes: history.size,
+    ends,
+    lanes,
+    reasons,
+    advanced,
+    threatened,
+    targetReturns,
+    moveReturns,
+    firstOutlook: Object.fromEntries(firstOutlook),
+    firstRisk: [...firstRisk.values()],
+  };
+}
+
 /** Read only confirmed actions. A capture that spans turns is one observation. */
 export function analyzeTrace(lines: Iterable<string>) {
   let setup: Row | undefined;
   let result: Row | undefined;
   const orders: Order[] = [];
+  const frames = new Map<number, Row>();
   const active = new Map<string, Claim>();
   const all = counters(),
     capital = counters();
@@ -118,6 +263,18 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.compare !== undefined)
       )
         throw Error('Invalid traffic mode');
+      if (
+        row.operations !== undefined &&
+        (row.operations !== true ||
+          row.cpu !== 'four-army-cpu-v26' ||
+          !row.multi ||
+          row.control !== undefined ||
+          row.compare !== undefined ||
+          row.finishMode !== undefined ||
+          row.supportBonus !== undefined ||
+          row.trafficMode !== undefined)
+      )
+        throw Error('Invalid operations setup');
       setup = row;
       continue;
     }
@@ -130,6 +287,8 @@ export function analyzeTrace(lines: Iterable<string>) {
         command = record(row.command);
       text(command.type);
       orders.push({ actor, round, command });
+      if (setup.operations && command.type !== 'resume') frames.set(orders.length, record(row.operation));
+      else if (row.operation !== undefined) throw Error('Unexpected operation');
       if (row.originalCommand) changed++;
       if (setup.trafficMode && (row.originalCommand || row.traffic)) {
         const original = record(row.originalCommand);
@@ -513,7 +672,10 @@ export function analyzeTrace(lines: Iterable<string>) {
     if (!deadlineReview || capturers.survived > all.survived || capturers.exposed - capturers.survived > all.exposed - all.survived) throw Error('Invalid traffic result');
     trafficTrial = { all, capturers, firstMoves, openedMoves, clearMoves: changed - firstMoves - openedMoves, firstChange, ...hostileSummary };
   }
+  if (setup.operations ? !deadlineReview || changed : result.operations !== undefined) throw Error('Invalid operation trace');
+  const operations = setup.operations ? operationSummary(setup, orders, frames, result, positive(deadlineReview!.phases.at(-1)!.start)) : undefined;
   const summary = {
+    ...(operations && { operations }),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
     ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
@@ -546,7 +708,24 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
     steps = 0,
     changed = 0;
   const categories: Record<string, number> = {};
+  const operations = {
+    matches: 0,
+    episodes: 0,
+    advanced: 0,
+    threatened: 0,
+    targetReturns: 0,
+    moveReturns: 0,
+    ends: {} as Record<string, number>,
+    lanes: {} as Record<string, number>,
+    reasons: {} as Record<string, number>,
+  };
   for (const match of summaries) {
+    if (match.operations) {
+      operations.matches++;
+      for (const k of ['episodes', 'advanced', 'threatened', 'targetReturns', 'moveReturns'] as const) operations[k] += match.operations[k];
+      for (const k of ['ends', 'lanes', 'reasons'] as const)
+        for (const [reason, n] of Object.entries(match.operations[k])) operations[k][reason] = (operations[k][reason] ?? 0) + n;
+    }
     if (match.deadlineReview && match.result === 'deadline') {
       const key = match.deadlineReview.category;
       categories[key] = (categories[key] ?? 0) + 1;
@@ -566,6 +745,7 @@ export function summarizeTraces(summaries: Trace['summary'][]) {
     }
   }
   return {
+    ...(operations.matches && { operations }),
     ...(Object.keys(categories).length && { deadlineCategories: categories }),
     matches: summaries.length,
     deadlines,
@@ -590,6 +770,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.supportBonus;
     delete setup.finishMode;
     delete setup.trafficMode;
+    delete setup.operations;
     return setup;
   }
   if (!isDeepStrictEqual(conditions(a), conditions(b))) throw Error('Different starting conditions');
@@ -606,6 +787,17 @@ export function compareTraces(a: Trace, b: Trace) {
   let i = 0;
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
+  if (a.summary.operations || b.summary.operations) {
+    if (
+      a.summary.setup.cpu !== b.summary.setup.cpu ||
+      !identical ||
+      a.summary.winner !== b.summary.winner ||
+      a.summary.result !== b.summary.result ||
+      !isDeepStrictEqual(a.rejections, b.rejections) ||
+      !isDeepStrictEqual(a.episodes, b.episodes)
+    )
+      throw Error('Operation diagnosis changed play');
+  }
   if (leftTrial && leftTrial.first?.step !== (identical ? undefined : i + 1)) throw Error('Unexpected capital trial divergence');
   const traffic = b.summary.trafficTrial;
   if (a.summary.trafficTrial || traffic) {

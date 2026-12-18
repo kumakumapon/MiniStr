@@ -1,3 +1,4 @@
+import { OperationTracker } from './cpu-operations';
 import { trafficModes, TrafficTrial, EntryProbe } from './cpu-traffic';
 import { DeadlineTracker } from './cpu-deadline';
 import { finishModes } from './cpu-finish-trial';
@@ -24,6 +25,7 @@ const { values: args } = parseArgs({
     'finish-trial': { type: 'string' },
     'entry-at': { type: 'string' },
     'traffic-trial': { type: 'string' },
+    operations: { type: 'boolean' },
     'deadline-review': { type: 'boolean' },
     departures: { type: 'boolean' },
     support: { type: 'boolean' },
@@ -98,7 +100,24 @@ const probe = args['entry-at'] === undefined ? undefined : new EntryProbe(intege
 if (probe && (!args.multi || branch || mode || control || finishMode || trafficMode || supportBonus !== undefined || args.compare !== undefined || args.departures))
   throw Error('Use --entry-at with --multi and no other trial');
 const traffic = trafficMode && new TrafficTrial(trafficMode);
-const review = args['deadline-review'] || traffic ? new DeadlineTracker() : undefined;
+if (
+  args.operations &&
+  (!args.multi ||
+    args.classic ||
+    args.compare !== undefined ||
+    traffic ||
+    probe ||
+    trial ||
+    control ||
+    args.support ||
+    supportBonus !== undefined ||
+    args.departures ||
+    args.approach ||
+    finishMode)
+)
+  throw Error('Use --operations with --multi and no other trial');
+const operations = args.operations ? new OperationTracker() : undefined;
+const review = operations || args['deadline-review'] || traffic ? new DeadlineTracker() : undefined;
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
 let step = 0,
@@ -152,8 +171,8 @@ if (args.classic && args.multi === undefined) {
   if (!isAsymmetricSource(source) && source !== 'skirmish' && source !== 'outpost' && source !== 'strait' && source !== 'frontier' && source !== 'wide')
     throw Error('Unknown battlefield');
   const cpu = args.version === undefined ? FOUR_ARMY_LATEST_CPU_VERSION : version(args.version);
-  if ((traffic || probe || args.departures || finishMode || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26')
-    throw Error('Departure, support and traffic diagnostics require v26');
+  if ((operations || traffic || probe || args.departures || finishMode || supportBonus !== undefined) && cpu !== 'four-army-cpu-v26')
+    throw Error('Operation, departure, support and traffic diagnostics require v26');
   const compare = args.compare === undefined ? undefined : version(args.compare);
   const count = integer(args.count ?? '4', 2, 4);
   const shift = integer(args.shift ?? '0', 0, count - 1);
@@ -185,6 +204,7 @@ if (args.classic && args.multi === undefined) {
     multi: source,
     finishMode,
     trafficMode,
+    operations: args.operations,
     ...(probe && { control: 'entry-' + probe.step }),
     ...(args.departures && { departures: true }),
     ...(supportBonus !== undefined && { supportBonus }),
@@ -219,6 +239,7 @@ if (args.classic && args.multi === undefined) {
     const options = { difficulty, policy: 'balanced' } as const;
     traffic?.survival.observe(state);
     const audit: ScoredOrder[] | undefined = traffic || probe || args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    const inspection = operations?.planner.inspect(observation, map.match!.roundLimit!);
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     if (traffic && audit) decision = { ...normal, ...traffic.select(observation, normal.command, audit) };
@@ -245,6 +266,7 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      operation: inspection && operations?.record(observation, inspection, applied, next, step),
       departure: args.departures && audit ? explainDeparture(state, next, observation, applied, audit, ended) : undefined,
       support: support && audit ? support.record({ observation, step, state, applied, ranked: audit }, next, ended) : undefined,
       approach: audit && tracker?.record(observation, state, next, applied, step, audit),
@@ -268,6 +290,7 @@ if (args.classic && args.multi === undefined) {
     approach: tracker?.summary,
     capitalTrial: trial?.report(),
     survival: traffic && { all: traffic.survival.all, capturers: traffic.survival.capturers },
+    operations: operations?.report(step, result),
     deadlineReview: review?.report(state, ended, step),
     firstDifference,
     ended,
