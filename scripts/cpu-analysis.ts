@@ -1,3 +1,4 @@
+import { factoryModes } from './cpu-factory-trial';
 import { appliesToSite, operationScopes, operationModes } from './cpu-operation-trial';
 import { combineForecasts, forecastReview } from './cpu-forecast-analysis';
 import { trafficModes } from './cpu-traffic';
@@ -315,6 +316,12 @@ export function analyzeTrace(lines: Iterable<string>) {
     capital = counters();
   const episodes = [];
   const rejections = [];
+  const assignments = new Map<string, { round: number; target: string; worker: string }>();
+  const conflictSteps: number[] = [];
+  let conflicts = 0,
+    backups = 0,
+    redirects = 0;
+  let firstFactory: { step: number; avoided: Row } | undefined;
   let changed = 0,
     firstMoves = 0,
     openedMoves = 0;
@@ -390,6 +397,8 @@ export function analyzeTrace(lines: Iterable<string>) {
           !operationScopes.some((s) => s === row.operationScope))
       )
         throw Error('Invalid operation scope');
+      if (row.factoryMode !== undefined && (row.operationMode !== 'route' || row.operationScope !== undefined || !factoryModes.some((m) => m === row.factoryMode)))
+        throw Error('Invalid factory trial');
       if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
         throw Error('Invalid operation trial setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
@@ -415,6 +424,54 @@ export function analyzeTrace(lines: Iterable<string>) {
       if (row.operationLoss !== undefined) {
         if (!setup.operationLoss || !frames.has(orders.length)) throw Error('Unexpected operation loss');
         losses.set(orders.length, record(row.operationLoss));
+      }
+      if (row.factory !== undefined) {
+        const event = record(row.factory);
+        const plan = record(record(row.operation).plan);
+        const target = text(event.target),
+          worker = text(event.worker),
+          assigned = positive(event.round);
+        if (!setup.factoryMode || command.type !== 'move' || command.actor !== actor || event.actor !== actor || plan.unitId !== command.unitId || plan.target !== target)
+          throw Error('Invalid factory assignment');
+        if (event.avoided) {
+          const avoided = record(event.avoided);
+          if (
+            assigned !== round ||
+            worker !== command.unitId ||
+            row.originalCommand ||
+            event.backup ||
+            avoided.type !== 'move' ||
+            avoided.actor !== actor ||
+            avoided.unitId !== worker ||
+            isDeepStrictEqual(command, avoided)
+          )
+            throw Error('Invalid factory conflict');
+          firstFactory ??= { step: orders.length, avoided };
+          assignments.set(actor, { round, target, worker });
+          conflictSteps.push(orders.length);
+          conflicts++;
+        } else {
+          const dest = location(command.destination);
+          if (setup.factoryMode === 'reserve') {
+            const preferred = record(event.preferred);
+            if (preferred.type !== 'move' || preferred.actor !== actor || preferred.unitId !== worker || !event.redirected) throw Error('Invalid advance assignment');
+            firstFactory ??= { step: orders.length, avoided: record(row.originalCommand) };
+          } else if (event.preferred !== undefined || !isDeepStrictEqual(assignments.get(actor), { round: assigned, target, worker })) throw Error('Missing factory assignment');
+          if (
+            setup.factoryMode === 'keep' ||
+            assigned > round ||
+            round - assigned > (setup.factoryMode === 'relay' ? 1 : 0) ||
+            event.backup !== command.unitId ||
+            worker === event.backup ||
+            event.redirected !== !!row.originalCommand ||
+            !Array.isArray(plan.forward) ||
+            !plan.forward.includes(dest.x + ',' + dest.y)
+          )
+            throw Error('Invalid factory backup');
+          assignments.delete(actor);
+          backups++;
+          if (event.redirected) redirects++;
+        }
       }
       if (row.originalCommand) changed++;
       if (row.operationChoice !== undefined || (setup.operationMode && row.originalCommand !== undefined)) {
@@ -852,6 +909,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           ),
         }
       : {}),
+    ...(setup.factoryMode !== undefined && { factoryTrial: { conflicts, backups, redirects, firstFactory, conflictSteps } }),
     ...(setup.operationMode !== undefined && { operationTrial: { firstChange, ...hostileSummary } }),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
@@ -984,6 +1042,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.trafficMode;
     delete setup.operations;
     delete setup.operationMode;
+    delete setup.factoryMode;
     delete setup.operationScope;
     delete setup.operationLoss;
     delete setup.operationForecast;
@@ -1004,7 +1063,10 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   const operation = b.summary.operationTrial;
-  if (a.summary.operationTrial || operation) {
+  if (b.summary.factoryTrial && a.summary.setup.operationMode === 'route' && !a.summary.factoryTrial && a.summary.setup.operationScope === undefined) {
+    const first = b.summary.factoryTrial.firstFactory;
+    if (first?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(first?.avoided, a.orders[i]?.command))) throw Error('Unexpected factory divergence');
+  } else if (a.summary.operationTrial || operation) {
     if (!operation || !a.summary.operations || a.summary.operationTrial || a.summary.setup.cpu !== b.summary.setup.cpu) throw Error('Expected --operations then operation variant');
     if (operation.firstChange?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(operation.firstChange?.original, a.orders[i]?.command)))
       throw Error('Unexpected operation trial divergence');

@@ -308,3 +308,37 @@ done
 ```
 
 [案Aの占領担当消失と開始地点4の敗因分析](reviews/cpu-operation-outcomes.md)
+
+## 占領役への反復攻撃と工場確保の分担
+
+`--interception` は `--outcomes` を含む。敵司令部の占領中に複数回被弾し敵の攻撃で消失した区間を対象に、実際の攻撃元を味方が先に撃破できたかを再生盤面で調べる。反撃の有無は `hits[].counter` で確認する。repeated は反撃を含む同一部隊からの再被弾、repeatAttack は反撃を除く同一部隊からの再攻撃。reason は機会なし、視界外、候補なし、実盤面で不成立、損害のみ、撃破の区分。攻撃した部隊のIDは診断にのみ使用する。
+
+- `outcomes.events[].windows` は hits と同じ順。初弾は着手後、同じ敵からの再被弾は直前の同じ敵からの被弾後から、対象命令直前までを調べる。初弾には着手した手番の着手前の調査結果も preparation に記録する。
+- frames は検討できた自軍命令数、seen はそのうち敵が見えていた回数、options は延べ初撃候補数、actual は別の味方が実際にその敵を攻撃した命令番号。best は試した分岐で攻撃元の残HPが最小のもの。同じ残HPなら少ない部隊数を優先する。
+- 各時点の観測から占領役を除く自軍の攻撃と移動後攻撃を列挙し、実際の盤面で移動・攻撃の成否を確認する。1部隊目の攻撃後に再観測して、別の1部隊まで追加で攻撃する。残HPゼロはその分岐での撃破。別の敵の行動や、その後の占領完了までは予測しない。
+
+`--factory-trial` は `--operation-trial route` と併用し、全軍に同一の分担規則を適用する。通常評価の移動先が中立または敵の工場で、案Aがその部隊を工場以外へ移動させる場合、通常の移動を維持する。以下の4方式を案Aと比較する。
+
+| 指定 | 追加の分担 |
+| --- | --- |
+| keep | 工場への移動を維持する |
+| split | 同じ手番の後続の占領役に同じ敵司令部への前進を割り当てる |
+| relay | split の引き継ぎ期限を次の自軍手番終了まで延ばす |
+| reserve | 先に動く別の占領役に攻略を割り当てる。元の担当の最上位合法候補が工場行きで、案Aで変更されると予測できた場合に1手番1回まで実行する |
+
+split と relay は軍ごとに最新の未処理の競合だけを保持する。工場に向かう部隊は代役に使わず、既存の移動・待機の機会に同じ目標へ期限内に前進できるかを再判定する。代役による移動後の占領継続は固定しない。reserve の予測後も盤面が変われば工場へ向かわない場合がある。
+
+```bash
+args=(--multi four-homelands --count 4 --version 26 --seed 21911 --shift 2 --operation-trial route)
+npm run --silent cpu:trace -- "${args[@]}" > route.jsonl
+npm run --silent cpu:analyze -- --interception route.jsonl
+for mode in keep split relay reserve; do
+  npm run --silent cpu:trace -- "${args[@]}" --factory-trial "$mode" > "$mode.jsonl"
+  npm run --silent cpu:analyze -- --pairs --episodes route.jsonl "$mode.jsonl"
+done
+npm run --silent cpu:analyze -- --outcomes keep.jsonl
+```
+
+`factoryTrial.conflictSteps` が工場への移動を残した命令番号。backups は別部隊の前進命令、redirects はそのうち通常の命令が変わった件数。reserve では事前の割り当て自体が通常命令を変える。`outcomes.factoryStaff` は競合時点の他の占領役数、配置済み数、未移動・未行動の配置済み部隊IDを返す。ready には燃料不足や経路閉塞の部隊も含む。
+
+[反復攻撃と工場確保の実験結果](reviews/cpu-escort-factory.md)

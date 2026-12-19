@@ -1,3 +1,4 @@
+import { FactoryTrial } from './cpu-factory-trial';
 import { selectOperation } from './cpu-operation-trial';
 import type { FourArmyCommand } from '../src/game/fourArmyEngine';
 import { expect, it } from 'vitest';
@@ -258,4 +259,63 @@ it('requires a matched baseline and validates operation interventions and first 
   expect(() => compareTraces(test, base)).toThrow('Expected --operations');
   expect(() => read(true, move)).toThrow('operation override');
   expect(() => compareTraces(base, read(true, { ...move, destination: { x: 4, y: 1 } }))).toThrow('divergence');
+});
+
+it.each(['keep', 'split', 'relay'] as const)('preserves the factory and limits backup assignment in %s', (mode) => {
+  const planner = new OperationPlanner(true);
+  for (const elapsed of [0, 1, 2]) {
+    const trial = new FactoryTrial(mode);
+    const { o } = fixture();
+    const factory = { ...move, destination: { x: 4, y: 1 } };
+    o.board.terrain[1]![4] = { kind: 'factory', capturePoints: 20 };
+    const choices = candidates(factory, move);
+    const first = trial.select(o, factory, choices, planner, planner.inspect(o, 10), 10);
+    expect(first.change).toBeUndefined();
+    expect(first.factory).toMatchObject({ worker: unitId, target: 'army2', avoided: move });
+    o.units[0]!.position = factory.destination;
+    o.units[0]!.hasMoved = true;
+    const backup = { ...move, unitId: 'u8' };
+    o.units.push(fourCpuUnit('u8', actor, { x: 4, y: 0 }));
+    o.round.round += elapsed;
+    const idle = { ...wait, unitId: 'u8' };
+    const choice = trial.select(o, idle, candidates(idle, backup), planner, planner.inspect(o, 10, { unitId }), 10);
+    if (mode === 'keep' || elapsed > (mode === 'relay' ? 1 : 0)) expect(choice.factory).toBeUndefined();
+    else {
+      expect(choice.change?.command).toEqual(backup);
+      expect(choice.factory).toMatchObject({ backup: 'u8', redirected: true });
+      expect(trial.select(o, idle, candidates(idle, backup), planner, planner.inspect(o, 10, { unitId }), 10).factory).toBeUndefined();
+    }
+  }
+});
+it('keeps route selection when the factory already belongs to the acting army', () => {
+  const planner = new OperationPlanner(true);
+  const { o } = fixture();
+  o.board.terrain[1]![4] = { kind: 'factory', owner: actor, capturePoints: 20 };
+  const normal = { ...move, destination: { x: 4, y: 1 } };
+  const choice = new FactoryTrial('relay').select(o, normal, candidates(normal, move), planner, planner.inspect(o, 10), 10);
+  expect(choice.change?.command).toEqual(move);
+  expect(choice.factory).toBeUndefined();
+});
+
+it('can allocate an earlier mover while the eventual factory worker is still ready', () => {
+  const { o } = fixture();
+  o.board.terrain[1]![4] = { kind: 'factory', capturePoints: 20 };
+  o.units.push(fourCpuUnit('u8', actor, { x: 6, y: 1 }));
+  const planner = new OperationPlanner(true),
+    trial = new FactoryTrial('reserve');
+  const current = { ...wait, unitId: 'u8' },
+    preferred = { ...move, destination: { x: 4, y: 1 } },
+    advance = { ...move, unitId: 'u8' };
+  const inspection = planner.inspect(o, 5, { unitId });
+  const select = () => trial.select(o, current, candidates(current, preferred, move, advance), planner, inspection, 5);
+  expect(select()).toMatchObject({ factory: { worker: unitId, backup: 'u8', preferred }, change: { command: advance } });
+  expect(select().factory).toBeUndefined();
+});
+
+it('rejects factory trials without the full route comparison', () => {
+  for (const options of [{ operationMode: 'plan' }, { operationMode: 'route', operationScope: 'others' }]) {
+    const armies = ['army1', 'army2', 'army3', 'army4'];
+    const setup = { type: 'setup', multi: 'four-homelands', order: armies, siteArmies: armies, operations: true, cpu: 'four-army-cpu-v26', factoryMode: 'split', ...options };
+    expect(() => analyzeTrace([JSON.stringify(setup)])).toThrow('Invalid factory trial');
+  }
 });
