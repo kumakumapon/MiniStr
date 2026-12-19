@@ -1,4 +1,4 @@
-import { operationModes } from './cpu-operation-trial';
+import { appliesToSite, operationScopes, operationModes } from './cpu-operation-trial';
 import { combineForecasts, forecastReview } from './cpu-forecast-analysis';
 import { trafficModes } from './cpu-traffic';
 import { classifyDeadline } from './cpu-deadline';
@@ -377,6 +377,19 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.trafficMode !== undefined)
       )
         throw Error('Invalid operations setup');
+      if (
+        row.operationScope !== undefined &&
+        (row.operationMode !== 'route' ||
+          row.multi !== 'four-homelands' ||
+          !Array.isArray(row.siteArmies) ||
+          row.siteArmies.length !== 4 ||
+          !Array.isArray(row.order) ||
+          row.order.length !== 4 ||
+          new Set(row.siteArmies).size !== 4 ||
+          !row.siteArmies.every((a) => Array.isArray(row.order) && row.order.includes(a)) ||
+          !operationScopes.some((s) => s === row.operationScope))
+      )
+        throw Error('Invalid operation scope');
       if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
         throw Error('Invalid operation trial setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
@@ -413,6 +426,7 @@ export function analyzeTrace(lines: Iterable<string>) {
         const dest = command.type === 'move' ? location(command.destination) : undefined;
         if (
           !setup.operationMode ||
+          !appliesToSite(setup.operationScope, Array.isArray(setup.siteArmies) && actor === setup.siteArmies[3], round) ||
           frame.reason !== 'feasible' ||
           command.actor !== actor ||
           original.actor !== actor ||
@@ -970,6 +984,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.trafficMode;
     delete setup.operations;
     delete setup.operationMode;
+    delete setup.operationScope;
     delete setup.operationLoss;
     delete setup.operationForecast;
     return setup;

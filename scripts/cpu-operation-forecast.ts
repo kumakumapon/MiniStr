@@ -12,7 +12,7 @@ type Shot = { unitId: string; from: string; damage: number; moved: boolean };
 
 // Shots are alternatives from the same visible board. Do not move a second
 // attacker through a vacated tile or allow two attacks from the same tile.
-function attacks(o: FourArmyObservation, id: string) {
+export function visibleShots(o: FourArmyObservation, id: string) {
   const view = fourArmyPlanningView(o);
   const defender = view.units.find((u) => u.id === id)!;
   const shots: Shot[] = [];
@@ -48,7 +48,7 @@ export function predictTurn(planner: OperationPlanner, o: FourArmyObservation, p
   const unit = o.units.find((u) => u.id === plan.unitId && u.owner === o.viewer)!;
   const next = { ...o, round: { ...o.round, round: o.round.round + 1 }, units: o.units.map((u) => (u.id === unit.id ? { ...u, hasActed: false, hasMoved: false } : u)) };
   const route = planner.inspect(next, deadline, plan).plan!;
-  const shots = attacks(o, unit.id);
+  const shots = visibleShots(o, unit.id);
   const finish = (base: number, damage = 0) => {
     if (damage >= unit.hp) return null;
     const { power } = propertyCaptureProgress({}, { kind: unit.kind, hp: unit.hp - damage });

@@ -1,4 +1,4 @@
-import { operationModes, selectOperation } from './cpu-operation-trial';
+import { appliesToSite, operationScopes, operationModes, selectOperation } from './cpu-operation-trial';
 import { TurnForecast } from './cpu-operation-forecast';
 import { OperationLossTracker } from './cpu-operation-loss';
 import { OperationTracker } from './cpu-operations';
@@ -28,6 +28,7 @@ const { values: args } = parseArgs({
     'finish-trial': { type: 'string' },
     'entry-at': { type: 'string' },
     'traffic-trial': { type: 'string' },
+    'operation-scope': { type: 'string' },
     'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
@@ -114,6 +115,12 @@ if (operationMode !== undefined) {
   if (!operationModes.some((m) => m === operationMode) || args.operations) throw Error('Use --operation-trial plan|route separately from --operations');
   args.operations = true;
 }
+const operationScope = args['operation-scope'];
+if (
+  operationScope !== undefined &&
+  (operationMode !== 'route' || args.multi !== 'four-homelands' || (args.count ?? '4') !== '4' || !operationScopes.some((s) => s === operationScope))
+)
+  throw Error('Use --operation-scope site4|others|skip-site4-r2 with --operation-trial route on four-homelands with four armies');
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
   args.operations &&
@@ -220,6 +227,7 @@ if (args.classic && args.multi === undefined) {
     finishMode,
     trafficMode,
     operationMode,
+    operationScope,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -260,7 +268,7 @@ if (args.classic && args.multi === undefined) {
     const inspection = operations?.planner.inspect(observation, map.match!.roundLimit!);
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
-    if (operationMode && operations && inspection && audit)
+    if (operationMode && operations && inspection && audit && appliesToSite(operationScope, actor === siteArmies?.[3], round))
       decision = { ...normal, ...selectOperation(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!) };
     if (traffic && audit) decision = { ...normal, ...traffic.select(observation, normal.command, audit) };
     if (probe && audit) decision = { ...normal, ...probe.select(step + 1, observation, state, normal.command, audit) };
