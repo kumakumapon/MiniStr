@@ -1,3 +1,4 @@
+import { OpeningTrial, openingModes } from './cpu-opening-trial';
 import { FactoryTrial, factoryModes } from './cpu-factory-trial';
 import { appliesToSite, operationScopes, operationModes, selectOperation } from './cpu-operation-trial';
 import { TurnForecast } from './cpu-operation-forecast';
@@ -31,6 +32,7 @@ const { values: args } = parseArgs({
     'traffic-trial': { type: 'string' },
     'operation-scope': { type: 'string' },
     'factory-trial': { type: 'string' },
+    'opening-trial': { type: 'string' },
     'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
@@ -126,6 +128,9 @@ if (
 const factoryMode = factoryModes.find((m) => m === args['factory-trial']);
 if (args['factory-trial'] !== undefined && (!factoryMode || operationMode !== 'route' || operationScope !== undefined))
   throw Error('Use --factory-trial keep|split|relay|reserve with --operation-trial route and no scope');
+const openingMode = openingModes.find((m) => m === args['opening-trial']);
+if (args['opening-trial'] !== undefined && (!openingMode || factoryMode !== 'keep')) throw Error('Use --opening-trial protect|push with --factory-trial keep');
+const openingTrial = openingMode && new OpeningTrial(openingMode);
 const factoryTrial = factoryMode && new FactoryTrial(factoryMode);
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
@@ -235,6 +240,7 @@ if (args.classic && args.multi === undefined) {
     operationMode,
     operationScope,
     factoryMode,
+    openingMode,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -289,6 +295,14 @@ if (args.classic && args.multi === undefined) {
       decision = { ...normal, ...overrideMove(observation, normal.command, audit, branch) };
       appliedBranch = true;
     }
+    const opening =
+      openingTrial && audit && operations && inspection
+        ? openingTrial.select(observation, decision.command, audit, operations.planner, inspection, map.match!.roundLimit!)
+        : undefined;
+    if (opening?.command) {
+      decision = { ...normal, command: opening.command };
+      factory = undefined;
+    }
     const command = decision.command;
     const other = compare && !firstDifference ? explainFourArmyDecision(observation, options, compare) : undefined;
     const differs = other && JSON.stringify(other.command) !== JSON.stringify(command);
@@ -308,6 +322,7 @@ if (args.classic && args.multi === undefined) {
       actor,
       ...decision,
       factory,
+      opening: opening && (opening.opening || opening.command || opening.cancelled) ? opening : undefined,
       operationForecast: forecast?.record(observation, inspection?.plan, applied.type === 'endTurn', step, map.match!.roundLimit!),
       operationLoss: inspection && losses?.record(observation, inspection, applied, state, next, step, map.match!.roundLimit!),
       operation: inspection && operations?.record(observation, inspection, applied, next, step),

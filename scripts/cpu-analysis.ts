@@ -1,3 +1,5 @@
+import { openingModes } from './cpu-opening-trial';
+import { isFourArmyCommand } from '../src/game/fourArmyEngine';
 import { factoryModes } from './cpu-factory-trial';
 import { appliesToSite, operationScopes, operationModes } from './cpu-operation-trial';
 import { combineForecasts, forecastReview } from './cpu-forecast-analysis';
@@ -24,6 +26,72 @@ function location(input: unknown) {
   const { x, y } = record(input);
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0) throw Error('Invalid property position');
   return { x, y };
+}
+// Check the opening decision independently of the normal operation override.
+// A protected turn must not issue any of the three reserved orders.
+class OpeningReview {
+  private pending: unknown[] = [];
+  private turn = '';
+  readonly summary = { planned: 0, atRisk: 0, protected: 0, cancelled: 0, advanced: 0, started: 0, changed: 0, first: undefined as undefined | { step: number; previous: Row } };
+  record(mode: unknown, input: unknown, order: Order, step: number) {
+    const { actor, round, command } = order;
+    const key = actor + '/' + round;
+    const first = this.turn !== key;
+    if (first) {
+      if (this.pending.length) throw Error('Unfinished opening assignment');
+      this.turn = key;
+    }
+    if (input === undefined) {
+      if (this.pending.length > 0 && this.pending.length < 3) throw Error('Interrupted opening assignment');
+      return;
+    }
+    if (!mode) throw Error('Missing opening mode');
+    const event = record(input);
+    const counts = this.summary;
+    if (event.opening !== undefined) {
+      const pair = record(event.opening);
+      const a = pair.advance,
+        b = pair.factory;
+      if (
+        !first ||
+        !isFourArmyCommand(a) ||
+        !isFourArmyCommand(b) ||
+        a.type !== 'move' ||
+        b.type !== 'move' ||
+        a.actor !== actor ||
+        b.actor !== actor ||
+        a.unitId === b.unitId ||
+        isDeepStrictEqual(a.destination, b.destination) ||
+        text(pair.target) === actor ||
+        !Array.isArray(pair.lost) ||
+        !Array.isArray(pair.workerShots)
+      )
+        throw Error('Invalid opening pair');
+      const risk = [...pair.lost, ...pair.workerShots].map(text).length > 0;
+      if (pair.protectedShot !== (mode === 'protect' && risk)) throw Error('Invalid opening protection');
+      counts.planned++;
+      if (risk) counts.atRisk++;
+      if (pair.protectedShot) counts.protected++;
+      else this.pending = [a, b, { type: 'capture', actor, unitId: b.unitId }];
+    }
+    if (event.cancelled === true) {
+      if (!this.pending.length || event.command || event.previous || event.stage) throw Error('Invalid opening cancellation');
+      counts.cancelled++;
+      this.pending = [];
+      return;
+    }
+    if (event.stage === undefined && event.opening !== undefined && !event.previous && !event.command) return;
+    if (!this.pending.length || event.stage !== 4 - this.pending.length || !isDeepStrictEqual(event.command, command) || !isDeepStrictEqual(this.pending.shift(), command))
+      throw Error('Invalid opening order');
+    if (event.stage === 1) counts.advanced++;
+    if (event.stage === 3) counts.started++;
+    if (event.previous !== undefined) {
+      const previous = record(event.previous);
+      if (!isFourArmyCommand(previous) || previous.actor !== actor || isDeepStrictEqual(previous, command)) throw Error('Invalid previous opening order');
+      counts.changed++;
+      counts.first ??= { step, previous };
+    }
+  }
 }
 function counters() {
   return {
@@ -317,6 +385,7 @@ export function analyzeTrace(lines: Iterable<string>) {
   const episodes = [];
   const rejections = [];
   const assignments = new Map<string, { round: number; target: string; worker: string }>();
+  const opening = new OpeningReview();
   const conflictSteps: number[] = [];
   const conflictTargets: string[] = [];
   let conflicts = 0,
@@ -400,6 +469,7 @@ export function analyzeTrace(lines: Iterable<string>) {
         throw Error('Invalid operation scope');
       if (row.factoryMode !== undefined && (row.operationMode !== 'route' || row.operationScope !== undefined || !factoryModes.some((m) => m === row.factoryMode)))
         throw Error('Invalid factory trial');
+      if (row.openingMode !== undefined && (row.factoryMode !== 'keep' || !openingModes.some((m) => m === row.openingMode))) throw Error('Invalid opening trial');
       if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
         throw Error('Invalid operation trial setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
@@ -416,6 +486,7 @@ export function analyzeTrace(lines: Iterable<string>) {
         command = record(row.command);
       text(command.type);
       orders.push({ actor, round, command });
+      if (setup.openingMode || row.opening !== undefined) opening.record(setup.openingMode, row.opening, orders.at(-1)!, orders.length);
       if (setup.operations && command.type !== 'resume') frames.set(orders.length, record(row.operation));
       else if (row.operation !== undefined) throw Error('Unexpected operation');
       if (row.operationForecast !== undefined) {
@@ -911,6 +982,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           ),
         }
       : {}),
+    ...(setup.openingMode !== undefined && { openingTrial: opening.summary }),
     ...(setup.factoryMode !== undefined && { factoryTrial: { conflicts, backups, redirects, firstFactory, conflictSteps, conflictTargets } }),
     ...(setup.operationMode !== undefined && { operationTrial: { firstChange, ...hostileSummary } }),
     ...(trafficTrial && { trafficTrial }),
@@ -1045,6 +1117,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.operations;
     delete setup.operationMode;
     delete setup.factoryMode;
+    delete setup.openingMode;
     delete setup.operationScope;
     delete setup.operationLoss;
     delete setup.operationForecast;
@@ -1065,7 +1138,12 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   const operation = b.summary.operationTrial;
-  if (b.summary.factoryTrial && a.summary.setup.operationMode === 'route' && !a.summary.factoryTrial && a.summary.setup.operationScope === undefined) {
+  if (a.summary.openingTrial || b.summary.openingTrial) {
+    if (a.summary.openingTrial || a.summary.setup.factoryMode !== 'keep' || !b.summary.openingTrial || a.summary.setup.cpu !== b.summary.setup.cpu)
+      throw Error('Expected keep then opening trial');
+    const first = b.summary.openingTrial.first;
+    if (first?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(first?.previous, a.orders[i]?.command))) throw Error('Unexpected opening divergence');
+  } else if (b.summary.factoryTrial && a.summary.setup.operationMode === 'route' && !a.summary.factoryTrial && a.summary.setup.operationScope === undefined) {
     const first = b.summary.factoryTrial.firstFactory;
     if (first?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(first?.avoided, a.orders[i]?.command))) throw Error('Unexpected factory divergence');
   } else if (a.summary.operationTrial || operation) {
