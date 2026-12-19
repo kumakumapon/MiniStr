@@ -1,3 +1,4 @@
+import { operationModes, selectOperation } from './cpu-operation-trial';
 import { TurnForecast } from './cpu-operation-forecast';
 import { OperationLossTracker } from './cpu-operation-loss';
 import { OperationTracker } from './cpu-operations';
@@ -27,6 +28,7 @@ const { values: args } = parseArgs({
     'finish-trial': { type: 'string' },
     'entry-at': { type: 'string' },
     'traffic-trial': { type: 'string' },
+    'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
     'operation-loss': { type: 'boolean' },
@@ -107,6 +109,11 @@ const forecast = args['operation-forecast'] ? new TurnForecast() : undefined;
 if (forecast) args['operation-loss'] = true;
 const losses = args['operation-loss'] ? new OperationLossTracker() : undefined;
 if (losses) args.operations = true;
+const operationMode = args['operation-trial'];
+if (operationMode !== undefined) {
+  if (!operationModes.some((m) => m === operationMode) || args.operations) throw Error('Use --operation-trial plan|route separately from --operations');
+  args.operations = true;
+}
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
   args.operations &&
@@ -124,7 +131,7 @@ if (
     finishMode)
 )
   throw Error('Use --operations with --multi and no other trial');
-const operations = args.operations ? new OperationTracker() : undefined;
+const operations = args.operations ? new OperationTracker(operationMode === 'route') : undefined;
 const review = operations || args['deadline-review'] || traffic ? new DeadlineTracker() : undefined;
 const claims = new ClaimTracker();
 const emit = (row: object) => console.log(JSON.stringify(row));
@@ -212,6 +219,7 @@ if (args.classic && args.multi === undefined) {
     multi: source,
     finishMode,
     trafficMode,
+    operationMode,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -248,10 +256,12 @@ if (args.classic && args.multi === undefined) {
     const observation = value(observeFourArmy(state, actor));
     const options = { difficulty, policy: 'balanced' } as const;
     traffic?.survival.observe(state);
-    const audit: ScoredOrder[] | undefined = traffic || probe || args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
+    const audit: ScoredOrder[] | undefined = operationMode || traffic || probe || args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
     const inspection = operations?.planner.inspect(observation, map.match!.roundLimit!);
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
+    if (operationMode && operations && inspection && audit)
+      decision = { ...normal, ...selectOperation(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!) };
     if (traffic && audit) decision = { ...normal, ...traffic.select(observation, normal.command, audit) };
     if (probe && audit) decision = { ...normal, ...probe.select(step + 1, observation, state, normal.command, audit) };
     if (branch && step + 1 === branch.step && audit) {

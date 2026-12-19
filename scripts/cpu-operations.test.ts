@@ -1,3 +1,5 @@
+import { selectOperation } from './cpu-operation-trial';
+import type { FourArmyCommand } from '../src/game/fourArmyEngine';
 import { expect, it } from 'vitest';
 import { fourCpuMap, fourCpuUnit } from '../src/ai/fourArmyCpu.fixture';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
@@ -163,4 +165,97 @@ it('links a first missed estimate to the prior order and records later recovery'
     ].map((r) => JSON.stringify(r)),
   );
   expect(trace.summary.operations?.firstRisk).toMatchObject([{ previousStep: 1, transition: 'wait', step: 2, reason: 'delay', recoveredAt: 3 }]);
+});
+
+function candidates(...commands: FourArmyCommand[]) {
+  return commands.map((command, i) => ({ command, score: 100 - i, factors: [] }));
+}
+
+it('redirects only the assigned unit, at the inclusive deadline, and leaves defence and combat alone', () => {
+  const { o, state } = fixture();
+  const planner = new OperationPlanner(true);
+  const choose = (normal: FourArmyCommand, deadline = 2) => selectOperation(o, normal, candidates(normal, move), planner, planner.inspect(o, deadline), deadline);
+  const copy = structuredClone(o);
+  expect(choose(wait)).toEqual({ command: move, originalCommand: wait, operationChoice: { rank: 2, blocked: 0 } });
+  expect(applyFourArmyCommand(state, move).ok).toBe(true);
+  expect(choose(wait, 1)).toBeUndefined();
+  expect(choose({ ...wait, unitId: 'u5' })).toBeUndefined();
+  expect(choose({ actor, type: 'attack', unitId, targetId: 'u2' })).toBeUndefined();
+  expect(choose(move)).toBeUndefined();
+  expect(o).toEqual(copy);
+  o.units.push(fourCpuUnit('u6', 'army2', o.capitals[actor]));
+  expect(choose(wait)).toBeUndefined();
+});
+
+it('uses the next route when ranking spent units and avoids a blocked advance in projected moves', () => {
+  const { o } = fixture(true);
+  const u = o.units[0]!;
+  const plan = new OperationPlanner(),
+    route = new OperationPlanner(true);
+  u.hasMoved = true;
+  expect(plan.inspect(o, 3).reason).toBe('feasible');
+  expect(route.inspect(o, 3)).toMatchObject({ reason: 'delay', plan: { finish: 4, nextBlocked: true, delay: 'spent' } });
+  u.hasMoved = false;
+  u.position = { x: 3, y: 0 };
+  const direct = { ...move, destination: { x: 4, y: 0 } },
+    detour = { ...move, destination: { x: 5, y: 1 } };
+  const ranked = candidates(direct, detour);
+  const copy = structuredClone(o);
+  expect(selectOperation(o, direct, ranked, plan, plan.inspect(o, 3), 3)).toBeUndefined();
+  expect(selectOperation(o, direct, ranked, route, route.inspect(o, 3), 3)).toMatchObject({ command: detour, operationChoice: { blocked: 1 } });
+  expect(selectOperation(o, direct, [ranked[0]!], route, route.inspect(o, 3), 3)).toBeUndefined();
+  expect(o).toEqual(copy);
+});
+
+it('can start a capture after entering the planned HQ without inventing a missing candidate', () => {
+  const { o } = fixture();
+  o.units[0]!.position = move.destination;
+  o.units[0]!.hasMoved = true;
+  const capture = { actor, unitId, type: 'capture' } as const;
+  const planner = new OperationPlanner(true);
+  const inspection = planner.inspect(o, 2);
+  expect(selectOperation(o, wait, candidates(wait), planner, inspection, 2)).toBeUndefined();
+  expect(selectOperation(o, wait, candidates(wait, capture), planner, inspection, 2)?.command).toEqual(capture);
+});
+
+it('requires a matched baseline and validates operation interventions and first divergence', () => {
+  const { state, o } = fixture();
+  function read(variant: boolean, original: FourArmyCommand = wait) {
+    const t = new OperationTracker(variant);
+    const command = variant ? move : wait;
+    const operation = t.record(o, t.planner.inspect(o, 2), command, value(applyFourArmyCommand(state, command)), 1);
+    return analyzeTrace(
+      [
+        { type: 'setup', multi: 'skirmish', cpu: 'four-army-cpu-v26', deadline: 2, order: o.alive, operations: true, ...(variant && { operationMode: 'route' }) },
+        {
+          type: 'decision',
+          actor,
+          round: 1,
+          step: 1,
+          command,
+          ended: [],
+          operation,
+          // Raw rank 3 can be the second observed command after filtering.
+          top: candidates(original, move, { ...move, destination: { x: 4, y: 2 } }),
+          ...(variant && { originalCommand: original, operationChoice: { rank: 3, blocked: 0 } }),
+        },
+        {
+          type: 'result',
+          step: 1,
+          rejected: 0,
+          result: 'limit',
+          claims: {},
+          ended: [],
+          deadlineReview: { phases: [{ start: 1, round: 1, armies: o.alive, eliminated: [], claims: [] }], alive: o.alive, category: 'limit' },
+          operations: t.report(1, 'limit'),
+        },
+      ].map((r) => JSON.stringify(r)),
+    );
+  }
+  const base = read(false),
+    test = read(true);
+  expect(compareTraces(base, test)).not.toBeNull();
+  expect(() => compareTraces(test, base)).toThrow('Expected --operations');
+  expect(() => read(true, move)).toThrow('operation override');
+  expect(() => compareTraces(base, read(true, { ...move, destination: { x: 4, y: 1 } }))).toThrow('divergence');
 });

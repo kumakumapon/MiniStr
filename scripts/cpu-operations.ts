@@ -23,6 +23,7 @@ export type Plan = {
   finish: number;
   delay: string;
   forward: string[];
+  nextBlocked?: true;
   attack?: { unitId: string; damage: number; finish: number | null };
 };
 type Episode = { actor: Army; target: Army; unitId: string; start: number; stop?: number; end?: string };
@@ -30,6 +31,7 @@ type Opening = { actor: Army; unitId: string; target: Army; step: number; by: st
 
 // Keep this cache local to a match. No decisions or real-board outcomes are inputs.
 export class OperationPlanner {
+  constructor(readonly predictRoute = false) {}
   private cache = new Map<string, Map<string, number>>();
   advances(o: FourArmyObservation, plan: Pick<Plan, 'unitId' | 'target'>) {
     const view = fourArmyPlanningView(o);
@@ -55,6 +57,10 @@ export class OperationPlanner {
       if (!own.has(u.id) || !u.position || (fixed?.unitId && fixed.unitId !== u.id)) continue;
       const ready = !u.hasMoved && !u.hasActed;
       const reachable = ready ? [...movementCosts(view, u.id).keys()] : [];
+      const refreshed =
+        !ready && this.predictRoute
+          ? [...movementCosts({ ...view, turn: round + 1, units: view.units.map((v) => (v === u ? { ...v, hasMoved: false, hasActed: false } : v)) }, u.id).keys()]
+          : undefined;
       for (const target of targets) {
         const at = o.capitals[target];
         const key = JSON.stringify([u.kind, at, view.bridges]);
@@ -71,10 +77,28 @@ export class OperationPlanner {
         const required = Math.ceil(points / power);
         const forward = reachable.filter((k) => (distance.get(k) ?? Infinity) < turns);
         const delay = u.hasActed || (turns > 0 && u.hasMoved) ? 'spent' : turns && !forward.length ? 'blocked' : 'none';
-        const arrival = round + Math.max(turns - 1, 0) + Number(turns > 0 && delay !== 'none');
+        const nextBlocked = turns > 0 && refreshed !== undefined && !refreshed.some((k) => (distance.get(k) ?? Infinity) < turns);
+        // A spent unit waits one turn. If it still has no advance on
+        // refresh, charge one additional turn, never a permanent blockage.
+        const wait = Number(delay !== 'none') + Number(nextBlocked);
+        const arrival = round + Math.max(turns - 1, 0) + (turns ? wait : 0);
         const earliest = round + Math.max(turns - 1, 0) + required - 1;
-        const finish = earliest + Number(delay !== 'none');
-        plans.push({ target, unitId: u.id, hp: u.hp, turns, points, assumed, required, earliest, arrival, finish, delay, forward });
+        const finish = earliest + wait;
+        plans.push({
+          ...(nextBlocked && { nextBlocked: true as const }),
+          target,
+          unitId: u.id,
+          hp: u.hp,
+          turns,
+          points,
+          assumed,
+          required,
+          earliest,
+          arrival,
+          finish,
+          delay,
+          forward,
+        });
       }
     }
     const order = fourArmyCpuOrder(o);
@@ -117,7 +141,10 @@ export class OperationPlanner {
 // Post-command evidence is kept outside OperationPlanner. Never feed this
 // tracker back into planning, candidate generation or command application.
 export class OperationTracker {
-  readonly planner = new OperationPlanner();
+  readonly planner: OperationPlanner;
+  constructor(predictRoute = false) {
+    this.planner = new OperationPlanner(predictRoute);
+  }
   private active = new Map<Army, Episode>();
   private episodes: Episode[] = [];
   private openings: Opening[] = [];
