@@ -44,3 +44,20 @@ export function selectOperation(
     return { command, originalCommand: normal, operationChoice: { rank: index + 1, blocked } };
   }
 }
+
+// Diagnostic controls only. Site ownership rotates independently of turn order.
+export const operationScopes = ['site4', 'others', 'skip-site4-r2'] as const;
+export function appliesToSite(scope: unknown, isFourth: boolean, round: number) {
+  switch (scope) {
+    case undefined:
+      return true;
+    case 'site4':
+      return isFourth;
+    case 'others':
+      return !isFourth;
+    case 'skip-site4-r2':
+      return !isFourth || round !== 2;
+    default:
+      throw Error('Invalid operation scope');
+  }
+}

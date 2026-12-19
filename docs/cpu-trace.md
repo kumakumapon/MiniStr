@@ -287,3 +287,24 @@ done
 - 命令変更時は `originalCommand` が通常命令、`top` が通常の上位候補、`command` が採用命令。`operationChoice.rank` は観測検査前の全候補での順位、`blocked` は変更先までに次手番の見込みで飛ばした候補数。分析時は基準を左に置く。最初の変更が命令列の分岐と一致することを検査する。対局別の `operationTrial` で最初の変更と敵司令部の占領実績を確認できる。
 
 [案Aの比較結果](reviews/cpu-operation-trial.md)
+
+## 占領中の消失と開始地点別の敗因を再生する
+
+`cpu:analyze --outcomes` は作戦診断の命令列を初期状態から再実行し、拒否命令と代替命令、勝者、終局区分を照合する。対象は案Aの69条件で使用する four-homelands、outpost-assault、canyon、skirmish の現行レイアウト。完走ログを使う。`--pairs` や `--episodes` と併用できる。
+
+- `outcomes.events` は中立を除く敵司令部の占領区間。着手時の HP、視認できた敵の最大1発・最大2発の予測ダメージ（single、pair）、実際の被弾履歴（hits）と終端（cause）を返す。seen は攻撃した部隊が着手時に視認できたかを示す。命令番号は1始まり。attack は敵の攻撃、counter は自分から攻撃した際の反撃、eliminated は致死攻撃を伴わない軍の脱落。
+- `outcomes.scores` は終局時の生存軍の期限判定用得点。四つの国土の4軍戦では `outcomes.site4` に配置ずらし後の地点4の軍と、勝利、引き分け、司令部陥落、その他脱落、施設差または同数時のHP差を記録する。勝者との得点差は期限負けの場合だけ解釈する。
+- `--operation-scope` は四つの国土4軍戦の `--operation-trial route` 専用。site4 は開始地点4だけ、others は他の3軍だけに命令変更を適用する。skip-site4-r2 は第2ラウンドの地点4だけ命令変更を止める。対象外の軍でも診断用計画を算出する。対象軍は軍番号や手番順によらず設定の siteArmies[3] で決める。
+
+```bash
+args=(--multi four-homelands --count 4 --version 26 --seed 21637 --shift 0)
+npm run --silent cpu:trace -- "${args[@]}" --operations > base.jsonl
+npm run --silent cpu:trace -- "${args[@]}" --operation-trial route > route.jsonl
+npm run --silent cpu:analyze -- --pairs --outcomes base.jsonl route.jsonl
+for scope in site4 others skip-site4-r2; do
+  npm run --silent cpu:trace -- "${args[@]}" --operation-trial route --operation-scope "$scope" > "$scope.jsonl"
+  npm run --silent cpu:analyze -- --pairs --episodes base.jsonl "$scope.jsonl"
+done
+```
+
+[案Aの占領担当消失と開始地点4の敗因分析](reviews/cpu-operation-outcomes.md)

@@ -1,14 +1,22 @@
+import { operationOutcomes } from './cpu-operation-outcomes';
 import { readFileSync } from 'node:fs';
 import { analyzeTrace, compareTraces, summarizeTraces } from './cpu-analysis';
 import { parseArgs } from 'node:util';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { summary: { type: 'boolean' }, pairs: { type: 'boolean' }, episodes: { type: 'boolean' } } });
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { outcomes: { type: 'boolean' }, summary: { type: 'boolean' }, pairs: { type: 'boolean' }, episodes: { type: 'boolean' } },
+});
 if (!positionals.length || (values.pairs && positionals.length % 2)) throw Error('Expected trace files or pairs of trace files');
-if (values.summary && (values.pairs || values.episodes)) throw Error('Use --summary separately');
+if (values.summary && (values.pairs || values.episodes || values.outcomes)) throw Error('Use --summary separately');
 function read(path: string) {
   try {
     const trace = analyzeTrace(readFileSync(path, 'utf8').split('\n'));
-    const report = { ...trace.summary, ...(values.episodes && { episodes: trace.episodes, rejections: trace.rejections }) };
+    const report = {
+      ...trace.summary,
+      ...(values.outcomes && { outcomes: operationOutcomes(trace) }),
+      ...(values.episodes && { episodes: trace.episodes, rejections: trace.rejections }),
+    };
     return { trace, report };
   } catch (error) {
     throw Error(path + ': ' + String(error), { cause: error });
