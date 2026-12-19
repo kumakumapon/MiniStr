@@ -1,3 +1,4 @@
+import { Retention } from './cpu-retention';
 import { OpeningTrial, openingModes } from './cpu-opening-trial';
 import { FactoryTrial, factoryModes } from './cpu-factory-trial';
 import { appliesToSite, operationScopes, operationModes, selectOperation } from './cpu-operation-trial';
@@ -33,6 +34,7 @@ const { values: args } = parseArgs({
     'operation-scope': { type: 'string' },
     'factory-trial': { type: 'string' },
     'opening-trial': { type: 'string' },
+    retain: { type: 'boolean' },
     'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
@@ -130,6 +132,8 @@ if (args['factory-trial'] !== undefined && (!factoryMode || operationMode !== 'r
   throw Error('Use --factory-trial keep|split|relay|reserve with --operation-trial route and no scope');
 const openingMode = openingModes.find((m) => m === args['opening-trial']);
 if (args['opening-trial'] !== undefined && (!openingMode || factoryMode !== 'keep')) throw Error('Use --opening-trial protect|push with --factory-trial keep');
+if (args.retain && openingMode !== 'protect') throw Error('Use --retain with --opening-trial protect');
+const retentionTrial = args.retain ? new Retention() : undefined;
 const openingTrial = openingMode && new OpeningTrial(openingMode);
 const factoryTrial = factoryMode && new FactoryTrial(factoryMode);
 const traffic = trafficMode && new TrafficTrial(trafficMode);
@@ -241,6 +245,7 @@ if (args.classic && args.multi === undefined) {
     operationScope,
     factoryMode,
     openingMode,
+    retain: args.retain,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -282,6 +287,11 @@ if (args.classic && args.multi === undefined) {
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
     let factory;
+    const retained =
+      retentionTrial && operations && inspection && audit
+        ? retentionTrial.inspect(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!)
+        : undefined;
+    if (retained) inspection = retained.inspection;
     if (factoryTrial && operations && inspection && audit) {
       const selection = factoryTrial.select(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!);
       inspection = selection.inspection;
@@ -322,6 +332,8 @@ if (args.classic && args.multi === undefined) {
       actor,
       ...decision,
       factory,
+      retention: retained?.retention,
+      assigned: opening && retentionTrial?.record(observation, opening, command, step, result.ok),
       opening: opening && (opening.opening || opening.command || opening.cancelled) ? opening : undefined,
       operationForecast: forecast?.record(observation, inspection?.plan, applied.type === 'endTurn', step, map.match!.roundLimit!),
       operationLoss: inspection && losses?.record(observation, inspection, applied, state, next, step, map.match!.roundLimit!),
@@ -349,6 +361,7 @@ if (args.classic && args.multi === undefined) {
     approach: tracker?.summary,
     capitalTrial: trial?.report(),
     survival: traffic && { all: traffic.survival.all, capturers: traffic.survival.capturers },
+    retentionFirst: retentionTrial?.first,
     operations: operations?.report(step, result),
     deadlineReview: review?.report(state, ended, step),
     firstDifference,

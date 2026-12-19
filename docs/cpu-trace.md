@@ -385,3 +385,22 @@ npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl p
 `--outcomes` の survival は進路確保実験と同じラウンド間の生存指標。各ラウンド開始時の部隊IDが次のラウンド開始時に残る割合を all（全兵種）と capturers（占領可能兵種）で求める。途中で生産した部隊は次の開始時から対象とし、次の開始時がない最終区間は数えない。合流などによるIDの消失も含む。
 
 [手番開始時の担当分担の比較結果](reviews/cpu-opening-trial.md)
+
+## 攻略担当を複数手番にわたって維持する比較実験
+
+`--retain` は上記の `--opening-trial protect` 専用。工場担当が予約どおり占領を開始できた場合に、同時に前進させた攻略役のIDと目標の敵司令部を軍ごとに記憶する。次の自軍手番から最大3手番、毎回の判断前に観測盤面でその組の攻略見込みを再計算し、期限内完了の見込みがあれば元の計画の代わりに使う。攻撃機会の保護や工場優先の規則は維持する。特定の移動や攻撃は強制しない。
+
+- 目標が消滅、担当が未配置・消失、経路不明、期限内に完了できない場合は途中でも解除し、同じ命令から通常の再選定に戻す。担当を維持している間の再予約で期間は延長しない。
+- 決定ログの assigned は維持を開始する組、retention はその後の再評価結果。overrode は毎回選び直した場合と担当か目標が異なることを示す。最初に命令が変わるまで、同じ観測で protect の命令も計算し、変更前の命令と番号を結果の retentionFirst に残す。
+- 分析結果の retention は assignments（登録回数）、turns（維持した延べ自軍手番数）、multiple（登録後の2手番以上で維持できた登録数）、overrides（計画の違いが1回以上あった手番数）、releases（観測時の解除理由）を含む。手番途中で解除してもその手番中に一度でも維持していれば数える。再観測前の脱落や終局で解除記録がない場合がある。
+
+```bash
+args=(--multi four-homelands --count 4 --version 26 --seed 73103 --shift 1 --reverse --operation-trial route --factory-trial keep)
+npm run --silent cpu:trace -- "${args[@]}" > keep.jsonl
+npm run --silent cpu:trace -- "${args[@]}" --opening-trial protect > protect.jsonl
+npm run --silent cpu:trace -- "${args[@]}" --opening-trial protect --retain > retain.jsonl
+npm run --silent cpu:analyze -- --pairs keep.jsonl protect.jsonl protect.jsonl retain.jsonl
+npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl retain.jsonl
+```
+
+[新しい乱数種と担当維持の実験結果](reviews/cpu-retention.md)
