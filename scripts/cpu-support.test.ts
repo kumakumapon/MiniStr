@@ -1,3 +1,4 @@
+import { intercept } from './cpu-interception';
 import { expect, it } from 'vitest';
 import { fourCpuMap, fourCpuUnit } from '../src/ai/fourArmyCpu.fixture';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
@@ -120,4 +121,25 @@ it('replays only a different legal move by the same unit from the ranking', () =
   expect(() => overrideMove(observation, move, [], request)).toThrow();
   expect(() => overrideMove(observation, move, [candidate], { ...request, unitId: 'u6' })).toThrow();
   expect(() => supportMove('0,u1,3,11')).toThrow();
+});
+
+it('checks real one- and two-helper interception branches without reusing a helper or the occupier', () => {
+  const f = fixture({ x: 6, y: 1 });
+  const frame = { ...f, actor } as const;
+  const state = structuredClone(f.state);
+  expect(intercept([], unitId, targetId)).toMatchObject({ frames: 0, seen: 0, reason: 'no-turn' });
+  expect(intercept([frame], unitId, 'u999')).toMatchObject({ frames: 1, seen: 0, options: 0, reason: 'unseen' });
+  const first = intercept([frame], unitId, targetId).best!;
+  expect(first.hp).toBeGreaterThan(0);
+  expect(first.helpers.map((h) => h.unitId)).toEqual(['u5']);
+  expect(f.state).toEqual(state);
+  const weak = structuredClone(state);
+  weak.units[1]!.hp = 1;
+  expect(intercept([{ ...frame, state: weak }], unitId, targetId).best?.hp).toBe(0);
+  const pair = structuredClone(state);
+  pair.units.push(fourCpuUnit('u6', actor, { x: 5, y: 0 }));
+  pair.nextUnitId = 7;
+  const both = intercept([{ ...frame, state: pair }], unitId, targetId).best!;
+  expect(both.hp).toBeLessThan(first.hp);
+  expect(new Set(both.helpers.map((h) => h.unitId))).toEqual(new Set(['u5', 'u6']));
 });

@@ -16,7 +16,7 @@ type Attack = Extract<FourArmyCommand, { type: 'attack' }>;
 
 // The target ID is retrospective. Search only positions and enemies in the
 // helper's original observation, before using the real state to check a branch.
-function optionsFor(frame: Frame, claim: Claim, targetId: string) {
+export function optionsFor(frame: Frame, claim: Pick<Claim, 'unitId'>, targetId: string) {
   const { observation: o, ranked, step } = frame;
   const view = fourArmyPlanningView(o);
   const target = view.units.find((u) => u.id === targetId);

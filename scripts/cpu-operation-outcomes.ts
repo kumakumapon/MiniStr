@@ -1,3 +1,6 @@
+import { unitStats } from '../src/game/units';
+import { alliedArmies } from '../src/game/smallBattle';
+import { intercept, type Opportunity } from './cpu-interception';
 import { rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import { isDeepStrictEqual } from 'node:util';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
@@ -59,6 +62,7 @@ function startClaim(state: FourArmyState, e: Trace['episodes'][number]) {
   const view = value(observeFourArmy(state, unit.owner));
   const shots = visibleShots(view, unit.id);
   return {
+    frames: [] as Opportunity[],
     seen: new Set(view.units.map((u) => u.id)),
     hp: unit.hp,
     kind: unit.kind,
@@ -70,7 +74,7 @@ function startClaim(state: FourArmyState, e: Trace['episodes'][number]) {
 
 // Reconstruct actual damage and elimination only after the trace has closed.
 // The attacker identities from this replay never reach the selector.
-export function operationOutcomes(trace: Trace) {
+export function operationOutcomes(trace: Trace, interception = false) {
   const setup = initial(trace);
   let state = setup.state;
   const claims = trace.episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
@@ -78,18 +82,40 @@ export function operationOutcomes(trace: Trace) {
   const active = new Map<string, { e: (typeof claims)[number]; start: ReturnType<typeof startClaim> }>();
   const rejected = new Map(trace.rejections.map((r) => [r.step, r]));
   const events = [];
+  const conflicts = new Set(trace.summary.factoryTrial?.conflictSteps);
+  const factoryStaff = [];
+
+  let turn: Opportunity[] = [];
   for (const [index, order] of trace.orders.entries()) {
     const step = index + 1;
     const command = order.command;
     if (!isFourArmyCommand(command) || command.actor !== order.actor || order.round !== state.round.round) throw Error('Invalid replay order');
+    if (conflicts.has(step)) {
+      if (command.type !== 'move') throw Error('Missing factory move');
+      const o = value(observeFourArmy(state, command.actor));
+      const tile = o.board.terrain[command.destination.y]?.[command.destination.x];
+      if (tile?.kind !== 'factory' || (tile.owner && alliedArmies(o.match, o.viewer, tile.owner))) throw Error('Unexpected factory destination');
+      const others = o.units.filter((u) => u.owner === o.viewer && u.id !== command.unitId && unitStats[u.kind].capturePower > 0);
+      const deployed = others.filter((u) => u.position);
+      const ready = deployed.filter((u) => !u.hasMoved && !u.hasActed);
+      factoryStaff.push({ step, army: o.viewer, worker: command.unitId, others: others.length, deployed: deployed.length, ready: ready.map((u) => u.id) });
+    }
     const claim = starts.get(step);
-    if (claim) active.set(claim.unitId, { e: claim, start: startClaim(state, claim) });
+    if (interception && (turn[0]?.actor !== command.actor || turn[0]?.state.round.round !== order.round)) turn = [];
+    if (claim) {
+      const start = startClaim(state, claim);
+      start.frames.push(...turn);
+      active.set(claim.unitId, { e: claim, start });
+    }
     const r = applyFourArmyCommand(state, command);
     const rejection = rejected.get(step);
     if (r.ok === !!rejection || (!r.ok && r.error !== rejection?.error)) throw Error('Inconsistent rejection');
     if (rejection && !isDeepStrictEqual(rejection.applied, rejectedFourArmyCpuOrder(command))) throw Error('Unexpected rejected order fallback');
     const next = r.ok ? r.value : value(applyFourArmyCommand(state, rejection?.applied));
+    const frame = interception && command.type !== 'resume' ? { step, state, actor: command.actor, applied: r.ok ? command : rejectedFourArmyCpuOrder(command) } : undefined;
+    if (frame) turn.push(frame);
     for (const [id, { e, start }] of active) {
+      if (frame && step > e.start && frame.actor === e.army) start.frames.push(frame);
       const before = state.units.find((u) => u.id === id)!;
       const after = next.units.find((u) => u.id === id);
       if (r.ok && command.type === 'attack' && (command.targetId === id || command.unitId === id) && (!after || after.hp < before.hp)) {
@@ -110,7 +136,30 @@ export function operationOutcomes(trace: Trace) {
       const { hp, kind, single, pair, hits } = start;
       if ((e.end === 'lost') !== !after) throw Error('Inconsistent capture survival');
       const cause = e.end === 'lost' ? lossCause(step, hits, !next.alive.includes(before.owner)) : e.end;
+      const windows =
+        interception && cause === 'attack' && hits.length >= 2
+          ? hits.map((hit, index) => {
+              const previous = hits
+                .slice(0, index)
+                .reverse()
+                .find((h) => h.attacker === hit.attacker);
+              const since = previous?.step ?? e.start;
+              const frames = start.frames.filter((f) => f.step > since && f.step < hit.step);
+              // Pre-capture branches measure only the possibility of killing
+              // the attacker. The subsequent approach may no longer be legal.
+              const preparation = previous
+                ? undefined
+                : intercept(
+                    start.frames.filter((f) => f.step < e.start),
+                    id,
+                    hit.attacker,
+                  );
+              const repeatAttack = !hit.counter && hits.slice(0, index).some((h) => !h.counter && h.attacker === hit.attacker);
+              return { attacker: hit.attacker, step: hit.step, since, repeated: !!previous, repeatAttack, preparation, ...intercept(frames, id, hit.attacker) };
+            })
+          : undefined;
       events.push({
+        windows,
         start: e.start,
         stop: step,
         unitId: id,
@@ -140,6 +189,7 @@ export function operationOutcomes(trace: Trace) {
   const site = trace.summary.setup.multi === 'four-homelands' ? setup.sites[3] : undefined;
   return {
     events,
+    ...(trace.summary.factoryTrial && { factoryStaff }),
     scores,
     eliminations: state.eliminations,
     sites: setup.sites,

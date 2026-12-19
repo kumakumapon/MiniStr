@@ -1,3 +1,4 @@
+import { FactoryTrial, factoryModes } from './cpu-factory-trial';
 import { appliesToSite, operationScopes, operationModes, selectOperation } from './cpu-operation-trial';
 import { TurnForecast } from './cpu-operation-forecast';
 import { OperationLossTracker } from './cpu-operation-loss';
@@ -29,6 +30,7 @@ const { values: args } = parseArgs({
     'entry-at': { type: 'string' },
     'traffic-trial': { type: 'string' },
     'operation-scope': { type: 'string' },
+    'factory-trial': { type: 'string' },
     'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
@@ -121,6 +123,10 @@ if (
   (operationMode !== 'route' || args.multi !== 'four-homelands' || (args.count ?? '4') !== '4' || !operationScopes.some((s) => s === operationScope))
 )
   throw Error('Use --operation-scope site4|others|skip-site4-r2 with --operation-trial route on four-homelands with four armies');
+const factoryMode = factoryModes.find((m) => m === args['factory-trial']);
+if (args['factory-trial'] !== undefined && (!factoryMode || operationMode !== 'route' || operationScope !== undefined))
+  throw Error('Use --factory-trial keep|split|relay|reserve with --operation-trial route and no scope');
+const factoryTrial = factoryMode && new FactoryTrial(factoryMode);
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
   args.operations &&
@@ -228,6 +234,7 @@ if (args.classic && args.multi === undefined) {
     trafficMode,
     operationMode,
     operationScope,
+    factoryMode,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -265,10 +272,16 @@ if (args.classic && args.multi === undefined) {
     const options = { difficulty, policy: 'balanced' } as const;
     traffic?.survival.observe(state);
     const audit: ScoredOrder[] | undefined = operationMode || traffic || probe || args.departures || support || trial || (tracker && !tracker.summary.start) ? [] : undefined;
-    const inspection = operations?.planner.inspect(observation, map.match!.roundLimit!);
+    let inspection = operations?.planner.inspect(observation, map.match!.roundLimit!);
     const normal = explainFourArmyDecision(observation, options, cpu, control, audit, supportBonus, finishMode);
     let decision = trial && audit ? { ...normal, ...trial.select(observation, normal.command, audit, step + 1) } : normal;
-    if (operationMode && operations && inspection && audit && appliesToSite(operationScope, actor === siteArmies?.[3], round))
+    let factory;
+    if (factoryTrial && operations && inspection && audit) {
+      const selection = factoryTrial.select(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!);
+      inspection = selection.inspection;
+      decision = { ...normal, ...selection.change };
+      factory = selection.factory;
+    } else if (operationMode && operations && inspection && audit && appliesToSite(operationScope, actor === siteArmies?.[3], round))
       decision = { ...normal, ...selectOperation(observation, normal.command, audit, operations.planner, inspection, map.match!.roundLimit!) };
     if (traffic && audit) decision = { ...normal, ...traffic.select(observation, normal.command, audit) };
     if (probe && audit) decision = { ...normal, ...probe.select(step + 1, observation, state, normal.command, audit) };
@@ -294,6 +307,7 @@ if (args.classic && args.multi === undefined) {
       round,
       actor,
       ...decision,
+      factory,
       operationForecast: forecast?.record(observation, inspection?.plan, applied.type === 'endTurn', step, map.match!.roundLimit!),
       operationLoss: inspection && losses?.record(observation, inspection, applied, state, next, step, map.match!.roundLimit!),
       operation: inspection && operations?.record(observation, inspection, applied, next, step),
