@@ -342,3 +342,21 @@ npm run --silent cpu:analyze -- --outcomes keep.jsonl
 `factoryTrial.conflictSteps` が工場への移動を残した命令番号。backups は別部隊の前進命令、redirects はそのうち通常の命令が変わった件数。reserve では事前の割り当て自体が通常命令を変える。`outcomes.factoryStaff` は競合時点の他の占領役数、配置済み数、未移動・未行動の配置済み部隊IDを返す。ready には燃料不足や経路閉塞の部隊も含む。
 
 [反復攻撃と工場確保の実験結果](reviews/cpu-escort-factory.md)
+
+## 手番開始時の護衛と担当分担
+
+`--planning` は `--outcomes` を含む事後診断。前節の案Aと keep のログを使う。命令前の状態を対局ごとに保持し、護衛の配置ごとに介在する命令を再生するため、通常の集計より時間がかかる。
+
+```bash
+args=(--multi four-homelands --count 4 --version 26 --seed 21637 --shift 0 --operation-trial route)
+npm run --silent cpu:trace -- "${args[@]}" > route.jsonl
+npm run --silent cpu:trace -- "${args[@]}" --factory-trial keep > keep.jsonl
+npm run --silent cpu:analyze -- --planning route.jsonl keep.jsonl
+```
+
+- `outcomes.events[].escorts` は敵司令部の占領中に攻撃で撃破された区間で、同一砲兵が能動攻撃を複数回命中させた場合の初弾ごとの記録。距離から主砲（2〜3）と隣接攻撃を分け、初弾まで連続してその距離帯にいた区間への進入命令を entry、進入主体を by とする。自軍が進入した場合は進入手番の一つ前、敵の移動等ならその直前の自軍手番の開始命令が start。開幕から射程内、直前手番なし等では start を出さない。
+- visible は配置時点での砲兵の視認、present は占領役の存在。次の自軍手番が初弾より前にある場合の開始命令が next。baseline は実際の next の盤面で占領役以外がその砲兵を攻撃できたかを示す。placed は護衛1部隊の移動または現位置待機が成立した延べ数、replayed は護衛本人の元の命令を省き、他の命令を next まで実行できて両部隊が残った数。護衛の配置先に届かない分岐や、他部隊の移動が元の到達地点から変わる分岐は除く。seen は next で砲兵を視認できた配置数、armed はそのうち護衛が攻撃できた配置数。
+- best / stay / relocated はそれぞれ全配置、現位置待機、移動配置で next に護衛自身が攻撃できた例のうち、攻撃後の砲兵の残HPが最小のもの。占領役が進入したケースでは、護衛の攻撃後も記録上の進入命令まで再生可能なことを要求する。baseline にはこの追加条件を課さない。視界外の砲兵を目標に選べたとは解釈しない。
+- `outcomes.factoryStaff[].allocation` は競合が起きた手番の最初の観測に戻し、その工場と攻略予定の敵司令部に異なる部隊を割り当てる。available は未移動・未行動の配置済み占領役、starters は先に工場へ着手し期限内に完了できる見込みの部隊。pairs は工場担当 worker、攻略担当 advance、工場を先に動かすか factoryFirst の組ごとに成立した最初の一例。攻略担当は徒歩手数を減らすか司令部上で占領可能であること。移動後も次手番の前進先があり、現在のHPと地形から両方の占領完了見込みが期限内になることを求める。後続手番の被弾や敵の移動は予測しない。
+
+[手番開始時の分析結果](reviews/cpu-turn-planning.md)

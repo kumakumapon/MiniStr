@@ -5,7 +5,7 @@ import { optionsFor } from './cpu-support';
 export type Opportunity = { step: number; state: FourArmyState; actor: FourArmyCommand['actor']; applied: FourArmyCommand };
 type Option = ReturnType<typeof optionsFor>[number];
 
-function strike({ state, actor }: Opportunity, option: Option) {
+export function strike({ state, actor }: Opportunity, option: Option) {
   if (option.move) {
     const moved = applyFourArmyCommand(state, { actor, ...option.move });
     if (!moved.ok) return;
