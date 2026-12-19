@@ -5,9 +5,16 @@ import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { interception: { type: 'boolean' }, outcomes: { type: 'boolean' }, summary: { type: 'boolean' }, pairs: { type: 'boolean' }, episodes: { type: 'boolean' } },
+  options: {
+    planning: { type: 'boolean' },
+    interception: { type: 'boolean' },
+    outcomes: { type: 'boolean' },
+    summary: { type: 'boolean' },
+    pairs: { type: 'boolean' },
+    episodes: { type: 'boolean' },
+  },
 });
-if (values.interception) values.outcomes = true;
+if (values.interception || values.planning) values.outcomes = true;
 if (!positionals.length || (values.pairs && positionals.length % 2)) throw Error('Expected trace files or pairs of trace files');
 if (values.summary && (values.pairs || values.episodes || values.outcomes)) throw Error('Use --summary separately');
 function read(path: string) {
@@ -15,7 +22,7 @@ function read(path: string) {
     const trace = analyzeTrace(readFileSync(path, 'utf8').split('\n'));
     const report = {
       ...trace.summary,
-      ...(values.outcomes && { outcomes: operationOutcomes(trace, values.interception) }),
+      ...(values.outcomes && { outcomes: operationOutcomes(trace, values.interception, values.planning) }),
       ...(values.episodes && { episodes: trace.episodes, rejections: trace.rejections }),
     };
     return { trace, report };

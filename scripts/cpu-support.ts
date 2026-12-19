@@ -16,14 +16,14 @@ type Attack = Extract<FourArmyCommand, { type: 'attack' }>;
 
 // The target ID is retrospective. Search only positions and enemies in the
 // helper's original observation, before using the real state to check a branch.
-export function optionsFor(frame: Frame, claim: Pick<Claim, 'unitId'>, targetId: string) {
+export function optionsFor(frame: Frame, claim: Pick<Claim, 'unitId'>, targetId: string, only?: string) {
   const { observation: o, ranked, step } = frame;
   const view = fourArmyPlanningView(o);
   const target = view.units.find((u) => u.id === targetId);
   if (!target?.position || target.owner !== 'blue') return [];
   const choices = [];
   for (const helper of o.units) {
-    if (helper.id === claim.unitId || helper.owner !== o.viewer || !helper.position || helper.hasActed) continue;
+    if ((only && helper.id !== only) || helper.id === claim.unitId || helper.owner !== o.viewer || !helper.position || helper.hasActed) continue;
     const unit = view.units.find((u) => u.id === helper.id)!;
     const destinations = helper.hasMoved ? [] : reachablePositionsForPlayer(view, helper.id, 'red');
     for (const destination of [undefined, ...destinations]) {
