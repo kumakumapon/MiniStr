@@ -1,3 +1,4 @@
+import { retentionTurns } from './cpu-retention';
 import { openingModes } from './cpu-opening-trial';
 import { isFourArmyCommand } from '../src/game/fourArmyEngine';
 import { factoryModes } from './cpu-factory-trial';
@@ -91,6 +92,69 @@ class OpeningReview {
       counts.changed++;
       counts.first ??= { step, previous };
     }
+  }
+}
+class RetentionReview {
+  private active = new Map<string, { role: Row; turns: Set<number>; overrides: Set<number> }>();
+  private proposed?: Row;
+  private releases = new Map<string, number>();
+  private assignments = 0;
+  private turns = 0;
+  private overrides = 0;
+  private multiple = 0;
+  record(row: Row, order: Order) {
+    const { actor, round } = order;
+    const open = row.opening === undefined ? undefined : record(row.opening);
+    if (open?.opening) {
+      const pair = record(open.opening);
+      this.proposed = pair.protectedShot ? undefined : { round, unitId: record(pair.advance).unitId, target: pair.target };
+    }
+    const current = this.active.get(actor);
+    const age = current ? round - positive(current.role.round) : 0;
+    if (age > 0 !== (row.retention !== undefined)) throw Error('Missing or unexpected retention record');
+    if (current && age > 0) {
+      const { reason, overrode, ...role } = record(row.retention);
+      if (!isDeepStrictEqual(role, current.role) || age > retentionTurns !== (reason === 'expired')) throw Error('Wrong retained assignment');
+      if (reason === 'feasible') {
+        const plan = record(record(row.operation).plan);
+        if (plan.target !== role.target || plan.unitId !== role.unitId || typeof overrode !== 'boolean') throw Error('Wrong retained plan');
+        if (!current.turns.has(round)) {
+          current.turns.add(round);
+          this.turns++;
+          if (current.turns.size === 2) this.multiple++;
+        }
+        if (overrode && !current.overrides.has(round)) {
+          current.overrides.add(round);
+          this.overrides++;
+        }
+      } else {
+        const end = text(reason);
+        if (!['expired', 'unavailable', 'no-target', 'unknown-route', 'no-capturer', 'too-late', 'delay'].includes(end) || overrode !== undefined)
+          throw Error('Invalid assignment end');
+        this.releases.set(end, (this.releases.get(end) ?? 0) + 1);
+        this.active.delete(actor);
+      }
+    }
+    const starts = open?.stage === 3 && !row.error && !this.active.has(actor);
+    if (starts !== (row.assigned !== undefined)) throw Error('Wrong retention start');
+    if (starts) {
+      if (!this.proposed || !isDeepStrictEqual(row.assigned, this.proposed)) throw Error('Wrong retention pair');
+      this.active.set(actor, { role: this.proposed, turns: new Set(), overrides: new Set() });
+      this.assignments++;
+    }
+  }
+  summary(input: unknown, orders: Order[]) {
+    let first;
+    if (input !== undefined) {
+      const event = record(input),
+        step = positive(event.step),
+        previous = event.previous;
+      const order = orders[step - 1];
+      if (!order || !this.overrides || !isFourArmyCommand(previous) || previous.actor !== order.actor || isDeepStrictEqual(previous, order.command))
+        throw Error('Invalid retention divergence');
+      first = { step, previous };
+    }
+    return { assignments: this.assignments, turns: this.turns, multiple: this.multiple, overrides: this.overrides, releases: Object.fromEntries(this.releases), first };
   }
 }
 function counters() {
@@ -386,6 +450,7 @@ export function analyzeTrace(lines: Iterable<string>) {
   const rejections = [];
   const assignments = new Map<string, { round: number; target: string; worker: string }>();
   const opening = new OpeningReview();
+  const retention = new RetentionReview();
   const conflictSteps: number[] = [];
   const conflictTargets: string[] = [];
   let conflicts = 0,
@@ -470,6 +535,7 @@ export function analyzeTrace(lines: Iterable<string>) {
       if (row.factoryMode !== undefined && (row.operationMode !== 'route' || row.operationScope !== undefined || !factoryModes.some((m) => m === row.factoryMode)))
         throw Error('Invalid factory trial');
       if (row.openingMode !== undefined && (row.factoryMode !== 'keep' || !openingModes.some((m) => m === row.openingMode))) throw Error('Invalid opening trial');
+      if (row.retain !== undefined && (row.retain !== true || row.openingMode !== 'protect')) throw Error('Invalid retention trial');
       if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
         throw Error('Invalid operation trial setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
@@ -487,6 +553,8 @@ export function analyzeTrace(lines: Iterable<string>) {
       text(command.type);
       orders.push({ actor, round, command });
       if (setup.openingMode || row.opening !== undefined) opening.record(setup.openingMode, row.opening, orders.at(-1)!, orders.length);
+      if (setup.retain) retention.record(row, orders.at(-1)!);
+      else if (row.assigned !== undefined || row.retention !== undefined) throw Error('Unexpected retention');
       if (setup.operations && command.type !== 'resume') frames.set(orders.length, record(row.operation));
       else if (row.operation !== undefined) throw Error('Unexpected operation');
       if (row.operationForecast !== undefined) {
@@ -967,7 +1035,9 @@ export function analyzeTrace(lines: Iterable<string>) {
     setup.operationLoss && operations && deadlineReview
       ? lossSummary(operations, frames, losses, deadlineReview.category, positive(setup.deadline), orders, positive(deadlineReview.phases.at(-1)!.start))
       : undefined;
+  if (!setup.retain && result.retentionFirst !== undefined) throw Error('Unexpected retention divergence');
   const summary = {
+    ...(setup.retain === true && { retention: retention.summary(result.retentionFirst, orders) }),
     ...(operations && { operations }),
     ...(operationLoss && { operationLoss }),
     ...(setup.operationForecast && operationLoss
@@ -1118,6 +1188,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.operationMode;
     delete setup.factoryMode;
     delete setup.openingMode;
+    delete setup.retain;
     delete setup.operationScope;
     delete setup.operationLoss;
     delete setup.operationForecast;
@@ -1138,7 +1209,13 @@ export function compareTraces(a: Trace, b: Trace) {
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
   const operation = b.summary.operationTrial;
-  if (a.summary.openingTrial || b.summary.openingTrial) {
+  if (a.summary.retention || b.summary.retention) {
+    if (a.summary.retention || !b.summary.retention || a.summary.setup.openingMode !== 'protect' || a.summary.setup.cpu !== b.summary.setup.cpu)
+      throw Error('Expected protect then retain');
+    const first = b.summary.retention.first;
+    if (first?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(first?.previous, a.orders[i]?.command)))
+      throw Error('Unexpected retention divergence');
+  } else if (a.summary.openingTrial || b.summary.openingTrial) {
     if (a.summary.openingTrial || a.summary.setup.factoryMode !== 'keep' || !b.summary.openingTrial || a.summary.setup.cpu !== b.summary.setup.cpu)
       throw Error('Expected keep then opening trial');
     const first = b.summary.openingTrial.first;
