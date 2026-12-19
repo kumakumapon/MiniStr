@@ -1,3 +1,4 @@
+import { assignments, exposure } from './cpu-turn-planning';
 import { unitStats } from '../src/game/units';
 import { alliedArmies } from '../src/game/smallBattle';
 import { intercept, type Opportunity } from './cpu-interception';
@@ -74,7 +75,7 @@ function startClaim(state: FourArmyState, e: Trace['episodes'][number]) {
 
 // Reconstruct actual damage and elimination only after the trace has closed.
 // The attacker identities from this replay never reach the selector.
-export function operationOutcomes(trace: Trace, interception = false) {
+export function operationOutcomes(trace: Trace, interception = false, planning = false) {
   const setup = initial(trace);
   let state = setup.state;
   const claims = trace.episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
@@ -82,14 +83,23 @@ export function operationOutcomes(trace: Trace, interception = false) {
   const active = new Map<string, { e: (typeof claims)[number]; start: ReturnType<typeof startClaim> }>();
   const rejected = new Map(trace.rejections.map((r) => [r.step, r]));
   const events = [];
-  const conflicts = new Set(trace.summary.factoryTrial?.conflictSteps);
+  const trial = trace.summary.factoryTrial;
+  const conflicts = new Map(trial?.conflictSteps.map((step, i) => [step, trial.conflictTargets[i]!]));
   const factoryStaff = [];
+  const history: Opportunity[] = [];
+  let first: Opportunity | undefined;
 
   let turn: Opportunity[] = [];
   for (const [index, order] of trace.orders.entries()) {
     const step = index + 1;
     const command = order.command;
     if (!isFourArmyCommand(command) || command.actor !== order.actor || order.round !== state.round.round) throw Error('Invalid replay order');
+    if (planning) {
+      const applied = rejected.has(step) ? rejectedFourArmyCpuOrder(command) : command;
+      const current = { step, state, actor: command.actor, applied };
+      history.push(current);
+      if (first?.actor !== command.actor || first.state.round.round !== order.round) first = current;
+    }
     if (conflicts.has(step)) {
       if (command.type !== 'move') throw Error('Missing factory move');
       const o = value(observeFourArmy(state, command.actor));
@@ -98,7 +108,9 @@ export function operationOutcomes(trace: Trace, interception = false) {
       const others = o.units.filter((u) => u.owner === o.viewer && u.id !== command.unitId && unitStats[u.kind].capturePower > 0);
       const deployed = others.filter((u) => u.position);
       const ready = deployed.filter((u) => !u.hasMoved && !u.hasActed);
-      factoryStaff.push({ step, army: o.viewer, worker: command.unitId, others: others.length, deployed: deployed.length, ready: ready.map((u) => u.id) });
+      const target = conflicts.get(step)!;
+      const allocation = first ? assignments(first, command.destination, target, Number(trace.summary.setup.deadline)) : undefined;
+      factoryStaff.push({ allocation, step, army: o.viewer, worker: command.unitId, others: others.length, deployed: deployed.length, ready: ready.map((u) => u.id) });
     }
     const claim = starts.get(step);
     if (interception && (turn[0]?.actor !== command.actor || turn[0]?.state.round.round !== order.round)) turn = [];
@@ -158,7 +170,14 @@ export function operationOutcomes(trace: Trace, interception = false) {
               return { attacker: hit.attacker, step: hit.step, since, repeated: !!previous, repeatAttack, preparation, ...intercept(frames, id, hit.attacker) };
             })
           : undefined;
+      const artillery = planning && cause === 'attack' ? hits.filter((h) => !h.counter && h.kind === 'artillery') : [];
+      const escorts = planning
+        ? artillery
+            .filter((h, i) => artillery.findIndex((v) => v.attacker === h.attacker) === i && artillery.slice(i + 1).some((v) => v.attacker === h.attacker))
+            .map((h) => exposure(history, id, h.attacker, h.step))
+        : undefined;
       events.push({
+        escorts,
         windows,
         start: e.start,
         stop: step,

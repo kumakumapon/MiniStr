@@ -318,6 +318,7 @@ export function analyzeTrace(lines: Iterable<string>) {
   const rejections = [];
   const assignments = new Map<string, { round: number; target: string; worker: string }>();
   const conflictSteps: number[] = [];
+  const conflictTargets: string[] = [];
   let conflicts = 0,
     backups = 0,
     redirects = 0;
@@ -449,6 +450,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           firstFactory ??= { step: orders.length, avoided };
           assignments.set(actor, { round, target, worker });
           conflictSteps.push(orders.length);
+          conflictTargets.push(target);
           conflicts++;
         } else {
           const dest = location(command.destination);
@@ -909,7 +911,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           ),
         }
       : {}),
-    ...(setup.factoryMode !== undefined && { factoryTrial: { conflicts, backups, redirects, firstFactory, conflictSteps } }),
+    ...(setup.factoryMode !== undefined && { factoryTrial: { conflicts, backups, redirects, firstFactory, conflictSteps, conflictTargets } }),
     ...(setup.operationMode !== undefined && { operationTrial: { firstChange, ...hostileSummary } }),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
