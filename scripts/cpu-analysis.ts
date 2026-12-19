@@ -1,3 +1,4 @@
+import { operationModes } from './cpu-operation-trial';
 import { combineForecasts, forecastReview } from './cpu-forecast-analysis';
 import { trafficModes } from './cpu-traffic';
 import { classifyDeadline } from './cpu-deadline';
@@ -141,8 +142,9 @@ function operationSummary(setup: Row, orders: Order[], frames: Map<number, Row>,
         optimistic !== round + Math.max(0, plan.turns - 1) + positive(plan.required) - 1 ||
         earliest > optimistic ||
         !['none', 'spent', 'movement-budget', 'friendly', 'enemy', 'both', 'either', 'zoc'].includes(text(plan.delay)) ||
-        plan.arrival !== round + Math.max(0, plan.turns - 1) + Number(plan.turns > 0 && plan.delay !== 'none') ||
-        finish !== optimistic + Number(plan.delay !== 'none') ||
+        (plan.nextBlocked !== undefined && (plan.nextBlocked !== true || setup.operationMode !== 'route' || plan.delay !== 'spent' || !plan.turns)) ||
+        plan.arrival !== round + Number(!!plan.nextBlocked) + Math.max(0, plan.turns - 1) + Number(plan.turns > 0 && plan.delay !== 'none') ||
+        finish !== optimistic + Number(!!plan.nextBlocked) + Number(plan.delay !== 'none') ||
         reason !== (earliest > deadline ? 'too-late' : finish > deadline ? 'delay' : 'feasible')
       )
         throw Error('Invalid operation estimate');
@@ -375,6 +377,8 @@ export function analyzeTrace(lines: Iterable<string>) {
           row.trafficMode !== undefined)
       )
         throw Error('Invalid operations setup');
+      if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
+        throw Error('Invalid operation trial setup');
       if (row.operationLoss !== undefined && (row.operationLoss !== true || !row.operations)) throw Error('Invalid operation loss setup');
       if (row.operationForecast !== undefined && (row.operationForecast !== true || !row.operationLoss)) throw Error('Invalid forecast setup');
       setup = row;
@@ -400,6 +404,37 @@ export function analyzeTrace(lines: Iterable<string>) {
         losses.set(orders.length, record(row.operationLoss));
       }
       if (row.originalCommand) changed++;
+      if (row.operationChoice !== undefined || (setup.operationMode && row.originalCommand !== undefined)) {
+        const choice = record(row.operationChoice);
+        const original = record(row.originalCommand);
+        const frame = record(row.operation);
+        const plan = record(frame.plan);
+        const rank = positive(choice.rank);
+        const dest = command.type === 'move' ? location(command.destination) : undefined;
+        if (
+          !setup.operationMode ||
+          frame.reason !== 'feasible' ||
+          command.actor !== actor ||
+          original.actor !== actor ||
+          (original.type !== 'move' && original.type !== 'wait') ||
+          original.unitId !== plan.unitId ||
+          command.unitId !== plan.unitId ||
+          !Array.isArray(row.top) ||
+          !isDeepStrictEqual(record(row.top[0]).command, original) ||
+          isDeepStrictEqual(original, command) ||
+          rank < 2 ||
+          // Filtering unobserved candidates can only improve the displayed rank.
+          (rank <= row.top.length && !row.top.slice(1, rank).some((item) => isDeepStrictEqual(record(item).command, command))) ||
+          typeof choice.blocked !== 'number' ||
+          !Number.isSafeInteger(choice.blocked) ||
+          choice.blocked < 0 ||
+          choice.blocked >= rank ||
+          (choice.blocked && setup.operationMode !== 'route') ||
+          (dest ? !Array.isArray(plan.forward) || !plan.forward.includes(String(dest.x) + ',' + String(dest.y)) : command.type !== 'capture' || plan.turns !== 0)
+        )
+          throw Error('Invalid operation override');
+        firstChange ??= { step: orders.length, original };
+      }
       if (setup.trafficMode && (row.originalCommand || row.traffic)) {
         const original = record(row.originalCommand);
         const intervention = record(row.traffic);
@@ -782,7 +817,7 @@ export function analyzeTrace(lines: Iterable<string>) {
     if (!deadlineReview || capturers.survived > all.survived || capturers.exposed - capturers.survived > all.exposed - all.survived) throw Error('Invalid traffic result');
     trafficTrial = { all, capturers, firstMoves, openedMoves, clearMoves: changed - firstMoves - openedMoves, firstChange, ...hostileSummary };
   }
-  if (setup.operations ? !deadlineReview || changed : result.operations !== undefined) throw Error('Invalid operation trace');
+  if (setup.operations ? !deadlineReview || (changed && !setup.operationMode) : result.operations !== undefined) throw Error('Invalid operation trace');
   const operations = setup.operations ? operationSummary(setup, orders, frames, result, positive(deadlineReview!.phases.at(-1)!.start)) : undefined;
   const operationLoss =
     setup.operationLoss && operations && deadlineReview
@@ -803,6 +838,7 @@ export function analyzeTrace(lines: Iterable<string>) {
           ),
         }
       : {}),
+    ...(setup.operationMode !== undefined && { operationTrial: { firstChange, ...hostileSummary } }),
     ...(trafficTrial && { trafficTrial }),
     ...(deadlineReview && { deadlineReview }),
     ...(setup.finishMode !== undefined && { finishTrial: { promoted, promotionChanges, penaltyChanges: changed - promotionChanges, firstChange, ...hostileSummary } }),
@@ -933,6 +969,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.finishMode;
     delete setup.trafficMode;
     delete setup.operations;
+    delete setup.operationMode;
     delete setup.operationLoss;
     delete setup.operationForecast;
     return setup;
@@ -951,7 +988,12 @@ export function compareTraces(a: Trace, b: Trace) {
   let i = 0;
   while (i < a.orders.length && i < b.orders.length && isDeepStrictEqual(a.orders[i], b.orders[i])) i++;
   const identical = i === a.orders.length && i === b.orders.length;
-  if (a.summary.operations || b.summary.operations) {
+  const operation = b.summary.operationTrial;
+  if (a.summary.operationTrial || operation) {
+    if (!operation || !a.summary.operations || a.summary.operationTrial || a.summary.setup.cpu !== b.summary.setup.cpu) throw Error('Expected --operations then operation variant');
+    if (operation.firstChange?.step !== (identical ? undefined : i + 1) || (!identical && !isDeepStrictEqual(operation.firstChange?.original, a.orders[i]?.command)))
+      throw Error('Unexpected operation trial divergence');
+  } else if (a.summary.operations || b.summary.operations) {
     if (
       a.summary.setup.cpu !== b.summary.setup.cpu ||
       !identical ||

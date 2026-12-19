@@ -269,3 +269,21 @@ npm run --silent cpu:analyze -- --summary forecast.jsonl
 - `operationForecast.check` は次の自軍判断から元の命令番号を参照する。新しい担当が選ばれた場合も同じ担当と敵司令部の組を再評価する。次の判断がない場合は unfinished、手番を飛ばした場合は skipped、目標消滅は target-gone、徒歩経路不明は unknown。旧担当の消失は lost とし、目標消滅を優先する。
 - `cpu:analyze` の `operationForecast` は上記の比較不能と従来値で期限超過の alreadyLate を除いた checked 件を集計する。失敗（failed）は旧担当消失または次手番の再評価で期限超過。各予測の期限超過または撃破を警告として、検出 detected、誤警告 falseAlarm、見逃し missed、正しく警告なし clear に分ける。lethal と falseLethal は撃破予測のうち消失した件数と生存した件数。priorDetected は前回の未到達・手番またぎの該当例 prior に対する検出数。
 - exposed は移動込みの一撃が可能、reduced は次手番でHPが純減または担当消失、exposedReduced はその両方を満たす件数。途中の修理や合流もあり、HP差だけで攻撃の有無は決められない。
+
+## 案Aの命令選択を比較する
+
+期限のある複数軍 v26 が対象。基準は診断のみの `--operations`。実験側では代わりに `--operation-trial plan` または `--operation-trial route` を指定する。他の試験や損失・被弾予測診断とは併用できない。全軍に同じ方式を適用する。
+
+```bash
+npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21943 --shift 2 --operations > base.jsonl
+for mode in plan route; do
+  npm run --silent cpu:trace -- --multi four-homelands --version 26 --seed 21943 --shift 2 --operation-trial "$mode" > "$mode.jsonl"
+  npm run --silent cpu:analyze -- --pairs --episodes base.jsonl "$mode.jsonl"
+done
+```
+
+- `plan` は毎回の観測から目標・担当・完了予定を計算する。期限内に間に合う担当の移動・待機に限り、候補順位の順に目標までの徒歩手数を減らす移動、目標上なら占領を選ぶ。自軍司令部に観測済みの敵占領役がいる場合や該当候補がない場合は通常判断を維持する。
+- `route` は行動済み部隊の次手番も見積もる。現在の占有と残燃料で次回も前進先がないときは `operation.plan.nextBlocked` を立て、到着と完了をさらに1手遅らせる。移動先の比較でも、目標に着かない移動を観測盤面で仮実行し、同じ担当が次回前進できない候補を飛ばす。全候補を飛ばした場合も通常判断に戻す。
+- 命令変更時は `originalCommand` が通常命令、`top` が通常の上位候補、`command` が採用命令。`operationChoice.rank` は観測検査前の全候補での順位、`blocked` は変更先までに次手番の見込みで飛ばした候補数。分析時は基準を左に置く。最初の変更が命令列の分岐と一致することを検査する。対局別の `operationTrial` で最初の変更と敵司令部の占領実績を確認できる。
+
+[案Aの比較結果](reviews/cpu-operation-trial.md)
