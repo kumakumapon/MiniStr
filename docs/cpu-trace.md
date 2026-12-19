@@ -360,3 +360,28 @@ npm run --silent cpu:analyze -- --planning route.jsonl keep.jsonl
 - `outcomes.factoryStaff[].allocation` は競合が起きた手番の最初の観測に戻し、その工場と攻略予定の敵司令部に異なる部隊を割り当てる。available は未移動・未行動の配置済み占領役、starters は先に工場へ着手し期限内に完了できる見込みの部隊。pairs は工場担当 worker、攻略担当 advance、工場を先に動かすか factoryFirst の組ごとに成立した最初の一例。攻略担当は徒歩手数を減らすか司令部上で占領可能であること。移動後も次手番の前進先があり、現在のHPと地形から両方の占領完了見込みが期限内になることを求める。後続手番の被弾や敵の移動は予測しない。
 
 [手番開始時の分析結果](reviews/cpu-turn-planning.md)
+
+## 手番開始時に担当を決める比較実験
+
+`--operation-trial route --factory-trial keep` を基準に、`--opening-trial protect` と `--opening-trial push` をそれぞれ比較する。複数軍 v26 の診断専用。全軍に同じ条件を使い、直前の実験で判明した競合の命令番号や将来の敵位置は参照しない。
+
+```bash
+args=(--multi four-homelands --count 4 --version 26 --seed 21637 --shift 0 --operation-trial route --factory-trial keep)
+npm run --silent cpu:trace -- "${args[@]}" > keep.jsonl
+for mode in protect push; do
+  npm run --silent cpu:trace -- "${args[@]}" --opening-trial "$mode" > "$mode.jsonl"
+  npm run --silent cpu:analyze -- --pairs keep.jsonl "$mode.jsonl"
+done
+npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl push.jsonl
+```
+
+1. 自軍手番最初の観測で、既存の攻略計画が期限内かつ前進可能な場合に、担当を司令部へ継続させる。自軍司令部に敵の占領役がいれば分担しない。今いるマスで占領できる部隊も分担から外す。
+2. 攻略役からマンハッタン距離で移動力以内にある中立・敵工場を競合候補とする。通常CPUの候補順位順に別の占領役の工場行きと攻略役の前進を組み合わせる。観測上で攻略役、工場担当の順に動かし、次手番の進路と両目標の期限内完了を見込める最初の組を選ぶ。工場担当は手番開始時から工場への移動が候補にある部隊に限る。
+3. 両部隊がその場または移動後に正の損害を与えられる視認済みの敵を数える。攻略役が予定先から攻撃できなくなる敵を lost、占領すると攻撃できない工場担当の標的を workerShots に残す。protect はいずれかがあればその手番の分担を見送り、keep に任せる。攻撃の実行は強制しない。push は攻撃機会があっても分担を採用する。
+4. 偵察等の他の命令は残し、担当のどちらかが選ばれた時点（または手番終了直前）から、攻略役の移動、工場担当の移動、工場の占領開始を順に指示する。各命令の直前に観測上の合法性を再検査し、不成立なら残りの予約を破棄する。その後の行動は keep に戻し、次手番に再計画する。
+
+`openingTrial` は planned（組を発見）、atRisk（攻撃機会あり）、protected（見送り）、cancelled（途中解除）、advanced（前進命令）、started（工場占領命令）、changed（keep と異なる命令数）を記録する。命令の発行と実際の占領完了は別集計。初回の変更前命令を first に保存し、`--pairs` で keep との初回分岐を照合する。
+
+`--outcomes` の survival は進路確保実験と同じラウンド間の生存指標。各ラウンド開始時の部隊IDが次のラウンド開始時に残る割合を all（全兵種）と capturers（占領可能兵種）で求める。途中で生産した部隊は次の開始時から対象とし、次の開始時がない最終区間は数えない。合流などによるIDの消失も含む。
+
+[手番開始時の担当分担の比較結果](reviews/cpu-opening-trial.md)

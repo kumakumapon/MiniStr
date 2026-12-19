@@ -1,3 +1,4 @@
+import { Survival } from './cpu-traffic';
 import { assignments, exposure } from './cpu-turn-planning';
 import { unitStats } from '../src/game/units';
 import { alliedArmies } from '../src/game/smallBattle';
@@ -77,6 +78,7 @@ function startClaim(state: FourArmyState, e: Trace['episodes'][number]) {
 // The attacker identities from this replay never reach the selector.
 export function operationOutcomes(trace: Trace, interception = false, planning = false) {
   const setup = initial(trace);
+  const survival = new Survival();
   let state = setup.state;
   const claims = trace.episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
   const starts = new Map(claims.map((e) => [e.start, e]));
@@ -91,6 +93,7 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
 
   let turn: Opportunity[] = [];
   for (const [index, order] of trace.orders.entries()) {
+    survival.observe(state);
     const step = index + 1;
     const command = order.command;
     if (!isFourArmyCommand(command) || command.actor !== order.actor || order.round !== state.round.round) throw Error('Invalid replay order');
@@ -208,6 +211,7 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
   const site = trace.summary.setup.multi === 'four-homelands' ? setup.sites[3] : undefined;
   return {
     events,
+    survival: { all: survival.all, capturers: survival.capturers },
     ...(trace.summary.factoryTrial && { factoryStaff }),
     scores,
     eliminations: state.eliminations,
