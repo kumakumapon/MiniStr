@@ -16,7 +16,7 @@ type Move = Extract<FourArmyCommand, { type: 'move' }>;
 type Inspection = ReturnType<OperationPlanner['inspect']>;
 
 // A shot is an option, not a prediction of what the normal CPU would do.
-function shots(o: FourArmyObservation, id: string, only?: Position) {
+export function shots(o: FourArmyObservation, id: string, only?: Position) {
   const view = fourArmyPlanningView(o);
   const unit = view.units.find((u) => u.id === id)!;
   const targets = new Set<string>();

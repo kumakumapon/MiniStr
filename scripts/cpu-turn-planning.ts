@@ -95,7 +95,7 @@ function distance(state: FourArmyState, id: string, enemy: string) {
 
 // Find the last continuous exposure to the weapon used for the first hit.
 // An enemy moving into range is not an advance by the capturer.
-export function exposure(history: Opportunity[], id: string, enemy: string, hit: number) {
+export function exposure(history: Opportunity[], id: string, enemy: string, hit: number, search = true) {
   const shot = history[hit - 1]!;
   const actor = shot.state.units.find((u) => u.id === id)!.owner;
   const d = distance(shot.state, id, enemy);
@@ -112,7 +112,7 @@ export function exposure(history: Opportunity[], id: string, enemy: string, hit:
   const from = entry?.applied;
   const by = from && 'unitId' in from && from.unitId === id ? 'capturer' : from && 'unitId' in from && from.unitId === enemy ? 'artillery' : 'other';
   const info = { enemy, hit, primary, entry: entry?.step, by };
-  if (!entry) return info;
+  if (!entry || !search) return info;
   let j = i - 2;
   while (j >= 0 && (history[j]!.actor !== actor || (entry.actor === actor && history[j]!.state.round.round === entry.state.round.round))) j--;
   if (j < 0) return info;

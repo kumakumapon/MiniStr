@@ -1,3 +1,5 @@
+import { scoutEntry } from './cpu-scout';
+import { InitiativeReview } from './cpu-initiative';
 import { Survival } from './cpu-traffic';
 import { assignments, exposure } from './cpu-turn-planning';
 import { unitStats } from '../src/game/units';
@@ -76,8 +78,20 @@ function startClaim(state: FourArmyState, e: Trace['episodes'][number]) {
 
 // Reconstruct actual damage and elimination only after the trace has closed.
 // The attacker identities from this replay never reach the selector.
-export function operationOutcomes(trace: Trace, interception = false, planning = false) {
+export function operationOutcomes(trace: Trace, interception = false, planning = false, initiative = false, scout = false) {
   const setup = initial(trace);
+  const config = trace.summary.setup;
+  if (
+    scout &&
+    (config.operationMode !== 'route' ||
+      config.factoryMode ||
+      config.operationScope ||
+      config.cpu !== 'four-army-cpu-v26' ||
+      config.difficulty !== 'normal' ||
+      config.policy !== 'balanced')
+  )
+    throw Error('Scouting requires unscoped route v26 normal balanced');
+  const review = initiative ? new InitiativeReview() : undefined;
   const survival = new Survival();
   let state = setup.state;
   const claims = trace.episodes.filter((e) => e.property === 'capital' && e.previousOwner !== undefined);
@@ -97,7 +111,8 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
     const step = index + 1;
     const command = order.command;
     if (!isFourArmyCommand(command) || command.actor !== order.actor || order.round !== state.round.round) throw Error('Invalid replay order');
-    if (planning) {
+    review?.record(state, rejected.has(step) ? rejectedFourArmyCpuOrder(command) : command, Number(trace.summary.setup.deadline), step);
+    if (planning || scout) {
       const applied = rejected.has(step) ? rejectedFourArmyCpuOrder(command) : command;
       const current = { step, state, actor: command.actor, applied };
       history.push(current);
@@ -112,7 +127,7 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
       const deployed = others.filter((u) => u.position);
       const ready = deployed.filter((u) => !u.hasMoved && !u.hasActed);
       const target = conflicts.get(step)!;
-      const allocation = first ? assignments(first, command.destination, target, Number(trace.summary.setup.deadline)) : undefined;
+      const allocation = planning && first ? assignments(first, command.destination, target, Number(trace.summary.setup.deadline)) : undefined;
       factoryStaff.push({ allocation, step, army: o.viewer, worker: command.unitId, others: others.length, deployed: deployed.length, ready: ready.map((u) => u.id) });
     }
     const claim = starts.get(step);
@@ -173,12 +188,17 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
               return { attacker: hit.attacker, step: hit.step, since, repeated: !!previous, repeatAttack, preparation, ...intercept(frames, id, hit.attacker) };
             })
           : undefined;
-      const artillery = planning && cause === 'attack' ? hits.filter((h) => !h.counter && h.kind === 'artillery') : [];
-      const escorts = planning
-        ? artillery
-            .filter((h, i) => artillery.findIndex((v) => v.attacker === h.attacker) === i && artillery.slice(i + 1).some((v) => v.attacker === h.attacker))
-            .map((h) => exposure(history, id, h.attacker, h.step))
-        : undefined;
+      const artillery = (planning || scout) && cause === 'attack' ? hits.filter((h) => !h.counter && h.kind === 'artillery') : [];
+      const escorts =
+        planning || scout
+          ? artillery
+              .filter((h, i) => artillery.findIndex((v) => v.attacker === h.attacker) === i && artillery.slice(i + 1).some((v) => v.attacker === h.attacker))
+              .map((h) => {
+                const e = exposure(history, id, h.attacker, h.step, planning);
+                const probe = scout && e.primary && e.by === 'capturer' && e.entry ? scoutEntry(history[e.entry - 1]!, Number(config.deadline)) : undefined;
+                return { ...e, probe };
+              })
+          : undefined;
       events.push({
         escorts,
         windows,
@@ -211,6 +231,7 @@ export function operationOutcomes(trace: Trace, interception = false, planning =
   const site = trace.summary.setup.multi === 'four-homelands' ? setup.sites[3] : undefined;
   return {
     events,
+    ...(review && { initiative: review.turns }),
     survival: { all: survival.all, capturers: survival.capturers },
     ...(trace.summary.factoryTrial && { factoryStaff }),
     scores,
