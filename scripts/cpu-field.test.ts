@@ -1,9 +1,11 @@
+import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
+import { controls, controlMap } from './cpu-field-controls';
 import { expect, it } from 'vitest';
 import { fourCpuMap, fourCpuUnit } from '../src/ai/fourArmyCpu.fixture';
 import { fourArmyCombatMap } from '../src/game/fourArmyCombat.fixture';
 import { applyFourArmyCommand, createFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyObservation } from '../src/game/fourArmyEngine';
 import type { GameResult } from '../src/game/types';
-import { FieldTrial, projectedDamage } from './cpu-field';
+import { FieldTrial, projectedDamage, applyFieldOrder } from './cpu-field';
 import { OperationPlanner } from './cpu-operations';
 
 const actor = 'army1';
@@ -89,4 +91,51 @@ it('keeps advancing when other visible attackers make waiting more dangerous', (
   const trial = new FieldTrial('damage');
   expect(choose(trial, o, move)).toBe(move);
   expect(trial.stats.here).toBeGreaterThan(trial.stats.there);
+});
+
+it('checks damage after changing the mover, even when the original mover was a tank', () => {
+  const map = fourCpuMap();
+  map.units[0]!.position = { x: 4, y: 0 };
+  map.units[1]!.position = { x: 7, y: 4 };
+  map.units.push(fourCpuUnit('u5', actor, { x: 6, y: 1 }, 'tank'));
+  const o = value(observeFourArmy(value(createFourArmyState(map)), actor));
+  const c = { actor, type: 'move', unitId: 'u5', destination: { x: 7, y: 0 } } as const;
+  expect(choose(new FieldTrial('combined'), o, c)).toMatchObject({ type: 'move', unitId: 'u1' });
+  o.units.push(fourCpuUnit('u6', 'army2', { x: 7, y: 3 }, 'artillery'));
+  const trial = new FieldTrial('combined');
+  expect(choose(trial, o, c)).toEqual({ actor, type: 'wait', unitId: 'u1' });
+  expect(trial.stats).toMatchObject({ priority: 1, defer: 1 });
+});
+function homeland() {
+  return value(
+    createExpandedBattleMap({ sourceMapId: 'four-homelands', seed: 834923, layoutVersion: 28, setupVersion: 2, ending: 'standard', rules: { version: 2, tactics: true } }),
+  );
+}
+it.each(controls)('isolates %s without changing the source, positions, army sizes or starting budget total', (mode) => {
+  const map = homeland(),
+    before = structuredClone(map);
+  const changed = controlMap(map, mode);
+  expect(map).toEqual(before);
+  expect(createFourArmyState(changed).ok).toBe(true);
+  expect(changed.units.map(({ id, owner, position }) => ({ id, owner, position }))).toEqual(map.units.map(({ id, owner, position }) => ({ id, owner, position })));
+  expect(changed.order.map((a) => changed.players[a].gold)).toEqual(mode === 'funds' ? [8125, 8125, 8125, 8125] : [6000, 6000, 8000, 12500]);
+  if (mode === 'swap') {
+    expect(changed.units.filter((u, i) => u.kind !== map.units[i]!.kind).map((u) => u.kind)).toEqual(['mech', 'tank']);
+  } else expect(changed.units).toEqual(map.units);
+  const diffs = changed.board.terrain.flatMap((row, y) => row.filter((t, x) => t.kind !== map.board.terrain[y]![x]!.kind).map((t) => t.kind));
+  expect(diffs).toEqual(mode === 'facilities' ? ['factory', 'city'] : mode === 'coast' ? ['plain', 'plain'] : []);
+});
+it('rejects map controls outside the target layout', () => {
+  expect(() => controlMap(fourCpuMap(), 'swap')).toThrow('layout 28');
+});
+it('uses the regular rejected order for occupied production without hiding unrelated errors', () => {
+  const map = homeland();
+  const factory = { x: 2, y: 2 };
+  map.units[0]!.position = factory;
+  const state = value(createFourArmyState(map));
+  const command = { actor, type: 'produce', factory, kind: 'infantry' } as const;
+  const result = applyFieldOrder(state, command);
+  expect(result.applied).toEqual({ actor, type: 'endTurn' });
+  expect(result.next).toEqual(value(applyFourArmyCommand(state, result.applied)));
+  expect(() => applyFieldOrder(state, { ...command, factory: { x: 0, y: 0 } })).toThrow();
 });

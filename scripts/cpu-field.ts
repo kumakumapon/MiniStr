@@ -1,8 +1,9 @@
-import { isObservedFourArmyCommand } from '../src/ai/fourArmyCpu';
+import { controlMap, controls } from './cpu-field-controls';
+import { isObservedFourArmyCommand, rejectedFourArmyCpuOrder } from '../src/ai/fourArmyCpu';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { reachablePositions } from '../src/game/commands';
 import { isPropertyTerrainKind } from '../src/game/facilities';
-import type { FourArmyMap, FourArmyCommand, FourArmyObservation } from '../src/game/fourArmyEngine';
+import { applyFourArmyCommand, type FourArmyState, type FourArmyMap, type FourArmyCommand, type FourArmyObservation } from '../src/game/fourArmyEngine';
 import { alliedArmies } from '../src/game/smallBattle';
 import { positionKey, samePosition } from '../src/game/terrain';
 import type { Position } from '../src/game/types';
@@ -13,7 +14,7 @@ import { visibleShots } from './cpu-operation-forecast';
 import type { OperationPlanner } from './cpu-operations';
 import { entryAdvice } from './cpu-scout';
 
-export const fieldModes = ['keep', 'protect', 'assets', 'gun', 'damage', 'reserve', 'units', 'land', 'both'];
+export const fieldModes = ['keep', 'protect', 'assets', 'gun', 'damage', 'reserve', 'units', 'land', 'both', 'combined', ...controls];
 type Move = Extract<FourArmyCommand, { type: 'move' }>;
 type Inspection = ReturnType<OperationPlanner['inspect']>;
 function property(o: FourArmyObservation, p: Position) {
@@ -60,6 +61,7 @@ export class FieldTrial {
     if (!fieldModes.includes(mode)) throw Error('Invalid mode');
   }
   setup(map: FourArmyMap) {
+    if (controls.includes(this.mode)) return controlMap(map, this.mode);
     const units = this.mode === 'units' || this.mode === 'both' ? map.units.filter((u) => u.kind === 'infantry' || u.kind === 'artillery') : map.units;
     const terrain =
       this.mode === 'land' || this.mode === 'both'
@@ -80,22 +82,24 @@ export class FieldTrial {
   choose(o: FourArmyObservation, c: FourArmyCommand, ranked: ScoredOrder[], planner: OperationPlanner, inspection: Inspection, deadline: number): FourArmyCommand {
     if (this.mode === 'protect') return this.opening.select(o, c, ranked, planner, inspection, deadline).command ?? c;
     const key = o.viewer + '/' + o.round.round;
-    if (this.mode === 'assets' && key !== this.turn) {
+    const prioritize = this.mode === 'assets' || this.mode === 'combined';
+    if (prioritize && key !== this.turn) {
       this.turn = key;
       this.leader = inspection.reason === 'feasible' && inspection.plan?.forward.length ? inspection.plan : undefined;
     }
     if (c.type !== 'move') return c;
-    if (this.mode === 'assets') {
-      if (!this.leader || this.leader.unitId === c.unitId) return c;
+    if (prioritize && this.leader && this.leader.unitId !== c.unitId) {
       const result = preserveAssets(o, c, planner.inspect(o, deadline, this.leader));
       if (typeof result === 'string') this.stats[result]++;
       else if (result) {
         this.stats.priority++;
-        return result;
+        c = result;
       }
-      return c;
     }
-    if (!['gun', 'damage', 'reserve'].includes(this.mode)) return c;
+    if (!['gun', 'damage', 'reserve', 'combined'].includes(this.mode)) return c;
+    return this.checkEntry(o, c, planner, deadline);
+  }
+  private checkEntry(o: FourArmyObservation, c: Move, planner: OperationPlanner, deadline: number): FourArmyCommand {
     const unit = o.units.find((u) => u.id === c.unitId)!;
     if (!unit.position || !unitStats[unit.kind].capturePower || unit.hasMoved || unit.hasActed) return c;
     const plan = planner.inspect(o, deadline, { unitId: unit.id });
@@ -125,4 +129,16 @@ export class FieldTrial {
     this.stats.defer++;
     return wait;
   }
+}
+
+// Resolve a production collision only after the CPU has chosen its command.
+// The selector must never learn that an unseen enemy occupies a factory.
+export function applyFieldOrder(state: FourArmyState, command: FourArmyCommand) {
+  const result = applyFourArmyCommand(state, command);
+  if (result.ok) return { applied: command, next: result.value };
+  if (command.type !== 'produce' || result.error !== 'Production facility is occupied') throw Error(result.error);
+  const applied = rejectedFourArmyCpuOrder(command);
+  const fallback = applyFourArmyCommand(state, applied);
+  if (!fallback.ok) throw Error(fallback.error);
+  return { applied, next: fallback.value };
 }
