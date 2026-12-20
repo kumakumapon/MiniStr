@@ -423,3 +423,16 @@ npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl r
 - units、land、both は keep と同じ判断で、初期部隊の統一、陸地の平地化、両方を試す。
 
 [比較条件・結果と注意点](reviews/cpu-field.md)
+
+### 先行と進入延期の併用・他戦域への適用
+
+`scripts/cpu-field-run.ts` の第5引数に four-homelands（既定）、canyon、marsh を指定できる。先行した担当にも被害予測を適用する方式は combined。四つの国土のレイアウト28専用の対照は swap（兵種）、funds（資金）、facilities（施設）、coast（海岸線）。従来どおり工場優先を基準にする。生産先の占有による拒否は通常CPUの手番終了に従い rejected に計上する。
+
+keep、assets、damage は第6引数に audit（全判断）、first（最初の変更1回まで）、two（2回まで）を指定できる。回数は全軍通算。変更を打ち切ってからは keep で再判断する。changes は基準命令と実際の命令、turns は各軍手番開始時の部隊と得点、events は移動・攻撃・占領・待機、HP減少と占領区間の終了、scores は最終得点。実盤面を使う事後記録は命令選択には渡さない。
+
+```bash
+node_modules/.bin/vite-node scripts/cpu-field-run.ts damage 835231 f 0 four-homelands two
+node_modules/.bin/vite-node scripts/cpu-field-run.ts combined 911347 r 1 canyon
+```
+
+[分岐の分析・戦域別の対照実験](reviews/cpu-combined.md)
