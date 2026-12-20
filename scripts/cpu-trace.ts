@@ -1,3 +1,4 @@
+import { rotateOrder } from './cpu-seats';
 import { Retention } from './cpu-retention';
 import { OpeningTrial, openingModes } from './cpu-opening-trial';
 import { FactoryTrial, factoryModes } from './cpu-factory-trial';
@@ -35,6 +36,7 @@ const { values: args } = parseArgs({
     'factory-trial': { type: 'string' },
     'opening-trial': { type: 'string' },
     retain: { type: 'boolean' },
+    'first-opening': { type: 'boolean' },
     'operation-trial': { type: 'string' },
     operations: { type: 'boolean' },
     'operation-forecast': { type: 'boolean' },
@@ -55,6 +57,7 @@ const { values: args } = parseArgs({
     'without-island-bonus': { type: 'boolean' },
     reverse: { type: 'boolean' },
     shift: { type: 'string' },
+    rotate: { type: 'string' },
     limit: { type: 'string', default: '12000' },
   },
 });
@@ -134,7 +137,9 @@ const openingMode = openingModes.find((m) => m === args['opening-trial']);
 if (args['opening-trial'] !== undefined && (!openingMode || factoryMode !== 'keep')) throw Error('Use --opening-trial protect|push with --factory-trial keep');
 if (args.retain && openingMode !== 'protect') throw Error('Use --retain with --opening-trial protect');
 const retentionTrial = args.retain ? new Retention() : undefined;
-const openingTrial = openingMode && new OpeningTrial(openingMode);
+const firstOpening = args['first-opening'];
+if (firstOpening && (openingMode !== 'protect' || args.retain)) throw Error('Use --first-opening with protect alone');
+let openingTrial = openingMode && new OpeningTrial(openingMode);
 const factoryTrial = factoryMode && new FactoryTrial(factoryMode);
 const traffic = trafficMode && new TrafficTrial(trafficMode);
 if (
@@ -161,7 +166,7 @@ let step = 0,
   rejected = 0;
 const session = { seed, difficulty, policy: 'balanced', limit };
 if (args.classic && args.multi === undefined) {
-  if ([args.support, args.approach, args.count, args.version, args.compare, args.reverse, args.shift].some((x) => x !== undefined))
+  if ([args.support, args.approach, args.count, args.version, args.compare, args.reverse, args.shift, args.rotate].some((x) => x !== undefined))
     throw Error('Multi-army options require --multi');
   const scenario = scenarioById(args.classic);
   if (!scenario) throw Error('Unknown scenario');
@@ -215,7 +220,9 @@ if (args.classic && args.multi === undefined) {
   const shift = integer(args.shift ?? '0', 0, count - 1);
   if (shift && !isAsymmetricSource(source)) throw Error('Site shift requires an asymmetric battlefield');
   const participants = FOUR_ARMY_IDS.slice(0, count);
-  const order = args.reverse ? [...participants].reverse() : participants;
+
+  const rotate = integer(args.rotate ?? '0', 0, count - 1);
+  const order = rotateOrder(participants, !!args.reverse, rotate);
   const siteArmies = isAsymmetricSource(source) ? [...participants.slice(shift), ...participants.slice(0, shift)] : undefined;
   const layoutVersion = latestExpandedBattleLayout(source, count);
   const setupVersion = count === 2 || source === 'strait' ? 1 : 2;
@@ -246,6 +253,7 @@ if (args.classic && args.multi === undefined) {
     factoryMode,
     openingMode,
     retain: args.retain,
+    firstOpening,
     operations: args.operations,
     operationForecast: args['operation-forecast'],
     operationLoss: args['operation-loss'],
@@ -309,6 +317,7 @@ if (args.classic && args.multi === undefined) {
       openingTrial && audit && operations && inspection
         ? openingTrial.select(observation, decision.command, audit, operations.planner, inspection, map.match!.roundLimit!)
         : undefined;
+    if (firstOpening && (opening?.stage === 3 || opening?.cancelled)) openingTrial = undefined;
     if (opening?.command) {
       decision = { ...normal, command: opening.command };
       factory = undefined;

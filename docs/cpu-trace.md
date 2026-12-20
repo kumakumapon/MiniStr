@@ -404,3 +404,11 @@ npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl r
 ```
 
 [新しい乱数種と担当維持の実験結果](reviews/cpu-retention.md)
+
+### 初回の分担、行動順、偵察
+
+- cpu:trace の `--first-opening` は `--opening-trial protect` の初回の分担完了・中止で以降の分担を止める。`--retain` は併用不可。`--rotate N` は複数軍で正順または逆順の先頭を N 軍分送る（0から軍数−1）。開始地点の `--shift` は独立に指定する。
+- cpu:analyze の `--initiative` は手番開始時の攻略役が最初に選ばれるまでの前進先、攻撃対象、味方の占有を調べる。`--seats` は単独指定で同じ設定の「四つの国土」の完了ログを集計する。matrix の行は地点、列は手番順。各セルの games を分母に使う。
+- `--scout` は標準難易度・均衡型の v26、範囲限定のない route 単独のログを使う。反復砲撃を受けた占領役の進入時に、偵察前後の主砲の脅威と延期の可否を outcomes.events[].escorts[].probe に記録する。saved は残り1回を仮定した感度分析。
+
+[行動順と偵察の分析結果・再現方法](reviews/cpu-initiative.md)

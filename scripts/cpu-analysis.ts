@@ -535,6 +535,7 @@ export function analyzeTrace(lines: Iterable<string>) {
       if (row.factoryMode !== undefined && (row.operationMode !== 'route' || row.operationScope !== undefined || !factoryModes.some((m) => m === row.factoryMode)))
         throw Error('Invalid factory trial');
       if (row.openingMode !== undefined && (row.factoryMode !== 'keep' || !openingModes.some((m) => m === row.openingMode))) throw Error('Invalid opening trial');
+      if (row.firstOpening !== undefined && (row.firstOpening !== true || row.openingMode !== 'protect' || row.retain !== undefined)) throw Error('Invalid first opening trial');
       if (row.retain !== undefined && (row.retain !== true || row.openingMode !== 'protect')) throw Error('Invalid retention trial');
       if (row.operationMode !== undefined && (!row.operations || row.operationLoss !== undefined || !operationModes.some((mode) => mode === row.operationMode)))
         throw Error('Invalid operation trial setup');
@@ -552,6 +553,7 @@ export function analyzeTrace(lines: Iterable<string>) {
         command = record(row.command);
       text(command.type);
       orders.push({ actor, round, command });
+      if (setup.firstOpening && row.opening !== undefined && (opening.summary.started || opening.summary.cancelled)) throw Error('Repeated first opening');
       if (setup.openingMode || row.opening !== undefined) opening.record(setup.openingMode, row.opening, orders.at(-1)!, orders.length);
       if (setup.retain) retention.record(row, orders.at(-1)!);
       else if (row.assigned !== undefined || row.retention !== undefined) throw Error('Unexpected retention');
@@ -1188,6 +1190,7 @@ export function compareTraces(a: Trace, b: Trace) {
     delete setup.operationMode;
     delete setup.factoryMode;
     delete setup.openingMode;
+    delete setup.firstOpening;
     delete setup.retain;
     delete setup.operationScope;
     delete setup.operationLoss;
