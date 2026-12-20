@@ -436,3 +436,19 @@ node_modules/.bin/vite-node scripts/cpu-field-run.ts combined 911347 r 1 canyon
 ```
 
 [分岐の分析・戦域別の対照実験](reviews/cpu-combined.md)
+
+### 生産拒否と移動後の選択肢
+
+`scripts/cpu-field-run.ts` の第7引数で参加軍数（既定4）を選ぶ。第6引数の summary は集計のみ、review は生産拒否・延期・先行の事後評価を追加する。audit は命令記録も含む。prefix-N は全軍通算でN回目の判断変更まで指定方式、その後は keep で再判断する。first と two も従来どおり使用可能。2軍では緑の平原（skirmish）と中央都市の争奪（outpost）を短期20ラウンド、3軍では峡谷の関門（canyon）と湿地の突破（marsh）を標準30ラウンドで試した。引き分け時の site は null。
+
+```bash
+node_modules/.bin/vite-node scripts/cpu-field-run.ts keep 932417 f 0 skirmish review 2
+node_modules/.bin/vite-node scripts/cpu-field-run.ts combined 932417 r 1 marsh review 3
+node_modules/.bin/vite-node scripts/cpu-field-run.ts damage 911347 f 2 marsh prefix-2 4
+```
+
+- review.collisions は拒否された施設の占有軍・視認状況と、手番終了直前の盤上の未行動部隊別に移動・射撃・占領の可否を返す。
+- review.delays は見送った移動を対局から独立して適用し、移動後の観測で攻撃対象と占領可能な施設種を記録する。到達できなかった場合などは option がない。
+- review.reroutes は先行前の味方の予定先、先行直後の代替移動先数、現在地も含む攻撃対象、失った対象、同じ手番でその味方が実行した命令を返す。仮移動の結果や視界外の情報はCPUの判断に戻さない。
+
+[機会損失・湿地での分岐・戦域別の再検証](reviews/cpu-opportunities.md)
