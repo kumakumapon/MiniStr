@@ -412,3 +412,14 @@ npm run --silent cpu:analyze -- --outcomes --episodes keep.jsonl protect.jsonl r
 - `--scout` は標準難易度・均衡型の v26、範囲限定のない route 単独のログを使う。反復砲撃を受けた占領役の進入時に、偵察前後の主砲の脅威と延期の可否を outcomes.events[].escorts[].probe に記録する。saved は残り1回を仮定した感度分析。
 
 [行動順と偵察の分析結果・再現方法](reviews/cpu-initiative.md)
+
+### 四つの国土の比較対局
+
+`node_modules/.bin/vite-node scripts/cpu-field-run.ts assets 834923 f 0` で1戦実行し、集計用のJSONを1行出力する。引数は方式、乱数種、正順 f または逆順 r、先頭の回転数（0〜3）。軍番号と地点は固定する。CPU v26、標準難易度・均衡型、32ラウンド。診断専用で通常対局の設定項目には追加しない。
+
+- keep は従来の route + factory-trial keep。protect はこれに opening-trial protect を適用。
+- assets は keep で手番開始時の担当の最後の前進先を味方が占める直前に、占領と攻撃の選択肢を確認して担当を先行させる。
+- gun は keep に砲兵による進入延期を追加。damage は gun に他兵種を含む予測被害の比較を追加。reserve は damage に広域偵察1回の温存を追加。
+- units、land、both は keep と同じ判断で、初期部隊の統一、陸地の平地化、両方を試す。
+
+[比較条件・結果と注意点](reviews/cpu-field.md)
