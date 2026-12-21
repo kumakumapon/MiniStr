@@ -1,3 +1,4 @@
+import { productionKindsForRule } from '../src/game/facilities';
 import { isObservedFourArmyCommand } from '../src/ai/fourArmyCpu';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
 import { reachablePositions } from '../src/game/commands';
@@ -48,7 +49,16 @@ function collision(state: FourArmyState, c: Extract<FourArmyCommand, { type: 'pr
     const choices = alternatives(state, c.actor, u.id);
     return { id: u.id, moved: u.hasMoved, canMove: choices.length > 1, canAttack: choices.some((p) => p.targets.length), canCapture: choices.some((p) => p.capture) };
   });
-  return { factory: c.factory, visible: o.visible.some((p) => samePosition(p, c.factory)), occupant: occupant?.owner, idle };
+  const catalog = productionKindsForRule('facility-v2', fourArmyPlanningView(o).ruleVersion);
+  const otherSites = state.board.terrain.flatMap((row, y) =>
+    row.flatMap((tile, x) => {
+      const factory = { x, y };
+      if (tile.owner !== c.actor || samePosition(factory, c.factory)) return [];
+      const kinds = (catalog[tile.kind] ?? []).filter((kind) => applyFourArmyCommand(state, { ...c, factory, kind }).ok);
+      return kinds.length ? [{ factory, kinds, sameKind: kinds.includes(c.kind), visible: o.visible.some((p) => samePosition(p, factory)) }] : [];
+    }),
+  );
+  return { otherSites, factory: c.factory, visible: o.visible.some((p) => samePosition(p, c.factory)), occupant: occupant?.owner, idle };
 }
 
 function displaced(state: FourArmyState, next: FourArmyState, base: Move, leader: string) {

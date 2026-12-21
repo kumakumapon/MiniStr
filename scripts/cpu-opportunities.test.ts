@@ -45,6 +45,8 @@ it('separates available alternate firing positions from actual later orders', ()
 });
 it('counts pending actions once, excluding a unit that already waited', () => {
   const map = board();
+  map.players[actor].gold = 6000;
+  map.board.terrain[2]![2] = { kind: 'factory', capturePoints: 20, owner: actor };
   map.board.terrain[1]![1] = { kind: 'factory', capturePoints: 20, owner: actor };
   map.units.push(fourCpuUnit('u5', actor, { x: 1, y: 2 }));
   const state = value(applyFourArmyCommand(value(createFourArmyState(map)), { actor, type: 'wait', unitId: 'u5' }));
@@ -52,5 +54,6 @@ it('counts pending actions once, excluding a unit that already waited', () => {
   const { next, applied } = applyFieldOrder(state, c);
   const review = new OpportunityReview();
   review.record(state, next, c, c, applied, 2);
+  expect(review.collisions[0]?.otherSites).toMatchObject([{ factory: { x: 2, y: 2 }, sameKind: true, visible: true }]);
   expect(review.collisions[0]?.idle).toEqual([{ id: 'u1', moved: false, canMove: true, canAttack: true, canCapture: true }]);
 });

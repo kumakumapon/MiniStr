@@ -452,3 +452,9 @@ node_modules/.bin/vite-node scripts/cpu-field-run.ts damage 911347 f 2 marsh pre
 - review.reroutes は先行前の味方の予定先、先行直後の代替移動先数、現在地も含む攻撃対象、失った対象、同じ手番でその味方が実行した命令を返す。仮移動の結果や視界外の情報はCPUの判断に戻さない。
 
 [機会損失・湿地での分岐・戦域別の再検証](reviews/cpu-opportunities.md)
+
+[軍番号と初期配置、2軍の停滞、延期・先行の比較と代替生産](reviews/cpu-field-causes.md)
+
+- 3軍の末尾引数は地点順の軍番号（既定 123）。mirror は左右反転、south は地点3の工場移設、formation は戦車と偵察車の位置交換。
+- 2軍の overtime は20ラウンドの期限判定から最大40ラウンドまで続行。capital は都市占領より敵司令部進入を優先する比較。audit の events[].missed は選択後に実盤面で確認した進入・占領機会。
+- horizon は今または次の手番の司令部進入と完了見込みで延期を再評価し、cover は味方の最後の射撃機会を失う先行を抑える。review.collisions[].otherSites は拒否直前に生産可能だった別施設と兵種を記録する。実盤面での確認結果はCPUに渡さない。

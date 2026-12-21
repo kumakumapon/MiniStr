@@ -33,3 +33,37 @@ export function controlMap(map: FourArmyMap, mode: string) {
   }
   return result;
 }
+
+export const threeControls = ['mirror', 'south', 'formation'];
+export function threeArmyControl(map: FourArmyMap, mode: string) {
+  const m = map.match;
+  if (!threeControls.includes(mode) || !map.setup || m?.layoutVersion !== 22 || m.participants.length !== 3 || !m.siteArmies || !['canyon', 'marsh'].includes(m.sourceMapId))
+    throw Error('Expected three-army layout 22');
+  const copy = structuredClone(map);
+  const site = m.siteArmies[2]!;
+  if (mode === 'mirror') {
+    const flip = (p: { x: number }) => {
+      p.x = map.board.width - 1 - p.x;
+    };
+    for (const row of copy.board.terrain) row.reverse();
+    for (const id of m.participants) {
+      flip(copy.capitals[id]);
+      const z = copy.setup!.startZones[id];
+      z.x = copy.board.width - z.width - z.x;
+    }
+    for (const u of copy.units) if (u.position) flip(u.position);
+    for (const b of copy.bridges ?? []) flip(b.position);
+  } else if (mode === 'south') {
+    const { x, y } = copy.capitals[site],
+      north = copy.board.terrain[y - 1]!,
+      south = copy.board.terrain[y + 1]!;
+    if (north[x]?.kind !== 'factory' || north[x].owner !== site || south[x]?.kind !== 'plain') throw Error('Unexpected factory location');
+    [north[x], south[x]] = [south[x]!, north[x]!];
+  } else {
+    const tank = copy.units.find((u) => u.owner === site && u.kind === 'tank'),
+      scout = copy.units.find((u) => u.owner === site && u.kind === 'recon');
+    if (!tank?.position || !scout?.position) throw Error('Missing frontline');
+    [tank.position, scout.position] = [scout.position, tank.position];
+  }
+  return copy;
+}
