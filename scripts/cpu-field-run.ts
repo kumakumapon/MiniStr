@@ -1,3 +1,4 @@
+import { chooseFourArmyCpuCommand } from '../src/ai/fourArmyCpu';
 import { missedEntry, withoutCutoff } from './cpu-field-horizon';
 import { OpportunityReview } from './cpu-opportunities';
 import { fourArmyDeadlineScores } from '../src/game/smallBattle';
@@ -27,7 +28,7 @@ const prefix = detail === 'first' ? 1 : detail === 'two' ? 2 : detail?.startsWit
 if (
   audit &&
   ((detail !== 'audit' && (!Number.isSafeInteger(prefix) || !prefix || prefix < 1)) ||
-    !['keep', 'assets', 'damage', 'combined', 'overtime', 'capital', 'cover', 'horizon'].includes(mode))
+    !['v26', 'keep', 'assets', 'damage', 'combined', 'overtime', 'capital', 'cover', 'horizon'].includes(mode))
 )
   throw Error('Invalid audit');
 const review = detail === 'review' || audit ? new OpportunityReview() : undefined;
@@ -58,6 +59,7 @@ const planner = new OperationPlanner(true),
   claims = new ClaimTracker(),
   survival = new Survival();
 let rejected = 0,
+  hqStarts = 0,
   hq = 0,
   completed = 0,
   ports = 0,
@@ -79,11 +81,14 @@ while (state.outcome.type === 'ongoing' && state.round.round <= deadline) {
   survival.observe(state);
   const o = value(observeFourArmy(state, actor));
   const ranked: ScoredOrder[] = [];
-  const normal = explainFourArmyDecision(trial.ordinary(o), { difficulty: 'normal', policy: 'balanced' }, 'four-army-cpu-v26', false, ranked);
+  const options = { difficulty: 'normal', policy: 'balanced' } as const;
+  const version = 'four-army-cpu-v26';
+  const normal = mode === 'v26' ? chooseFourArmyCpuCommand(o, options, version) : explainFourArmyDecision(trial.ordinary(o), options, version, false, ranked).command;
+  if (!normal) throw Error('Expected an active CPU');
   const inspection = planner.inspect(o, deadline);
-  const keep = factory.select(o, normal.command, ranked, planner, inspection, deadline);
-  const base = keep.change?.command ?? normal.command;
-  const c = prefix !== undefined && changes.length >= prefix ? base : trial.choose(o, base, ranked, planner, inspection, deadline);
+  const keep = mode === 'v26' ? undefined : factory.select(o, normal, ranked, planner, inspection, deadline);
+  const base = keep?.change?.command ?? normal;
+  const c = mode === 'v26' || (prefix !== undefined && changes.length >= prefix) ? base : trial.choose(o, base, ranked, planner, inspection, deadline);
   if (audit) {
     const round = state.round.round;
     if (turn !== actor + '/' + round) {
@@ -128,6 +133,7 @@ while (state.outcome.type === 'ongoing' && state.round.round <= deadline) {
   }
   for (const e of claims.step(state, next, applied, step, state.round.round)) {
     if (audit) events.push({ step, claim: e });
+    if (e.property === 'capital' && e.previousOwner) hqStarts++;
     if (e.end !== 'completed') continue;
     completed++;
     if (e.property === 'capital' && e.previousOwner) hq++;
@@ -136,6 +142,9 @@ while (state.outcome.type === 'ongoing' && state.round.round <= deadline) {
   state = next;
 }
 
+for (const e of claims.finish(state.decision ? 'deadline' : state.outcome.type === 'ongoing' ? 'limit' : 'match-end')) {
+  if (e.property === 'capital' && e.previousOwner) hqStarts++;
+}
 console.log(
   JSON.stringify({
     mode,
@@ -153,6 +162,7 @@ console.log(
     natural: state.outcome.type === 'victory' && !state.decision,
     ...(count === 3 && { labels, winner: state.outcome.type === 'victory' ? state.outcome.winner : null }),
     site: state.outcome.type === 'victory' ? sites.indexOf(state.outcome.winner) + 1 : null,
+    hqStarts,
     hq,
     completed,
     ports,

@@ -16,6 +16,7 @@ import type { OperationPlanner } from './cpu-operations';
 import { entryAdvice } from './cpu-scout';
 
 export const fieldModes = [
+  'v26',
   'keep',
   'protect',
   'assets',
