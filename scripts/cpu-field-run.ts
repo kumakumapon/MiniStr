@@ -1,10 +1,11 @@
+import { missedEntry, withoutCutoff } from './cpu-field-horizon';
 import { OpportunityReview } from './cpu-opportunities';
 import { fourArmyDeadlineScores } from '../src/game/smallBattle';
 import { FOUR_ARMY_IDS } from '../src/game/fourArmyFoundation';
 import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
 import type { GameResult } from '../src/game/types';
-import { rotateOrder } from './cpu-seats';
+import { labelSites, rotateOrder } from './cpu-seats';
 import { Survival } from './cpu-traffic';
 import { ClaimTracker, explainFourArmyDecision, resumeTrace, type ScoredOrder } from './cpu-diagnostics';
 import { FactoryTrial } from './cpu-factory-trial';
@@ -15,7 +16,7 @@ function value<T>(r: GameResult<T>) {
   if (!r.ok) throw Error(r.error);
   return r.value;
 }
-const [mode, rawSeed, direction, offset, source = 'four-homelands', detail, rawCount = '4'] = process.argv.slice(2);
+const [mode, rawSeed, direction, offset, source = 'four-homelands', detail, rawCount = '4', labels = '123'] = process.argv.slice(2);
 const seed = Number(rawSeed);
 if (!mode || !Number.isSafeInteger(seed) || seed < 1 || !['f', 'r'].includes(direction ?? '') || !offset) throw Error('Expected mode, positive seed, f|r and rotation');
 if (source !== 'four-homelands' && source !== 'canyon' && source !== 'marsh' && source !== 'skirmish' && source !== 'outpost') throw Error('Unknown field');
@@ -23,17 +24,23 @@ const count = Number(rawCount);
 if (![2, 3, 4].includes(count)) throw Error('Invalid participant count');
 const audit = detail !== undefined && detail !== 'summary' && detail !== 'review';
 const prefix = detail === 'first' ? 1 : detail === 'two' ? 2 : detail?.startsWith('prefix-') ? Number(detail.slice(7)) : undefined;
-if (audit && ((detail !== 'audit' && (!Number.isSafeInteger(prefix) || !prefix || prefix < 1)) || !['keep', 'assets', 'damage', 'combined'].includes(mode)))
+if (
+  audit &&
+  ((detail !== 'audit' && (!Number.isSafeInteger(prefix) || !prefix || prefix < 1)) ||
+    !['keep', 'assets', 'damage', 'combined', 'overtime', 'capital', 'cover', 'horizon'].includes(mode))
+)
   throw Error('Invalid audit');
 const review = detail === 'review' || audit ? new OpportunityReview() : undefined;
 const participants = FOUR_ARMY_IDS.slice(0, count);
-const order = rotateOrder(participants, direction === 'r', Number(offset));
+if (count !== 3 && labels !== '123') throw Error('Only three armies can be relabelled');
+const sites = count === 3 ? labelSites(participants, labels) : participants;
+const order = rotateOrder(sites, direction === 'r', Number(offset));
 const map = value(
   createExpandedBattleMap({
     sourceMapId: source,
     participants,
     order,
-    siteArmies: source === 'skirmish' || source === 'outpost' ? undefined : participants,
+    siteArmies: source === 'skirmish' || source === 'outpost' ? undefined : sites,
     seed,
     layoutVersion: latestExpandedBattleLayout(source, count),
     setupVersion: count === 2 ? 1 : 2,
@@ -43,7 +50,9 @@ const map = value(
 );
 const trial = new FieldTrial(mode);
 let state = value(createFourArmyState(trial.setup(map)));
-const deadline = map.match!.roundLimit!;
+const overtime = mode === 'overtime';
+if ((overtime || mode === 'capital') && count !== 2) throw Error('Expected two armies');
+let deadline: number = map.match!.roundLimit!;
 const planner = new OperationPlanner(true),
   factory = new FactoryTrial('keep'),
   claims = new ClaimTracker(),
@@ -59,7 +68,7 @@ const changes: unknown[] = [],
   events: unknown[] = [],
   turns: unknown[] = [];
 let turn = '';
-while (state.outcome.type === 'ongoing') {
+while (state.outcome.type === 'ongoing' && state.round.round <= deadline) {
   if (++step > 12000) throw Error('Exceeded command limit');
   const actor = state.round.order[state.round.index]!;
   const resume = resumeTrace(state);
@@ -79,10 +88,19 @@ while (state.outcome.type === 'ongoing') {
     const round = state.round.round;
     if (turn !== actor + '/' + round) {
       turn = actor + '/' + round;
-      turns.push({ actor, round, step, units: state.units.filter((u) => u.owner === actor).map((u) => [u.id, u.hp, u.position]), scores: fourArmyDeadlineScores(state) });
+      turns.push({
+        actor,
+        round,
+        step,
+        reason: inspection.reason,
+        plan: inspection.plan,
+        units: state.units.filter((u) => u.owner === actor).map((u) => [u.id, u.hp, u.position]),
+        scores: fourArmyDeadlineScores(state),
+      });
     }
     if (c !== base) changes.push({ step, round, base, c });
-    if (c.type === 'attack' || c.type === 'capture' || c.type === 'move' || c.type === 'wait') events.push({ step, round, c });
+    if (c.type === 'attack' || c.type === 'capture' || c.type === 'move' || c.type === 'wait')
+      events.push({ step, round, c, missed: count === 2 ? missedEntry(state, o, c, planner, deadline) : undefined });
   }
   if (c.type === 'recon') scans++;
   if (c.type === 'capture' && state.round.round <= 2) {
@@ -90,7 +108,13 @@ while (state.outcome.type === 'ongoing') {
     const tile = state.board.terrain[pos.y]![pos.x]!;
     if (tile.kind === 'port' && (tile.capturePoints ?? 20) === 20) earlyPorts++;
   }
-  const { applied, next } = applyFieldOrder(state, c);
+  const result = applyFieldOrder(state, c);
+  const applied = result.applied;
+  let next = result.next;
+  if (overtime && next.decision) {
+    next = applyFieldOrder(withoutCutoff(state), applied).next;
+    deadline = 40;
+  }
   review?.record(state, next, base, c, applied, step);
   if (applied !== c) {
     rejected++;
@@ -126,8 +150,9 @@ console.log(
     offset: Number(offset),
     step,
     rejected,
-    natural: !state.decision,
-    site: state.outcome.type === 'victory' ? participants.indexOf(state.outcome.winner) + 1 : null,
+    natural: state.outcome.type === 'victory' && !state.decision,
+    ...(count === 3 && { labels, winner: state.outcome.type === 'victory' ? state.outcome.winner : null }),
+    site: state.outcome.type === 'victory' ? sites.indexOf(state.outcome.winner) + 1 : null,
     hq,
     completed,
     ports,

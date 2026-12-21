@@ -46,3 +46,10 @@ export function seatResults(rows: Match[]) {
   }
   return { games: rows.length, natural, winsByArmy, matrix };
 }
+
+// List the army at each physical site before rotating the initial turn order.
+export function labelSites<T>(participants: readonly T[], labels: string) {
+  if (labels.length !== participants.length || new Set(labels).size !== participants.length || ![...labels].every((c) => /^[1-4]$/.test(c) && Number(c) <= participants.length))
+    throw Error('Invalid site permutation');
+  return [...labels].map((c) => participants[Number(c) - 1]!);
+}

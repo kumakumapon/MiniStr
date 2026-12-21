@@ -1,3 +1,4 @@
+import { missedEntry, withoutCutoff } from './cpu-field-horizon';
 import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
 import { controls, controlMap } from './cpu-field-controls';
 import { expect, it } from 'vitest';
@@ -48,6 +49,9 @@ it('waits for a visible gun with slack but not on consecutive turns', () => {
   expect(choose(trial, o, move).type).toBe('wait');
   expect(choose(trial, { ...o, round: { ...o.round, round: 2 } }, move)).toBe(move);
   expect(choose(new FieldTrial('damage'), o, move).type).toBe('wait');
+  const horizon = new FieldTrial('horizon');
+  expect(choose(horizon, o, move)).toBe(move);
+  expect(horizon.stats.entry).toBe(1);
 });
 it('estimates tank damage at the current tile and keeps the observation intact', () => {
   const o = value(observeFourArmy(fixture(), actor));
@@ -138,4 +142,43 @@ it('uses the regular rejected order for occupied production without hiding unrel
   expect(result.applied).toEqual({ actor, type: 'endTurn' });
   expect(result.next).toEqual(value(applyFourArmyCommand(state, result.applied)));
   expect(() => applyFieldOrder(state, { ...command, factory: { x: 0, y: 0 } })).toThrow();
+});
+
+it('preserves a displaced shooter only when its last visible shot is lost', () => {
+  const map = fourCpuMap();
+  map.units[0]!.position = { x: 4, y: 0 };
+  map.units[1]!.position = { x: 7, y: 1 };
+  map.units.push(fourCpuUnit('u5', actor, { x: 5, y: 1 }, 'tank'), fourCpuUnit('u6', actor, { x: 6, y: 1 }, 'tank'), fourCpuUnit('u7', actor, { x: 7, y: 2 }, 'tank'));
+  const o = value(observeFourArmy(value(createFourArmyState(map)), actor));
+  const c = { actor, type: 'move', unitId: 'u5', destination: { x: 7, y: 0 } } as const;
+  const trial = new FieldTrial('cover');
+  expect(choose(new FieldTrial('assets'), o, c)).toMatchObject({ unitId: 'u1' });
+  expect(choose(trial, o, c)).toBe(c);
+  expect(trial.stats.protectedShot).toBe(1);
+  expect(choose(new FieldTrial('cover'), { ...o, units: o.units.filter((u) => u.id !== 'u6') }, c)).toMatchObject({ unitId: 'u1' });
+});
+it('counts only verified alternatives to entering and capturing an enemy HQ', () => {
+  const map = fourCpuMap();
+  map.units[0]!.position = { x: 6, y: 0 };
+  const state = value(createFourArmyState(map));
+  const o = value(observeFourArmy(state, actor));
+  const planner = new OperationPlanner(true);
+  const wait = { actor, type: 'wait', unitId: 'u1' } as const;
+  expect(missedEntry(state, o, wait, planner, 20)).toEqual({ finish: 2, here: 'plain' });
+  expect(missedEntry(state, o, { ...wait, type: 'move', destination: { x: 7, y: 0 } }, planner, 20)).toBeUndefined();
+  const occupied = structuredClone(state);
+  occupied.units[1]!.position = { x: 7, y: 0 };
+  expect(missedEntry(occupied, o, wait, planner, 20)).toBeUndefined();
+  expect(() => withoutCutoff(state)).toThrow();
+});
+
+it('leaves the city only when the observed HQ can be taken by the deadline', () => {
+  const map = fourCpuMap();
+  map.units[0]!.position = { x: 6, y: 0 };
+  map.board.terrain[0]![6] = { kind: 'city', capturePoints: 10 };
+  const o = value(observeFourArmy(value(createFourArmyState(map)), actor));
+  const c = { actor, type: 'capture', unitId: 'u1' } as const;
+  const trial = new FieldTrial('capital');
+  expect(choose(trial, o, c, 1)).toBe(c);
+  expect(choose(trial, o, c, 2)).toMatchObject({ type: 'move', destination: { x: 7, y: 0 } });
 });
