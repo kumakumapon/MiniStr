@@ -458,3 +458,14 @@ node_modules/.bin/vite-node scripts/cpu-field-run.ts damage 911347 f 2 marsh pre
 - 3軍の末尾引数は地点順の軍番号（既定 123）。mirror は左右反転、south は地点3の工場移設、formation は戦車と偵察車の位置交換。
 - 2軍の overtime は20ラウンドの期限判定から最大40ラウンドまで続行。capital は都市占領より敵司令部進入を優先する比較。audit の events[].missed は選択後に実盤面で確認した進入・占領機会。
 - horizon は今または次の手番の司令部進入と完了見込みで延期を再評価し、cover は味方の最後の射撃機会を失う先行を抑える。review.collisions[].otherSites は拒否直前に生産可能だった別施設と兵種を記録する。実盤面での確認結果はCPUに渡さない。
+
+## 現行v26との直接比較と採否
+
+[採否確定記録](reviews/cpu-v26.md)を参照。既定CPUを測るときは cpu-field-run.ts の方式に v26 を指定する。keep には工場優先の実験判断が含まれる。v26 は製品の選択関数を直接使い、実験用の命令差し替えを行わない。hqStarts は完了・中断・期限時の未完を含む敵司令部の占領開始数。
+
+~~~sh
+node_modules/.bin/vite-node scripts/cpu-field-run.ts v26 834923 f 0 four-homelands summary 4
+node_modules/.bin/vite-node scripts/cpu-v26-report.ts
+~~~
+
+後者はリポジトリ直下から実行し、保存済み対局を照合する。historical は既存候補と現行の比較、additional は併用方式の追加分、pooled は同方式の既存分と追加分を重複なく合わせた結果。地点差、初期配置、生産失敗は別課題とし、CPUの比較に配置変更を混ぜない。
