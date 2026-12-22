@@ -328,15 +328,23 @@ export function loadDailyRecords(storage: StorageLike): GameResult<DailyRecords>
   }
 }
 
-/** Keeps each date's best turns and fewest losses (they may come from different matches); only the newest 60 dates are kept. */
-export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): GameResult<{ catalog: DailyRecords; changed: boolean; retained: boolean }> {
+export interface DailySaveResult {
+  catalog: DailyRecords;
+  changed: boolean;
+  retained: boolean;
+  newerRules?: true;
+}
+
+/** Compare scores only within the newest rules for each date and generation. */
+export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): GameResult<DailySaveResult> {
   const checked = parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [candidate] }));
   if (!checked.ok) return checked;
   candidate = checked.value.records[0]!;
   const loaded = loadDailyRecords(storage);
   if (!loaded.ok) return loaded;
   const existing = loaded.value.records.find((record) => record.date === candidate.date && record.generation === candidate.generation);
-  // Records from different rule versions are not comparable, so the newer rules replace them.
+  // A resumed match can finish after a newer version has already recorded a win.
+  if (existing && existing.ruleVersion > candidate.ruleVersion) return { ok: true, value: { catalog: loaded.value, changed: false, retained: true, newerRules: true } };
   let merged = candidate;
   if (existing?.ruleVersion === candidate.ruleVersion) {
     if (candidate.bestRemainingHp !== undefined) {

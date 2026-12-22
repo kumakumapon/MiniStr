@@ -6,6 +6,7 @@ import {
   type DailyConditions,
   type DailyRecord,
   type DailyRecords,
+  type DailySaveResult,
 } from '../game/dailyChallenge';
 import type { DailyRole } from '../game/dailyTerrainD2';
 import { dailyTerrainTitle } from '../game/dailyTerrainD5';
@@ -75,6 +76,12 @@ export interface DailyResultView {
   notice: string;
   copyNotice: string;
 }
+export function dailySaveNotice(saved: DailySaveResult): string {
+  if (saved.newerRules) return '新しいルール版の最良記録を維持しました。今回の結果は保存されませんでした。';
+  if (!saved.retained) return '保持対象の最新60日より古い日付のため、記録は保存されませんでした。';
+  return saved.changed ? '日替わりチャレンジの最良記録を更新しました。' : '日替わりチャレンジの記録は保存済みです。';
+}
+
 /** Result-screen section: the shareable identifier with a copy button and the recording outcome. */
 export function renderDailyResult(view: DailyResultView): string {
   return `<section data-ui-copy class="daily-result" aria-label="日替わりチャレンジの結果"><h3>日替わりチャレンジ</h3><p>識別子：<code id="daily-code" class="daily-code">${escapeHtml(view.code)}</code> <button id="daily-copy-id" type="button" class="save-action">識別子をコピー</button></p>${view.record ? `<p>今回：${bestText(view.record)}</p>` : ''}${view.notice ? `<p role="status">${escapeHtml(view.notice)}</p>` : ''}<p id="daily-copy-status" role="status">${escapeHtml(view.copyNotice)}</p></section>`;
