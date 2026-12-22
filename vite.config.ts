@@ -20,6 +20,15 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
+    // Keep the shared rules and map catalog cacheable across UI-only changes.
+    // Group only static dependencies of these roots so optional screens and codecs stay lazy.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'gameCore', test: /\/src\/game\/(?:classic|smallBattle)\.ts$/, includeDependenciesRecursively: true }],
+        },
+      },
+    },
   },
   server: {
     middlewareMode: false,

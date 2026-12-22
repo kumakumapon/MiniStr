@@ -10,18 +10,21 @@ export const featureLoadError = (): string =>
     ? 'Could not load this feature. Try again, or reload the page if the game was updated.'
     : '機能を読み込めませんでした。もう一度お試しください。更新直後はページを再読み込みしてください。';
 
-type Localized<T> = {
+type EnglishResources = typeof import('./englishDisplay');
+export type Localized<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => string ? (...args: A) => string : string;
 };
-export function localized<T extends object>(ja: T, en: Localized<T>): Localized<T> {
+export function localized<T extends object>(ja: T, en: Localized<T> | ((resources: EnglishResources) => Localized<T>)): Localized<T> {
   return new Proxy(ja as unknown as Localized<T>, {
     get(target, key: string) {
-      return (locale === 'en' ? en : target)[key as keyof T];
+      if (locale !== 'en') return target[key as keyof T];
+      const translated = typeof en === 'function' ? (english ? en(english) : target) : en;
+      return translated[key as keyof T];
     },
   });
 }
-const numberFormats = { ja: new Intl.NumberFormat('ja'), en: new Intl.NumberFormat('en') };
-export const formatNumber = (value: number): string => numberFormats[locale].format(value);
+const formatJapaneseNumber = new Intl.NumberFormat('ja').format;
+export const formatNumber = (value: number): string => (locale === 'en' && english ? english.formatNumber(value) : formatJapaneseNumber(value));
 export function formatDate(value: string): string {
   return Number.isFinite(Date.parse(value))
     ? new Intl.DateTimeFormat(locale, {
@@ -33,15 +36,15 @@ export function formatDate(value: string): string {
       : 'Unknown date';
 }
 
-let english: typeof import('./englishDisplay').englishDisplay | undefined;
+let english: EnglishResources | undefined;
 let loadingEnglish: Promise<void> | undefined;
 
 /** Load the dictionary before switching to English. Japanese startup stays synchronous. */
 export function prepareLocale(value: string | null): Promise<void> {
   if (value !== 'en' || english) return Promise.resolve();
   return (loadingEnglish ??= import('./englishDisplay')
-    .then(({ englishDisplay }) => {
-      english = englishDisplay;
+    .then((resources) => {
+      english = resources;
     })
     .finally(() => {
       loadingEnglish = undefined;
@@ -49,7 +52,7 @@ export function prepareLocale(value: string | null): Promise<void> {
 }
 
 function displayText(value: string, owned: boolean): string {
-  return locale === 'en' && english ? english(value, owned) : value;
+  return locale === 'en' && english ? english.englishDisplay(value, owned) : value;
 }
 
 /** Translate UI copy while leaving interpolated names and identifiers verbatim. */
