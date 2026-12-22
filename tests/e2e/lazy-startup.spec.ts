@@ -1,15 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { openTitlePanel } from './helpers/titleNavigation';
 
-const optionalScript = /\/(?:fourArmyScreen|fourArmySpectatorSave|fourArmyFileCodec|englishDisplay|backupValidation)-[^/]+\.js$/;
+const optionalScript =
+  /\/(?:fourArmyScreen|fourArmySpectatorSave|fourArmyFileCodec|fourArmyEngine|fourArmyCpu|startingSites|expandedBattleMap|multiplayerPreview|englishDisplay|backupValidation)-[^/]+\.js$/;
 
 test('Japanese title and ordinary two-army play only request their own code', async ({ page }) => {
+  const scripts = new Set<string>();
   const loaded: string[] = [];
   page.on('request', (request) => {
-    if (optionalScript.test(new URL(request.url()).pathname)) loaded.push(request.url());
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('.js')) scripts.add(basename(path));
+    if (optionalScript.test(path)) loaded.push(request.url());
   });
 
   await page.goto('/');
+  // Count preloaded dependencies too. Splitting the entry alone must not hide growth.
+  const initial = [...scripts].map((file) => readFileSync('dist/assets/' + file));
+  expect(initial.length).toBeGreaterThan(0);
+  for (const script of initial) expect(script.length).toBeLessThanOrEqual(500_000);
+  expect(initial.reduce((sum, script) => sum + gzipSync(script).length, 0)).toBeLessThan(239_000);
+
   await page.locator('[data-map-id="skirmish"]').click();
   await page.locator('#begin-operation').click();
   await expect(page.locator('.board .tile').first()).toBeVisible();
@@ -37,6 +50,24 @@ test('Japanese title and ordinary two-army play only request their own code', as
   await expect(page.locator('#title-training')).toHaveText('Practice the basics');
   expect(loaded).toHaveLength(1);
   expect(loaded[0]).toMatch(/englishDisplay-/);
+  await page.locator('[data-map-id="skirmish"]').click();
+  await expect(page.locator('#begin-operation')).toContainText('Start operation');
+});
+
+test('a missing English dictionary falls back to Japanese until reload', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  const dictionary = /\/englishDisplay-[^/]+\.js$/;
+  await page.route(dictionary, (route) => route.abort('failed'));
+  await page.goto('/');
+  await expect(page.getByText('機能を読み込めませんでした', { exact: false })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await expect(page.locator('#begin-operation')).toBeEnabled();
+
+  await page.unroute(dictionary);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('#title-training')).toHaveText('Practice the basics');
 });
 
 test('opening a multiplayer battlefield twice during a load only mounts one screen', async ({ page }) => {
