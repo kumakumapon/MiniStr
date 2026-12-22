@@ -1,6 +1,7 @@
 import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, test, type Page } from '@playwright/test';
 import { chooseCpuAction } from '../../src/ai/rules';
+import { AIRLIFT_RULE_VERSION, CURRENT_RULE_VERSION, type GameState } from '../../src/game/types';
 import { dailyScenario } from '../../src/game/dailyChallenge';
 import { applyGameCommand, createScenarioInitialState, saveGame, type GameCommand, type StorageLike } from '../../src/game';
 
@@ -9,16 +10,23 @@ const DATE = '2026-02-03';
 const CODE = 'D1-20260203-v3';
 const NOW = new Date(`${DATE}T12:00:00Z`);
 
-function finishedSave(): string {
+function victorySave(legacy = false) {
   const scenario = dailyScenario(DATE);
   if (!scenario.ok) throw Error(scenario.error);
-  const initialState = createScenarioInitialState(scenario.value);
+  const initialState: GameState = createScenarioInitialState(scenario.value);
+  if (legacy) initialState.ruleVersion = AIRLIFT_RULE_VERSION;
   let state = initialState;
   const commands: GameCommand[] = [];
+  let attack;
   while (!state.winner && state.turn <= 40) {
     const command = chooseCpuAction(state, state.activePlayer === 'red' ? 'hard' : 'easy');
     const next = applyGameCommand(state, command);
     if (!next.ok) throw Error(next.error);
+    if (legacy && next.value.winner === 'red' && command.type === 'attack') {
+      const position = (id: string) => state.units.find((u) => u.id === id)!.position!;
+      attack = { from: position(command.unitId), to: position(command.targetId) };
+      break;
+    }
     commands.push(command);
     state = next.value;
   }
@@ -26,7 +34,7 @@ function finishedSave(): string {
   const storage: StorageLike = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => void data.set(key, value), removeItem: (key) => void data.delete(key) };
   const saved = saveGame(storage, 'ministr.save.manual', { mapId: scenario.value.id, difficulty: 'normal', initialState, commands, gameState: state });
   if (!saved.ok) throw Error(saved.error);
-  return data.get('ministr.save.manual')!;
+  return { save: data.get('ministr.save.manual')!, attack };
 }
 const records = (...dates: string[]) =>
   JSON.stringify({
@@ -108,7 +116,7 @@ test('shows records by date, deletes one, and resets all without touching operat
 
 test('records a red victory, copies the ID and retries the same battlefield', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await open(page, { 'ministr.save.manual': finishedSave() });
+  await open(page, { 'ministr.save.manual': victorySave().save });
   await page.locator('#title-continue').click();
   await expect(page.locator('.daily-result')).toContainText(CODE);
   await expect(page.locator('.daily-result')).toContainText('最良記録を更新しました');
@@ -126,6 +134,41 @@ test('records a red victory, copies the ID and retries the same battlefield', as
   await expect(page.locator('.battlefield-heading h2')).toHaveText(heading!);
   await expect(page.locator('.game-over')).toHaveCount(0);
 });
+
+for (const width of [1280, 390]) {
+  test.describe(`daily victory at ${width}px`, () => {
+    const touch = width === 390;
+    test.use({ viewport: { width, height: 844 }, hasTouch: touch });
+    test('winning a resumed v11 daily keeps the newer best and reports no update', async ({ page }, info) => {
+      const { save, attack } = victorySave(true);
+      if (!attack) throw Error('Expected a winning attack');
+      const best = JSON.stringify({
+        schemaVersion: 1,
+        records: [{ date: DATE, generation: 'd1', ruleVersion: CURRENT_RULE_VERSION, bestTurns: 8, bestLosses: 2, updatedAt: NOW.toISOString() }],
+      });
+      await open(page, { 'ministr.save.manual': save, 'ministr.daily.records': best, 'ministr.battleScene.settings': '{"twoArmy":false,"multiArmy":false}' });
+      await page.locator('#title-continue').click();
+      const tile = ({ x, y }: { x: number; y: number }) => page.locator(`.board > button.tile[data-x="${x}"][data-y="${y}"]`);
+      if (touch) {
+        await tile(attack.from).tap();
+        await tile(attack.to).tap();
+        await page.locator('#unit-action-menu [data-unit-order="confirm"]').tap();
+      } else {
+        await tile(attack.from).click();
+        await tile(attack.to).click();
+      }
+      await expect(page.getByRole('dialog', { name: 'プレイヤーの勝利' })).toBeVisible();
+      const result = page.locator('.daily-result');
+      await expect(result).toContainText('新しいルール版の最良記録を維持しました');
+      await expect(result).not.toContainText('最良記録を更新しました');
+      expect(await page.evaluate(() => localStorage.getItem('ministr.daily.records'))).toBe(best);
+      await page.screenshot({ path: info.outputPath('daily-legacy-win.png'), animations: 'disabled' });
+      await page.locator('#result-title-menu').click();
+      await openTitlePanel(page, 'records');
+      await expect(page.locator('.daily-best')).toHaveText('最短8ターン・損失2');
+    });
+  });
+}
 
 test('restores records from a backup and reloads them in the title', async ({ page }) => {
   await open(page, { 'ministr.daily.records': records(DATE) });

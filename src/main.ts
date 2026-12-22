@@ -63,7 +63,7 @@ import { renderControlObjective, renderOperationChallenges, renderReconControl }
 import { deleteOperationRecord, loadOperationRecords, operationIds, operationVictory, resetOperationRecords, saveOperationVictory, type OperationRecord } from './game/operationRecords';
 import { applyDeploymentPreset, deleteDeploymentPreset, loadDeploymentPresets, resetDeploymentPresets, saveDeploymentPreset } from './game/deploymentPresets';
 import { scheduledDaily, dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
-import { renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
+import { dailySaveNotice, renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
 import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
@@ -368,7 +368,7 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
     const saved = saveDailyVictory(localStorage, record);
     if (!saved.ok) return translateText(saved.error);
     dailyCatalog = saved.value.catalog;
-    return translateText(!saved.value.retained ? '保持対象の最新60日より古い日付のため、記録は保存されませんでした。' : saved.value.changed ? '日替わりチャレンジの最良記録を更新しました。' : '日替わりチャレンジの記録は保存済みです。');
+    return translateText(dailySaveNotice(saved.value));
   },
   storage: localStorage,
   persistent: () => localStorage.persistent,
@@ -1356,7 +1356,7 @@ function syncDailyOutcome(): void {
   const saved = saveDailyVictory(localStorage, result.value.record);
   if (saved.ok) {
     dailyCatalog = saved.value.catalog;
-    dailyOutcome = { code, record: figures, notice: !saved.value.retained ? '保持対象の最新60日より古い日付のため、記録は保存されませんでした。' : saved.value.changed ? '日替わりチャレンジの最良記録を更新しました。' : '日替わりチャレンジの記録は保存済みです。' };
+    dailyOutcome = { code, record: figures, notice: dailySaveNotice(saved.value) };
   } else dailyOutcome = { code, record: figures, notice: saved.error };
 }
 function dailyBriefingConditions() {

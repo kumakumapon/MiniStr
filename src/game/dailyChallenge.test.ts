@@ -43,7 +43,7 @@ import { canonicalOperationValue } from './operationRecords';
 import { createReplay, parseReplay, serializeReplay } from './replay';
 import { applyGameCommand, loadGame, MANUAL_SAVE_KEY, saveGame, type GameCommand, type StorageLike } from './session';
 import { positionKey } from './terrain';
-import { BRIDGE_RULE_VERSION, CURRENT_RULE_VERSION, type GameState } from './types';
+import { AIRLIFT_RULE_VERSION, BRIDGE_RULE_VERSION, CURRENT_RULE_VERSION, type GameState } from './types';
 import { unitStats } from './units';
 import { victoryReason } from './victory';
 
@@ -359,6 +359,33 @@ describe('daily records', () => {
     const before = storage.data.get(DAILY_RECORDS_KEY);
     expect(must(saveDailyVictory(storage, record('2026-02-03', { bestTurns: 30, bestLosses: 5 }))).changed).toBe(false);
     expect(storage.data.get(DAILY_RECORDS_KEY)).toBe(before);
+  });
+  it('preserves the newer rules and makes no storage write when a legacy save finishes later', () => {
+    const storage = memoryStorage();
+    const newer = record('2026-02-03', { bestTurns: 8, bestLosses: 2 });
+    must(saveDailyVictory(storage, newer));
+    const before = storage.data.get(DAILY_RECORDS_KEY);
+    storage.setItem = () => {
+      throw Error('Unexpected storage write');
+    };
+    for (const [bestTurns, bestLosses] of [
+      [15, 4],
+      [5, 0],
+    ] as const) {
+      const older = record(newer.date, { ruleVersion: AIRLIFT_RULE_VERSION, bestTurns, bestLosses });
+      const saved = must(saveDailyVictory(storage, older));
+      expect(saved).toMatchObject({ changed: false, retained: true, newerRules: true });
+      expect(saved.catalog.records).toEqual([newer]);
+      expect(storage.data.get(DAILY_RECORDS_KEY)).toBe(before);
+    }
+  });
+  it('replaces a v11 best with a v12 result without carrying over old scores', () => {
+    const storage = memoryStorage();
+    const newer = record('2026-02-03', { bestTurns: 8, bestLosses: 2 });
+    must(saveDailyVictory(storage, { ...newer, ruleVersion: AIRLIFT_RULE_VERSION, bestTurns: 5, bestLosses: 0 }));
+    const saved = must(saveDailyVictory(storage, newer));
+    expect(saved.changed).toBe(true);
+    expect(must(loadDailyRecords(storage)).records).toEqual([newer]);
   });
   it('replaces a record made under a different rule version instead of mixing them', () => {
     const storage = memoryStorage();

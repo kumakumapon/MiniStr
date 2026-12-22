@@ -1383,6 +1383,7 @@ export const englishResources: readonly (readonly [string, string])[] = [
   ['部隊名が不正です。', 'Invalid callsign.'],
   ['部隊名が重複しています。', 'Duplicate callsign.'],
   ['保持対象の最新60日より古い日付のため、記録は保存されませんでした。', 'This date is older than the 60 most recent recorded dates, so the result was not saved.'],
+  ['新しいルール版の最良記録を維持しました。今回の結果は保存されませんでした。', 'The best record from the newer rules was kept. This result was not saved.'],
   ['日替わりチャレンジの記録は保存済みです。', 'This daily challenge record is already saved.'],
   ['識別子をコピーしました。', 'Copied the ID.'],
   ['コピーできませんでした。識別子を選択してコピーしてください。', 'Could not copy. Select the ID and copy it manually.'],
