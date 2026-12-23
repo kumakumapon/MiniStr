@@ -1,7 +1,7 @@
 import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
-import { isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../game/asymmetricBattlefield';
+import { isRidgeOrWetland, isPassLayout } from '../game/asymmetricBattlefield';
 import { HOMELAND_ROUTES_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
@@ -185,7 +185,7 @@ export function chooseFourArmyCpuCommand(
   const timedMatch = improved && isExpandedBattle(o.match) && o.match.roundLimit !== undefined ? o.match : undefined;
   const catalogMatch = catalogStrategy && isExpandedBattle(o.match) ? o.match : undefined;
   const source = catalogMatch?.sourceMapId;
-  const wetlandAdvance = wetlandStrategy && source === 'marsh' && o.match?.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION;
+  const wetlandAdvance = wetlandStrategy && source === 'marsh' && isPassLayout(o.match?.layoutVersion);
   const opposingSites = fullProduction && (source === 'outpost' || source === 'frontier') ? o.match!.participants.filter((army) => !alliedArmies(o.match, army, actor)) : [];
   const minority = opposingSites.length === 3 && opposingSites.every((army) => alliedArmies(o.match, opposingSites[0]!, army));
   const home = o.capitals[actor];
@@ -268,7 +268,7 @@ export function chooseFourArmyCpuCommand(
   const encirclement = timedMatch?.sourceMapId === 'encirclement';
   const centralPower = timedMatch?.sourceMapId === 'crown' && timedMatch.layoutVersion === 6;
   const passMatch =
-    timedMatch && (centralPower || (isRidgeOrWetland(timedMatch.sourceMapId) && (timedMatch.layoutVersion === 5 || timedMatch.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION)))
+    timedMatch && (centralPower || (isRidgeOrWetland(timedMatch.sourceMapId) && (timedMatch.layoutVersion === 5 || isPassLayout(timedMatch.layoutVersion))))
       ? timedMatch
       : undefined;
   const threeWay = passMatch?.participants.length === 3;

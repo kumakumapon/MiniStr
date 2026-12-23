@@ -217,6 +217,17 @@ const layouts = {
 } as const;
 
 export const RIDGE_AND_WETLAND_LAYOUT_VERSION = 22;
+export const BALANCED_PASS_LAYOUT_VERSION = 29;
+// Additional flank factories in the four-army canyon increased the northern lead.
+export function latestPassLayout(source: 'canyon' | 'marsh', count: number): typeof RIDGE_AND_WETLAND_LAYOUT_VERSION | typeof BALANCED_PASS_LAYOUT_VERSION {
+  return source === 'canyon' && count === 4 ? RIDGE_AND_WETLAND_LAYOUT_VERSION : BALANCED_PASS_LAYOUT_VERSION;
+}
+export function validPassLayout(source: 'canyon' | 'marsh', count: number, version: unknown): boolean {
+  return version === 4 || version === RIDGE_AND_WETLAND_LAYOUT_VERSION || (version === BALANCED_PASS_LAYOUT_VERSION && (count === 3 || source === 'marsh'));
+}
+export function isPassLayout(version: unknown): boolean {
+  return version === RIDGE_AND_WETLAND_LAYOUT_VERSION || version === BALANCED_PASS_LAYOUT_VERSION;
+}
 export const isRidgeOrWetland = (source: unknown): source is 'canyon' | 'marsh' => source === 'canyon' || source === 'marsh';
 
 // Slot D becomes a neutral town in a three-army match. Keep the same three
@@ -255,6 +266,31 @@ const themedLayouts = {
     '..................',
   ],
 } as const;
+
+// Keep v22 immutable: archives reconstruct the original terrain from the layout ID.
+// In a three-way battle the vacant southern site is still a neutral city.
+function balancedPassRows(source: 'canyon' | 'marsh', count: 3 | 4) {
+  const rows: string[] = [...themedLayouts[source]];
+  if (source === 'canyon') {
+    // Move the northern force into the pass and trade the eastern factory for
+    // the northern city. Neither the initial armies nor the property totals change.
+    rows[2] = '......==A==.......';
+    rows[3] = '....======f===.+..';
+    rows[4] = '....+..#=##.......';
+    rows[7] = '...====f==c====...';
+  } else {
+    if (count === 3) {
+      // Move the two flanks toward the empty south and away from the northern HQ.
+      rows[4] = '...+=~~~f~~~~=....';
+      rows[5] = '....c~~~~~~~~c+...';
+      rows[7] = '...=====f======...';
+      rows[9] = '...Bc~~~~.~~~cC+..';
+    }
+    // Retain the northern ring road in four-army games. Only the southern bank needs support.
+    rows[10] = '...+=~~~.f~~~=....';
+  }
+  return rows;
+}
 
 const ground: Record<string, FourArmyTerrain['kind']> = {
   w: 'sea',
@@ -350,7 +386,7 @@ export function siteTeam(source: ExpandedBattle['sourceMapId'], sites: readonly 
 
 export function startingSiteResources(source: AsymmetricSource, site: number, layoutVersion?: number): SiteResources {
   if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).sites[site]!;
-  if (layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION && isRidgeOrWetland(source)) {
+  if (isPassLayout(layoutVersion) && isRidgeOrWetland(source)) {
     if (site === 0) return supportedNorthernSite;
     if (source === 'marsh' && site === 3) return supportedLeveeSite;
   }
@@ -408,8 +444,10 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
         ? crownRows
         : source === 'tundra'
           ? layouts.tundra[3]
-          : isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION
-            ? themedLayouts[source]
+          : isRidgeOrWetland(source) && isPassLayout(layoutVersion)
+            ? layoutVersion === BALANCED_PASS_LAYOUT_VERSION
+              ? balancedPassRows(source, count)
+              : themedLayouts[source]
             : layoutVersion === 4 && source !== 'river'
               ? historicalLayouts[source][count]
               : layouts[source][count];

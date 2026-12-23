@@ -7,7 +7,18 @@ import { initialFourArmyExperience, advanceFourArmyExperience, fourArmyExperienc
 import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
 import type { GameResult } from '../../src/game/types';
 import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
-import { RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../../src/game/asymmetricBattlefield';
+import { latestPassLayout } from '../../src/game/asymmetricBattlefield';
+test('three-army wetland labels follow the southern banks on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="marsh"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
+  await expect(page.locator('#four-site-marker-1')).toHaveAttribute('aria-label', /南西・湿地の西岸/);
+  await expect(page.locator('#four-site-marker-2')).toHaveAttribute('aria-label', /南東・湿地の東岸/);
+  await expect(page.locator('#four-start')).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+});
+
 test.describe.configure({ mode: 'parallel' });
 for (const [source, name, count] of [
   ['canyon', '峡谷の関門', 3],
@@ -65,7 +76,7 @@ for (const [source, name, count] of [
     const map = save.value.archive.payload.map;
     expect(map.match).toMatchObject({
       sourceMapId: source,
-      layoutVersion: source === 'canyon' || source === 'marsh' ? RIDGE_AND_WETLAND_LAYOUT_VERSION : 5,
+      layoutVersion: source === 'canyon' || source === 'marsh' ? latestPassLayout(source, count) : 5,
       siteArmies: Array.from({ length: count }, (_, i) => 'army' + (i === 0 ? count : i === count - 1 ? 1 : i + 1)),
       initialOrder: Array.from({ length: count }, (_, i) => 'army' + (i + 1)),
     });

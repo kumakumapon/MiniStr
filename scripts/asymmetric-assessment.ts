@@ -1,5 +1,5 @@
 import { authoredArmyCounts, authoredFourSources, isAuthoredFourSource } from '../src/game/asymmetricFourSites';
-import { isFixedFourArmySource, RIDGE_AND_WETLAND_LAYOUT_VERSION } from '../src/game/asymmetricBattlefield';
+import { isFixedFourArmySource, isPassLayout } from '../src/game/asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
 import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
 import { createFourArmyState, applyFourArmyCommand, observeFourArmy, type FourArmyCommand } from '../src/game/fourArmyEngine';
@@ -186,7 +186,7 @@ for (const source of sources.filter((s) => sourceList.split(',').includes(s)))
                 }
               }
             }
-            if (stage === 'theme' && source === 'marsh' && map.match!.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION && command.type === 'move') {
+            if (stage === 'theme' && source === 'marsh' && isPassLayout(map.match!.layoutVersion) && command.type === 'move') {
               const unit = after.units.find((candidate) => candidate.id === command.unitId);
               const from = state.units.find((candidate) => candidate.id === command.unitId)?.position;
               const to = unit?.position;
