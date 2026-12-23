@@ -12,7 +12,16 @@ import {
   supportsAuthoredReservations,
   validAuthoredFourLayout,
 } from './asymmetricFourSites';
-import { isAsymmetricSource, isFixedFourArmySource, isRidgeOrWetland, RIDGE_AND_WETLAND_LAYOUT_VERSION, siteTeam, type AsymmetricSource } from './asymmetricBattlefield';
+import {
+  isAsymmetricSource,
+  isFixedFourArmySource,
+  isRidgeOrWetland,
+  validPassLayout,
+  BALANCED_PASS_LAYOUT_VERSION,
+  RIDGE_AND_WETLAND_LAYOUT_VERSION,
+  siteTeam,
+  type AsymmetricSource,
+} from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId, type FourArmyOutcome } from './fourArmyFoundation';
 import { unevenFourArmyTeams, validFourArmyHandicap, type FourArmyHandicap } from './fourArmyHandicap';
 import { FOUR_ARMY_SETUP_LIMITS, type FourArmySetup } from './fourArmySetup';
@@ -68,6 +77,7 @@ export interface ExpandedBattle {
     | typeof HOMELAND_DEFENSE_LAYOUT_VERSION
     | typeof HOMELAND_ROUTES_LAYOUT_VERSION
     | typeof EXPANDED_TERRAIN_LAYOUT_VERSION
+    | typeof BALANCED_PASS_LAYOUT_VERSION
     | typeof RIDGE_AND_WETLAND_LAYOUT_VERSION
     | typeof HIGHLAND_HOMELAND_LAYOUT_VERSION;
   /** Same battlefield and sites, with ordinary team elimination and property scoring. */
@@ -230,7 +240,7 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
             m.initiative !== (ids.length === 2 ? 'fixed' : 'rotating') ||
             (!open && !freeAlliance && m.sharedVision !== hasFixedAlliance(m.sourceMapId))
           : authored
-            ? m.layoutVersion !== 5 && !(isRidgeOrWetland(m.sourceMapId) && (m.layoutVersion === 4 || m.layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION))
+            ? m.layoutVersion !== 5 && !(isRidgeOrWetland(m.sourceMapId) && Array.isArray(ids) && validPassLayout(m.sourceMapId, ids.length, m.layoutVersion))
             : m.layoutVersion !== 2 &&
               !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
               !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId)) &&

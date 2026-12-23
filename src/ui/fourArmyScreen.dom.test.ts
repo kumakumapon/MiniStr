@@ -158,6 +158,7 @@ describe('four-army spectator controller', () => {
   });
   it('assigns a headquarters from the map or the site list and starts with that assignment', async () => {
     screen.open({ map: 'canyon', count: 3, mode: 'cpu' });
+    expect(query('#four-site-marker-0').getAttribute('aria-label')).toContain('North · broad pass');
     expect(query('#briefing-title').textContent).toBe('Canyon Checkpoint');
     expect(query('.four-site-map').querySelectorAll('.map-preview-unit')).toHaveLength(0);
     click('#four-site-marker-2');

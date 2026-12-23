@@ -2,10 +2,11 @@ import { authoredBattlefield, isAuthoredFourSource } from '../game/asymmetricFou
 import { armyEmblem } from './fourArmyEmblems';
 import {
   asymmetricBoard,
+  BALANCED_PASS_LAYOUT_VERSION,
   isAsymmetricSource,
   isFixedFourArmySource,
   isRidgeOrWetland,
-  RIDGE_AND_WETLAND_LAYOUT_VERSION,
+  isPassLayout,
   type AsymmetricSource,
   startingSiteResources,
 } from '../game/asymmetricBattlefield';
@@ -170,7 +171,12 @@ export function renderStartingSites(
     if (open && source === 'tundra') return cardinalNames[i]![loc];
     if (open && source === 'delayed-power' && i === 3) return en ? 'South · southern approach' : '南・南部の進路';
     if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).regions[i]![loc];
-    if (isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION) return themedSites[source][i]![loc];
+    if (layoutVersion === BALANCED_PASS_LAYOUT_VERSION && armies.length === 3) {
+      if (source === 'canyon' && i === 0) return en ? 'North · broad pass' : '北・広い峠の中央';
+      if (source === 'marsh' && i === 1) return en ? 'Southwest · western bank' : '南西・湿地の西岸';
+      if (source === 'marsh' && i === 2) return en ? 'Southeast · eastern bank' : '南東・湿地の東岸';
+    }
+    if (isRidgeOrWetland(source) && isPassLayout(layoutVersion)) return themedSites[source][i]![loc];
     if (authored) return copy[source][i]![loc];
     if (armies.length === 3) return cardinalNames[i]![loc];
     const { x, y } = homes[army];
@@ -222,7 +228,7 @@ export function renderStartingSites(
         mode === 'custom' && isActive(army)
           ? `<label>${en ? 'Controller' : '操作担当'}<select id="four-controller-${army}" data-controller="${army}"><option value="human" ${controllers[army] === 'human' ? 'selected' : ''}>${en ? 'Human' : '人間'}</option><option value="cpu" ${controllers[army] === 'cpu' ? 'selected' : ''}>CPU</option></select></label>`
           : '';
-      const showsSiteResources = isFixedFourArmySource(source) || (isRidgeOrWetland(source) && layoutVersion === RIDGE_AND_WETLAND_LAYOUT_VERSION);
+      const showsSiteResources = isFixedFourArmySource(source) || (isRidgeOrWetland(source) && isPassLayout(layoutVersion));
       const assets = !isActive(army)
         ? ''
         : forces && opening && army === selectedArmy
