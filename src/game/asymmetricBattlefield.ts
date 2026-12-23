@@ -2,7 +2,7 @@ import { authoredBattlefield, authoredSiteTeam, isAuthoredFourSource, type Autho
 import type { FourArmyMap, FourArmyTerrain } from './fourArmyEngine';
 import type { FourArmyId } from './fourArmyFoundation';
 import type { ExpandedBattle } from './smallBattle';
-import { FOUR_ARMY_SETUP_LIMITS, fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
+import { FOUR_ARMY_SETUP_LIMITS, REINFORCED_SETUP, fourArmySetupLimit, type FourArmySetup } from './fourArmySetup';
 import type { FourArmyRules } from './fourArmyRules';
 import type { Position, UnitKind } from './types';
 import { unitStats } from './units';
@@ -505,6 +505,9 @@ export function createAsymmetricLayout(
     const first = local(-1, -1),
       last = local(1, 2);
     startZones[army] = { x: Math.min(first.x, last.x), y: Math.min(first.y, last.y), width: Math.abs(last.x - first.x) + 1, height: Math.abs(last.y - first.y) + 1 };
+    // The pass itself has no free plain or forest. Include both shoulders for the optional infantry and recon.
+    if (source === 'canyon' && match.layoutVersion === BALANCED_PASS_LAYOUT_VERSION && setupVersion === REINFORCED_SETUP && site === 0)
+      startZones[army] = { x: 6, y: 1, width: 6, height: 4 };
     if (isAuthoredFourSource(source)) {
       const positions = [homes[army], ...resources.units.map(([, x, y]) => ({ x, y }))];
       const xs = positions.map((p) => p.x),

@@ -14,8 +14,16 @@ const endTurn = (state: FourArmyState) => value(applyFourArmyCommand(state, { ty
 const options = { difficulty: 'normal', policy: 'balanced' } as const;
 
 it('takes a dry perimeter tile when friendly units queue on the marsh causeway', () => {
+  // The queued column and the v16/v17 destinations refer to the original causeway.
   const map = value(
-    createExpandedBattleMap({ sourceMapId: 'marsh', participants: ['army1', 'army2', 'army3'], ending: 'standard', setupVersion: 2, rules: { version: 2, tactics: true } }),
+    createExpandedBattleMap({
+      sourceMapId: 'marsh',
+      layoutVersion: 22,
+      participants: ['army1', 'army2', 'army3'],
+      ending: 'standard',
+      setupVersion: 2,
+      rules: { version: 2, tactics: true },
+    }),
   );
   let state = value(createFourArmyState(map));
   while (state.round.round < 18 || active(state) !== 'army2') state = endTurn(state);
