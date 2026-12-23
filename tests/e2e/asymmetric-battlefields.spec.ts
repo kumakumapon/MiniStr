@@ -7,7 +7,6 @@ import { initialFourArmyExperience, advanceFourArmyExperience, fourArmyExperienc
 import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
 import type { GameResult } from '../../src/game/types';
 import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
-import { latestPassLayout } from '../../src/game/asymmetricBattlefield';
 test('three-army wetland labels follow the southern banks on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -76,7 +75,7 @@ for (const [source, name, count] of [
     const map = save.value.archive.payload.map;
     expect(map.match).toMatchObject({
       sourceMapId: source,
-      layoutVersion: source === 'canyon' || source === 'marsh' ? latestPassLayout(source, count) : 5,
+      layoutVersion: source === 'canyon' || source === 'marsh' ? 30 : 5,
       siteArmies: Array.from({ length: count }, (_, i) => 'army' + (i === 0 ? count : i === count - 1 ? 1 : i + 1)),
       initialOrder: Array.from({ length: count }, (_, i) => 'army' + (i + 1)),
     });

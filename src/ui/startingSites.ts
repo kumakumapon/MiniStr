@@ -3,6 +3,7 @@ import { armyEmblem } from './fourArmyEmblems';
 import {
   asymmetricBoard,
   BALANCED_PASS_LAYOUT_VERSION,
+  PASS_APPROACH_LAYOUT_VERSION,
   isAsymmetricSource,
   isFixedFourArmySource,
   isRidgeOrWetland,
@@ -171,7 +172,7 @@ export function renderStartingSites(
     if (open && source === 'tundra') return cardinalNames[i]![loc];
     if (open && source === 'delayed-power' && i === 3) return en ? 'South · southern approach' : '南・南部の進路';
     if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).regions[i]![loc];
-    if (layoutVersion === BALANCED_PASS_LAYOUT_VERSION && armies.length === 3) {
+    if ((layoutVersion === BALANCED_PASS_LAYOUT_VERSION || layoutVersion === PASS_APPROACH_LAYOUT_VERSION) && armies.length === 3) {
       if (source === 'canyon' && i === 0) return en ? 'North · broad pass' : '北・広い峠の中央';
       if (source === 'marsh' && i === 1) return en ? 'Southwest · western bank' : '南西・湿地の西岸';
       if (source === 'marsh' && i === 2) return en ? 'Southeast · eastern bank' : '南東・湿地の東岸';
