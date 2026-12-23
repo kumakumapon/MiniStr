@@ -218,15 +218,17 @@ const layouts = {
 
 export const RIDGE_AND_WETLAND_LAYOUT_VERSION = 22;
 export const BALANCED_PASS_LAYOUT_VERSION = 29;
-// Additional flank factories in the four-army canyon increased the northern lead.
-export function latestPassLayout(source: 'canyon' | 'marsh', count: number): typeof RIDGE_AND_WETLAND_LAYOUT_VERSION | typeof BALANCED_PASS_LAYOUT_VERSION {
-  return source === 'canyon' && count === 4 ? RIDGE_AND_WETLAND_LAYOUT_VERSION : BALANCED_PASS_LAYOUT_VERSION;
-}
+export const PASS_APPROACH_LAYOUT_VERSION = 30;
 export function validPassLayout(source: 'canyon' | 'marsh', count: number, version: unknown): boolean {
-  return version === 4 || version === RIDGE_AND_WETLAND_LAYOUT_VERSION || (version === BALANCED_PASS_LAYOUT_VERSION && (count === 3 || source === 'marsh'));
+  return (
+    version === 4 ||
+    version === RIDGE_AND_WETLAND_LAYOUT_VERSION ||
+    (version === BALANCED_PASS_LAYOUT_VERSION && (count === 3 || source === 'marsh')) ||
+    version === PASS_APPROACH_LAYOUT_VERSION
+  );
 }
 export function isPassLayout(version: unknown): boolean {
-  return version === RIDGE_AND_WETLAND_LAYOUT_VERSION || version === BALANCED_PASS_LAYOUT_VERSION;
+  return version === RIDGE_AND_WETLAND_LAYOUT_VERSION || version === BALANCED_PASS_LAYOUT_VERSION || version === PASS_APPROACH_LAYOUT_VERSION;
 }
 export const isRidgeOrWetland = (source: unknown): source is 'canyon' | 'marsh' => source === 'canyon' || source === 'marsh';
 
@@ -288,6 +290,35 @@ function balancedPassRows(source: 'canyon' | 'marsh', count: 3 | 4) {
     }
     // Retain the northern ring road in four-army games. Only the southern bank needs support.
     rows[10] = '...+=~~~.f~~~=....';
+  }
+  return rows;
+}
+
+// Recorded games reconstruct their board from the layout number. The four-army
+// canyon still used layout 22 when the other three openings moved to 29.
+function passRows(source: 'canyon' | 'marsh', count: 3 | 4, version: number) {
+  if (version === RIDGE_AND_WETLAND_LAYOUT_VERSION) return themedLayouts[source];
+  const rows = source === 'canyon' && count === 4 ? [...themedLayouts.canyon] : balancedPassRows(source, count);
+  if (version === BALANCED_PASS_LAYOUT_VERSION) return rows;
+  if (source === 'canyon') {
+    if (count === 3) {
+      // Place the contested factory one step farther along the eastern road.
+      rows[3] = '....=======f==.+..';
+    } else {
+      // Separate the two closest headquarters without closing a pass.
+      rows[0] = '......#####.......';
+      rows[2] = '......=A===.......';
+      rows[4] = '....+..=###.......';
+      rows[7] = '...====f==f====C..';
+      rows[8] = '...B...####.......';
+      rows[11] = '....c...##=..c....';
+      rows[12] = '.......###D...+...';
+    }
+  } else if (count === 3) {
+    rows[10] = '...+=~~f.~~~~=....';
+  } else {
+    // Add one neutral city to the northern ring, keeping factory access unchanged.
+    rows[2] = '....===cAc====....';
   }
   return rows;
 }
@@ -445,9 +476,7 @@ export function asymmetricBoard(source: AsymmetricSource, siteArmies: readonly F
         : source === 'tundra'
           ? layouts.tundra[3]
           : isRidgeOrWetland(source) && isPassLayout(layoutVersion)
-            ? layoutVersion === BALANCED_PASS_LAYOUT_VERSION
-              ? balancedPassRows(source, count)
-              : themedLayouts[source]
+            ? passRows(source, count, layoutVersion)
             : layoutVersion === 4 && source !== 'river'
               ? historicalLayouts[source][count]
               : layouts[source][count];
@@ -506,8 +535,16 @@ export function createAsymmetricLayout(
       last = local(1, 2);
     startZones[army] = { x: Math.min(first.x, last.x), y: Math.min(first.y, last.y), width: Math.abs(last.x - first.x) + 1, height: Math.abs(last.y - first.y) + 1 };
     // The pass itself has no free plain or forest. Include both shoulders for the optional infantry and recon.
-    if (source === 'canyon' && match.layoutVersion === BALANCED_PASS_LAYOUT_VERSION && setupVersion === REINFORCED_SETUP && site === 0)
+    if (
+      source === 'canyon' &&
+      (match.layoutVersion === BALANCED_PASS_LAYOUT_VERSION || (match.layoutVersion === PASS_APPROACH_LAYOUT_VERSION && siteArmies.length === 3)) &&
+      setupVersion === REINFORCED_SETUP &&
+      site === 0
+    )
       startZones[army] = { x: 6, y: 1, width: 6, height: 4 };
+    // The southern HQ now backs onto the ridge. Keep two legal reinforcement tiles on its eastern side.
+    if (source === 'canyon' && match.layoutVersion === PASS_APPROACH_LAYOUT_VERSION && setupVersion === REINFORCED_SETUP && site === 3)
+      startZones[army] = { x: 9, y: 10, width: 4, height: 4 };
     if (isAuthoredFourSource(source)) {
       const positions = [homes[army], ...resources.units.map(([, x, y]) => ({ x, y }))];
       const xs = positions.map((p) => p.x),

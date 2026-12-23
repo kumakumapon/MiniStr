@@ -18,6 +18,7 @@ import {
   isRidgeOrWetland,
   validPassLayout,
   BALANCED_PASS_LAYOUT_VERSION,
+  PASS_APPROACH_LAYOUT_VERSION,
   RIDGE_AND_WETLAND_LAYOUT_VERSION,
   siteTeam,
   type AsymmetricSource,
@@ -77,6 +78,7 @@ export interface ExpandedBattle {
     | typeof HOMELAND_DEFENSE_LAYOUT_VERSION
     | typeof HOMELAND_ROUTES_LAYOUT_VERSION
     | typeof EXPANDED_TERRAIN_LAYOUT_VERSION
+    | typeof PASS_APPROACH_LAYOUT_VERSION
     | typeof BALANCED_PASS_LAYOUT_VERSION
     | typeof RIDGE_AND_WETLAND_LAYOUT_VERSION
     | typeof HIGHLAND_HOMELAND_LAYOUT_VERSION;

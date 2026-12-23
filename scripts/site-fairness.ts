@@ -1,6 +1,6 @@
 import { chooseFourArmyCpuCommand } from '../src/ai/fourArmyCpu';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../src/game/fourArmyFoundation';
-import { createExpandedBattleMap, latestExpandedBattleLayout } from '../src/game/expandedBattleMap';
+import { createExpandedBattleMap } from '../src/game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy } from '../src/game/fourArmyEngine';
 import type { GameResult } from '../src/game/types';
 import { resumeTrace } from './cpu-diagnostics';
@@ -17,7 +17,7 @@ function permutations(s: string): string[] {
   return s ? [...s].flatMap((c) => permutations(s.replace(c, '')).map((t) => c + t)) : [''];
 }
 // Physical site order and the army occupying each site vary independently.
-function play(layoutVersion: 22 | 29, sourceMapId: 'canyon' | 'marsh', seed: number, tactics: boolean, labels: string, order: string, allied: boolean) {
+function play(layoutVersion: 22 | 29 | 30, sourceMapId: 'canyon' | 'marsh', seed: number, tactics: boolean, labels: string, order: string, allied: boolean, exits: boolean) {
   const participants = FOUR_ARMY_IDS.slice(0, labels.length);
   const armies = (s: string) => [...s].map((c) => participants[Number(c) - 1]!);
   const siteArmies = armies(labels);
@@ -87,26 +87,26 @@ function play(layoutVersion: 22 | 29, sourceMapId: 'canyon' | 'marsh', seed: num
       factory.join('/'),
       [...crossfire].join(''),
       step,
+      ...(exits ? [siteArmies.map((army) => state.eliminations.find((e) => e.army === army)?.round ?? 0).join('/')] : []),
     ].join(','),
   );
 }
 
 const [version, part = '0', total = '1', seed = '341907', scope = 'full'] = process.argv.slice(2);
-if (
-  !['full', 'orders', 'three'].includes(scope) ||
-  !['22', '29'].includes(version ?? '') ||
-  ![part, total, seed].every((x) => /^\d+$/.test(x) && Number.isSafeInteger(Number(x))) ||
-  Number(part) >= Number(total) ||
-  Number(seed) > 0xffffffff
-)
-  throw Error('Expected layout 22|29, zero-based shard, shard count, seed, full|orders|three');
+const exits = scope === 'exits' || scope === 'exits-three';
+const supported = exits ? version === 'previous' || version === '30' : ['full', 'orders', 'three'].includes(scope) && (version === '22' || version === '29');
+if (!supported || ![part, total, seed].every((x) => /^\d+$/.test(x) && Number.isSafeInteger(Number(x))) || Number(part) >= Number(total) || Number(seed) > 0xffffffff)
+  throw Error('Expected layout 22|29, zero-based shard, shard count, seed, full|orders|three or previous|30 with exits|exits-three');
 let index = 0;
 for (const source of ['canyon', 'marsh'] as const)
   for (const ids of ['123', '1234']) {
-    if (scope === 'three' && ids.length !== 3) continue;
-    if (version === '29' && latestExpandedBattleLayout(source, ids.length) !== 29) continue;
+    if ((scope === 'three' || scope === 'exits-three') && ids.length !== 3) continue;
+    // Freeze the published #466 baseline even when defaults change.
+    const previous = source === 'canyon' && ids.length === 4 ? 22 : 29;
+    if (version === '29' && previous !== 29) continue;
+    const layout = version === 'previous' ? previous : version === '30' ? 30 : version === '22' ? 22 : 29;
     const run = (labels: string, order: string, tactics: boolean, allied = false) => {
-      if (index++ % Number(total) === Number(part)) play(version === '22' ? 22 : 29, source, Number(seed), tactics, labels, order, allied);
+      if (index++ % Number(total) === Number(part)) play(layout, source, Number(seed), tactics, labels, order, allied, exits);
     };
     for (const tactics of [true, false]) {
       for (const perm of permutations(ids)) {

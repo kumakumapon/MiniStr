@@ -10,7 +10,7 @@ import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../ai/four
 import { FourArmyReplay } from '../ui/fourArmyReplay';
 import { terrainRules } from './terrain';
 import { battleWinners, isSmallBattle } from './smallBattle';
-import { BALANCED_PASS_LAYOUT_VERSION, RIDGE_AND_WETLAND_LAYOUT_VERSION } from './asymmetricBattlefield';
+import { BALANCED_PASS_LAYOUT_VERSION, PASS_APPROACH_LAYOUT_VERSION, RIDGE_AND_WETLAND_LAYOUT_VERSION } from './asymmetricBattlefield';
 import type { GameResult, Position } from './types';
 const value = <T>(result: GameResult<T>) => {
   if (!result.ok) throw Error(result.error);
@@ -25,7 +25,7 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
     const normal = value(createExpandedBattleMap({ sourceMapId, participants }));
     expect(map.order).toEqual(order);
     expect(map.match).toMatchObject({
-      layoutVersion: sourceMapId === 'canyon' && count === 4 ? RIDGE_AND_WETLAND_LAYOUT_VERSION : BALANCED_PASS_LAYOUT_VERSION,
+      layoutVersion: PASS_APPROACH_LAYOUT_VERSION,
       siteArmies,
       initialOrder: order,
     });
@@ -74,7 +74,7 @@ describe.each(['canyon', 'marsh'] as const)('%s authored starting sites', (sourc
       }
     }
   });
-  const layouts = [4, 5, RIDGE_AND_WETLAND_LAYOUT_VERSION, BALANCED_PASS_LAYOUT_VERSION] as const;
+  const layouts = [4, 5, RIDGE_AND_WETLAND_LAYOUT_VERSION, BALANCED_PASS_LAYOUT_VERSION, PASS_APPROACH_LAYOUT_VERSION] as const;
   it.each(layouts)('layout %i preserves save, replay and rematch and rejects tampering', async (layoutVersion) => {
     const participants = ['army1', 'army3', 'army4'] as const,
       siteArmies = ['army4', 'army1', 'army3'] as const,
@@ -159,17 +159,54 @@ it('exchanges only the two neutral properties in the three-army pass and retains
     expect([3, 7].map((y) => board.terrain[y]![10]!.kind)).toEqual(layoutVersion === 22 ? ['city', 'factory'] : ['factory', 'city']);
   }
   expect(createExpandedBattleMap({ sourceMapId, layoutVersion: 29 }).ok).toBe(false);
-  expect(value(createExpandedBattleMap({ sourceMapId }))).toEqual(value(createExpandedBattleMap({ sourceMapId, layoutVersion: 22 })));
+  expect(value(createExpandedBattleMap({ sourceMapId, layoutVersion: 22 })).capitals.army3).toEqual({ x: 14, y: 8 });
 });
 
-it('only adds the southern factory to the four-army wetland', () => {
+it('layout 29 only adds the southern factory to the four-army wetland', () => {
   const previous = value(createExpandedBattleMap({ sourceMapId: 'marsh', layoutVersion: 22 }));
-  const current = value(createExpandedBattleMap({ sourceMapId: 'marsh' }));
+  const current = value(createExpandedBattleMap({ sourceMapId: 'marsh', layoutVersion: 29 }));
   expect(previous.board.terrain[10]![9]!.kind).toBe('plain');
   previous.board.terrain[10]![9] = { kind: 'factory', capturePoints: 20 };
   expect(current.board).toEqual(previous.board);
   expect(current.units).toEqual(previous.units);
   expect(current.players).toEqual(previous.players);
+});
+
+it('adds one neutral city to the northern ring without moving the wetland factories or armies', () => {
+  const previous = value(createExpandedBattleMap({ sourceMapId: 'marsh', layoutVersion: 29 }));
+  const current = value(createExpandedBattleMap({ sourceMapId: 'marsh' }));
+  const terrain = previous.board.terrain;
+  expect(terrain[2]![9]!.kind).toBe('road');
+  terrain[2]![9] = { kind: 'city', capturePoints: 20 };
+  expect(current.board).toEqual(previous.board);
+  expect(current.players).toEqual(previous.players);
+  expect(current.units).toEqual(previous.units);
+});
+
+it('separates the eastern and southern canyon starts without changing either army', () => {
+  const previous = value(createExpandedBattleMap({ sourceMapId: 'canyon', layoutVersion: 22 }));
+  const current = value(createExpandedBattleMap({ sourceMapId: 'canyon' }));
+  expect(previous.capitals.army4).toEqual({ x: 10, y: 11 });
+  expect(current.capitals).toEqual({ ...previous.capitals, army1: { x: 7, y: 2 }, army3: { x: 15, y: 7 }, army4: { x: 10, y: 12 } });
+  expect(current.players).toEqual(previous.players);
+  const roster = (map: typeof current) => map.units.map((u) => [u.owner, u.kind]);
+  expect(roster(current)).toEqual(roster(previous));
+});
+
+it.each([
+  ['canyon', 3, 3, 10, 11],
+  ['marsh', 3, 10, 9, 7],
+] as const)('relocates a neutral factory on %s for %i armies', (sourceMapId, count, y, oldX, newX) => {
+  const participants = FOUR_ARMY_IDS.slice(0, count);
+  const old = value(createExpandedBattleMap({ sourceMapId, participants, layoutVersion: 29 }));
+  const current = value(createExpandedBattleMap({ sourceMapId, participants }));
+  const factories = (map: typeof old) => map.board.terrain.flat().filter((t) => t.kind === 'factory' && !t.owner);
+  expect(factories(current)).toHaveLength(factories(old).length);
+  expect(old.board.terrain[y]![oldX]).toEqual({ kind: 'factory', capturePoints: 20 });
+  expect(current.board.terrain[y]![oldX]!.kind).not.toBe('factory');
+  expect(current.board.terrain[y]![newX]).toEqual({ kind: 'factory', capturePoints: 20 });
+  expect(current.players).toEqual(old.players);
+  expect(current.units).toEqual(old.units);
 });
 
 it.each([3, 4])('keeps the ridge and its three crossings in the %i-army canyon', (count) => {
