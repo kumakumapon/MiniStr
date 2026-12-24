@@ -54,6 +54,7 @@ for (const width of [1280, 390])
       await expect(page.locator('.embark')).toContainText(locale === 'en' ? 'Transport helicopter' : '輸送ヘリ');
       await page.locator('.embark').click();
       await page.locator('#save').click();
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.save.manual'))).not.toBeNull();
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
       expect(saved.gameState.ruleVersion).toBe(16);
       expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r1').embarkedIn).toBe('r2');

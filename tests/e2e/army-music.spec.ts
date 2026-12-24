@@ -282,6 +282,8 @@ for (const [width, battleVersion] of [
 
 for (const width of [1280, 390]) {
   test(`recovers music and effects after background return without another tap at ${width}`, async ({ page }) => {
+    // Keep the native confirmation dialog out of the audio recovery cycle.
+    await page.addInitScript(() => localStorage.setItem('ministr.confirmEndTurnWithUnacted', 'false'));
     await prepareMusic(page, width);
     await page.bringToFront();
     await startHotseat(page, true);
@@ -324,7 +326,7 @@ for (const width of [1280, 390]) {
       expect(await startCount(page)).toBe(sourcesBefore);
     }
     const effectsBefore = await page.evaluate(() => (window as unknown as { musicProbe: Probe }).musicProbe.effects);
-    await page.locator('#end').click();
+    await page.locator('#end').press('Enter');
     await expect.poll(() => page.evaluate(() => (window as unknown as { musicProbe: Probe }).musicProbe.effects)).toBeGreaterThan(effectsBefore);
     await expect.poll(() => playing(page)).toContain('rock-blue-theme.ogg');
     await expectSingleAudio(page);

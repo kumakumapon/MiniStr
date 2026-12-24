@@ -224,66 +224,72 @@ test.describe('board transport in the practice missions', () => {
   });
 });
 
-test('boards two aircraft, resumes, and launches only the selected carrier slot', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.addInitScript((scenario) => {
-    localStorage.setItem('ministr.locale', 'en');
-    localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [scenario], history: [] }));
-  }, scenario);
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.goto('/');
-  await page.locator('.title-map-card[data-map-id="sea-air-cargo"]').click();
-  await page.locator('input[name="match-mode"][value="hotseat"]').check();
-  await page.locator('#begin-operation').click();
-  const carrier = page.locator('.board .tile[data-x="2"][data-y="2"]').first();
-  await carrier.click();
-  const cargo = page.locator('.sea-air-cargo');
-  await expect(cargo).toContainText('Cargo 0/2');
-  await cargo.locator('[data-cargo-open="embarkCargo"]').click();
-  const sheet = cargo.locator('dialog');
-  await expect(sheet.getByRole('button', { name: 'Load selected units' })).toBeDisabled();
-  await sheet.getByLabel('Fighter', { exact: false }).check();
-  await sheet.getByLabel('Transport helicopter', { exact: false }).check();
-  await sheet.getByRole('button', { name: 'Load selected units' }).click();
-  await expect(cargo).toContainText('Cargo 2/2');
-  await cargo.locator('[data-cargo-open="deployCargo"]').click();
-  await expect(sheet.locator('.cargo-rows:visible')).toContainText('Fuel');
-  await expect(sheet.locator('.cargo-rows:visible')).toContainText('Ammo');
-  await sheet.screenshot({ path: info.outputPath('systems-sea-air-two-loaded.png') });
-  await sheet.getByRole('button', { name: 'Close' }).click();
-  await page.locator('#end').click();
-  await page.locator('#handoff-start').click();
-  await page.locator('#end').click();
-  await page.locator('#handoff-start').click();
-  await page.locator('#save').click();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual') ?? '{}').commands?.map((command: { type: string }) => command.type)))
-    .toEqual(['embarkCargo', 'endTurn', 'endTurn']);
-  const resumeCarrier = () =>
-    test.step('Resume the saved two-aircraft carrier and open the launch sheet', async () => {
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('#title-continue').click();
-      await page.locator('#handoff-start').click();
+for (const both of [true, false])
+  test(
+    both ? 'boards two aircraft, resumes, and launches both carrier slots' : 'boards two aircraft, resumes, and launches only the selected carrier slot',
+    async ({ page }, info) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.addInitScript((scenario) => {
+        localStorage.setItem('ministr.locale', 'en');
+        localStorage.setItem('ministr.scenarios.custom', JSON.stringify({ schemaVersion: 1, scenarios: [scenario], history: [] }));
+      }, scenario);
+      page.on('dialog', (dialog) => dialog.accept());
+      await page.goto('/');
+      await page.locator('.title-map-card[data-map-id="sea-air-cargo"]').click();
+      await page.locator('input[name="match-mode"][value="hotseat"]').check();
+      await page.locator('#begin-operation').click();
+      const carrier = page.locator('.board .tile[data-x="2"][data-y="2"]').first();
       await carrier.click();
+      const cargo = page.locator('.sea-air-cargo');
+      await expect(cargo).toContainText('Cargo 0/2');
+      await cargo.locator('[data-cargo-open="embarkCargo"]').click();
+      const sheet = cargo.locator('dialog');
+      await expect(sheet.getByRole('button', { name: 'Load selected units' })).toBeDisabled();
+      await sheet.getByLabel('Fighter', { exact: false }).check();
+      await sheet.getByLabel('Transport helicopter', { exact: false }).check();
+      await sheet.getByRole('button', { name: 'Load selected units' }).click();
       await expect(cargo).toContainText('Cargo 2/2');
       await cargo.locator('[data-cargo-open="deployCargo"]').click();
-    });
-  await resumeCarrier();
-  await sheet.locator('select[name="r2"]').selectOption('1,2');
-  await sheet.locator('select[name="r3"]').selectOption('2,1');
-  await sheet.getByRole('button', { name: 'Launch selected aircraft', exact: true }).click();
-  await expect(cargo).toContainText('Cargo 0/2');
-  await resumeCarrier();
-  await sheet.locator('select[name="r3"]').selectOption('2,1');
-  await expect(sheet.locator('select[name="r2"] option[value="2,1"]')).toHaveAttribute('disabled', '');
-  await sheet.getByRole('button', { name: /Launch on board.*Transport helicopter/ }).click();
-  await expect(sheet).not.toHaveAttribute('open', '');
-  const tile = page.locator('.board .tile[data-x="2"][data-y="1"]').first();
-  await expect(tile).toHaveClass(/cargo-board-target/);
-  await tile.click();
-  await expect(cargo).toContainText('Cargo 1/2');
-  await expect(tile.locator('.unit-transportHelicopter')).toHaveCount(1);
-});
+      await expect(sheet.locator('.cargo-rows:visible')).toContainText('Fuel');
+      await expect(sheet.locator('.cargo-rows:visible')).toContainText('Ammo');
+      await sheet.screenshot({ path: info.outputPath('systems-sea-air-two-loaded.png') });
+      await sheet.getByRole('button', { name: 'Close' }).click();
+      await page.locator('#end').click();
+      await page.locator('#handoff-start').click();
+      await page.locator('#end').click();
+      await page.locator('#handoff-start').click();
+      await page.locator('#save').click();
+      await expect
+        .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual') ?? '{}').commands?.map((command: { type: string }) => command.type)))
+        .toEqual(['embarkCargo', 'endTurn', 'endTurn']);
+      const resumeCarrier = () =>
+        test.step('Resume the saved two-aircraft carrier and open the launch sheet', async () => {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await page.locator('#title-continue').click();
+          await page.locator('#handoff-start').click();
+          await carrier.click();
+          await expect(cargo).toContainText('Cargo 2/2');
+          await cargo.locator('[data-cargo-open="deployCargo"]').click();
+        });
+      await resumeCarrier();
+      if (both) {
+        await sheet.locator('select[name="r2"]').selectOption('1,2');
+        await sheet.locator('select[name="r3"]').selectOption('2,1');
+        await sheet.getByRole('button', { name: 'Launch selected aircraft', exact: true }).click();
+        await expect(cargo).toContainText('Cargo 0/2');
+        return;
+      }
+      await sheet.locator('select[name="r3"]').selectOption('2,1');
+      await expect(sheet.locator('select[name="r2"] option[value="2,1"]')).toHaveAttribute('disabled', '');
+      await sheet.getByRole('button', { name: /Launch on board.*Transport helicopter/ }).click();
+      await expect(sheet).not.toHaveAttribute('open', '');
+      const tile = page.locator('.board .tile[data-x="2"][data-y="1"]').first();
+      await expect(tile).toHaveClass(/cargo-board-target/);
+      await tile.click();
+      await expect(cargo).toContainText('Cargo 1/2');
+      await expect(tile.locator('.unit-transportHelicopter')).toHaveCount(1);
+    },
+  );
 
 for (const count of [3, 4])
   test(`loads the second landing ship slot in actual ${count}-army play`, async ({ page }, info) => {
