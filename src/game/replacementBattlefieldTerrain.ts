@@ -1,6 +1,7 @@
 import type { TerrainKind } from './types';
 
 export const EXPANDED_TERRAIN_LAYOUT_VERSION = 21;
+export const FOUR_SITE_ACCESS_LAYOUT_VERSION = 32;
 export const STRAIT_DUEL_LAYOUT_VERSION = 24;
 export const STRAIT_SUPPLY_LAYOUT_VERSION = 25;
 export const isStraitDuelLayout = (layout: unknown) => layout === STRAIT_DUEL_LAYOUT_VERSION || layout === STRAIT_SUPPLY_LAYOUT_VERSION;

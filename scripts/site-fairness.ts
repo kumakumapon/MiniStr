@@ -17,7 +17,7 @@ function permutations(s: string): string[] {
   return s ? [...s].flatMap((c) => permutations(s.replace(c, '')).map((t) => c + t)) : [''];
 }
 // Physical site order and the army occupying each site vary independently.
-function play(layoutVersion: 22 | 29 | 30, sourceMapId: 'canyon' | 'marsh', seed: number, tactics: boolean, labels: string, order: string, allied: boolean, exits: boolean) {
+function play(layoutVersion: 22 | 29 | 30 | 31, sourceMapId: 'canyon' | 'marsh', seed: number, tactics: boolean, labels: string, order: string, allied: boolean, exits: boolean) {
   const participants = FOUR_ARMY_IDS.slice(0, labels.length);
   const armies = (s: string) => [...s].map((c) => participants[Number(c) - 1]!);
   const siteArmies = armies(labels);
@@ -93,10 +93,15 @@ function play(layoutVersion: 22 | 29 | 30, sourceMapId: 'canyon' | 'marsh', seed
 }
 
 const [version, part = '0', total = '1', seed = '341907', scope = 'full'] = process.argv.slice(2);
-const exits = scope === 'exits' || scope === 'exits-three';
-const supported = exits ? version === 'previous' || version === '30' : ['full', 'orders', 'three'].includes(scope) && (version === '22' || version === '29');
+const approach = scope === 'approach';
+const exits = approach || scope === 'exits' || scope === 'exits-three';
+const supported = approach
+  ? version === '30' || version === '31'
+  : exits
+    ? version === 'previous' || version === '30' || version === '31'
+    : ['full', 'orders', 'three'].includes(scope) && (version === '22' || version === '29');
 if (!supported || ![part, total, seed].every((x) => /^\d+$/.test(x) && Number.isSafeInteger(Number(x))) || Number(part) >= Number(total) || Number(seed) > 0xffffffff)
-  throw Error('Expected layout 22|29, zero-based shard, shard count, seed, full|orders|three or previous|30 with exits|exits-three');
+  throw Error('Expected layout 22|29, zero-based shard, shard count, seed, full|orders|three or previous|30|31 with exits|exits-three, or 30|31 with approach');
 let index = 0;
 for (const source of ['canyon', 'marsh'] as const)
   for (const ids of ['123', '1234']) {
@@ -104,8 +109,12 @@ for (const source of ['canyon', 'marsh'] as const)
     // Freeze the published #466 baseline even when defaults change.
     const previous = source === 'canyon' && ids.length === 4 ? 22 : 29;
     if (version === '29' && previous !== 29) continue;
-    const layout = version === 'previous' ? previous : version === '30' ? 30 : version === '22' ? 22 : 29;
+    const adjusted = ids.length === 4;
+    if (approach && !adjusted) continue;
+    const layout = version === 'previous' ? previous : version === '31' && !adjusted ? 30 : (Number(version) as 22 | 29 | 30 | 31);
     const run = (labels: string, order: string, tactics: boolean, allied = false) => {
+      // Both directions and all starting seats, matching the paired trial.
+      if (approach && ids.length === 4 && !('12341234'.includes(order) || '43214321'.includes(order))) return;
       if (index++ % Number(total) === Number(part)) play(layout, source, Number(seed), tactics, labels, order, allied, exits);
     };
     for (const tactics of [true, false]) {

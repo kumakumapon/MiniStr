@@ -1,8 +1,14 @@
 import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
+import { FOUR_SITE_ACCESS_LAYOUT_VERSION, EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
 import { isRidgeOrWetland, isPassLayout } from '../game/asymmetricBattlefield';
-import { HOMELAND_ROUTES_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION } from '../game/asymmetricFourSites';
+import {
+  HOMELAND_PORT_LAYOUT_VERSION,
+  HOMELAND_ROUTES_LAYOUT_VERSION,
+  HOMELAND_DEFENSE_LAYOUT_VERSION,
+  HIGHLAND_HOMELAND_LAYOUT_VERSION,
+  HOMELAND_SUPPLY_LAYOUT_VERSION,
+} from '../game/asymmetricFourSites';
 import { isExpandedBattle } from '../game/smallBattle';
 import { fourArmyArrival } from '../game/fourArmyArrival';
 import { fourArmyObjective } from '../game/fourArmyObjective';
@@ -79,6 +85,25 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
   return actor === o.viewer && applyGameCommand(fourArmyPlanningView(o), c).ok;
 }
 
+/** Preselect at most one alternate on the same observation. No access to hidden occupants. */
+export function alternateProduction(o: FourArmyObservation, command: FourArmyCommand, version: FourArmyCpuVersion): FourArmyCommand | undefined {
+  if (version !== 'four-army-cpu-v27' || command.type !== 'produce' || command.actor !== o.viewer) return;
+  const seen = new Set(o.visible.map(positionKey));
+  const choices: Position[] = [];
+  o.board.terrain.forEach((row, y) =>
+    row.forEach((tile, x) => {
+      if (tile.owner === o.viewer && (x !== command.factory.x || y !== command.factory.y) && canProduceUnit(tile.kind, command.kind, 'facility-v2', fourArmyRuleVersion(o.rules)))
+        choices.push({ x, y });
+    }),
+  );
+  // Prefer visible, then nearby facilities. Equal candidates retain board order.
+  choices.sort((a, b) => Number(seen.has(positionKey(b))) - Number(seen.has(positionKey(a))) || manhattanDistance(a, command.factory) - manhattanDistance(b, command.factory));
+  for (const factory of choices) {
+    const candidate = { ...command, factory };
+    if (isObservedFourArmyCommand(o, candidate)) return candidate;
+  }
+}
+
 /** A rejected order must never be used to probe private occupancy. */
 export function rejectedFourArmyCpuOrder(command: FourArmyCommand): FourArmyCommand {
   const { actor } = command;
@@ -99,7 +124,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v23' ||
     version === 'four-army-cpu-v24' ||
     version === 'four-army-cpu-v25' ||
-    version === 'four-army-cpu-v26';
+    version === 'four-army-cpu-v26' ||
+    version === 'four-army-cpu-v27';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -126,7 +152,7 @@ export function chooseFourArmyCpuCommand(
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const islandSupport = cpuVersion === 'four-army-cpu-v26';
+  const islandSupport = cpuVersion === 'four-army-cpu-v26' || cpuVersion === 'four-army-cpu-v27';
   const coastalFollowup = islandSupport || cpuVersion === 'four-army-cpu-v25';
   const revisedCoast = coastalFollowup || cpuVersion === 'four-army-cpu-v24';
   const shoreStrategy = revisedCoast || cpuVersion === 'four-army-cpu-v22' || cpuVersion === 'four-army-cpu-v23';
@@ -192,7 +218,7 @@ export function chooseFourArmyCpuCommand(
   const homelandFront =
     (revisedCoast || cpuVersion === 'four-army-cpu-v23') &&
     catalogMatch?.sourceMapId === 'four-homelands' &&
-    catalogMatch.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION &&
+    (catalogMatch.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION || catalogMatch.layoutVersion === HOMELAND_PORT_LAYOUT_VERSION) &&
     catalogMatch.ending === 'standard' &&
     catalogMatch.participants.length === 4 &&
     new Set(Object.values(catalogMatch.teams)).size === 4 &&
@@ -223,7 +249,9 @@ export function chooseFourArmyCpuCommand(
   const coastalStart = continental ? (continentalDefense ? 5 : 3) : source === 'ocean-alliance' ? 10 : 6;
   const straitCampaign =
     straitStrategy &&
-    (source === 'strait-revised' || (source === 'strait' && (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || isStraitDuelLayout(o.match?.layoutVersion))));
+    (source === 'strait-revised' ||
+      (source === 'strait' &&
+        (o.match?.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || o.match?.layoutVersion === FOUR_SITE_ACCESS_LAYOUT_VERSION || isStraitDuelLayout(o.match?.layoutVersion))));
   const straitDuel = coastalDefense && source === 'strait' && o.match?.participants.length === 2;
   // Restrict the change to ordinary shore access. The beach trial has its own limited pickup cells.
   const straitBoarding = recovery && straitDuel && o.rules?.version === 2 && o.rules.transportTrial !== 'coastal-beaches-v1';
@@ -400,7 +428,8 @@ export function chooseFourArmyCpuCommand(
     (catalogMatch?.layoutVersion === HIGHLAND_HOMELAND_LAYOUT_VERSION ||
       catalogMatch?.layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION ||
       catalogMatch?.layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION ||
-      catalogMatch?.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION) &&
+      catalogMatch?.layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION ||
+      catalogMatch?.layoutVersion === HOMELAND_PORT_LAYOUT_VERSION) &&
     catalogMatch.siteArmies?.[3] === actor
       ? mainlandProperties.find((p) => p.y >= o.board.height - 4 && terrainAt(view.board, p)?.kind === 'factory')
       : undefined;

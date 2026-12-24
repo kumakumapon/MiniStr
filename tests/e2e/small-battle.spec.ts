@@ -6,7 +6,7 @@ import { fourArmyControllers } from '../../src/game/fourArmyControl';
 import { defaultFourArmyCpuSettings } from '../../src/ai/fourArmyCpu';
 import { initialFourArmyExperience, fourArmyExperienceManifest } from '../../src/game/fourArmyExperience';
 import { encodeFourArmySpectatorSave, parseFourArmySpectatorSave } from '../../src/game/fourArmySpectatorSave';
-import { EXPANDED_TERRAIN_LAYOUT_VERSION } from '../../src/game/replacementBattlefieldTerrain';
+import { EXPANDED_TERRAIN_LAYOUT_VERSION, FOUR_SITE_ACCESS_LAYOUT_VERSION } from '../../src/game/replacementBattlefieldTerrain';
 import type { GameResult } from '../../src/game/types';
 const value = <T>(v: GameResult<T>): T => {
   if (!v.ok) throw Error(v.error);
@@ -198,6 +198,11 @@ for (const count of [3, 4])
     await page.locator('[data-save-slot="0"]').click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1'))).not.toBeNull();
     const checked = value(parseFourArmySpectatorSave(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.save.1')!)));
-    expect(checked.archive.payload.map.match).toMatchObject({ version: 2, layoutVersion: EXPANDED_TERRAIN_LAYOUT_VERSION, sourceMapId: 'strait', sharedVision: true });
+    expect(checked.archive.payload.map.match).toMatchObject({
+      version: 2,
+      layoutVersion: count === 4 ? FOUR_SITE_ACCESS_LAYOUT_VERSION : EXPANDED_TERRAIN_LAYOUT_VERSION,
+      sourceMapId: 'strait',
+      sharedVision: true,
+    });
     await page.screenshot({ path: info.outputPath(`systems-cross-strait-${count}.png`), fullPage: true });
   });

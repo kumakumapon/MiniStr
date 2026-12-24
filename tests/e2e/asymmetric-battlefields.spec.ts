@@ -75,7 +75,7 @@ for (const [source, name, count] of [
     const map = save.value.archive.payload.map;
     expect(map.match).toMatchObject({
       sourceMapId: source,
-      layoutVersion: source === 'canyon' || source === 'marsh' ? 30 : 5,
+      layoutVersion: source === 'canyon' || source === 'marsh' ? (count === 4 ? 31 : 30) : 5,
       siteArmies: Array.from({ length: count }, (_, i) => 'army' + (i === 0 ? count : i === count - 1 ? 1 : i + 1)),
       initialOrder: Array.from({ length: count }, (_, i) => 'army' + (i + 1)),
     });

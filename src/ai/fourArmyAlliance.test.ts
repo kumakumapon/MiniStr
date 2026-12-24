@@ -188,7 +188,16 @@ it.each([
 
 it.each([
   { sourceMapId: 'canyon', seed: 39102, participants: FOUR_ARMY_IDS.slice(0, 3), order: ['army3', 'army1', 'army2'], teams: { army3: 'army1' }, winners: ['army1', 'army3'] },
-  { sourceMapId: 'strait', seed: 39105, participants: FOUR_ARMY_IDS, order: FOUR_ARMY_IDS, teams: { army3: 'army1', army4: 'army2' }, winners: ['army2', 'army4'] },
+  {
+    sourceMapId: 'strait',
+    layoutVersion: 21,
+    seed: 39105,
+    participants: FOUR_ARMY_IDS,
+    order: FOUR_ARMY_IDS,
+    teams: { army3: 'army1', army4: 'army2' },
+    winners: ['army2', 'army4'],
+  },
+  { sourceMapId: 'strait', seed: 39105, participants: FOUR_ARMY_IDS, order: FOUR_ARMY_IDS, teams: { army3: 'army1', army4: 'army2' }, winners: ['army1', 'army3'] },
   {
     sourceMapId: 'outpost',
     seed: 39104,
@@ -198,8 +207,9 @@ it.each([
     winners: ['army1', 'army2', 'army3'],
   },
 ] as const)(
-  'runs the $sourceMapId alliance to the last surviving team',
-  ({ sourceMapId, seed, participants, order, teams, winners }) => {
+  'runs the $sourceMapId alliance to the last surviving team ($winners)',
+  (fixture) => {
+    const { sourceMapId, seed, participants, order, teams, winners } = fixture;
     const map = value(
       createExpandedBattleMap({
         sourceMapId,
@@ -209,7 +219,7 @@ it.each([
         teams,
         ending: 'standard',
         setupVersion: latestFourArmySetup(sourceMapId, participants.length),
-        layoutVersion: latestExpandedBattleLayout(sourceMapId, participants.length),
+        layoutVersion: 'layoutVersion' in fixture ? fixture.layoutVersion : latestExpandedBattleLayout(sourceMapId, participants.length),
         allianceRules: 1,
         rules: { version: 2, tactics: true },
       }),

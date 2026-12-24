@@ -2,7 +2,14 @@ import type { CombatSummary } from '../game/combatSummary';
 import { fourArmyParticipants } from '../game/smallBattle';
 import { normalizeFourArmyControllers, type FourArmyControllers } from '../game/fourArmyControl';
 import { type FourArmyId } from '../game/fourArmyFoundation';
-import { defaultFourArmyCpuSettings, isFourArmyCpuSettings, isObservedFourArmyCommand, rejectedFourArmyCpuOrder, type FourArmyCpuSettings } from '../ai/fourArmyCpu';
+import {
+  alternateProduction,
+  defaultFourArmyCpuSettings,
+  isFourArmyCpuSettings,
+  isObservedFourArmyCommand,
+  rejectedFourArmyCpuOrder,
+  type FourArmyCpuSettings,
+} from '../ai/fourArmyCpu';
 import { applyFourArmyCommandWithCombat, isFourArmyState, observeFourArmy, type FourArmyCommand, type FourArmyState } from '../game/fourArmyEngine';
 import { samePosition } from '../game/terrain';
 import { FourArmyCpuPlanner } from './fourArmyCpuPlanner';
@@ -159,7 +166,13 @@ export class FourArmyCpuSession {
     try {
       let command = await this.planner.plan(this.current, this.settings[actor], this.cpuVersion);
       if (!command || this.stopped || !this.running || revision !== this.revision) return undefined;
+      const view = command.type === 'produce' && this.cpuVersion === 'four-army-cpu-v27' ? observeFourArmy(this.current, actor) : undefined;
+      const alternate = view?.ok ? alternateProduction(view.value, command, this.cpuVersion) : undefined;
       let next = applyFourArmyCommandWithCombat(this.current, command);
+      if (!next.ok && next.error === 'Production facility is occupied' && alternate) {
+        command = alternate;
+        next = applyFourArmyCommandWithCombat(this.current, command);
+      }
       if (!next.ok) {
         const fallback = rejectedFourArmyCpuOrder(command);
         next = applyFourArmyCommandWithCombat(this.current, fallback);

@@ -53,7 +53,7 @@ test('keeps the eastern crossing and southern factory when resuming Four Homelan
   await checkRoutes();
   await expect
     .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ministr.fourArmy.autosave') ?? 'null')?.archive.payload.map.match))
-    .toMatchObject({ sourceMapId: 'four-homelands', layoutVersion: 28 });
+    .toMatchObject({ sourceMapId: 'four-homelands', layoutVersion: 33 });
   await page.reload();
   await page.locator('#title-continue').click();
   await checkRoutes();
