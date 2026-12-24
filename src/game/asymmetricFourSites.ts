@@ -701,6 +701,20 @@ const homelandRoutes: Battlefield = {
     [11, 11, 'f'],
   ]),
 };
+export const HOMELAND_PORT_LAYOUT_VERSION = 33;
+// Leave the second harbour available for building ships, one step from its guard.
+const homelandPort: Battlefield = {
+  ...homelandRoutes,
+  sites: [
+    homelandRoutes.sites[0],
+    homelandRoutes.sites[1],
+    homelandRoutes.sites[2],
+    {
+      ...homelandRoutes.sites[3],
+      units: homelandRoutes.sites[3].units.map((unit) => (unit[0] === 'infantry' && unit[1] === 16 && unit[2] === 12 ? ['infantry', 15, 12] : unit)),
+    },
+  ],
+};
 const canal = authoredFourSites['canal-crossroads'];
 const easternCanal: Battlefield = {
   ...canal,
@@ -735,6 +749,7 @@ const defendedDelayed: Battlefield = {
 /** Site resources are versioned because they are part of the replay origin. */
 export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: number = latestAuthoredFourLayout(source)): Battlefield {
   if (source === 'ocean-alliance' && layoutVersion === 15) return inlandOceanCapital;
+  if (source === 'four-homelands' && layoutVersion === HOMELAND_PORT_LAYOUT_VERSION) return homelandPort;
   if (source === 'four-homelands' && layoutVersion === HOMELAND_ROUTES_LAYOUT_VERSION) return homelandRoutes;
   if (source === 'four-homelands' && layoutVersion === HOMELAND_DEFENSE_LAYOUT_VERSION) return homelandDefense;
   if (source === 'four-homelands' && layoutVersion === HOMELAND_SUPPLY_LAYOUT_VERSION) return homelandSupply;
@@ -751,7 +766,16 @@ export function authoredBattlefield(source: AuthoredFourSource, layoutVersion: n
 const authoredLayouts = {
   'ocean-alliance': [8, 15],
   'sandwiched-alliance': [8],
-  'four-homelands': [8, 12, 16, HIGHLAND_HOMELAND_LAYOUT_VERSION, HOMELAND_SUPPLY_LAYOUT_VERSION, HOMELAND_DEFENSE_LAYOUT_VERSION, HOMELAND_ROUTES_LAYOUT_VERSION],
+  'four-homelands': [
+    8,
+    12,
+    16,
+    HIGHLAND_HOMELAND_LAYOUT_VERSION,
+    HOMELAND_SUPPLY_LAYOUT_VERSION,
+    HOMELAND_DEFENSE_LAYOUT_VERSION,
+    HOMELAND_ROUTES_LAYOUT_VERSION,
+    HOMELAND_PORT_LAYOUT_VERSION,
+  ],
   'canal-crossroads': [9, 13],
   'delayed-power': [10, 11, 14],
   'outpost-assault': [17],

@@ -8,6 +8,7 @@ import {
   HOMELAND_SUPPLY_LAYOUT_VERSION,
   HOMELAND_DEFENSE_LAYOUT_VERSION,
   HOMELAND_ROUTES_LAYOUT_VERSION,
+  HOMELAND_PORT_LAYOUT_VERSION,
   isAuthoredFourSource,
   supportsAuthoredReservations,
   validAuthoredFourLayout,
@@ -18,6 +19,7 @@ import {
   isRidgeOrWetland,
   validPassLayout,
   BALANCED_PASS_LAYOUT_VERSION,
+  PASS_ACCESS_LAYOUT_VERSION,
   PASS_APPROACH_LAYOUT_VERSION,
   RIDGE_AND_WETLAND_LAYOUT_VERSION,
   siteTeam,
@@ -32,6 +34,7 @@ import { samePosition } from './terrain';
 import type { Position } from './types';
 import {
   EXPANDED_TERRAIN_LAYOUT_VERSION,
+  FOUR_SITE_ACCESS_LAYOUT_VERSION,
   hasReplacementExpandedTerrain,
   isStraitDuelLayout,
   STRAIT_DUEL_LAYOUT_VERSION,
@@ -77,7 +80,10 @@ export interface ExpandedBattle {
     | typeof HOMELAND_SUPPLY_LAYOUT_VERSION
     | typeof HOMELAND_DEFENSE_LAYOUT_VERSION
     | typeof HOMELAND_ROUTES_LAYOUT_VERSION
+    | typeof HOMELAND_PORT_LAYOUT_VERSION
+    | typeof FOUR_SITE_ACCESS_LAYOUT_VERSION
     | typeof EXPANDED_TERRAIN_LAYOUT_VERSION
+    | typeof PASS_ACCESS_LAYOUT_VERSION
     | typeof PASS_APPROACH_LAYOUT_VERSION
     | typeof BALANCED_PASS_LAYOUT_VERSION
     | typeof RIDGE_AND_WETLAND_LAYOUT_VERSION
@@ -245,6 +251,7 @@ export function isSmallBattle(v: unknown): v is SmallBattle {
             ? m.layoutVersion !== 5 && !(isRidgeOrWetland(m.sourceMapId) && Array.isArray(ids) && validPassLayout(m.sourceMapId, ids.length, m.layoutVersion))
             : m.layoutVersion !== 2 &&
               !(m.layoutVersion === 3 && Array.isArray(ids) && ids.length === 3 && ['skirmish', 'outpost'].includes(String(m.sourceMapId))) &&
+              !(m.layoutVersion === FOUR_SITE_ACCESS_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId) && Array.isArray(ids) && ids.length === 4) &&
               !(m.layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION && hasReplacementExpandedTerrain(m.sourceMapId)) &&
               !(isStraitDuelLayout(m.layoutVersion) && m.sourceMapId === 'strait' && Array.isArray(ids) && ids.length === 2)) ||
       (!authored && !['skirmish', 'outpost', 'strait', 'frontier', 'wide'].includes(String(m.sourceMapId))) ||

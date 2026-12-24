@@ -305,3 +305,36 @@ it('requires explicit resume at the 100-round engine pause and rejects invalid r
   expect(() => session.configure(defaultFourArmyCpuSettings())).toThrow('Invalid');
   expect(() => new FourArmyCpuSession({} as FourArmyState, () => fakeWorker() as unknown as Worker)).toThrow('Invalid');
 });
+
+it.each([
+  ['four-army-cpu-v26', false, false],
+  ['four-army-cpu-v27', false, true],
+  ['four-army-cpu-v27', true, false],
+] as const)('limits %s to one preselected replacement when occupied=%s', async (version, blocked, retry) => {
+  const map = fourCpuMap();
+  for (const x of [4, 5, 6]) map.board.terrain[0]![x] = { kind: 'factory', owner: 'army1' };
+  map.players.army1.gold = 50000;
+  map.units[1]!.position = { x: 4, y: 0 };
+  if (blocked) map.units[2]!.position = { x: 5, y: 0 };
+  const made = createFourArmyState(map);
+  if (!made.ok) throw Error(made.error);
+  const state = made.value;
+  state.units[0]!.hasActed = true;
+  const w = fakeWorker();
+  const session = new FourArmyCpuSession(state, () => w as unknown as Worker, defaultFourArmyCpuSettings(), version);
+  session.resume();
+  const step = session.step();
+  const request = w.postMessage.mock.calls[0]![0] as FourArmyCpuRequest;
+  expect(request.observation.units.every((u) => u.owner === 'army1')).toBe(true);
+  const response = handleFourArmyCpuRequest(request);
+  if (response?.kind !== 'command') throw Error('Worker did not plan');
+  const command = { actor: 'army1', type: 'produce', factory: { x: 4, y: 0 }, kind: 'infantry' } as const;
+  w.onmessage!.call(w as unknown as Worker, { data: { ...response, command } } as MessageEvent);
+  const expected: FourArmyCommand = retry ? { ...command, factory: { x: 5, y: 0 } } : { actor: 'army1', type: 'endTurn' };
+  expect(await step).toEqual(expected);
+  expect(session.commands).toEqual([expected]);
+  expect(w.postMessage).toHaveBeenCalledTimes(1);
+  const replay = applyFourArmyCommand(state, expected);
+  expect(replay).toEqual({ ok: true, value: session.state });
+  session.stop();
+});

@@ -27,7 +27,7 @@ function passThreat(siteArmies: readonly FourArmyId[], overrides: ExpandedBattle
   return { ...state, units: state.units.map((u) => (u.id === 'u1' ? { ...u, position: { x: 12, y: 1 } } : u.id === 'u3' ? { ...u, position: { x: 11, y: 2 } } : u)) };
 }
 it.each([0, 1])('prioritizes the visible capturer next to the northeast HQ with site shift %i', (shift) => {
-  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v26');
+  expect(FOUR_ARMY_LATEST_CPU_VERSION).toBe('four-army-cpu-v27');
   const rotated = [...sites.slice(shift), ...sites.slice(0, shift)];
   const state = passThreat(rotated);
   expect(decide(state, 'four-army-cpu-v22')).toMatchObject({ type: 'attack', actor: rotated[1], targetId: 'u3' });

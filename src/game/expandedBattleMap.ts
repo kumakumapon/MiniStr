@@ -8,7 +8,7 @@ import {
   latestAuthoredFourLayout,
   supportsAuthoredReservations,
 } from './asymmetricFourSites';
-import { createAsymmetricLayout, isAsymmetricSource, isRidgeOrWetland, PASS_APPROACH_LAYOUT_VERSION, siteTeam } from './asymmetricBattlefield';
+import { createAsymmetricLayout, isAsymmetricSource, isRidgeOrWetland, PASS_APPROACH_LAYOUT_VERSION, PASS_ACCESS_LAYOUT_VERSION, siteTeam } from './asymmetricBattlefield';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { createFourArmyState, type FourArmyMap, type FourArmyTerrain } from './fourArmyEngine';
 import {
@@ -31,6 +31,7 @@ import { weaponsForUnit } from './weapons';
 import { SUPPLY_CAPACITY } from './supplyStock';
 import {
   EXPANDED_TERRAIN_LAYOUT_VERSION,
+  FOUR_SITE_ACCESS_LAYOUT_VERSION,
   frontierTerrain,
   hasReplacementExpandedTerrain,
   isStraitDuelLayout,
@@ -65,11 +66,12 @@ export function latestExpandedBattleLayout(source: ExpandedBattle['sourceMapId']
   // A missing army also removes its bridge. Keep the established routes in reduced rosters.
   if (source === 'four-homelands' && count < 4) return HOMELAND_DEFENSE_LAYOUT_VERSION;
   if (source === 'strait' && count === 2) return STRAIT_SUPPLY_LAYOUT_VERSION;
+  if (count === 4 && hasReplacementExpandedTerrain(source)) return FOUR_SITE_ACCESS_LAYOUT_VERSION;
   if (source === 'wide' || hasReplacementExpandedTerrain(source)) return EXPANDED_TERRAIN_LAYOUT_VERSION;
   if (isAuthoredFourSource(source)) return latestAuthoredFourLayout(source);
   if (source === 'encirclement') return 7;
   if (source === 'crown') return 6;
-  if (isRidgeOrWetland(source)) return PASS_APPROACH_LAYOUT_VERSION;
+  if (isRidgeOrWetland(source)) return count === 4 ? PASS_ACCESS_LAYOUT_VERSION : PASS_APPROACH_LAYOUT_VERSION;
   if (isAsymmetricSource(source)) return 5;
   // Layout 3 protects the northern neutral facilities from simultaneous flank pressure.
   return count === 3 && (source === 'skirmish' || source === 'outpost') ? 3 : 2;
@@ -158,7 +160,11 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
     sea = sourceMapId === 'strait',
     triangular = participants.length === 3;
   const replacementTerrain =
-    layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || isStraitDuelLayout(layoutVersion) ? (wide ? frontierTerrain() : straitTerrain(participants.length)) : undefined;
+    layoutVersion === EXPANDED_TERRAIN_LAYOUT_VERSION || layoutVersion === FOUR_SITE_ACCESS_LAYOUT_VERSION || isStraitDuelLayout(layoutVersion)
+      ? wide
+        ? frontierTerrain()
+        : straitTerrain(participants.length)
+      : undefined;
   const board: FourArmyMap['board'] = {
     width,
     height,
@@ -266,12 +272,7 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
             ['recon', 0, 2],
             ['tank', 0, 1],
           ]
-        : [
-            ['infantry', 0, 2],
-            ['infantry', 1, 1],
-            ['recon', 2, 0],
-            ['tank', 2, 1],
-          ];
+        : [['infantry', 0, 2], ['infantry', 1, 1], layoutVersion === FOUR_SITE_ACCESS_LAYOUT_VERSION ? ['recon', 3, 1] : ['recon', 2, 0], ['tank', 2, 1]];
       if (wide) starts.push(['artillery', -1, 2], ['apc', 1, 2], ['antiAir', -2, 1], ['infantry', 2, 2]);
       for (const [kind, s, f] of starts) {
         const st = unitStats[kind];
@@ -320,6 +321,10 @@ export function createExpandedBattleMap(options: ExpandedBattleOptions = {}): Ga
       { x: 6, y: 9 },
     ])
       put(p, 'city');
+    // The four bridge approaches now have a capturable land supply point each.
+    if (layoutVersion === FOUR_SITE_ACCESS_LAYOUT_VERSION) {
+      for (const x of [2, 14]) for (const y of [5, 9]) put({ x, y }, 'supplyDepot');
+    }
     if (layoutVersion === STRAIT_SUPPLY_LAYOUT_VERSION) {
       // Beach ramps at both bridge exits plus the southeast approach. The
       // trial derives beaches from these plains without changing older maps.

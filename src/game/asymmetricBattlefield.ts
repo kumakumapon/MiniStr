@@ -219,16 +219,19 @@ const layouts = {
 export const RIDGE_AND_WETLAND_LAYOUT_VERSION = 22;
 export const BALANCED_PASS_LAYOUT_VERSION = 29;
 export const PASS_APPROACH_LAYOUT_VERSION = 30;
+export const PASS_ACCESS_LAYOUT_VERSION = 31;
+const usesPassApproach = (version: unknown) => version === PASS_APPROACH_LAYOUT_VERSION || version === PASS_ACCESS_LAYOUT_VERSION;
 export function validPassLayout(source: 'canyon' | 'marsh', count: number, version: unknown): boolean {
   return (
     version === 4 ||
     version === RIDGE_AND_WETLAND_LAYOUT_VERSION ||
     (version === BALANCED_PASS_LAYOUT_VERSION && (count === 3 || source === 'marsh')) ||
-    version === PASS_APPROACH_LAYOUT_VERSION
+    version === PASS_APPROACH_LAYOUT_VERSION ||
+    (version === PASS_ACCESS_LAYOUT_VERSION && count === 4)
   );
 }
 export function isPassLayout(version: unknown): boolean {
-  return version === RIDGE_AND_WETLAND_LAYOUT_VERSION || version === BALANCED_PASS_LAYOUT_VERSION || version === PASS_APPROACH_LAYOUT_VERSION;
+  return version === RIDGE_AND_WETLAND_LAYOUT_VERSION || version === BALANCED_PASS_LAYOUT_VERSION || usesPassApproach(version);
 }
 export const isRidgeOrWetland = (source: unknown): source is 'canyon' | 'marsh' => source === 'canyon' || source === 'marsh';
 
@@ -309,6 +312,8 @@ function passRows(source: 'canyon' | 'marsh', count: 3 | 4, version: number) {
       rows[0] = '......#####.......';
       rows[2] = '......=A===.......';
       rows[4] = '....+..=###.......';
+      // The western flank can contest the town without approaching the northern road.
+      if (version === PASS_ACCESS_LAYOUT_VERSION) rows[5] = '....c..####...+...';
       rows[7] = '...====f==f====C..';
       rows[8] = '...B...####.......';
       rows[11] = '....c...##=..c....';
@@ -419,6 +424,8 @@ export function startingSiteResources(source: AsymmetricSource, site: number, la
   if (isAuthoredFourSource(source)) return authoredBattlefield(source, layoutVersion).sites[site]!;
   if (isPassLayout(layoutVersion) && isRidgeOrWetland(source)) {
     if (site === 0) return supportedNorthernSite;
+    // A small reserve for the western approach without moving the shared factory.
+    if (source === 'marsh' && layoutVersion === PASS_ACCESS_LAYOUT_VERSION && site === 1) return { ...standardSite, gold: 7000 };
     if (source === 'marsh' && site === 3) return supportedLeveeSite;
   }
   if (site !== 0) return standardSite;
@@ -537,14 +544,13 @@ export function createAsymmetricLayout(
     // The pass itself has no free plain or forest. Include both shoulders for the optional infantry and recon.
     if (
       source === 'canyon' &&
-      (match.layoutVersion === BALANCED_PASS_LAYOUT_VERSION || (match.layoutVersion === PASS_APPROACH_LAYOUT_VERSION && siteArmies.length === 3)) &&
+      (match.layoutVersion === BALANCED_PASS_LAYOUT_VERSION || (usesPassApproach(match.layoutVersion) && siteArmies.length === 3)) &&
       setupVersion === REINFORCED_SETUP &&
       site === 0
     )
       startZones[army] = { x: 6, y: 1, width: 6, height: 4 };
     // The southern HQ now backs onto the ridge. Keep two legal reinforcement tiles on its eastern side.
-    if (source === 'canyon' && match.layoutVersion === PASS_APPROACH_LAYOUT_VERSION && setupVersion === REINFORCED_SETUP && site === 3)
-      startZones[army] = { x: 9, y: 10, width: 4, height: 4 };
+    if (source === 'canyon' && usesPassApproach(match.layoutVersion) && setupVersion === REINFORCED_SETUP && site === 3) startZones[army] = { x: 9, y: 10, width: 4, height: 4 };
     if (isAuthoredFourSource(source)) {
       const positions = [homes[army], ...resources.units.map(([, x, y]) => ({ x, y }))];
       const xs = positions.map((p) => p.x),
@@ -558,7 +564,10 @@ export function createAsymmetricLayout(
       startZones[army] = { ...authoredBattlefield(source, match.layoutVersion).arrival!.zone };
     players[army] = { gold: resources.gold, income: 0 };
     for (const [kind, side, front, embarked] of resources.units) {
-      const position = local(side, front);
+      // Give one eastern infantry unit a head start towards the neutral factory.
+      // The offset follows the physical site even when players swap armies.
+      const approach = source === 'canyon' && match.layoutVersion === PASS_ACCESS_LAYOUT_VERSION && site === 2 && kind === 'infantry' && side === -1;
+      const position = local(side, approach ? front + 1 : front);
       const carrier = embarked ? units.find((u) => u.owner === army && u.kind === 'landingShip' && u.position?.x === position.x && u.position.y === position.y) : undefined;
       if (embarked && !carrier) throw Error('Missing starting landing ship');
       const stats = unitStats[kind],

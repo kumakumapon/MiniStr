@@ -68,3 +68,27 @@ it.each(['canyon', 'marsh'])('pairs every %s opening by physical order and check
         }
       }
 });
+
+const approachTrials = readFileSync(new URL('../docs/reviews/site-approach.csv', import.meta.url), 'utf8')
+  .trim()
+  .split('\n')
+  .slice(1)
+  .map((row) => row.split(','));
+
+it.each([
+  ['canyon', ['784091', '784117', '784153', '784177']],
+  ['marsh', ['341907', '348271', '784209']],
+] as const)('compares matching four-army %s starts in both directions', (source, seeds) => {
+  const games = approachTrials.filter((r) => r[1] === source);
+  expect(games).toHaveLength(seeds.length * 32);
+  for (const seed of seeds)
+    for (const tactics of ['0', '1'])
+      for (const order of ['1234', '2341', '3412', '4123', '4321', '3214', '2143', '1432']) {
+        const pair = games.filter((r) => r[2] === seed && r[3] === tactics && r[4] === '1234' && r[5] === order && r[6] === '0');
+        expect(pair.map((r) => r[0])).toEqual(['30', '31']);
+        for (const row of pair) {
+          expect(row[10]).toBe('0');
+          expect(['victory', 'deadline']).toContain(row[8]);
+        }
+      }
+});

@@ -1,4 +1,4 @@
-import { chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../src/ai/fourArmyCpu';
+import { alternateProduction, chooseFourArmyCpuCommand, defaultFourArmyCpuSettings } from '../src/ai/fourArmyCpu';
 import { FOUR_ARMY_LATEST_CPU_VERSION, type FourArmyCpuVersion } from '../src/ai/fourArmyCpuVersion';
 import { fourArmyChokePoint } from '../src/ai/fourArmyAlliance';
 import { fourArmyPlanningView } from '../src/ai/fourArmyObservation';
@@ -93,11 +93,18 @@ function measure(map: FourArmyMap, checkRecord: boolean, cpuVersion: FourArmyCpu
     const actor = state.round.order[state.round.index]!;
     const observation = unwrap(observeFourArmy(state, actor));
     let command = chooseFourArmyCpuCommand(observation, { difficulty: 'normal', policy: 'balanced' }, cpuVersion)!;
+    const alternate = alternateProduction(observation, command, cpuVersion);
     let next = applyFourArmyCommand(state, command);
     if (!next.ok && next.error === 'Production facility is occupied') {
       counts.fallback++;
-      command = { actor, type: 'endTurn' };
-      next = applyFourArmyCommand(state, command);
+      if (alternate) {
+        command = alternate;
+        next = applyFourArmyCommand(state, command);
+      }
+      if (!next.ok) {
+        command = { actor, type: 'endTurn' };
+        next = applyFourArmyCommand(state, command);
+      }
     }
     const aliveAllies = observation.alive.filter((army) => army !== actor && alliedArmies(state.match, army, actor));
     if (command.type === 'produce' && unitCategory[command.kind] === 'air') counts.airProduced++;
