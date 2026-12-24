@@ -28,7 +28,7 @@ it.each([2, 3, 4])('retains layout 21 and the first recorded order on restart wi
   const participants = FOUR_ARMY_IDS.slice(0, count);
   const order = [...participants].reverse();
   const actor = order[0]!;
-  if (count !== 2) expect(latestExpandedBattleLayout('strait', count)).toBe(21);
+  expect(latestExpandedBattleLayout('strait', count)).toBe(count === 4 ? 32 : count === 3 ? 21 : 25);
   const map = value(createExpandedBattleMap({ ...base, layoutVersion: 21, participants, order }));
   const initial = value(createFourArmyState(map));
   const cpu = count === 2 ? 'four-army-cpu-v16' : 'four-army-cpu-v22';
