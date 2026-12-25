@@ -1,0 +1,108 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { TurnAssist } from './turnAssist';
+
+const mount = () => {
+  document.body.innerHTML =
+    '<main><div id="viewport"><div id="board"><button data-x="0" data-y="0"></button><button data-x="1" data-y="0"></button></div></div><div id="classic-assist"></div></main>';
+  const root = document.querySelector('main')!;
+  const viewport = root.querySelector<HTMLElement>('#viewport')!;
+  const board = root.querySelector<HTMLElement>('#board')!;
+  const p = { x: 0, y: 0 },
+    q = { x: 1, y: 0 };
+  const inspect = vi.fn(() => ({
+    current: 1,
+    enemies: [
+      { text: '<shot>', range: [p, q] },
+      { text: 'bar', range: [p] },
+    ],
+    actions: ['Wait'],
+  }));
+  const view = {
+    root,
+    viewport,
+    board,
+    en: false,
+    label: '赤軍',
+    key: {},
+    auto: true,
+    storage: { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() },
+    report: { round: 3, partial: false, items: [{ text: '危険', position: q, important: true }, ...['損傷', '注意', '収入'].map((text) => ({ text, important: false }))] },
+    preview: { moves: [p, q], inspect, commit: vi.fn() },
+    zoom: { value: 3, restore: vi.fn() },
+  };
+  const assist = new TurnAssist('classic');
+  const action = (name: string) => root.querySelector<HTMLButtonElement>(`[data-assist="${name}"]`)!;
+  assist.update(view);
+  return { root, viewport, board, p, q, inspect, view, assist, action };
+};
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+it('shows three reports, expands the rest, locates only known places and returns without selecting or moving', () => {
+  const { root, viewport, view, assist, action } = mount();
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  expect(root.textContent).not.toContain('収入');
+  expect(action('expand').textContent).toContain('1');
+  action('expand').click();
+  expect(root.textContent).toContain('収入');
+  expect(action('jump-1')).toBeNull();
+  viewport.scrollLeft = 42;
+  action('jump-0').click();
+  expect(root.querySelector('.assist-focus')?.getAttribute('data-x')).toBe('1');
+  viewport.scrollLeft = 7;
+  view.zoom.value = 5;
+  action('back').click();
+  expect(view.zoom.restore).toHaveBeenCalledWith(3);
+  expect(scroll).toHaveBeenCalled();
+  expect(viewport.scrollLeft).toBe(42);
+  expect(document.activeElement).toBe(action('jump-0'));
+  expect(view.preview.commit).not.toHaveBeenCalled();
+  assist.update({ ...view, locked: true });
+  expect(action('jump-0')).toBeNull();
+  expect(action('preview')).toBeNull();
+  assist.clear();
+  expect(root.textContent).toBe('');
+});
+it('reuses candidate estimates, highlights one enemy, changes view safely and blocks stale or read-only commits', () => {
+  const { root, board, view, assist, action, p, q, inspect } = mount();
+  action('preview').click();
+  expect(assist.intercept({ x: 2, y: 0 })).toBe(false);
+  expect(assist.intercept(p)).toBe(true);
+  expect(root.textContent).toContain('複数（2部隊）');
+  expect(root.querySelector('shot')).toBeNull();
+  action('range-0').click();
+  expect(board.querySelectorAll('.assist-range')).toHaveLength(2);
+  const stale = action('commit');
+  assist.intercept(q);
+  expect(board.querySelectorAll('.assist-range')).toHaveLength(0);
+  assist.intercept(p);
+  expect(inspect).toHaveBeenCalledTimes(2);
+  assist.update({ ...view, auto: false, key: {}, readonly: true, en: true });
+  expect(root.textContent).not.toContain('危険');
+  (board.firstElementChild as HTMLElement).click();
+  expect(action('commit')).toBeNull();
+  expect(root.textContent).toContain('Read only');
+  expect(root.textContent).toContain('2 threats');
+  stale.click();
+  expect(view.preview.commit).not.toHaveBeenCalled();
+  assist.clear();
+  expect(root.querySelector('.assist-focus')).toBeNull();
+});
+it('honors manual reports, preview as default and Escape, and displays an unknown result separately from zero', () => {
+  const { view, assist, root, action, p } = mount();
+  action('settings').click();
+  action('policy').value = 'manual';
+  action('policy').dispatchEvent(new Event('change', { bubbles: true }));
+  action('confirm').click();
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.turnAssist', 'manual/yes');
+  assist.update({ ...view, key: {}, preview: { ...view.preview, inspect: () => undefined } });
+  assist.intercept(p);
+  expect(root.textContent).toContain('判定不可');
+  expect(root.textContent).not.toContain('確認できる脅威なし');
+  root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(assist.isPreviewing).toBe(false);
+  expect(view.preview.commit).not.toHaveBeenCalled();
+  expect(assist.cancel()).toBe(false);
+});

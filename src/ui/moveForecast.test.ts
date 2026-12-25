@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest';
+import { moveUnit } from '../game/commands';
+import { createExpandedBattleMap } from '../game/expandedBattleMap';
+import { createFourArmyState, observeFourArmy, type FourArmyObservation, type FourArmyUnit } from '../game/fourArmyEngine';
+import { isExpandedBattle } from '../game/smallBattle';
+import { createBoard, createGameState } from '../game/state';
+import { initialTactics, combinedTactics } from '../game/tactics';
+import { visibleEnemyThreats } from '../game/threat';
+import { DEPLOYMENT_TRIAL_RULE_VERSION, SEA_AIR_RULE_VERSION, type GameResult, type Unit, type UnitKind } from '../game/types';
+import { classicForecast, classicOpportunities } from './moveForecastClassic';
+import { multiForecast, multiOpportunities } from './moveForecastMulti';
+
+const p = (x: number, y = 0) => ({ x, y });
+const unit = (kind: UnitKind, x: number, y = 0, owner: Unit['owner'] = 'red'): Unit => ({
+  id: `${kind}${x}-${y}`,
+  kind,
+  owner,
+  position: p(x, y),
+  hp: 100,
+  hasMoved: false,
+  hasActed: false,
+});
+
+describe('movement preview on an observed board', () => {
+  it('counts one contact per unit and opens the vacated square, without moving or drawing random numbers', () => {
+    const state = createGameState(createBoard(7, 1));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const mover = unit('recon', 2);
+    state.units = [mover, { ...unit('tank', 0, 0, 'blue'), fuel: 0, ammo: 0, secondaryAmmo: 0, hasActed: true, hasMoved: true }, unit('tank', 5, 0, 'blue')];
+    const before = structuredClone(state);
+    const expected = moveUnit(before, mover.id, p(4));
+    const f = classicForecast(state, 'red', mover.id, p(4), false)!;
+    expect(f.current).toBe(2);
+    expect(f.enemies).toHaveLength(2);
+    expect(f.enemies[0]!.text).toMatch(/青軍 戦車.*移動後/);
+    expect(f.enemies[1]!.text).toContain('現在位置から');
+    expect(f.enemies.every((enemy) => enemy.range.some((pos) => pos.x === 4 && pos.y === 0))).toBe(true);
+    expect(f.actions).toContain('攻撃');
+    expect(classicForecast(state, 'red', mover.id, p(3), false)!.actions).not.toContain('攻撃');
+    expect(classicForecast(state, 'red', mover.id, p(4), false)).toBe(f);
+    expect(classicForecast(state, 'red', mover.id, p(4), true)!.enemies[0]!.text).toContain('after moving');
+    expect(classicForecast(state, 'red', mover.id, p(5), false)).toBeUndefined();
+    expect(classicForecast(state, 'red', mover.id, p(99), false)).toBeUndefined();
+    expect(state).toEqual(before);
+    expect(moveUnit(state, mover.id, p(4))).toEqual(expected);
+  });
+
+  it('matches each candidate to the combined overlay through a narrow vacated path', () => {
+    const state = createGameState(createBoard(8, 1));
+    const mover = unit('recon', 2);
+    state.units = [mover, unit('tank', 0, 0, 'blue')];
+    const danger = visibleEnemyThreats(state, 'red', mover.kind, false, mover.id);
+    expect(danger.has('5,0')).toBe(true);
+    for (const x of [1, 3, 4, 5, 6, 7]) {
+      const preview = classicForecast(state, 'red', mover.id, p(x), false)!;
+      expect(danger.has(`${x},0`)).toBe(preview.enemies.length > 0);
+    }
+  });
+
+  it('does not leak an unknown encounter at the destination, newly visible units, cargo or enemy ammunition', () => {
+    const state = createGameState(createBoard(6, 2));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const mover = unit('infantry', 0);
+    const contact = unit('tank', 1, 1, 'blue');
+    const transport = unit('apc', 0, 1, 'blue');
+    state.units = [mover, contact, transport];
+    const changed = {
+      ...state,
+      units: [
+        mover,
+        { ...contact, ammo: 0, secondaryAmmo: 0, fuel: 0 },
+        transport,
+        { ...unit('infantry', 3, 1, 'blue'), position: undefined, embarkedIn: transport.id },
+        unit('tank', 3, 0, 'blue'),
+        unit('tank', 4, 0, 'blue'),
+      ],
+    };
+    const known = classicForecast(state, 'red', mover.id, p(3), true)!;
+    expect(known.enemies).toHaveLength(2);
+    expect(known.actions).not.toContain('Attack');
+    expect(classicForecast(changed, 'red', mover.id, p(3), true)).toEqual(known);
+    expect(classicOpportunities(changed, 'red')).toEqual(classicOpportunities(state, 'red'));
+  });
+
+  it('respects the inner and outer limits of indirect fire, and the selected target type on the overlay', () => {
+    const state = createGameState(createBoard(8, 1));
+    const scout = unit('recon', 2);
+    state.units = [scout, unit('artillery', 5, 0, 'blue')];
+    expect(classicForecast(state, 'red', scout.id, p(4), false)).toMatchObject({ current: 1, enemies: [] });
+    expect(classicForecast(state, 'red', scout.id, p(3), false)!.enemies).toHaveLength(1);
+    expect(classicForecast(state, 'red', scout.id, p(1), false)!.enemies).toHaveLength(0);
+    const aa = { ...state, ruleVersion: SEA_AIR_RULE_VERSION, units: [scout, unit('longRangeAntiAir', 5, 0, 'blue')] };
+    expect(classicForecast(aa, 'red', scout.id, p(3), false)).toMatchObject({ current: 0, enemies: [] });
+    expect(visibleEnemyThreats(aa, 'red', 'recon').size).toBe(0);
+    expect(visibleEnemyThreats(aa, 'red', 'fighter').has('3,0')).toBe(true);
+    const plane = unit('fighter', 2);
+    expect(classicForecast({ ...aa, units: [plane, aa.units[1]!] }, 'red', plane.id, p(3), false)!.enemies).toHaveLength(1);
+  });
+
+  it('keeps submerged submarines out of surface fire except where entering a port forces them to surface', () => {
+    const state = createGameState(createBoard(4, 2, { kind: 'sea' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    state.tactics = initialTactics({ ...combinedTactics, weather: false }, 1);
+    const submarine = { ...unit('submarine', 0), submerged: true };
+    state.units = [submarine, unit('tank', 2, 0, 'blue')];
+    state.board.terrain[0]![2] = { kind: 'plain' };
+    state.board.terrain[0]![1] = { kind: 'port' };
+    const danger = visibleEnemyThreats(state, 'red', submarine.kind, true, submarine.id);
+    expect(danger.has('1,0')).toBe(true);
+    expect(danger.has('2,1')).toBe(false);
+    expect(classicForecast(state, 'red', submarine.id, p(1), false)!.enemies).toHaveLength(1);
+    expect(classicForecast(state, 'red', submarine.id, p(2, 1), false)!.enemies).toHaveLength(0);
+  });
+
+  it('uses movement, ammunition, facility and deployment rules for possible actions', () => {
+    const state = createGameState(createBoard(5, 2));
+    state.ruleVersion = DEPLOYMENT_TRIAL_RULE_VERSION;
+    const mover = unit('infantry', 0);
+    state.units = [mover, unit('tank', 2, 0, 'blue'), unit('apc', 1, 1)];
+    state.board.terrain[0]![1] = { kind: 'city', owner: 'blue' };
+    expect(classicForecast(state, 'red', mover.id, p(1), true)!.actions).toEqual(['Attack', 'Capture', 'Embark', 'Wait', 'Resupply next turn']);
+    const empty = { ...state, units: [{ ...mover, ammo: 0, secondaryAmmo: 0 }, ...state.units.slice(1)] };
+    expect(classicForecast(empty, 'red', mover.id, p(1), true)!.actions).not.toContain('Attack');
+    const step = { ...state, units: [{ ...mover, hasActed: true, hasMoved: true, deploymentStep: true }, ...state.units.slice(1)] };
+    expect(classicForecast(step, 'red', mover.id, p(1), false)!.actions).toEqual(['追加移動で行動終了']);
+    expect(classicForecast(step, 'red', mover.id, p(2, 1), false)).toBeUndefined();
+    const gun = unit('artillery', 0);
+    const legacy = { ...state, ruleVersion: undefined, units: [gun, unit('tank', 3, 0, 'blue')] };
+    expect(classicForecast(legacy, 'red', gun.id, p(1), true)!.actions).not.toContain('Attack');
+  });
+
+  it('evaluates the carrier instead of the boarded aircraft, including after a move to board', () => {
+    const state = createGameState(createBoard(6, 1, { kind: 'sea' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const plane = unit('fighter', 0);
+    state.units = [plane, unit('carrier', 3), unit('submarine', 4, 0, 'blue'), unit('longRangeAntiAir', 5, 0, 'blue')];
+    state.board.terrain[0]![5] = { kind: 'plain' };
+    const f = classicForecast(state, 'red', plane.id, p(3), false)!;
+    expect(f).toMatchObject({ current: 1, aboard: true, actions: ['搭載'] });
+    expect(f.enemies).toHaveLength(1);
+    expect(f.enemies[0]!.text).toContain('潜水艦');
+    const carrier = state.units[1]!;
+    const loaded = { ...state, units: [carrier, { ...plane, position: undefined, embarkedIn: carrier.id }] };
+    expect(classicForecast(loaded, 'red', carrier.id, p(2), true)!.actions).toContain('Launch');
+  });
+
+  it('counts units once, omitting acted units, unaffordable and occupied production facilities', () => {
+    const state = createGameState(createBoard(7, 2));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    state.board.terrain[0]![0] = { kind: 'city', owner: 'blue' };
+    for (const x of [2, 4]) state.board.terrain[0]![x] = { kind: 'factory', owner: 'red' };
+    state.players.red.gold = 1000;
+    state.units = [{ ...unit('infantry', 0), ammo: 8 }, unit('tank', 1, 0, 'blue'), unit('apc', 0, 1), { ...unit('tank', 2), hasActed: true }];
+    expect(classicOpportunities(state, 'red')).toEqual({ attack: 1, capture: 1, supply: 1, produce: 1 });
+    state.units[2]!.supplyStock = 9;
+    expect(classicOpportunities(state, 'red').supply).toBe(0);
+    state.units[0]!.fuel = 1;
+    expect(classicOpportunities(state, 'red').supply).toBe(1);
+    state.players.red.gold = 999;
+    expect(classicOpportunities(state, 'red').produce).toBe(0);
+  });
+});
+
+function value<T>(result: GameResult<T>): T {
+  if (!result.ok) throw Error(result.error);
+  return result.value;
+}
+function observedBattle(): FourArmyObservation {
+  const map = value(createExpandedBattleMap({ teams: { army1: 'army1', army2: 'army1', army3: 'army3', army4: 'army4' }, rules: { version: 2, tactics: false } }));
+  const o = value(observeFourArmy(value(createFourArmyState(map)), 'army1'));
+  o.board.terrain = o.board.terrain.map((row) => row.map(() => ({ kind: 'plain' })));
+  o.player.gold = 1000;
+  o.units = [];
+  return o;
+}
+const army = (owner: FourArmyUnit['owner'], kind: UnitKind, x: number, y = 0): FourArmyUnit => ({ ...unit(kind, x, y), owner });
+
+describe('multiple armies', () => {
+  it('separates hostile armies, honors allied blockers and excludes allies from commands and supply', () => {
+    const o = observedBattle();
+    const mover = army('army1', 'infantry', 1);
+    o.units = [mover, army('army2', 'apc', 2, 1), army('army3', 'tank', 3), army('army4', 'infantry', 0)];
+    o.board.terrain[0]![2] = { kind: 'city', owner: 'army2' };
+    const before = structuredClone(o);
+    const f = multiForecast(o, mover.id, p(2), false)!;
+    expect(f.current).toBe(2);
+    expect(f.enemies.map((e) => e.text)).toEqual([expect.stringContaining('第3軍'), expect.stringContaining('第4軍')]);
+    expect(f.actions).toEqual(['攻撃', '待機']);
+    expect(multiForecast(o, mover.id, p(2, 1), false)).toBeUndefined();
+    expect(multiForecast(o, o.units[1]!.id, p(3, 1), false)).toBeUndefined();
+    expect(o).toEqual(before);
+  });
+
+  it('projects the third army’s zone of control from the attacker’s perspective', () => {
+    const o = observedBattle();
+    o.rules = { version: 2, tactics: true };
+    o.board.terrain[1] = o.board.terrain[1]!.map(() => ({ kind: 'sea' }));
+    o.board.terrain[1]![2] = { kind: 'plain' };
+    const mover = army('army1', 'recon', 4);
+    o.units = [mover, army('army3', 'tank', 0), army('army4', 'infantry', 2, 1)];
+    const destination = p(5);
+    expect(multiForecast(o, mover.id, destination, true)!.enemies.some((e) => e.text.includes('Army 3'))).toBe(false);
+    const allied = structuredClone(o);
+    if (!isExpandedBattle(allied.match)) throw Error('Expected team battle');
+    allied.match.teams.army4 = 'army3';
+    expect(multiForecast(allied, mover.id, destination, true)!.enemies.some((e) => e.text.includes('Army 3'))).toBe(true);
+    const blocked = structuredClone(allied);
+    blocked.units[2]!.position = p(2);
+    expect(multiForecast(blocked, mover.id, destination, true)!.enemies.some((e) => e.text.includes('Army 3'))).toBe(false);
+  });
+
+  it('reuses repeated candidate checks with 128 contacts on a 32×32 observation', () => {
+    const o = observedBattle();
+    o.rules = { version: 2, tactics: true };
+    o.board = { width: 32, height: 32, terrain: Array.from({ length: 32 }, () => Array.from({ length: 32 }, () => ({ kind: 'plain' as const }))) };
+    const mover = army('army1', 'fighter', 16, 16);
+    o.units = Array.from({ length: 128 }, (_, n) => (n === 0 ? mover : army(o.round.order[n % 4]!, 'tank', (n % 16) * 2, Math.floor(n / 16) * 4 + 1)));
+    const candidates = Array.from({ length: 8 }, (_, n) => p(n + 12, 16)).filter((q) => q.x !== 16);
+    const forecasts = candidates.map((q) => multiForecast(o, mover.id, q, false));
+    for (const [i, q] of candidates.entries()) {
+      expect(forecasts[i]).toBeDefined();
+      expect(multiForecast(o, mover.id, q, false)).toBe(forecasts[i]);
+    }
+  });
+
+  it('uses the actual owner for embarkation, end-turn actions and production', () => {
+    const o = observedBattle();
+    const mover = army('army1', 'infantry', 1);
+    o.units = [mover, army('army1', 'apc', 3), army('army2', 'tank', 0), army('army3', 'tank', 1, 1)];
+    o.board.terrain[0]![1] = { kind: 'city', owner: 'army3' };
+    o.board.terrain[0]![4] = { kind: 'factory', owner: 'army1' };
+    o.board.terrain[0]![5] = { kind: 'factory', owner: 'army2' };
+    expect(multiForecast(o, mover.id, p(3), true)).toMatchObject({ aboard: true, actions: ['Embark'] });
+    expect(multiOpportunities(o)).toEqual({ attack: 1, capture: 1, supply: 0, produce: 1 });
+  });
+});

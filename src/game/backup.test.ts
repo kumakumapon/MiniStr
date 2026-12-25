@@ -38,6 +38,7 @@ describe('complete local backup', () => {
     });
     source.setItem('ministr.sound.settings', '{"muted":true,"volume":0.5}');
     source.setItem('ministr.confirmEndTurnWithUnacted', 'true');
+    source.setItem('ministr.turnAssist', 'always/yes');
     source.setItem('ministr.locale', 'ja');
     const backup = exportBackup(source);
     if (!backup.ok) throw Error(backup.error);
@@ -59,6 +60,7 @@ describe('complete local backup', () => {
       [['ministr.locale', 'xx']],
       [['ministr.sound.settings', '{"muted":true,"volume":8}']],
       [['ministr.confirmEndTurnWithUnacted', 'x']],
+      [['ministr.turnAssist', 'always/maybe']],
       [['ministr.unknown', 'x']],
       [['ministr.save.slots', '[{"id":"missing","name":"x"}]']],
       [['ministr.save.manual', 'broken']],

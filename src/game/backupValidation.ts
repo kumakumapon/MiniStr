@@ -120,6 +120,8 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
         if (!parseBattleSceneSettings(raw)) return { ok: false, error: 'バトルシーン設定が不正です。' };
       } else if (key === ACTION_SCENE_SETTINGS_KEY) {
         if (!parseActionSceneSettings(raw)) return { ok: false, error: '占領・補給演出の設定が不正です。' };
+      } else if (key === 'ministr.turnAssist') {
+        if (!/^(always|important|manual)\/(yes|no)$/.test(raw)) return { ok: false, error: '手番の表示設定が不正です。' };
       } else if (key === 'ministr.confirmEndTurnWithUnacted') {
         if (!['true', 'false'].includes(raw)) return { ok: false, error: '操作設定が不正です。' };
       } else if (key === 'ministr.locale') {

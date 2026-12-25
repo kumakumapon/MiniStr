@@ -1,8 +1,9 @@
+import { fourArmyRuleProjection } from './fourArmyRules';
 import { fourArmyParticipants } from './smallBattle';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { observeFourArmy, type FourArmyState, type FourArmyUnit, type FourArmyCommand } from './fourArmyEngine';
 import { unitStats } from './units';
-import type { Position, GameResult } from './types';
+import type { Position, GameResult, GameState } from './types';
 
 export type FourArmyExperienceView = 'all' | FourArmyId;
 export const FOUR_ARMY_HISTORY_LIMIT = 128;
@@ -156,6 +157,7 @@ export function isFourArmyExperience(v: unknown, count: number): v is FourArmyEx
 interface Seen {
   units: readonly FourArmyUnit[];
   visible?: Set<string>;
+  rules?: Pick<GameState, 'ruleVersion' | 'tactics'>;
 }
 const frames = new WeakMap<FourArmyState, Map<FourArmyExperienceView, Seen>>();
 function seen(state: FourArmyState, view: FourArmyExperienceView): Seen {
@@ -171,11 +173,26 @@ function seen(state: FourArmyState, view: FourArmyExperienceView): Seen {
     else {
       const o = observeFourArmy(state, view);
       if (!o.ok) throw Error(o.error);
-      value = { units: o.value.units, visible: new Set(o.value.visible.map(key)) };
+      const { ruleVersion, tactics } = fourArmyRuleProjection(o.value.rules, o.value.extensions, view);
+      value = { units: o.value.units, visible: new Set(o.value.visible.map(key)), rules: { ruleVersion, tactics } };
     }
     cache.set(view, value);
   }
   return value;
+}
+/** Reuse this command's restricted projection in turn reports without retaining a second board. */
+export function observedArmyFrame(
+  state: FourArmyState,
+  viewer: FourArmyId,
+):
+  | {
+      units: readonly Readonly<FourArmyUnit>[];
+      visible: ReadonlySet<string>;
+      rules: Pick<GameState, 'ruleVersion' | 'tactics'>;
+    }
+  | undefined {
+  const { units, visible, rules } = seen(state, viewer);
+  return visible && rules ? { units, visible, rules } : undefined;
 }
 const sighting = (u: FourArmyUnit, state: FourArmyState, at: number): FourArmySighting => ({
   unitId: u.id,

@@ -1,0 +1,424 @@
+import type { Position } from '../game/types';
+import type { StorageLike } from '../game/session';
+import type { MoveForecast, Opportunities } from './moveForecast';
+import type { TurnReport } from './turnReport';
+import { escapeHtml } from './strings';
+
+export function opportunityText(counts: Opportunities, en: boolean): string {
+  const { capture, attack, supply, produce } = counts;
+  return en
+    ? `Capture ${capture} · Attack ${attack} · Auto-supply ${supply} · Production sites ${produce}`
+    : `占領 ${capture}・攻撃 ${attack}・自動補給 ${supply}・生産可能施設 ${produce}`;
+}
+
+interface AssistView {
+  root: HTMLElement;
+  board: HTMLElement;
+  viewport: HTMLElement;
+  storage: StorageLike;
+  en: boolean;
+  label: string;
+  report: TurnReport;
+  key: object;
+  selection?: string;
+  auto?: boolean;
+  locked?: boolean;
+  readonly?: boolean;
+  zoom?: { value: number; restore: (level: number) => void };
+  preview?: { moves: Position[]; inspect: (p: Position) => MoveForecast | undefined; commit?: (p: Position) => void };
+  nav?: { units: { id: string; label: string }[]; select: (id: string) => void; next: () => void };
+}
+type Panel = 'report' | 'units' | 'settings' | 'preview';
+const storageKey = 'ministr.turnAssist';
+const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
+const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
+const asPosition = (target: EventTarget | null) => {
+  const tile = target instanceof Element ? target.closest<HTMLElement>('[data-x][data-y]') : null;
+  return tile ? { x: Number(tile.dataset.x), y: Number(tile.dataset.y) } : undefined;
+};
+function preferences(storage: StorageLike) {
+  let value: string | null = null;
+  try {
+    value = storage.getItem(storageKey);
+  } catch {
+    /* Storage is optional. */
+  }
+  const [show, confirm] = value?.split('/') ?? [];
+  return { show: show === 'always' || show === 'manual' ? show : 'important', confirm: confirm === 'yes' };
+}
+
+/** Both match screens keep their own command paths. Only explicit confirmation calls commit. */
+export class TurnAssist {
+  private view?: AssistView;
+  private host?: HTMLElement;
+  private events?: AbortController;
+  private panel?: Panel;
+  private expanded = false;
+  private candidate?: Position;
+  private range?: number;
+  private jump?: { index: number; left: number; top: number; x: number; y: number; zoom?: number; scroll: number };
+  private prefs?: ReturnType<typeof preferences>;
+  private highlighted: HTMLElement[] = [];
+  private forecasts = new Map<Position, MoveForecast | undefined>();
+  constructor(private mode: 'classic' | 'four') {}
+
+  get isPreviewing(): boolean {
+    return this.panel === 'preview';
+  }
+
+  private clearMarks() {
+    for (const tile of this.highlighted) tile.classList.remove('assist-range', 'assist-focus', 'assist-choice');
+    this.highlighted = [];
+  }
+  private tile(p: Position) {
+    return this.view?.board.querySelector<HTMLElement>(`[data-x="${p.x}"][data-y="${p.y}"]`);
+  }
+  private mark(p: Position, name: string) {
+    const tile = this.tile(p);
+    if (tile) {
+      tile.classList.add(name);
+      this.highlighted.push(tile);
+    }
+  }
+  private reset() {
+    this.panel = undefined;
+    this.candidate = undefined;
+    this.range = undefined;
+    this.jump = undefined;
+    this.expanded = false;
+    this.forecasts.clear();
+    this.clearMarks();
+  }
+  clear() {
+    this.events?.abort();
+    this.reset();
+    this.host?.removeAttribute('data-assisted-move');
+    this.host?.replaceChildren();
+    this.host = undefined;
+    this.view = undefined;
+  }
+
+  update(view: AssistView) {
+    const host = view.root.querySelector<HTMLElement>(`#${this.mode}-assist`);
+    if (!host) {
+      this.clear();
+      return;
+    }
+    const prev = this.view;
+    const changed =
+      prev?.key !== view.key ||
+      prev.label !== view.label ||
+      prev.selection !== view.selection ||
+      prev.readonly !== view.readonly ||
+      prev.en !== view.en ||
+      prev.locked !== view.locked;
+    if (!prev) this.prefs = preferences(view.storage);
+    if (changed) {
+      this.reset();
+      if (view.auto && !view.readonly && (this.prefs?.show === 'always' || (this.prefs?.show === 'important' && view.report.items.some((i) => i.important)))) this.panel = 'report';
+      else if (!view.locked && view.preview?.moves.length && (this.prefs?.confirm || view.readonly)) this.panel = 'preview';
+    }
+    if (this.isPreviewing && (!view.preview?.moves.length || view.locked)) this.reset();
+    this.view = view;
+    this.host = host;
+    host.className = 'turn-assist';
+    this.events?.abort();
+    this.events = new AbortController();
+    const { signal } = this.events;
+    const wide = window.matchMedia?.('(min-width: 1080px) and (min-height: 720px)');
+    const anchor = view.viewport.closest('.battlefield-stage') ?? view.viewport;
+    const place = () => {
+      const tabs = wide?.matches && view.root.querySelector('.hud-panel .hud-tabs');
+      if (tabs) tabs.before(host);
+      else if (anchor.nextElementSibling !== host) anchor.after(host);
+    };
+    place();
+    wide?.addEventListener?.('change', place, { signal });
+    host.addEventListener('click', this.click, { signal });
+    host.addEventListener('change', this.change, { signal });
+    view.root.addEventListener('keydown', this.escape, { signal, capture: true });
+    if (view.preview && !view.locked) {
+      view.board.addEventListener('pointerover', this.hover, { signal });
+      view.board.addEventListener('pointerleave', this.hideHint, { signal });
+      view.board.addEventListener('focusin', this.hover, { signal });
+      view.board.addEventListener('focusout', this.hideHint, { signal });
+      if (view.readonly) view.board.addEventListener('click', this.readonlyClick, { signal, capture: true });
+    }
+    this.draw();
+    // Keyboard navigation may retain the already-focused tile across a redraw.
+    if (view.board.contains(document.activeElement)) this.hint(document.activeElement);
+  }
+
+  private move(p: Position) {
+    return this.view?.preview?.moves.find((m) => same(p, m));
+  }
+  private inspect(p: Position) {
+    const cached = [...this.forecasts.keys()].find((m) => same(p, m));
+    if (cached) return this.forecasts.get(cached);
+    const result = this.view?.preview?.inspect(p);
+    this.forecasts.set(p, result);
+    return result;
+  }
+  intercept(p: Position): boolean {
+    if (!this.isPreviewing) return false;
+    const move = this.move(p);
+    if (!move) return false;
+    this.candidate = move;
+    this.range = undefined;
+    this.draw();
+    this.showTile(move);
+    return true;
+  }
+  private showTile(p: Position) {
+    const tile = this.tile(p);
+    const detail = this.host?.querySelector('.assist-detail');
+    if (!tile || !this.view || !detail) return;
+    if (!detail.closest('.hud-panel')) detail.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const top = this.view.root.querySelector('.hud-status')?.getBoundingClientRect().bottom ?? 0;
+    const { viewport } = this.view;
+    const limit = Math.max(top, viewport.getBoundingClientRect().top) + 5;
+    const rect = tile.getBoundingClientRect();
+    if (rect.top < limit) {
+      viewport.scrollTop -= limit - rect.top;
+      const gap = tile.getBoundingClientRect().top - top;
+      if (gap < 0) window.scrollBy({ top: gap - 6, behavior: 'instant' });
+    }
+    tile.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+  private readonlyClick = (e: MouseEvent) => {
+    const p = asPosition(e.target);
+    if (p && this.intercept(p)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  private hideHint = () => {
+    this.host?.querySelector('.assist-hint')?.replaceChildren();
+  };
+  private hover = (e: Event) => {
+    if ('pointerType' in e && e.pointerType === 'touch') return;
+    this.hint(e.target);
+  };
+  private hint(target: EventTarget | null) {
+    if (this.panel && (!this.isPreviewing || this.candidate)) return;
+    const p = asPosition(target);
+    const move = p && this.move(p);
+    const hint = this.host?.querySelector<HTMLElement>('.assist-hint');
+    if (!hint) return;
+    if (!move) {
+      this.hideHint();
+      return;
+    }
+    hint.innerHTML = this.forecast(move, false);
+  }
+  private escape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) && this.cancel()) {
+      event.stopPropagation();
+      event.preventDefault();
+    }
+  };
+  cancel(): boolean {
+    if (!this.panel) return false;
+    if (this.jump) {
+      this.back();
+      return true;
+    }
+    const focus = this.panel;
+    this.reset();
+    this.draw();
+    this.focus(focus);
+    return true;
+  }
+  private focus(action: string) {
+    this.host?.querySelector<HTMLElement>(`[data-assist="${action}"]`)?.focus({ preventScroll: true });
+  }
+  private locate(index: number) {
+    const v = this.view;
+    const p = v?.report.items[index]?.position;
+    if (!v || !p || v.locked) return;
+    this.jump ??= {
+      index,
+      left: v.viewport.scrollLeft,
+      top: v.viewport.scrollTop,
+      x: window.scrollX,
+      y: window.scrollY,
+      zoom: v.zoom?.value,
+      scroll: this.host?.querySelector('.assist-list')?.scrollTop ?? 0,
+    };
+    this.jump.index = index;
+    this.draw();
+    this.focus('back');
+    this.showTile(p);
+  }
+  private back() {
+    const pos = this.jump;
+    if (!pos || !this.view) return;
+    this.jump = undefined;
+    const zoom = this.view.zoom;
+    if (zoom && pos.zoom !== undefined && zoom.value !== pos.zoom) zoom.restore(pos.zoom);
+    this.draw();
+    const list = this.host?.querySelector('.assist-list');
+    if (list) list.scrollTop = pos.scroll;
+    this.view.viewport.scrollLeft = pos.left;
+    this.view.viewport.scrollTop = pos.top;
+    this.focus('jump-' + pos.index);
+    window.scrollTo({ left: pos.x, top: pos.y, behavior: 'instant' });
+  }
+  private change = (e: Event) => {
+    if (!(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) || !this.view || !this.prefs) return;
+    const input = e.target;
+    if (input.dataset.assist === 'destination') {
+      const p = this.view.preview?.moves[Number(input.value)];
+      if (p) {
+        this.intercept(p);
+        this.focus('destination');
+      }
+      return;
+    }
+    if (input instanceof HTMLInputElement) this.prefs.confirm = input.checked;
+    else this.prefs.show = input.value;
+    try {
+      this.view.storage.setItem(storageKey, this.prefs.show + '/' + (this.prefs.confirm ? 'yes' : 'no'));
+    } catch {
+      const status = this.host?.querySelector('[role="status"]');
+      if (status) status.textContent = this.view.en ? 'For this match only.' : 'この対局だけに適用します。';
+    }
+  };
+  private click = (e: MouseEvent) => {
+    const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button[data-assist]') : null;
+    const action = button?.dataset.assist;
+    const v = this.view;
+    if (!v || !action || button?.disabled) return;
+    e.stopPropagation();
+    const index = Number(action.split('-')[1]);
+    if (action === 'close') {
+      this.cancel();
+      return;
+    }
+    if (action === 'back') {
+      this.back();
+      return;
+    }
+    if (action.startsWith('jump-')) {
+      this.locate(index);
+      return;
+    }
+    if (action === 'commit') {
+      const p = this.candidate && this.move(this.candidate);
+      if (!p || !this.isPreviewing || v.readonly || v.locked || !v.preview?.commit) return;
+      this.reset();
+      this.draw();
+      v.preview.commit(p);
+      return;
+    }
+    if (action === 'next' || action.startsWith('unit-')) {
+      if (!v.nav || v.locked) return;
+      this.reset();
+      this.draw();
+      if (action === 'next') v.nav.next();
+      else {
+        const unit = v.nav.units[index];
+        if (unit) v.nav.select(unit.id);
+      }
+      return;
+    }
+    if (action === 'expand') this.expanded = true;
+    else if (action.startsWith('range-')) this.range = this.range === index ? undefined : index;
+    else if (action === 'report' || action === 'settings' || action === 'units' || action === 'preview') {
+      if (this.panel === action) {
+        this.cancel();
+        return;
+      }
+      this.reset();
+      this.panel = action;
+      if (action === 'preview' && v.readonly && !v.preview?.moves.length) this.panel = 'units';
+    }
+    this.draw();
+    this.focus(action === 'expand' ? 'close' : action);
+  };
+
+  private forecast(p: Position, interactive: boolean) {
+    const f = this.inspect(p),
+      en = this.view!.en;
+    if (!f) return `${coord(p)} ${en ? 'Cannot assess' : '判定不可'}`;
+    const count = (n: number) =>
+      en ? (n === 0 ? 'No visible threats' : n === 1 ? '1 threat' : `${n} threats`) : n === 0 ? '確認できる脅威なし' : n === 1 ? '1部隊' : `複数（${n}部隊）`;
+    const target = f.aboard ? (en ? 'Transport' : '搭載先の輸送部隊') : en ? 'Destination' : '移動先';
+    const threats = f.enemies
+      .map((enemy, i) =>
+        interactive
+          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Range' : '射程'}</button>`
+          : `<div>${escapeHtml(enemy.text)}</div>`,
+      )
+      .join('');
+    return `<strong>${en ? 'Current' : '現在地'} ${count(f.current)} → ${target} ${coord(p)} ${count(f.enemies.length)}</strong>
+      <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
+      ${threats}<small>${en ? 'Visible enemies only, assuming full fuel and ammo.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。'}</small>`;
+  }
+
+  private draw() {
+    const v = this.view,
+      host = this.host;
+    if (!v || !host) return;
+    this.clearMarks();
+    const { en, nav, report, preview } = v;
+    const t = (ja: string, eng: string) => (en ? eng : ja);
+    const button = (action: string, label: string, disabled = false) =>
+      `<button type="button" data-assist="${action}"${disabled ? ' disabled' : ''}${['report', 'units', 'settings', 'preview'].includes(action) ? ` aria-expanded="${this.panel === action}"` : ''}>${escapeHtml(label)}</button>`;
+    host.toggleAttribute('data-assisted-move', !!this.candidate);
+    const canPreview = !v.locked && !!preview?.moves.length;
+    const tabs =
+      button('report', t('戦況', 'Report') + (report.items.length ? ' ' + report.items.length : '')) +
+      (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
+      (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
+      button('settings', t('表示設定', 'Options'));
+    let detail = '',
+      controls = '';
+    if (this.panel === 'report') {
+      const itemButtons = report.items
+        .slice(0, this.expanded ? undefined : 3)
+        .map((item, i) => {
+          const label = (item.important ? '! ' : '') + item.text + (item.position ? ' ' + coord(item.position) : '');
+          return item.position && !v.locked ? button('jump-' + i, label) : `<div>${escapeHtml(label)}</div>`;
+        })
+        .join('');
+      const pos = this.jump && report.items[this.jump.index]?.position;
+      if (pos) this.mark(pos, 'assist-focus');
+      detail = `<strong>${en ? 'Round ' + report.round : '第' + report.round + 'ラウンド'} ${escapeHtml(v.label)} ${t('戦況報告', 'report')}</strong>
+      ${report.partial ? t('（一部のみ）', ' (partial history)') : ''}${itemButtons || `<div>${report.partial ? t('履歴なし', 'No history') : t('新しい報告はありません', 'No new reports')}</div>`}`;
+      if (this.jump) controls = button('back', t('戻る', 'Back'));
+      else if (!this.expanded && report.items.length > 3) controls = button('expand', en ? `Show ${report.items.length - 3} more` : `残り${report.items.length - 3}件を表示`);
+    } else if (this.panel === 'units' && nav) {
+      detail = nav.units.map((unit, i) => button('unit-' + i, unit.label)).join('');
+      controls = button('next', t('次の部隊へ', 'Next unit'));
+    } else if (this.panel === 'settings') {
+      detail = `<label>${t('手番開始時の戦況', 'Turn reports')} <select data-assist="policy">${[
+        ['important', t('重要時のみ', 'Important only')],
+        ['always', t('常に表示', 'Always')],
+        ['manual', t('手動', 'Manual')],
+      ]
+        .map(([value, label]) => `<option value="${value}" ${value === this.prefs?.show ? 'selected' : ''}>${label}</option>`)
+        .join('')}</select></label>
+      <label><input type="checkbox" data-assist="confirm" ${this.prefs?.confirm ? 'checked' : ''}> ${t('移動先の確認を既定にする', 'Preview moves by default')}</label><span role="status"></span>`;
+    } else if (this.panel === 'preview' && preview) {
+      if (v.readonly) for (const p of preview.moves) this.mark(p, 'assist-choice');
+      const p = this.candidate;
+      if (p) {
+        const enemy = this.range === undefined ? undefined : this.inspect(p)?.enemies[this.range];
+        if (enemy) for (const tile of enemy.range) this.mark(tile, 'assist-range');
+        this.mark(p, 'assist-focus');
+      }
+      detail = p ? this.forecast(p, true) : t('候補マスを選択してください。', 'Choose a destination.');
+      controls = `<select data-assist="destination" aria-label="${t('移動先候補', 'Destination')}"><option disabled ${p ? '' : 'selected'}>${t('候補', 'Tile')}</option>${preview.moves.map((m, i) => `<option value="${i}" ${p && same(m, p) ? 'selected' : ''}>${coord(m)}</option>`).join('')}</select>`;
+      if (!v.readonly && preview.commit) controls += button('commit', t('移動する', 'Move'), !p);
+    }
+    host.innerHTML = `<div class="assist-tabs">${tabs}</div>
+      ${
+        detail
+          ? `<section class="assist-detail">${v.readonly ? `<small>${t('閲覧のみ・現在の盤面で試算', 'Read only · current board estimate')}</small>` : ''}<div class="assist-list" aria-live="polite">${detail}</div>
+      <div class="assist-actions">${controls}${this.jump ? '' : button('close', this.isPreviewing ? t('取消', 'Cancel') : t('閉じる', 'Close'))}</div></section>`
+          : ''
+      }
+      <div class="assist-hint" role="status"></div>`;
+  }
+}
