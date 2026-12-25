@@ -5,7 +5,7 @@ import { getLocale, translateText } from './locale';
 
 function trackLabel(track: FieldTrack, arrangement: MusicArrangement) {
   const label = translateText(FIELD_TRACK_LABELS[track]);
-  return arrangement === 'orchestra' ? label.split(/[（(]/)[0]!.trim() : label;
+  return arrangement === 'marching' ? label.split(/[（(]/)[0]!.trim() : label;
 }
 
 export function trackOptions(selected: FieldTrack, arrangement: MusicArrangement = 'original') {
@@ -24,8 +24,8 @@ export function syncTrackLabels(root: ParentNode, arrangement: MusicArrangement)
 export function renderArrangementSelect(prefix: string, selected: MusicArrangement = 'original'): string {
   const en = getLocale() === 'en';
   const names = en
-    ? { original: 'Original', arrange1: 'Arrangement 1', rock: 'Rock arrangement', orchestra: 'Orchestra' }
-    : { original: '原曲', arrange1: 'アレンジ1', rock: 'ロックアレンジ', orchestra: 'オーケストラ' };
+    ? { original: 'Original', arrange1: 'Arrangement 1', rock: 'Rock arrangement', marching: 'Marching Band' }
+    : { original: '原曲', arrange1: 'アレンジ1', rock: 'ロックアレンジ', marching: 'マーチ（行進曲）' };
   const options = MUSIC_ARRANGEMENTS.map((id) => `<option value="${id}"${selected === id ? ' selected' : ''}>${names[id]}</option>`).join('');
   return `<label>${en ? 'BGM arrangement (all modes)' : 'BGMアレンジ（全モード共通）'} <select id="${prefix}-arrangement" data-music-arrangement>${options}</select></label>`;
 }

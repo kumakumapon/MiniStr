@@ -351,16 +351,16 @@ test('spectator pause ends battle music and cancels pending effects', async ({ p
   await expectSingleAudio(page);
 });
 
-test('previews Orchestra and shares the selection with multiplayer', async ({ page }) => {
+test('previews Marching Band and shares the selection with multiplayer', async ({ page }) => {
   await prepareMusic(page, 390);
   await openTitlePanel(page, 'settings');
   await page.locator('#title-music-settings > summary').click();
   const arrangement = page.locator('#title-music-arrangement');
-  await arrangement.selectOption('orchestra');
-  await expect(page.locator('#title-four-music-arrangement')).toHaveValue('orchestra');
+  await arrangement.selectOption('marching');
+  await expect(page.locator('#title-four-music-arrangement')).toHaveValue('marching');
   await expect(page.locator('#title-four-music-army1 option[value="rock-red"]')).toHaveText('Blaze');
   await page.locator('#title-music-preview-red').click();
-  await expect.poll(() => playing(page)).toContain('assets/orchestra/rock-red-theme.ogg');
+  await expect.poll(() => playing(page)).toContain('assets/marching/rock-red-theme.ogg?v=bgm-4');
   await arrangement.selectOption('original');
   await expect(page.locator('#title-music-track option[value="rock-red"]')).toHaveText(/Blaze \(Rock/);
   await expect.poll(() => playing(page)).toContain(themeSource('rock-red', 'original'));
