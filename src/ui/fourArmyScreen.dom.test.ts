@@ -719,6 +719,7 @@ describe('four-army spectator controller', () => {
     expect(query('#four-board .selected')).toBe(destination);
   });
   it('shows affordable production sites in the HUD when all deployed units have acted', () => {
+    change('#four-map', 'outpost');
     change('#four-mode', 'human');
     start();
     const ready = screen.root.querySelectorAll('[data-four-unit]').length;
