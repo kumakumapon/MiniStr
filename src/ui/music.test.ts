@@ -120,17 +120,17 @@ describe('field track setting', () => {
       'wave-signal': 'ebd07a18364ab27f553fc79bb54262df3f8f5a083109781c3172fb20a0bd88e6',
       battle: 'f3f0ef5c514accdb0cc5fc92e87306ac45adb9d7f2289f3e3ff81e34f7620670',
     },
-    orchestra: {
-      march: '7353676b2bd60d817d31658e345cae2523e9c03050000cb2185524974e14a72a',
-      dawn: '05b7502ff1d9cf1621bc96c654a69d20e56f01667a46ba382e2ee202243c1437',
-      drive: 'bdc07444696b8adc0cdf7e2d47e31a707a978acb8cfc17534f1afbde1737c3ec',
-      wasteland: 'a747de43ae5268b233c2be35b3d8c3293a6b83eee1487a28cb685ea92d48876a',
-      mist: '29db3f81afb881c108ea423c5e234c34c2aa7fbe546c27a1b947bf4dc24e95e4',
-      'rock-red': '269f613d9e5df8b104b4a4553eb11b5402104360141a144f30f9b0e5111c8a34',
-      'rock-blue': '4b34afac5b1a70b363921ad0a3a9828b491fdaac59ee778d525c2f27e0526ab7',
-      'night-patrol': '04c899d0fcc0b9446e35f4b2eac3c73cfe43ce84a7c567545c10cdc409e3134b',
-      'wave-signal': 'f9d31f21e3a2cda72817ebbd12ec92dfafe09609c4dc993b06c05761d249f33c',
-      battle: 'd72f87cfb78c63b37ffcdf7352b094ef47b294a4c2c1d2a491437898c7ba7f58',
+    marching: {
+      march: 'ebac2e1539fffd357c1e27ad16ecb873c6867b308c953543b7c2259b44b5f477',
+      dawn: '1f1d1f1eee2a4e417eb314d5ca0effc04edc1501705153e8a0cb9db8eb4ff637',
+      drive: 'f97b9d3aade2ca5ab28cc5aa93653706820b28cdde6724110ff87802a8782dd2',
+      wasteland: 'a2c9145b7bf2e782e62eb8cb5789dfdf2039c595d88a92a3e808c2be6c2c010f',
+      mist: '13eff9b2542bb73517eabae2981cdd395e3c6417583aa6075f88088c10c15558',
+      'rock-red': '8f17e169aaeabbf38192eaf81f9186548ba63194209a64831ac593c59e6eb490',
+      'rock-blue': 'b4ab8ceece45a6538627784859e65a07c6aaaabb1cfe00ae9e17c6c0aa4a8d8a',
+      'night-patrol': '971d03db76aa7459e4498ce6efb2d49f28a64536c30a480087feda5d0814dd2c',
+      'wave-signal': 'dca298976377f8861e81e9b9e9aaa2529b456e327a0833f834bce51b7dd952b4',
+      battle: '5f901413e6ad1decabcc12553302a74553ef872c66060f5d6c2705ee6bfdbfff',
     },
     rock: {
       'rock-red': '56ab8e2b34f50f0a6e914e621de6349108bc20060c44932949cdc0f5f07b3693',
@@ -145,7 +145,7 @@ describe('field track setting', () => {
       battle: 'e31599e7e865609561c4d2bf5d6a2991aa083bec8320cffae75470ae6e7a7103',
     },
   };
-  const variants = ['original', 'arrange1', 'rock', 'orchestra'] as const;
+  const variants = ['original', 'arrange1', 'rock', 'marching'] as const;
   const themePath = (variant: (typeof variants)[number], file: string) => `assets/${variant === 'original' ? '' : variant + '/'}${file}.ogg`;
 
   it.each(variants)('maps every BGM selection to its %s recording', async (variant) => {
@@ -160,6 +160,7 @@ describe('field track setting', () => {
       else player.setSettings({ ...settings, fieldTrack: track });
       const path = themePath(variant, files[track]);
       expect(audio.src.split('?')[0], track).toBe(import.meta.env.BASE_URL + path);
+      if (variant === 'marching') expect(audio.src.split('?')[1]).toBe(track === 'rock-red' ? 'v=bgm-4' : 'v=bgm-5');
       const bytes = readFileSync(`public/${path}`);
       expect(createHash('sha256').update(bytes).digest('hex'), track).toBe(expected[track]);
     }

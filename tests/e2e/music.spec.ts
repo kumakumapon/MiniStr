@@ -29,8 +29,8 @@ test('lets the player choose a field track and keeps it after reload', async ({ 
   const track = page.locator('#music-track');
   const arrangement = page.locator('#music-arrangement');
   await expect(arrangement).toHaveValue('original');
-  await expect(arrangement.locator('option')).toHaveText(['原曲', 'アレンジ1', 'ロックアレンジ', 'オーケストラ']);
-  await arrangement.selectOption('orchestra');
+  await expect(arrangement.locator('option')).toHaveText(['原曲', 'アレンジ1', 'ロックアレンジ', 'マーチ（行進曲）']);
+  await arrangement.selectOption('marching');
   await expect(track.locator('option[value="rock-red"]')).toHaveText('烈火');
   await expect(track).toHaveValue('march');
   await expect(track.locator('option')).toHaveCount(9);
@@ -43,5 +43,5 @@ test('lets the player choose a field track and keeps it after reload', async ({ 
   await page.locator('.title-map-card[data-map-id="skirmish"]').click();
   await page.getByRole('button', { name: '作戦開始', exact: true }).click();
   await expect(page.locator('#music-track')).toHaveValue('mist');
-  await expect(arrangement).toHaveValue('orchestra');
+  await expect(arrangement).toHaveValue('marching');
 });

@@ -5,7 +5,7 @@ import { parseBoundedJson } from './jsonBoundary';
 export const FIELD_TRACKS = ['march', 'dawn', 'drive', 'wasteland', 'mist', 'rock-red', 'rock-blue', 'night-patrol', 'wave-signal'] as const;
 export type FieldTrack = (typeof FIELD_TRACKS)[number];
 
-export const MUSIC_ARRANGEMENTS = ['original', 'arrange1', 'rock', 'orchestra'] as const;
+export const MUSIC_ARRANGEMENTS = ['original', 'arrange1', 'rock', 'marching'] as const;
 export type MusicArrangement = (typeof MUSIC_ARRANGEMENTS)[number];
 export const isMusicArrangement = (value: unknown): value is MusicArrangement => MUSIC_ARRANGEMENTS.some((id) => id === value);
 
@@ -58,7 +58,9 @@ export function parseMusicSettings(raw: string): MusicSettings | undefined {
     // Legacy settings always contained volume and mute. Only newer fields
     // can be absent. Explicit invalid values still fail backup validation.
     const { arrangement, fieldTrack, armyTracks, blueFieldTrack } = defaultMusicSettings;
-    const candidate = { arrangement, fieldTrack, armyTracks, blueFieldTrack, ...parsed };
+    const candidate: Record<string, unknown> = { arrangement, fieldTrack, armyTracks, blueFieldTrack, ...parsed };
+    // Preserve the fourth selection in earlier preferences and restored backups.
+    if (candidate.arrangement === 'orchestra') candidate.arrangement = 'marching';
     return isMusicSettings(candidate)
       ? {
           arrangement: candidate.arrangement,

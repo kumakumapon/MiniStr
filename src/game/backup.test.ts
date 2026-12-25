@@ -259,7 +259,8 @@ it.each([
   { muted: false, volume: 0.5 },
   { muted: true, volume: 0.4, fieldTrack: 'dawn', blueFieldTrack: 'drive', armyTracks: true },
   { ...defaultMusicSettings, arrangement: 'arrange1' },
-  { ...defaultMusicSettings, arrangement: 'orchestra' },
+  { ...defaultMusicSettings, arrangement: 'marching' },
+  { ...defaultMusicSettings, arrangement: 'orchestra', volume: 0.23, fieldTrack: 'mist' },
   { ...defaultMusicSettings, arrangement: 'rock', fieldTrack: 'rock-red', blueFieldTrack: 'mist', armyTracks: false },
 ])('restores legacy/current BGM settings atomically: %j', (settings) => {
   const source = new Store();
@@ -270,7 +271,8 @@ it.each([
   const preview = previewBackup(target, exported.value);
   if (!preview.ok) throw Error(preview.error);
   expect(restoreBackup(target, preview.value).ok).toBe(true);
-  expect(loadMusicSettings(target)).toEqual({ ...defaultMusicSettings, ...settings });
+  const expected = 'arrangement' in settings && settings.arrangement === 'orchestra' ? { ...settings, arrangement: 'marching' } : settings;
+  expect(loadMusicSettings(target)).toEqual({ ...defaultMusicSettings, ...expected });
 });
 it.each([
   '{',
