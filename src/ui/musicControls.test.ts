@@ -12,7 +12,7 @@ it.each(['ja', 'en'] as const)('renders both army choices and preview controls i
   setLocale(locale);
   document.body.innerHTML = renderMusicControls(defaultMusicSettings, 'title-music', true);
   expect(Array.from(document.querySelectorAll('#title-music-arrangement option'), (option) => option.textContent)).toEqual(
-    locale === 'en' ? ['Original', 'Arrangement 1', 'Rock arrangement'] : ['原曲', 'アレンジ1', 'ロックアレンジ'],
+    locale === 'en' ? ['Original', 'Arrangement 1', 'Rock arrangement', 'Orchestra'] : ['原曲', 'アレンジ1', 'ロックアレンジ', 'オーケストラ'],
   );
   expect(document.querySelector<HTMLSelectElement>('#title-music-arrangement')!.value).toBe('original');
   expect(document.querySelectorAll('#title-music-track option')).toHaveLength(9);

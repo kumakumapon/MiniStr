@@ -1,18 +1,38 @@
-import { defaultMusicSettings, FIELD_TRACKS, FIELD_TRACK_LABELS, type MusicSettings } from './music';
+import { escapeHtml } from './strings';
+import { defaultMusicSettings, FIELD_TRACKS, FIELD_TRACK_LABELS, type FieldTrack, type MusicSettings } from './music';
 import { MUSIC_ARRANGEMENTS, type MusicArrangement } from '../game/musicSettings';
 import { getLocale, translateText } from './locale';
 
+function trackLabel(track: FieldTrack, arrangement: MusicArrangement) {
+  const label = translateText(FIELD_TRACK_LABELS[track]);
+  return arrangement === 'orchestra' ? label.split(/[（(]/)[0]!.trim() : label;
+}
+
+export function trackOptions(selected: FieldTrack, arrangement: MusicArrangement = 'original') {
+  return FIELD_TRACKS.map(
+    (track) => `<option data-music-track value="${track}" ${track === selected ? 'selected' : ''}>${escapeHtml(trackLabel(track, arrangement))}</option>`,
+  ).join('');
+}
+
+export function syncTrackLabels(root: ParentNode, arrangement: MusicArrangement) {
+  root.querySelectorAll<HTMLOptionElement>('option[data-music-track]').forEach((option) => {
+    const label = trackLabel(option.value as FieldTrack, arrangement);
+    if (option.textContent !== label) option.textContent = label;
+  });
+}
+
 export function renderArrangementSelect(prefix: string, selected: MusicArrangement = 'original'): string {
   const en = getLocale() === 'en';
-  const names = en ? { original: 'Original', arrange1: 'Arrangement 1', rock: 'Rock arrangement' } : { original: '原曲', arrange1: 'アレンジ1', rock: 'ロックアレンジ' };
+  const names = en
+    ? { original: 'Original', arrange1: 'Arrangement 1', rock: 'Rock arrangement', orchestra: 'Orchestra' }
+    : { original: '原曲', arrange1: 'アレンジ1', rock: 'ロックアレンジ', orchestra: 'オーケストラ' };
   const options = MUSIC_ARRANGEMENTS.map((id) => `<option value="${id}"${selected === id ? ' selected' : ''}>${names[id]}</option>`).join('');
   return `<label>${en ? 'BGM arrangement (all modes)' : 'BGMアレンジ（全モード共通）'} <select id="${prefix}-arrangement" data-music-arrangement>${options}</select></label>`;
 }
 
 export function renderMusicControls(settings: MusicSettings = defaultMusicSettings, prefix = 'music', preview = false): string {
   const en = getLocale() === 'en';
-  const options = (selected: string) =>
-    FIELD_TRACKS.map((track) => `<option value="${track}" ${track === selected ? 'selected' : ''}>${translateText(FIELD_TRACK_LABELS[track])}</option>`).join('');
+  const options = (track: FieldTrack) => trackOptions(track, settings.arrangement);
   return `<section class="music-controls" aria-label="${en ? 'BGM settings' : 'BGM設定'}">
     <label><input id="${prefix}-muted" type="checkbox" ${settings.muted ? '' : 'checked'}> BGM</label>
     <label>${en ? 'BGM volume' : 'BGM音量'} <input id="${prefix}-volume" type="range" min="0" max="100" value="${Math.round(settings.volume * 100)}" aria-label="${en ? 'BGM volume' : 'BGMの音量'}"></label>
@@ -28,6 +48,7 @@ export function renderMusicControls(settings: MusicSettings = defaultMusicSettin
 
 /** Update both surfaces without replacing a focused select or range mid-drag. */
 export function syncMusicControls(root: ParentNode, settings: MusicSettings): void {
+  syncTrackLabels(root, settings.arrangement);
   root.querySelectorAll<HTMLSelectElement>('[data-music-arrangement]').forEach((select) => {
     select.value = settings.arrangement;
   });

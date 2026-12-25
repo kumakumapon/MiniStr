@@ -5,7 +5,7 @@ import { parseBoundedJson } from './jsonBoundary';
 export const FIELD_TRACKS = ['march', 'dawn', 'drive', 'wasteland', 'mist', 'rock-red', 'rock-blue', 'night-patrol', 'wave-signal'] as const;
 export type FieldTrack = (typeof FIELD_TRACKS)[number];
 
-export const MUSIC_ARRANGEMENTS = ['original', 'arrange1', 'rock'] as const;
+export const MUSIC_ARRANGEMENTS = ['original', 'arrange1', 'rock', 'orchestra'] as const;
 export type MusicArrangement = (typeof MUSIC_ARRANGEMENTS)[number];
 export const isMusicArrangement = (value: unknown): value is MusicArrangement => MUSIC_ARRANGEMENTS.some((id) => id === value);
 

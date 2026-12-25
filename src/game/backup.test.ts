@@ -259,6 +259,7 @@ it.each([
   { muted: false, volume: 0.5 },
   { muted: true, volume: 0.4, fieldTrack: 'dawn', blueFieldTrack: 'drive', armyTracks: true },
   { ...defaultMusicSettings, arrangement: 'arrange1' },
+  { ...defaultMusicSettings, arrangement: 'orchestra' },
   { ...defaultMusicSettings, arrangement: 'rock', fieldTrack: 'rock-red', blueFieldTrack: 'mist', armyTracks: false },
 ])('restores legacy/current BGM settings atomically: %j', (settings) => {
   const source = new Store();
