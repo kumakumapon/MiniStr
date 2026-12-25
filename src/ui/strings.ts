@@ -179,19 +179,7 @@ export function commandErrorMessage(error: string): string {
   return commandErrorMessages[error] ?? 'この操作は実行できませんでした。';
 }
 
-export function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#039;',
-      })[char]!,
-  );
-}
+export { escapeHtml } from './escapeHtml';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

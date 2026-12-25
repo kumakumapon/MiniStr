@@ -770,6 +770,10 @@ for (const { width, locale, actor } of [
     await attack();
     expect(await count(page)).toBe(fixture.count + 1);
     await expect(page.locator('.battle-scene')).toHaveCount(0);
+    // Open the visible menu before saving. Scrolling an inactive snap page into
+    // view can move the button between pointerdown and click on WebKit.
+    await page.locator('#four-army-screen [data-hud-menu]').click();
+    await expect(page.locator('#four-hud-menu')).toHaveAttribute('aria-current', 'true');
     await tools(page);
     await page.locator('[data-save-slot="0"]').click();
     await expect(page.locator('#four-notice')).toHaveText(locale === 'ja' ? '4軍専用枠へ保存しました。' : 'Saved to the four-army slot.');

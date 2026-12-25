@@ -2,7 +2,6 @@ import { reachablePositionsForPlayer } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { transportLoadingOrders, type TransportLoadingOrder } from '../game/transportOrders';
 import { isDeployedUnit, type DeployedUnit, type GameState, type PlayerId, type Position } from '../game/types';
-import { getLocale } from './locale';
 import { classicForecast, classicOpportunities } from './moveForecastClassic';
 import { StateMemo } from './stateMemo';
 import { TurnAssist, opportunityText } from './turnAssist';
@@ -18,11 +17,11 @@ export class ClassicTurnAssist extends TurnAssist {
   production(state: GameState, viewer: PlayerId) {
     return this.memo.get(state, 'production/' + viewer, () => classicOpportunities(state, viewer).produce);
   }
-  summary(state: GameState, viewer: PlayerId) {
-    return opportunityText(classicOpportunities(state, viewer), getLocale() === 'en');
+  summary(state: GameState, viewer: PlayerId, en: boolean) {
+    return opportunityText(classicOpportunities(state, viewer), en);
   }
 
-  options(state: GameState, viewer: PlayerId, id: string | undefined, readOnly: boolean, ready: DeployedUnit[], loading: TransportLoadingOrder[]) {
+  options(state: GameState, viewer: PlayerId, id: string | undefined, readOnly: boolean, ready: DeployedUnit[], loading: TransportLoadingOrder[], en: boolean) {
     // For off-turn replay inspection, grant movement only. Do not run upkeep or add vision.
     const view =
       readOnly && viewer !== state.activePlayer
@@ -46,7 +45,7 @@ export class ClassicTurnAssist extends TurnAssist {
       }
       return destinations;
     });
-    const inspect = (p: Position) => classicForecast(view, viewer, unit.id, p, getLocale() === 'en');
+    const inspect = (p: Position) => classicForecast(view, viewer, unit.id, p, en);
     return { units, preview: moves.length ? { moves, inspect } : undefined };
   }
 }

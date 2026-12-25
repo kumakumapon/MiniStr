@@ -2,7 +2,7 @@ import type { Position } from '../game/types';
 import type { StorageLike } from '../game/session';
 import type { MoveForecast, Opportunities } from './moveForecast';
 import type { TurnReport } from './turnReport';
-import { escapeHtml } from './strings';
+import { escapeHtml } from './escapeHtml';
 
 export function opportunityText(counts: Opportunities, en: boolean): string {
   const { capture, attack, supply, produce } = counts;
@@ -129,8 +129,9 @@ export class TurnAssist {
     const anchor = view.viewport.closest('.battlefield-stage') ?? view.viewport;
     const place = () => {
       const tabs = wide?.matches && view.root.querySelector('.hud-panel .hud-tabs');
-      if (tabs) tabs.before(host);
-      else if (anchor.nextElementSibling !== host) anchor.after(host);
+      if (tabs) {
+        if (tabs.previousElementSibling !== host) tabs.before(host);
+      } else if (anchor.nextElementSibling !== host) anchor.after(host);
     };
     place();
     wide?.addEventListener?.('change', place, { signal });

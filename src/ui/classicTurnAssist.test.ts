@@ -24,7 +24,7 @@ it('reviews the opening of every classic operation, campaign chapter, training a
     expect(assist.reports.get(state.activePlayer, false).partial, scenario.id).toBe(false);
     for (const side of ['red', 'blue'] as const) {
       const own = state.units.find((u) => u.owner === side && u.position);
-      const { units, preview } = assist.options(state, side, own?.id, true, [], []);
+      const { units, preview } = assist.options(state, side, own?.id, true, [], [], false);
       expect(
         units.every((u) => u.owner === side),
         scenario.id,
@@ -57,5 +57,5 @@ it('reconstructs the viewed turn on undo and removes a future sighting from a ch
   expect(review(0)).toEqual(before);
   commands.splice(1, 1);
   expect(review(2).items.some((i) => i.text.includes('戦車'))).toBe(false);
-  expect(assist.summary(initial, 'red')).toContain('生産可能施設');
+  expect(assist.summary(initial, 'red', false)).toContain('生産可能施設');
 });

@@ -266,10 +266,10 @@ function prepareAssist(): void {
     assist = new ClassicTurnAssist();
     // BattleHistory will feed the exact legal prefix to the new observer.
     insightCache = undefined;
-    if (!fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
+    if (document?.body && app.isConnected && !fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
   }, () => {
     message = featureLoadError();
-    if (!fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
+    if (document?.body && app.isConnected && !fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
   });
 }
 let reportPending = false;
@@ -2869,7 +2869,7 @@ function render(): void {
       const available = assist.production(renderedGame, me);
       if (available) app.querySelector('.hud-funds')?.append(en ? ` · Production sites ${available}` : ` · 生産可能施設 ${available}`);
     }
-    const { units, preview } = assist.options(renderedGame, me, id, readOnly, unactedUnits, loadingOrders);
+    const { units, preview } = assist.options(renderedGame, me, id, readOnly, unactedUnits, loadingOrders, en);
     const choose = (unitId: string) => {
       const target = units.find(u => u.id === unitId);
       if (!target) return;
@@ -3314,7 +3314,7 @@ function selectNextUnactedUnit(): void {
 function endPlayerTurn(mobile = false): void {
   const remaining = unactedOwnUnits(game, viewer());
   if (confirmEndTurnWithUnacted && remaining.length > 0) {
-    const summary = assist?.summary(game, viewer()) ?? '';
+    const summary = assist?.summary(game, viewer(), getLocale() === 'en') ?? '';
     if (mobile) {
       const turnState = game;
       confirmMobileEndTurn(app, remaining.length, () => { if (game === turnState && canCommand()) finishPlayerTurn(); }, summary);
