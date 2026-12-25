@@ -1,9 +1,8 @@
-import { renderArrangementSelect } from './musicControls';
+import { renderArrangementSelect, trackOptions } from './musicControls';
 import type { FourArmyMusicSettings, MusicArrangement } from '../game/musicSettings';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
-import { FIELD_TRACKS, FIELD_TRACK_LABELS, type FieldTrack, type MusicSettings } from './music';
-import { getLocale, translateText } from './locale';
-import { escapeHtml } from './strings';
+import { FIELD_TRACKS, type MusicSettings } from './music';
+import { getLocale } from './locale';
 
 const trackFor = (value: unknown) => FIELD_TRACKS.find((track) => track === value);
 
@@ -31,8 +30,6 @@ export function editFourArmyMusic(settings: FourArmyMusicSettings, input: HTMLIn
 
 export function renderFourArmyMusic(settings: FourArmyMusicSettings, open: boolean, prefix = 'four-music', arrangement?: MusicArrangement): string {
   const en = getLocale() === 'en';
-  const trackOptions = (track: FieldTrack) =>
-    FIELD_TRACKS.map((id) => `<option value="${id}" ${track === id ? 'selected' : ''}>${escapeHtml(translateText(FIELD_TRACK_LABELS[id]))}</option>`).join('');
   return `<details id="${prefix}-settings" class="four-music-settings" ${open ? 'open' : ''}>
     <summary>${en ? 'BGM settings' : 'BGM設定'}</summary>
     <div class="four-music-controls">
@@ -40,8 +37,8 @@ export function renderFourArmyMusic(settings: FourArmyMusicSettings, open: boole
       <label>${en ? 'BGM volume' : 'BGM音量'} <input id="${prefix}-volume" type="range" min="0" max="100" data-four-music="volume" value="${Math.round(settings.volume * 100)}"></label>
       ${renderArrangementSelect(prefix, arrangement)}
       <label><input id="${prefix}-by-army" type="checkbox" data-four-music="by-army" ${settings.armyTracks ? 'checked' : ''}> ${en ? 'Switch by army turn' : '手番で曲を切り替える'}</label>
-      <label>${en ? 'Shared track' : '共通曲'} <select id="${prefix}-shared" data-four-music="shared">${trackOptions(settings.fieldTrack)}</select></label>
-      ${FOUR_ARMY_IDS.map((army, i) => `<label>${en ? `Army ${i + 1} track` : `第${i + 1}軍の曲`} <select id="${prefix}-${army}" data-four-music="${army}" data-four-music-army ${settings.armyTracks ? '' : 'disabled'}>${trackOptions(settings.tracks[army])}</select></label>`).join('')}
+      <label>${en ? 'Shared track' : '共通曲'} <select id="${prefix}-shared" data-four-music="shared">${trackOptions(settings.fieldTrack, arrangement)}</select></label>
+      ${FOUR_ARMY_IDS.map((army, i) => `<label>${en ? `Army ${i + 1} track` : `第${i + 1}軍の曲`} <select id="${prefix}-${army}" data-four-music="${army}" data-four-music-army ${settings.armyTracks ? '' : 'disabled'}>${trackOptions(settings.tracks[army], arrangement)}</select></label>`).join('')}
       <p id="${prefix}-status" role="status"></p>
     </div>
   </details>`;

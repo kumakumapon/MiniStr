@@ -55,7 +55,7 @@ interface MusicBackend {
 function trackUrl(track: MusicTrack, arrangement: MusicSettings['arrangement']): string {
   const file = track === 'battle' ? 'battle-theme' : FIELD_TRACK_FILES[track];
   const assets = `${import.meta.env.BASE_URL}assets/`;
-  if (arrangement === 'arrange1' || arrangement === 'rock') return `${assets}${arrangement}/${file}.ogg?v=bgm-1`;
+  if (arrangement !== 'original') return `${assets}${arrangement}/${file}.ogg?v=bgm-1`;
   return `${assets}${file}.ogg?v=bgm-v1.9.0`;
 }
 

@@ -81,6 +81,7 @@ import { fourArmyBoardCells, fourArmyUnitNames } from './fourArmyBattleView';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import type { ThreatPreview } from '../game/threat';
 import { fourArmyMovementKind, fourArmyThreats, renderFourArmyTileInfo } from './fourArmyIntel';
+import { syncTrackLabels } from './musicControls';
 import { editFourArmyMusic, fourArmyMusicPlayback, renderFourArmyMusic } from './fourArmyMusic';
 import { isMusicArrangement, type FourArmyMusicSettings, type MusicArrangement } from '../game/musicSettings';
 import { MusicPreferences } from './musicPreferences';
@@ -2364,6 +2365,7 @@ export class FourArmyScreen {
     if (input.hasAttribute('data-music-arrangement')) {
       if (!isMusicArrangement(input.value)) return;
       saved = this.musicPreferences.update({ arrangement: input.value });
+      syncTrackLabels(this.root, input.value);
     } else {
       const next = editFourArmyMusic(this.preferences.music, input);
       if (!next) return;
