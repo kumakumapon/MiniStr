@@ -51,8 +51,10 @@ export class BattleHistory {
   constructor(
     private readonly initial: GameState,
     private readonly commands: readonly GameCommand[],
+    private readonly observer?: { reset(state: GameState, partial: boolean): void; advance(before: GameState, after: GameState): void },
   ) {
     this.state = initial;
+    this.observer?.reset(initial, initial.turn > 1);
     this.observe();
     this.sample();
   }
@@ -60,6 +62,7 @@ export class BattleHistory {
   private reset(): void {
     this.learningLog = new LearningLog();
     this.state = this.initial;
+    this.observer?.reset(this.initial, this.initial.turn > 1);
     this.index = 0;
     this.lastCommand = undefined;
     this.contacts = { red: new Map(), blue: new Map() };
@@ -125,6 +128,7 @@ export class BattleHistory {
       const applied = applyGameCommand(before, command);
       if (!applied.ok) return applied;
       this.state = applied.value;
+      this.observer?.advance(before, this.state);
       this.learningLog.observe(before, this.state, command);
       let summary = this.summaries.at(-1);
       if (!summary || summary.turn !== before.turn) {

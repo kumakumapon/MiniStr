@@ -3,6 +3,7 @@ import { fourArmySpectatorFixture } from '../game/fourArmySpectator.fixture';
 import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { handleFourArmyFileRequest } from '../game/fourArmySpectatorProtocol';
 import { FourArmyReplay } from './fourArmyReplay';
+import { multiReports } from './turnReportMulti';
 import { fourArmyDisplay } from './fourArmyBoard';
 import { applyFourArmyCommand, createFourArmyState } from '../game/fourArmyEngine';
 import type { GameResult } from '../game/types';
@@ -114,13 +115,16 @@ describe('four-army UI boundaries', () => {
   it('seeks verified command history deterministically and keeps the original commands unchanged', async () => {
     const s = fourArmySpectatorFixture(24),
       r = new FourArmyReplay(s.archive.payload.map, s.archive.payload.commands);
-    const at = await r.seek(17);
+    const reports = multiReports();
+    const at = await r.seek(17, reports);
+    expect(reports.get('army1', true)).toMatchObject({ round: 5, partial: false });
     let expected = value(createFourArmyState(s.archive.payload.map));
     for (const c of s.archive.payload.commands.slice(0, 17)) expected = value(applyFourArmyCommand(expected, c));
     expect(at).toEqual(expected);
     expect(r.position).toBe(17);
     expect(await r.seek(24)).toEqual(s.archive.payload.state);
-    expect((await r.seek(0))?.round.round).toBe(1);
+    expect((await r.seek(0, reports))?.round.round).toBe(1);
+    expect(reports.get('army1', true)).toMatchObject({ round: 1, partial: false });
     expect(s.archive.payload.commands).toHaveLength(24);
     await expect(r.seek(-1)).rejects.toThrow('Invalid');
   });

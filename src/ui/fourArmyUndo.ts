@@ -41,7 +41,11 @@ export class FourArmyUndoHistory {
     return this.entries.length;
   }
   push(entry: FourArmyUndoEntry): void {
-    this.entries.push(structuredClone(entry));
+    this.pushSnapshot(structuredClone(entry));
+  }
+  /** Take ownership of an already detached snapshot, preserving its identity for report rewind. */
+  pushSnapshot(entry: FourArmyUndoEntry): void {
+    this.entries.push(entry);
     if (this.entries.length > FourArmyUndoHistory.LIMIT) this.entries.shift();
   }
   pop(): FourArmyUndoEntry | undefined {

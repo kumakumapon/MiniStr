@@ -69,6 +69,8 @@ import { weaponNames } from './ui/labels';
 import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
 import './style.css';
 import './ui/battleScene.css';
+import './ui/turnAssist.css';
+import type { ClassicTurnAssist } from './ui/classicTurnAssist';
 import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
 import { renderLearning } from './ui/learning';
@@ -255,9 +257,26 @@ let initialState = structuredClone(game);
 let commandHistory: GameCommand[] = [];
 let loadingConfirmation: { state: GameState; order: TransportLoadingOrder; passengerId: string } | undefined;
 let unloadingTarget: { state: GameState; transportId: string; passengerId: string } | undefined;
+let assist: ClassicTurnAssist | undefined;
+let assistRequested = false;
+function prepareAssist(): void {
+  if (assistRequested) return;
+  assistRequested = true;
+  void import('./ui/classicTurnAssist').then(({ ClassicTurnAssist }) => {
+    assist = new ClassicTurnAssist();
+    // BattleHistory will feed the exact legal prefix to the new observer.
+    insightCache = undefined;
+    if (document?.body && app.isConnected && !fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
+  }, () => {
+    message = featureLoadError();
+    if (document?.body && app.isConnected && !fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
+  });
+}
+let reportPending = false;
+let inspected: { state: GameState; viewer: PlayerId; id: string } | undefined;
 let insightCache: { initial: GameState; commands: readonly GameCommand[]; history: BattleHistory } | undefined;
 function historyFor(initial: GameState, commands: readonly GameCommand[]): BattleHistory {
-  if (!insightCache || insightCache.initial !== initial || insightCache.commands !== commands) insightCache = { initial, commands, history: new BattleHistory(initial, commands) };
+  if (!insightCache || insightCache.initial !== initial || insightCache.commands !== commands) insightCache = { initial, commands, history: new BattleHistory(initial, commands, assist?.reports) };
   return insightCache.history;
 }
 const renderMemo = new StateMemo<GameState>();
@@ -846,6 +865,7 @@ function checkpointUndo(): void {
 function publishCommand(command: GameCommand, next: GameState): void {
   const before = game;
   game = next;
+  if (command.type === 'endTurn') reportPending = true;
   if (matchMode === 'spectate') {
     spectateLastAction = showsWholeBoard(matchMode, spectateWholeBoard, false) || observedCommand(before, game, command, viewer()) ? spectatorActionPosition(before, game, command) : undefined;
     if (spectateFollow && spectateLastAction && !cpuSkipRequested) centerSpectatorOn(spectateLastAction);
@@ -988,6 +1008,7 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   turnStartNotice = '';
   initialState = { ...structuredClone(saved.initialState), scenarioId: map.id };
   commandHistory = [...saved.commands];
+  reportPending = false;
   game = { ...structuredClone(saved.gameState), scenarioId: map.id };
   if (isLearningOperation(game)) learningOpen = true;
   resetSpectatorCamera();
@@ -1506,7 +1527,7 @@ function render(): void {
     titleRecordRevision = undefined;
   }
   if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
-  if (fourArmyScreen?.active) { unitActionMenu.close(); fourArmyScreen.refreshStorage(); return; }
+  if (fourArmyScreen?.active) { assist?.clear(); inspected = undefined; unitActionMenu.close(); fourArmyScreen.refreshStorage(); return; }
   if (screens.briefingOpen && !finiteSupplies && !usesSeaAirRules(game) && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
     finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : standaloneSeaAirRules(usesFreePlayUnitLimit(game)) }; initialState = structuredClone(game);
   }
@@ -1521,6 +1542,7 @@ function render(): void {
   if (screens.current === 'battle' && matchMode === 'cpu' && !localStorage.conflicted && !cpuInProgress
     && !activeTacticalScene && cpuShouldRun(matchContext())) runCpu(CPU_STEP_DELAY_MS / cpuSpeed);
   const boardCovered = screens.titleOpen || screens.briefingOpen || screens.campaignMenuOpen;
+  if (screens.briefingOpen || !boardCovered) prepareAssist();
   if (boardCovered && preserveBoardOnCover && !coveredBoardScroll && app.querySelector('.board .tile')) {
     const viewport = app.querySelector<HTMLElement>('#board-viewport');
     if (viewport) coveredBoardScroll = { viewport, zoom: boardZoomIndex, left: viewport.scrollLeft, top: viewport.scrollTop };
@@ -1597,7 +1619,7 @@ function render(): void {
     ? selectedUnit
     : focusedUnit?.owner === foe && isDeployedUnit(focusedUnit) && visible.has(key(focusedUnit.position)) && detectedContact(renderedGame, me, focusedUnit) ? focusedUnit : undefined;
   const previewedEnemyThreat = !boardCovered && previewedEnemy ? renderMemo.get(renderedGame, `enemy:${me}:${previewedEnemy.id}`, () => enemyThreatPreview(renderedGame, previewedEnemy.id, me)) : { movement: new Set<string>(), attack: new Set<string>() };
-  const knownEnemyThreats = !boardCovered && selectedUnit?.owner === me ? renderMemo.get(renderedGame, `threats:${me}`, () => visibleEnemyThreats(renderedGame, me)) : new Set<string>();
+  const knownEnemyThreats = !boardCovered && selectedUnit?.owner === me ? renderMemo.get(renderedGame, `threats:${me}:${selectedUnit.kind}:${selectedUnit.submerged}:${selectedUnit.id}`, () => visibleEnemyThreats(renderedGame, me, selectedUnit.kind, selectedUnit.submerged, selectedUnit.id)) : new Set<string>();
   // Resolved before the board is drawn so idle facilities can be marked on the
   // tiles that produce, not only counted in the panel.
   const idleFacilities = boardCovered ? [] : renderMemo.get(renderedGame, `facilities:${me}:${productionRule}`, () => idleProductionFacilities(renderedGame, me, productionRule));
@@ -1997,7 +2019,7 @@ function render(): void {
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
     ${replay ? `<section class="replay-toolbar" aria-label="リプレイ再生コントロール"><div><p class="card-kicker">REPLAY</p><strong aria-live="polite">${Number(replay.index)} / ${replay.file.commands.length} 手</strong></div><button id="replay-toggle" class="end-turn" aria-label="${replay.playing ? 'リプレイを一時停止' : replay.index >= replay.file.commands.length ? 'リプレイを最初から再生' : 'リプレイを再生'}" ${replay.file.commands.length === 0 ? 'disabled' : ''}>${replay.playing ? '一時停止' : replay.index >= replay.file.commands.length ? 'もう一度再生' : '再生'}</button><button id="replay-step" class="save-action" ${replay.playing || replay.index >= replay.file.commands.length ? 'disabled' : ''}>1手送り</button><label class="replay-speed">速度<select id="replay-speed" aria-label="リプレイ再生速度">${COMMAND_SPEEDS.map(speed => `<option value="${speed}" ${speed === replay!.speed ? 'selected' : ''}>${speed}x</option>`).join('')}</select></label>${renderReplayNavigation(replay.index, replay.file.commands.length, replay.viewpoint, replay.timeline)}${renderResearchFork(replay, researchPolicy, researchForkPending)}<button id="replay-exit" class="save-action">リプレイを終了</button></section>` : ''}
-    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}${cancelUnloading}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
+    ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}${cancelUnloading}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div><div id="classic-assist"></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
   </section>${mobileActionBar}`}</main>`, !concealed);
   bindContextPanel(app, hudState);
   // Keep each complete overlay at its own HTML boundary instead of mixing
@@ -2811,6 +2833,9 @@ function render(): void {
   }
   boardInput.update(app.querySelector<HTMLElement>('.board'), replayMode || boardCovered ? undefined : {
     click(position, event) {
+      if (assist?.intercept(position)) return;
+      // In confirmation mode, an invalid destination must never issue an attack or a move.
+      if (assist?.isPreviewing && !game.units.some(unit => unit.owner === me && unit.position && key(unit.position) === key(position))) return;
       focusedPosition = position;
       focusSelector = boardTileSelector(position);
       // Focus the connected tile before redraws invalidate layout. A replaced
@@ -2828,6 +2853,62 @@ function render(): void {
       refreshFocusedTileViews();
     },
   });
+  const assistBoard = app.querySelector<HTMLElement>('.board');
+  const assistViewport = app.querySelector<HTMLElement>('#board-viewport');
+  const readOnly = replay ? !replay.playing : spectating && spectatePaused;
+  if (!readOnly || inspected?.state !== renderedGame || inspected.viewer !== me) inspected = undefined;
+  if (!assist || !assistBoard || !assistViewport || concealed || boardCovered || wholeBoardShown || editorOverlay || gameOverOverlay || activeTacticalScene ||
+      renderedGame.winner || renderedGame.draw || (!canAct && !readOnly)) {
+    inspected = undefined;
+    assist?.clear();
+  } else {
+    const en = getLocale() === 'en';
+    const locked = !!(bridgePending || reconTargeting || fortifyPending || unloadingTarget || activeLoading || productionMenuOpen);
+    const id = readOnly ? inspected?.id : selected;
+    if (canAct && confirmEndTurnWithUnacted && !unactedUnits.length) {
+      const available = assist.production(renderedGame, me);
+      if (available) app.querySelector('.hud-funds')?.append(en ? ` · Production sites ${available}` : ` · 生産可能施設 ${available}`);
+    }
+    const { units, preview } = assist.options(renderedGame, me, id, readOnly, unactedUnits, loadingOrders, en);
+    const choose = (unitId: string) => {
+      const target = units.find(u => u.id === unitId);
+      if (!target) return;
+      if (readOnly) {
+        inspected = { state: renderedGame, viewer: me, id: target.id };
+        render();
+        centerBoardOnPosition(app, target.position);
+      } else if (canCommand()) {
+        selected = target.id;
+        selectedFacility = undefined;
+        message = `${unitNames[target.kind]}を選択しました。`;
+        focusBoardPosition(target.position);
+      }
+    };
+    assist.update({
+      root: app, board: assistBoard, viewport: assistViewport, storage: localStorage, en, label: sideName('hotseat', me),
+      report: recordedContacts?.ok ? assist.reports.get(me,en) : { round: renderedGame.turn, partial: true, items: [] },
+      auto: canAct && reportPending, locked, key: renderedGame, selection: id, readonly: readOnly,
+      zoom: { get value() { return boardZoomIndex; }, restore: zoom => {
+        boardZoomIndex = zoom; titlePresentation.zoom = zoom;
+        updateBoardZoomView(app, renderedGame.board.width, renderedGame.board.height, zoom);
+      } },
+      nav: {
+        units: units.map(u => ({ id: u.id, label: `${unitNames[u.kind]} (${u.position.x + 1}, ${u.position.y + 1}) · HP ${u.hp}` })),
+        select: choose,
+        next: () => { if (units.length) choose(units[(units.findIndex(u => u.id === id) + 1) % units.length]!.id); },
+      },
+      preview: !locked && preview ? {
+        ...preview,
+        commit: readOnly ? undefined : p => {
+          if (game !== renderedGame || !canCommand() || selected !== id) return;
+          focusedPosition = p;
+          focusSelector = boardTileSelector(p);
+          act(p, false);
+        },
+      } : undefined,
+    });
+    if (canAct) reportPending = false;
+  }
   bindLogisticsRoster(app, render, command => { if (canAct && !replayMode) { focusSelector = document.activeElement?.id ? `#${CSS.escape(document.activeElement.id)}` : undefined; dispatch(command, true); render(); } }, id => {
     const unit = renderedGame.units.find(u => u.id === id && u.owner === me);
     const deployed = unit && (isDeployedUnit(unit) ? unit : renderedGame.units.find(u => u.id === unit.embarkedIn));
@@ -3120,6 +3201,7 @@ function render(): void {
     if (!planned.ok) { deploymentNotice = planned.error; deploymentOpen = true; render(); return; }
     selectedMap = planned.value;
     game = createOperationOpening(selectedMap);
+    reportPending = true;
     const presentation = matchMode === 'spectate' ? (briefingPresentation ?? titlePresentation) : titlePresentation;
     cpuSpeed = presentation.speed;
     setMatchZoom(presentation.zoom);
@@ -3232,12 +3314,13 @@ function selectNextUnactedUnit(): void {
 function endPlayerTurn(mobile = false): void {
   const remaining = unactedOwnUnits(game, viewer());
   if (confirmEndTurnWithUnacted && remaining.length > 0) {
+    const summary = assist?.summary(game, viewer(), getLocale() === 'en') ?? '';
     if (mobile) {
       const turnState = game;
-      confirmMobileEndTurn(app, remaining.length, () => { if (game === turnState && canCommand()) finishPlayerTurn(); });
+      confirmMobileEndTurn(app, remaining.length, () => { if (game === turnState && canCommand()) finishPlayerTurn(); }, summary);
       return;
     }
-    if (!window.confirm(translateText(`未行動の自軍ユニットが ${remaining.length} 部隊あります。ターンを終了しますか？`))) return;
+    if (!window.confirm(translateText(`未行動の自軍ユニットが ${remaining.length} 部隊あります。ターンを終了しますか？`) + "\n" + summary)) return;
   }
   finishPlayerTurn();
 }

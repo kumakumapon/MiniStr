@@ -1,9 +1,10 @@
 import { reachablePositions } from '../game/commands';
 import { effectiveTerrainReduction } from '../game/combat';
 import type { FourArmyObservation } from '../game/fourArmyEngine';
+import { type FourArmyId } from '../game/fourArmyFoundation';
 import { alliedArmies } from '../game/smallBattle';
 import { defenseStars, positionKey, unitMovementCost } from '../game/terrain';
-import { potentialThreat, type ThreatPreview } from '../game/threat';
+import { potentialThreat, vacateOrigin, type ThreatPreview } from '../game/threat';
 import type { GameState, Position, UnitKind } from '../game/types';
 import { getLocale } from './locale';
 import { terrainNames, unitNames } from './labels';
@@ -11,26 +12,46 @@ import { escapeHtml } from './strings';
 import { fourArmyName } from './fourArmyBattleView';
 import type { FourArmyDisplay } from './fourArmyBoard';
 
-/** The viewer's observation is the only source of contacts and occupancy. */
-export function fourArmyThreats(observation: FourArmyObservation, projection: GameState, unitId?: string, targetKind?: UnitKind): ThreatPreview {
-  const movement = new Set<string>();
-  const attack = new Set<string>();
-  const views = new Map<string, GameState>();
-  for (const enemy of observation.units) {
-    if (!enemy.position || (unitId && unitId !== enemy.id) || alliedArmies(observation.match, observation.viewer, enemy.owner)) continue;
-    let view = views.get(enemy.owner);
+/**
+ * Remap the known occupancy (including a hypothetical move) for each
+ * opponent. A third army can block the route and exert ZOC on this attacker.
+ * The viewer's private recon coverage does not belong to an opponent.
+ */
+export function fourArmyEnemyViews(observation: FourArmyObservation, projection: GameState) {
+  const owners = new Map(observation.units.map((unit) => [unit.id, unit.owner]));
+  const views = new Map<FourArmyId, GameState>();
+  return (army: FourArmyId): GameState => {
+    let view = views.get(army);
     if (!view) {
       view = {
         ...projection,
-        // An observed third army can exert ZOC on this enemy too. Do not use
-        // the original viewer's private recon coverage as the enemy's vision.
         recon: undefined,
-        units: observation.units.map((unit) => ({ ...unit, owner: alliedArmies(observation.match, enemy.owner, unit.owner) ? 'red' : 'blue' })),
+        tactics: projection.tactics && { ...projection.tactics, revealed: { red: [], blue: [] } },
+        units: projection.units.map((unit) => ({ ...unit, owner: alliedArmies(observation.match, army, owners.get(unit.id)!) ? 'red' : 'blue' })),
       };
-      views.set(enemy.owner, view);
+      views.set(army, view);
     }
+    return view;
+  };
+}
+
+/** The viewer's observation is the only source of contacts and occupancy. */
+export function fourArmyThreats(
+  observation: FourArmyObservation,
+  projection: GameState,
+  unitId?: string,
+  targetKind?: UnitKind,
+  submerged = false,
+  movingUnitId?: string,
+): ThreatPreview {
+  const movement = new Set<string>();
+  const attack = new Set<string>();
+  const enemyView = fourArmyEnemyViews(observation, vacateOrigin(projection, movingUnitId));
+  for (const enemy of observation.units) {
+    if (!enemy.position || (unitId && unitId !== enemy.id) || alliedArmies(observation.match, observation.viewer, enemy.owner)) continue;
+    const view = enemyView(enemy.owner);
     const unit = view.units.find((unit) => unit.id === enemy.id)!;
-    const danger = potentialThreat(view, { ...unit, position: enemy.position }, () => reachablePositions(view, enemy.id), targetKind);
+    const danger = potentialThreat(view, { ...unit, position: enemy.position }, () => reachablePositions(view, enemy.id), targetKind, submerged);
     for (const key of danger.attack) attack.add(key);
     if (unitId) for (const key of danger.movement) movement.add(key);
   }

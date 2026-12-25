@@ -27,14 +27,14 @@ export function renderMatchActionBar(actions: readonly MatchAction[]): string {
 }
 
 /** The mobile action bar uses an in-game confirmation with a safe default. */
-export function confirmMobileEndTurn(root: HTMLElement, readyUnits: number, confirm: () => void): void {
+export function confirmMobileEndTurn(root: HTMLElement, readyUnits: number, confirm: () => void, opportunities = ''): void {
   if (root.querySelector('#mobile-end-confirmation')) return;
   const dialog = root.ownerDocument.createElement('dialog');
   dialog.id = 'mobile-end-confirmation';
   dialog.setAttribute('aria-labelledby', 'mobile-end-title');
   dialog.setAttribute('aria-describedby', 'mobile-end-detail');
   dialog.innerHTML = `<h2 id="mobile-end-title">${escapeHtml(translateText('ターン終了'))}</h2>
-    <p id="mobile-end-detail">${escapeHtml(translateText(`未行動の自軍ユニットが ${readyUnits} 部隊あります。ターンを終了しますか？`))}</p>
+    <p id="mobile-end-detail">${escapeHtml(translateText(`未行動の自軍ユニットが ${readyUnits} 部隊あります。ターンを終了しますか？`))}${opportunities ? `<br>${escapeHtml(opportunities)}` : ''}</p>
     <form method="dialog"><button class="save-action" value="cancel" autofocus>${getLocale() === 'en' ? 'Cancel' : '取消'}</button>
     <button class="end-turn" value="end">${escapeHtml(translateText('ターン終了'))}</button></form>`;
   root.append(dialog);

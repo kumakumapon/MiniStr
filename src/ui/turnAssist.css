@@ -1,0 +1,163 @@
+.turn-assist {
+  --assist-line: #567363;
+  color: #edf3e8;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  margin-top: 8px;
+  scroll-margin-bottom: 86px;
+}
+.turn-assist:empty,
+.assist-hint:empty {
+  display: none;
+}
+.assist-tabs,
+.assist-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.turn-assist .assist-tabs button,
+.turn-assist .assist-actions button,
+.turn-assist .assist-list button,
+.turn-assist select {
+  font: inherit;
+  font-weight: 600;
+  color: #e1f1e7;
+  background: #203b32;
+  border: 1px solid var(--assist-line);
+  border-radius: 5px;
+  min-height: 36px;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.turn-assist .assist-tabs button:last-child {
+  margin-left: auto;
+}
+.turn-assist button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.turn-assist button:is([aria-expanded='true'], [aria-pressed='true'], [data-assist='commit']:enabled) {
+  background: #f1ce7f;
+  border-color: #efda9d;
+  color: #15251d;
+}
+.turn-assist button:focus-visible,
+.turn-assist select:focus-visible {
+  outline: 3px solid #ffdf80;
+  outline-offset: 1px;
+}
+.turn-assist .assist-detail,
+.assist-hint {
+  padding: 10px;
+  margin-top: 6px;
+  background: #101f1b;
+  border: 1px solid var(--assist-line);
+  border-left: 3px solid #edc96f;
+  border-radius: 6px;
+  scroll-margin-bottom: 88px;
+}
+.turn-assist .assist-list {
+  display: grid;
+  gap: 5px;
+  max-height: min(32vh, 310px);
+  overflow: auto;
+  padding: 3px;
+}
+.assist-list label {
+  display: block;
+}
+.turn-assist .assist-list button {
+  text-align: left;
+}
+.turn-assist strong {
+  color: #ffe09c;
+}
+.turn-assist small {
+  display: block;
+  color: #b4cec1;
+  font-size: 0.8rem;
+}
+.assist-actions {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.assist-actions select {
+  margin-right: auto;
+}
+.assist-hint {
+  position: fixed;
+  right: 14px;
+  bottom: 16px;
+  width: min(276px, 80vw);
+  max-height: 38vh;
+  overflow: auto;
+  box-shadow: 0 8px 24px #0006;
+  pointer-events: none;
+  z-index: 8;
+}
+.tile.assist-choice {
+  box-shadow: inset 0 0 0 3px #a1e0fd !important;
+}
+.tile.assist-range {
+  box-shadow:
+    inset 0 0 0 3px #fa6861,
+    inset 0 0 24px #b3131370 !important;
+}
+.tile.assist-focus {
+  outline: 4px dashed #fff2a3 !important;
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 8px #172319cc !important;
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .turn-assist {
+    font-size: 0.81rem;
+  }
+  .turn-assist .assist-tabs button,
+  .turn-assist .assist-actions button,
+  .turn-assist .assist-list button,
+  .turn-assist select {
+    padding: 5px 7px;
+    min-height: 44px;
+  }
+  .assist-hint {
+    bottom: 78px;
+  }
+  .assist-tabs {
+    gap: 4px;
+  }
+  .turn-assist .assist-list {
+    max-height: min(25vh, 210px);
+  }
+}
+@media (pointer: coarse) {
+  .assist-hint {
+    display: none;
+  }
+}
+
+.hud-panel .turn-assist {
+  margin: 0;
+  flex: 0 0 auto;
+}
+.hud-panel .assist-tabs button {
+  padding-inline: 6px;
+}
+.hud-panel .assist-tabs {
+  gap: 4px;
+}
+.hud-panel .assist-list {
+  max-height: min(20dvh, 210px);
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  /* Leave room for the pinned status and the bottom commands while comparing cells. */
+  .four-screen .four-map-panel:has(.turn-assist[data-assisted-move]) .four-map-viewport {
+    min-height: 0;
+    max-height: clamp(125px, calc(100dvh - 550px), 52dvh);
+  }
+  .battlefield-wrap:has(.turn-assist[data-assisted-move]) #board-viewport {
+    max-height: clamp(125px, calc(100dvh - 405px), 55dvh) !important;
+  }
+}

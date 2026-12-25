@@ -253,3 +253,78 @@ for (const armies of [2, 3, 4] as const) {
     });
   }
 }
+
+for (const armies of [2, 3, 4]) {
+  const touch = armies !== 3;
+  test.describe('turn assistance for ' + armies + ' armies', () => {
+    test.use({ hasTouch: touch });
+    test('reviews the turn and compares two destinations without moving until confirmation', async ({ page }, info) => {
+      const width = touch ? 390 : 1280;
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript(
+        (language) => {
+          localStorage.setItem('ministr.locale', language);
+          localStorage.setItem('ministr.turnAssist', 'always/no');
+        },
+        touch ? 'ja' : 'en',
+      );
+      await page.goto('/');
+      await page.locator('[data-map-id="canyon"]').click();
+      if (armies !== 2) await page.locator(`#briefing-match-variants label:has(input[value="${armies}"])`).click();
+      await page.locator(armies === 2 ? '#begin-operation' : '#four-start').click();
+      const assist = page.locator(armies === 2 ? '#classic-assist' : '#four-assist');
+      const action = (name: string) => assist.locator(`[data-assist="${name}"]`);
+      const board = page.locator(armies === 2 ? '.board' : '#four-board');
+      await expect(assist.locator('.assist-list')).toContainText(touch ? '戦況報告' : 'report');
+      await action('units').click();
+      await action('unit-0').click();
+      const original = await board.locator('.tile.selected').getAttribute('aria-label');
+      const ready = board.locator('.tile.reachable');
+      await expect(ready.nth(1)).toBeVisible();
+      if (!touch) {
+        await ready.first().hover();
+        await expect(assist.locator('.assist-hint')).toContainText('On arrival');
+      }
+      await action('preview').click();
+      const stored = () => page.evaluate(() => [localStorage.getItem('ministr.save.auto'), localStorage.getItem('ministr.fourArmy.autosave')]);
+      const before = await stored();
+      for (const cell of [ready.first(), ready.nth(1)]) {
+        if (touch) await cell.tap();
+        else await cell.click();
+        await expect(cell).toHaveClass(/assist-focus/);
+        await expect(assist.locator('.assist-list')).toContainText(touch ? '到着時' : 'On arrival');
+      }
+      await expect(board.locator('.tile.selected')).toHaveAttribute('aria-label', original!);
+      await expect(action('commit')).toBeEnabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath(`systems-turn-assist-${armies}-${width}.png`) });
+      if (touch) await action('close').tap();
+      else await page.keyboard.press('Escape');
+      await expect(action('commit')).toHaveCount(0);
+      expect(await stored()).toEqual(before);
+      await action('preview').click();
+      await action('destination').selectOption('0');
+      const target = await board.locator('.assist-focus').evaluate((el) => ({ x: el.getAttribute('data-x'), y: el.getAttribute('data-y') }));
+      await action('commit').click();
+      await expect(board.locator(`[data-x="${target.x}"][data-y="${target.y}"] .unit`)).toHaveCount(1);
+      await expect(action('commit')).toHaveCount(0);
+    });
+  });
+}
+test('conceals the report across a hotseat handoff and checks opportunities before leaving', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ministr.turnAssist', 'always/no'));
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('input[name="match-mode"][value="hotseat"]').check();
+  await page.locator('#begin-operation').click();
+  await expect(page.locator('#classic-assist')).toContainText('赤軍 戦況報告');
+  await page.locator('#mobile-end').click();
+  await expect(page.locator('#mobile-end-detail')).toContainText(/占領 \d+・攻撃 \d+・自動補給 \d+・生産可能施設 \d+/);
+  await page.locator('#mobile-end-confirmation [value=cancel]').click();
+  await page.locator('#mobile-end').click();
+  await page.locator('#mobile-end-confirmation [value=end]').click();
+  await expect(page.locator('#classic-assist')).toHaveCount(0);
+  await page.locator('#handoff-start').click();
+  await expect(page.locator('#classic-assist')).toContainText('青軍 戦況報告');
+});
