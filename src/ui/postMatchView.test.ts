@@ -80,6 +80,17 @@ describe('post-match report', () => {
     expect(play).not.toHaveBeenCalled();
   });
 
+  it('keeps the metric label as text when redrawing the graph', () => {
+    const root = render();
+    bindPostMatch(root, vi.fn());
+    const select = root.querySelector('select')!;
+    const label = 'Strength "A" & <B>';
+    select.selectedOptions[0]!.textContent = label;
+    select.dispatchEvent(new Event('change'));
+    expect(root.querySelector('.post-plot svg')?.getAttribute('aria-label')).toBe(label);
+    expect(root.querySelectorAll('.post-plot svg > *')).toHaveLength(4);
+  });
+
   it('escapes names and IDs and renders localized army, unit and award details', () => {
     const root = render(fixture(), false);
     expect(root.querySelectorAll('.post-score article')).toHaveLength(4);

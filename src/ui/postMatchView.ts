@@ -50,13 +50,24 @@ function bindChart(root: HTMLElement) {
   }
   function draw() {
     const high = Math.max(1, ...series.flatMap((s) => values.map((_, i) => read(s, i))));
-    const lines = values
-      .map((_, i) => {
-        const points = series.map((s, j) => `${(x(j) * 4).toFixed(1)},${(119 - (116 * read(s, i)) / high).toFixed(1)}`).join(' ');
-        return `<polyline points="${points}" stroke-dasharray="${dashes[i]}"/>`;
-      })
-      .join('');
-    plot.innerHTML = `<span>${number(high)}</span><svg viewBox="0 0 400 122" preserveAspectRatio="none" role="img" aria-label="${select.selectedOptions[0]!.textContent}">${lines}</svg><span>0</span>`;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 400 122');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', select.selectedOptions[0]?.textContent ?? '');
+    values.forEach((_, i) => {
+      const line = document.createElementNS(svgNS, 'polyline');
+      const points = series.map((s, j) => `${(x(j) * 4).toFixed(1)},${(119 - (116 * read(s, i)) / high).toFixed(1)}`).join(' ');
+      line.setAttribute('points', points);
+      line.setAttribute('stroke-dasharray', dashes[i] ?? '');
+      svg.append(line);
+    });
+    const top = document.createElement('span');
+    const bottom = document.createElement('span');
+    top.textContent = number(high);
+    bottom.textContent = '0';
+    plot.replaceChildren(top, svg, bottom);
     cursor();
   }
   select.onchange = draw;
