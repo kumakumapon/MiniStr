@@ -24,7 +24,7 @@ test('a blue commander sees blue forces, plays after red CPU and continues the s
   await page.locator('[data-hud-menu]').click();
   await page.locator('#save').click();
   const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), MANUAL_SAVE_KEY);
-  expect(saved).toMatchObject({ schemaVersion: 5, humanPlayer: finished ? 'blue' : 'red', gameState: { activePlayer: 'blue' } });
+  expect(saved).toMatchObject({ schemaVersion: 5, humanPlayer: 'blue', gameState: { activePlayer: 'blue' } });
   expect(saved.commands.length).toBeGreaterThan(0);
   await expect(page.locator('.resource-row').filter({ hasText: '自軍資金' }).locator('strong')).toHaveText(`${saved.gameState.players.blue.gold}G`);
   await expect(page.locator('.resource-row.enemy strong')).toHaveText('不明G');
