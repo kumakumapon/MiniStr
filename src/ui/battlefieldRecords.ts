@@ -20,6 +20,7 @@ import { unitKinds } from '../game/units';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import { medalName } from './medals';
 import './medals.css';
+import { renderPlayerStats } from './playerStatsView';
 
 function renderMedals(records: Parameters<typeof medalProgress>[0], en: boolean) {
   const progress = medalProgress(records);
@@ -94,7 +95,7 @@ export function renderBattlefieldRecords(
   const loaded = loadBattlefieldRecords(storage);
   const start = '<details id="battlefield-records" class="history-panel"><summary>';
   if (!loaded.ok)
-    return `${start}${title}</summary><p role="alert">${en ? 'Cannot read battlefield records. Existing data has been preserved.' : '戦域別攻略記録を読み出せません。保存済みのデータは保持しています。'}</p></details>`;
+    return `${start}${title}</summary><p role="alert">${en ? 'Cannot read battlefield records. Existing data has been preserved.' : '戦域別攻略記録を読み出せません。保存済みのデータは保持しています。'}</p></details>${renderPlayerStats(storage, en)}`;
   const campaign = loadCampaignProgress(storage, NORTH_CORRIDOR_ID);
   const legacy = operations ? { ok: true as const, value: operations } : loadOperationRecords(storage);
   const previous = new Map<string, number>();
@@ -130,5 +131,5 @@ export function renderBattlefieldRecords(
   const separate = en
     ? `Campaign ${chapters}. See Campaign on Home for chapter grades. Earlier mission records count towards clears and best rounds only.`
     : `キャンペーン ${chapters}。章の評価はホームの「キャンペーン」で確認できます。従来の単体作戦からは攻略済みと最短ラウンドを引き継ぎます。`;
-  return `${start}${title} · ${cleared} / ${total}</summary>${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>${renderMedals(loaded.value, en)}`;
+  return `${start}${title} · ${cleared} / ${total}</summary>${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>${renderMedals(loaded.value, en)}${renderPlayerStats(storage, en)}`;
 }

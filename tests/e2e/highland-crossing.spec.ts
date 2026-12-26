@@ -114,6 +114,7 @@ test('a completed blue match opens its replay from blue and keeps blue on rematc
   await expect(page.locator('#briefing-unit-limit')).toHaveAttribute('data-unit-limit', String(unitLimit(initialState.board, initialState.ruleVersion)));
   await expect(page.locator('[name="human-player"][value="blue"]')).toBeChecked();
   await expect(page.locator('#briefing-title')).toHaveText('Highland Crossing');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.player.stats'))).toBeNull();
   await expect(page.locator('#briefing-copy')).toContainText('northern highlands');
 });
 
@@ -174,6 +175,11 @@ for (const width of [1280, 390]) {
     await gallery.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: info.outputPath('systems-medals-' + width + '.png') });
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), BATTLEFIELD_RECORDS_KEY);
+    const stats = page.locator('#player-stats');
+    await stats.locator(':scope > summary').click();
+    await expect(stats.locator('dl')).toContainText('1勝 · 0敗 · 0分');
+    await expect(stats.locator('dl')).toContainText('計測 · 0戦');
+    await expect(stats.locator('dl')).toContainText('歩兵');
     expect(record.records).toEqual([expect.objectContaining({ format: 'classic', mapId: 'highland-crossing', wins: 1 })]);
   });
 }

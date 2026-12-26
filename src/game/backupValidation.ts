@@ -1,3 +1,5 @@
+import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
+import { PLAYER_STATS_KEY, parsePlayerStats } from './playerStats';
 import { BATTLEFIELD_RECORDS_KEY, parseBattlefieldRecords } from './battlefieldRecords';
 import { ACTION_SCENE_SETTINGS_KEY, parseActionSceneSettings } from './actionSceneSettings';
 import { BATTLE_SCENE_SETTINGS_KEY, parseBattleSceneSettings } from './battleSceneSettings';
@@ -97,6 +99,12 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
       } else if (key === DEPLOYMENT_PRESETS_KEY) {
         const presets = parseDeploymentPresets(raw);
         if (!presets.ok) return presets;
+      } else if (key === MATCH_PRESETS_KEY) {
+        const presets = parseMatchPresets(raw);
+        if (!presets.ok) return presets;
+      } else if (key === PLAYER_STATS_KEY) {
+        const stats = parsePlayerStats(raw);
+        if (!stats.ok) return stats;
       } else if (key === BATTLEFIELD_RECORDS_KEY) {
         const records = parseBattlefieldRecords(raw);
         if (!records.ok) return records;

@@ -1,3 +1,4 @@
+import type { MatchMode } from '../game/matchSettings';
 import type { GameState, PlayerId } from '../game';
 import { getLocale } from './locale';
 
@@ -5,7 +6,7 @@ import { getLocale } from './locale';
  * 'cpu': the chosen human side against the CPU. 'hotseat': two people share one device.
  * 'spectate': the CPU plays both sides while the person on the device watches.
  */
-export type MatchMode = 'cpu' | 'hotseat' | 'spectate';
+export type { MatchMode };
 
 export const MATCH_MODES: readonly MatchMode[] = ['cpu', 'hotseat', 'spectate'];
 

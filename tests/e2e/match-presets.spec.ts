@@ -1,0 +1,56 @@
+import { expect } from '@playwright/test';
+import { test } from './helpers/engineTest';
+
+test('saves and replaces a classic setup on mobile, then reviews it before playing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="canyon"]').click();
+  await page.locator('#briefing-mode-spectate').check();
+  await page.locator('#briefing-board-zoom').selectOption('75');
+  await page.locator('#briefing-cpu-speed').selectOption('2');
+  const save = page.locator('#save-match-preset');
+  await save.click();
+  await expect(page.locator('#save-match-preset + span')).toContainText('保存しました');
+  await page.locator('#briefing-cpu-speed').selectOption('4');
+  page.once('dialog', (dialog) => dialog.accept());
+  await save.click();
+  await expect(page.locator('#save-match-preset + span')).toContainText('保存しました');
+  await page.reload();
+  await page.locator('#title-favorites summary').click();
+  const row = page.locator('.match-preset-row');
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button').first().click();
+  await expect(page.locator('#briefing-mode-spectate')).toBeChecked();
+  await expect(page.locator('#briefing-cpu-speed')).toHaveValue('4');
+  await expect(page.locator('#briefing-board-zoom')).toHaveValue('75');
+  await expect(page.locator('#begin-operation')).toBeInViewport();
+  await page.locator('#briefing-back-to-title').click();
+  await page.locator('#title-favorites summary').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await row.getByRole('button', { name: /削除/ }).click();
+  await expect(row).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('ministr.matchPresets'))).toBeNull();
+});
+
+test('restores multiplayer teams, seed and CPU preferences without starting a match', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await page.locator('.title-map-card[data-map-id="skirmish"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="3"])').click();
+  await page.locator('label:has(#four-team-mode)').click();
+  await page.locator('#four-setup-summary').click();
+  await page.locator('#four-seed').fill('417');
+  if (!(await page.locator('#four-policy-army2').isVisible())) await page.locator('#four-controller-options > summary').click();
+  await page.locator('#four-policy-army2').selectOption('offensive');
+  await page.locator('#save-match-preset').click();
+  await expect(page.locator('#save-match-preset + span')).toContainText('Saved');
+  await page.reload();
+  await page.locator('#title-favorites summary').click();
+  await page.locator('.match-preset-row button').first().click();
+  await expect(page.locator('#four-team-mode')).toBeChecked();
+  await expect(page.locator('#four-seed')).toHaveValue('417');
+  await expect(page.locator('#four-policy-army2')).toHaveValue('offensive');
+  await expect(page.locator('#four-start')).toBeVisible();
+  await page.locator('#four-start').click();
+  await expect(page.locator('#four-turn')).toContainText('Your turn');
+});

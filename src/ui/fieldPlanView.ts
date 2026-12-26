@@ -1,3 +1,4 @@
+import type { RequestEditor } from './allyRequests';
 import type { Position } from '../game/types';
 import { escapeHtml } from './escapeHtml';
 import { FieldNotes, VirtualMoves, type Pin, type PlanningSource, type PlanTool } from './fieldPlan';
@@ -44,12 +45,14 @@ export class PlanEditor {
   private tool: PlanTool = 'attack';
   private startLine = true;
   private editing?: Position;
+  private request?: RequestEditor;
   private trial?: VirtualMoves;
   private message = '';
   private last?: Position;
   leave() {
     this.tool = 'attack';
     this.startLine = true;
+    this.request = undefined;
     this.editing = this.trial = this.last = undefined;
     this.message = '';
   }
@@ -71,6 +74,7 @@ export class PlanEditor {
       armies.set(source.army, this.notes);
       this.matches.set(source.match, armies);
     }
+    if (!source.allies) this.request = undefined;
     this.source = source;
   }
   choose(action: string) {
@@ -78,7 +82,10 @@ export class PlanEditor {
     if (!notes || !this.source) return;
     this.message = '';
     this.editing = this.last = undefined;
-    if (action === 'undo' || action === 'clear') {
+    if (action === 'allies' && !this.trial) this.request = this.source.allies?.edit();
+    else if (action === 'back') this.request = undefined;
+    else if (this.request) this.request.choose(action);
+    else if (action === 'undo' || action === 'clear') {
       const target = this.trial ?? notes;
       if (action === 'undo') target.undo();
       else target.clear();
@@ -100,6 +107,10 @@ export class PlanEditor {
     const notes = this.notes;
     if (!notes) return;
     this.message = '';
+    if (this.request) {
+      this.request.target = at;
+      return;
+    }
     this.last = at;
     if (this.trial) {
       const result = this.trial.tap(at, en);
@@ -150,6 +161,8 @@ export class PlanEditor {
   }
   render(en: boolean) {
     const t = (ja: string, eng: string) => (en ? eng : ja);
+    const allies = this.source?.allies;
+    if (this.request) return this.request.render(en, allies?.sent());
     const notes = this.notes!;
     const trial = this.trial;
     const names = labels(en);
@@ -171,7 +184,7 @@ export class PlanEditor {
       : t('印と経路は自軍だけに表示。保存・再開の対象外です。', 'Private to this army. Notes are not saved.');
     return `<section class="assist-detail plan-panel">
      <div class="plan-head"><strong>${trial ? t('仮想移動', 'Trial moves') : t('作戦計画', 'Plan')} · ${t('命令なし', 'No orders')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
-     ${trial ? '' : `<div class="plan-tools">${toolsMarkup}</div>`}
+     ${trial ? '' : `<div class="plan-tools">${toolsMarkup}${allies ? button('allies', allies.sent() ? t('同盟CPUに要請中', 'Request sent') : t('同盟CPUに要請', 'Request ally')) : ''}</div>`}
      <div class="plan-status" role="status">${!trial && this.last ? coord(this.last) + ' ' : ''}${escapeHtml(this.status(en))}</div>
      <div class="plan-tools">
        ${this.tool === 'route' ? button('new', t('新規', 'New route'), this.startLine) : ''}
@@ -189,7 +202,7 @@ export class PlanEditor {
     board.querySelector(':scope > .plan-layer')?.remove();
     const notes = this.notes,
       source = this.source;
-    if (!notes || !source || (!this.trial && (!notes.count || notes.hidden))) return;
+    if (!notes || !source || (!this.request?.target && !this.trial && (!notes.count || notes.hidden))) return;
     const { width, height } = source;
     const layer = document.createElement('div');
     layer.className = 'plan-layer presentation-effect';
@@ -197,13 +210,17 @@ export class PlanEditor {
     const rect = (p: Position, kind: string) => `<rect class="plan-${kind}" x="${p.x * 100 + 4}" y="${p.y * 100 + 4}" width="92" height="92" rx="7"/>`;
     const pins = notes.ink.pins.map((pin) => `<g class="plan-pin" transform="translate(${pin.at.x * 100 + 30} ${pin.at.y * 100 + 30})">${symbol(pin.kind)}</g>`).join('');
     const trial = this.trial;
-    const art = trial
-      ? [
-          ...trial.steps.map((s) => rect(s.unit.position, 'vacated') + line([s.unit.position, s.target])),
-          ...trial.choices.map((p) => rect(p, 'choice')),
-          trial.selected ? rect(trial.selected.position, 'source') : '',
-        ].join('')
-      : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
+    const art = this.request
+      ? this.request.target
+        ? rect(this.request.target, 'source')
+        : ''
+      : trial
+        ? [
+            ...trial.steps.map((s) => rect(s.unit.position, 'vacated') + line([s.unit.position, s.target])),
+            ...trial.choices.map((p) => rect(p, 'choice')),
+            trial.selected ? rect(trial.selected.position, 'source') : '',
+          ].join('')
+        : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
     layer.innerHTML = `<svg viewBox="0 0 ${width * 100} ${height * 100}" preserveAspectRatio="none" class="plan-drawing">${art}</svg>`;
     trial?.steps.forEach(({ unit, target }, i) => {
       const origin = board.querySelector(`[data-x="${unit.position.x}"][data-y="${unit.position.y}"] .unit`);

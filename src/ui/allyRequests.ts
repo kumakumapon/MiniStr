@@ -1,0 +1,85 @@
+import { requestKinds, type AllyRequest } from '../ai/allyRequest';
+import type { FourArmyControllers } from '../game/fourArmyControl';
+import type { FourArmyCommand, FourArmyObservation, FourArmyState } from '../game/fourArmyEngine';
+import type { FourArmyId } from '../game/fourArmyFoundation';
+import { alliedArmies } from '../game/smallBattle';
+import type { Position } from '../game/types';
+
+interface Signal {
+  to: FourArmyId;
+  kind: AllyRequest['kind'];
+  target: Position;
+}
+
+// These are private planning aids. Only the recipient's actual actions enter
+// the command stream. The editor never receives other senders' preferences.
+export class AllyRequests {
+  private pending = new Map<FourArmyId, Signal>();
+  forCpu(actor: FourArmyId): AllyRequest[] {
+    return [...this.pending].flatMap(([from, { to, kind, target }]) => (to === actor ? [{ from, kind, target: { ...target } }] : []));
+  }
+  advance(command: FourArmyCommand, state: FourArmyState) {
+    for (const [from, { to }] of this.pending) {
+      if (state.outcome.type !== 'ongoing' || !state.alive.includes(from) || !state.alive.includes(to) || (command.type === 'endTurn' && command.actor === to))
+        this.pending.delete(from);
+    }
+  }
+  planning(o: FourArmyObservation, controllers: FourArmyControllers, current: () => boolean) {
+    const from = o.viewer;
+    const allies = o.alive.filter((a) => a !== from && controllers[a] === 'cpu' && alliedArmies(o.match, from, a));
+    if (!allies.length || controllers[from] !== 'human') return;
+    return {
+      sent: () => this.pending.get(from),
+      edit: () =>
+        new RequestEditor(allies, this.pending.get(from), (signal) => {
+          if (!current()) return;
+          if (signal) {
+            const { x, y } = signal.target;
+            if (!Number.isInteger(x) || !Number.isInteger(y) || !o.board.terrain[y]?.[x]) return;
+            this.pending.set(from, structuredClone(signal));
+          } else this.pending.delete(from);
+        }),
+    };
+  }
+}
+
+export class RequestEditor {
+  private to: FourArmyId;
+  private kind: AllyRequest['kind'];
+  target?: Position;
+  constructor(
+    private allies: FourArmyId[],
+    sent: Signal | undefined,
+    private update: (signal?: Signal) => void,
+  ) {
+    this.to = sent?.to ?? allies[0]!;
+    this.kind = sent?.kind ?? 'attack';
+    this.target = sent?.target;
+  }
+  choose(action: string) {
+    const ally = this.allies.find((a) => action === a);
+    const kind = requestKinds.find((k) => action === 'ask-' + k);
+    if (ally) this.to = ally;
+    if (kind) this.kind = kind;
+    if (action === 'send' && this.target) this.update({ to: this.to, kind: this.kind, target: this.target });
+    if (action === 'withdraw') this.update();
+  }
+  render(en: boolean, sent?: Signal) {
+    const t = (ja: string, eng: string) => (en ? eng : ja);
+    const label = (a: FourArmyId) => t('第' + a.slice(-1) + '軍', 'Army ' + a.slice(-1));
+    const names = { attack: t('攻撃', 'Attack'), defend: t('防衛', 'Defend'), support: t('支援', 'Support') };
+    const option = (id: string, name: string, selected: boolean) => `<button type="button" data-plan="${id}" aria-pressed="${selected}">${name}</button>`;
+    const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
+    const status = sent ? `${t('要請中', 'Sent')} · ${label(sent.to)} ${names[sent.kind]} ${coord(sent.target)}` : t('要請なし', 'No request');
+    return `<section class="assist-detail plan-panel">
+      <div class="plan-head"><strong>${t('同盟CPUへの作戦要請', 'Request allied CPU')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
+      <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
+      <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
+      <div class="plan-status" role="status">${status}<br>${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
+      <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
+      ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
+      <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
+      <small>${t('各軍1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'One request per sender for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
+    </section>`;
+  }
+}

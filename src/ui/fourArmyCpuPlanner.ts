@@ -1,3 +1,4 @@
+import type { AllyRequest } from '../ai/allyRequest';
 import { readCpuDecision, type CpuDecision } from './cpuDecision';
 import { isFourArmyCpuOptions, isObservedFourArmyCommand, type FourArmyCpuOptions } from '../ai/fourArmyCpu';
 import { handleFourArmyCpuRequest, isFourArmyCpuTicket, type FourArmyCpuRequest } from '../ai/fourArmyCpuProtocol';
@@ -35,6 +36,7 @@ export class FourArmyCpuPlanner {
     options: FourArmyCpuOptions,
     cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION,
     onDecision?: (decision: CpuDecision) => void,
+    requests?: AllyRequest[],
   ): Promise<FourArmyCommand | undefined> {
     if (this.pending) this.cancel();
     if (!isFourArmyState(state) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) return Promise.reject(Error('Invalid four-army CPU plan'));
@@ -54,6 +56,7 @@ export class FourArmyCpuPlanner {
       observation: observed.value,
       options: { ...options },
       cpuVersion,
+      ...(requests?.length ? { requests: structuredClone(requests) } : {}),
       ...(onDecision ? { explain: true } : {}),
     };
     let fallback = false;

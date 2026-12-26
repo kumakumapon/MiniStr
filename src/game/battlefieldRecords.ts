@@ -1,6 +1,7 @@
 import { armyCountOptions, multiplayerMaps, type ArmyCount } from './battlefieldFormats';
 import type { FourArmyCommand } from './fourArmyEngine';
 import { parseBoundedJson } from './jsonBoundary';
+import { recordPlayerResult } from './playerStats';
 import { maps, operationScenarios } from './maps';
 import type { GameCommand, SavedMatchMode, StorageLike } from './session';
 import { otherPlayer, type GameResult, type GameState, type PlayerId, type UnitKind } from './types';
@@ -29,7 +30,7 @@ interface BattlefieldRecords {
 
 export const medals = ['first', 'lossless', 'excellent', 'veteran', 'formats', 'allKinds'] as const;
 export type Medal = (typeof medals)[number];
-export type RecordChange = GameResult<{ changed: boolean; record?: BattlefieldRecord; newMedals?: Medal[] }>;
+export type RecordChange = GameResult<{ changed: boolean; record?: BattlefieldRecord; newMedals?: Medal[]; statsFailed?: boolean }>;
 
 // Derive the collection from verified records instead of trusting imported badges.
 // v1 recorded victories and marks, but cannot tell us which units received orders.
@@ -82,7 +83,7 @@ export function personalRoster(units: readonly { id: string; kind: UnitKind; own
   };
 }
 const failure = (error: string) => ({ ok: false as const, error });
-const validMap = (id: unknown, format: unknown) =>
+export const validMap = (id: unknown, format: unknown) =>
   format === 'classic'
     ? maps.some((m) => m.id === id) || operationScenarios.some((m) => m.id === id)
     : multiplayerMaps.some((map) => map === id && armyCountOptions(map).some((n) => n === format));
@@ -200,12 +201,13 @@ interface ClassicResult {
   replay: boolean;
   research: boolean;
   campaign: boolean;
+  play?: { seconds?: number };
 }
 
-export function recordClassicVictory(storage: StorageLike, { initial, final, commands, mode, human, replay, research, campaign }: ClassicResult): RecordChange {
+export function recordClassicVictory(storage: StorageLike, { initial, final, commands, mode, human, replay, research, campaign, play }: ClassicResult): RecordChange {
   const id = initial.scenarioId;
   // The built-in catalog excludes generated, shared, campaign and daily maps.
-  if (replay || research || campaign || mode !== 'cpu' || final.winner !== human || !id || id !== final.scenarioId || !validMap(id, 'classic') || !commands.length)
+  if (replay || research || campaign || mode !== 'cpu' || (!final.winner && !final.draw) || !id || id !== final.scenarioId || !validMap(id, 'classic') || !commands.length)
     return { ok: true, value: { changed: false } };
   const survivors = [...final.units, ...(final.evacuatedUnits ?? [])].filter((u) => u.owner === human);
   // Account for newly created or merged units without replaying the match.
@@ -215,6 +217,13 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
     if (command.type === 'endTurn') actor = otherPlayer(actor);
     else if (actor === human) roster.order(command);
   }
+  const won = final.winner === human;
+  const stats = play && recordPlayerResult(storage, final, 'classic', won ? 'wins' : final.draw ? 'draws' : 'losses', roster.usedKinds, play.seconds);
+  if (!won) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
   const round = Math.max(1, final.turn - Number(commands.at(-1)?.type === 'endTurn' && final.activePlayer === 'red'));
-  return saveBattlefieldVictory(storage, final, id, 'classic', round, roster.losses(survivors.length), survivors, roster.usedKinds);
+  return withStatsReceipt(saveBattlefieldVictory(storage, final, id, 'classic', round, roster.losses(survivors.length), survivors, roster.usedKinds), stats);
+}
+
+export function withStatsReceipt(record: RecordChange, stats?: GameResult<boolean>): RecordChange {
+  return stats && !stats.ok && record.ok ? { ok: true, value: { ...record.value, statsFailed: true } } : record;
 }

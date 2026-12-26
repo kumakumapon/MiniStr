@@ -1,3 +1,4 @@
+import type { AllyRequests } from './allyRequests';
 import { moveUnit, reachablePositions } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { samePosition } from '../game/terrain';
@@ -80,6 +81,7 @@ export class FieldNotes {
 
 /** A fresh copy is built only when the human asks for virtual movement. */
 export interface PlanningSource {
+  allies?: ReturnType<AllyRequests['planning']>;
   match: object;
   army: string;
   width: number;

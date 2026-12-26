@@ -1,5 +1,7 @@
+import { recordPlayerResult } from './playerStats';
+import { fourArmyUnentered } from './fourArmyMobilization';
 import type { ArmyCount } from './battlefieldFormats';
-import { personalRoster, saveBattlefieldVictory, type RecordChange } from './battlefieldRecords';
+import { personalRoster, saveBattlefieldVictory, type RecordChange, validMap, withStatsReceipt } from './battlefieldRecords';
 import { dailyMultiOrigin } from './dailyMultiBattle';
 import { fourArmyHumanArmies, type FourArmyControllers } from './fourArmyControl';
 import type { FourArmyControlHistory } from './fourArmyControlHistory';
@@ -14,9 +16,10 @@ interface MultiResult {
   controllers: FourArmyControllers;
   history: FourArmyControlHistory;
   replay: boolean;
+  play?: { seconds?: number };
 }
 
-export function recordMultiVictory(storage: StorageLike, { map, state, commands, controllers, history, replay }: MultiResult): RecordChange {
+export function recordMultiVictory(storage: StorageLike, { map, state, commands, controllers, history, replay, play }: MultiResult): RecordChange {
   const humans = fourArmyHumanArmies(controllers);
   const human = humans[0];
   if (
@@ -27,8 +30,8 @@ export function recordMultiVictory(storage: StorageLike, { map, state, commands,
     !human ||
     history.initial[human] !== 'human' ||
     fourArmyHumanArmies(history.initial).length !== 1 ||
-    !state.alive.includes(human) ||
-    !battleWinners(state).includes(human) ||
+    state.outcome.type === 'ongoing' ||
+    fourArmyUnentered(state).includes(human) ||
     (isExpandedBattle(map.match) && map.match.dailyPractice) ||
     dailyMultiOrigin(map)
   )
@@ -36,10 +39,21 @@ export function recordMultiVictory(storage: StorageLike, { map, state, commands,
   const source = map.match?.sourceMapId ?? 'wide';
   const mapId = source === 'skirmish' ? 'compact' : source;
   const format = fourArmyParticipants(state).length as ArmyCount;
+  // Version 4 can leave seats empty on an authored four-army battlefield.
+  // Count the chosen format without inventing a new row in the medal gallery.
+  const listed = validMap(mapId, format);
+  if (!listed && map.match?.version !== 4) return { ok: true, value: { changed: false } };
   const survivors = state.units.filter((u) => u.owner === human);
   // The map includes the opening roster of a later entrant. Units in a
   // transport stay in the roster and count as survivors until actually lost.
   const roster = personalRoster(map.units, human);
   for (const c of commands) if (c.actor === human) roster.order(c);
-  return saveBattlefieldVictory(storage, state, mapId, format, state.decision?.round ?? state.round.round, roster.losses(survivors.length), survivors, roster.usedKinds);
+  const won = battleWinners(state).includes(human);
+  const stats = play && recordPlayerResult(storage, state, format, won ? 'wins' : state.outcome.type === 'draw' ? 'draws' : 'losses', roster.usedKinds, play.seconds);
+  // Team results include eliminated participants. Personal medals still require survival.
+  if (!listed || !won || !state.alive.includes(human)) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
+  return withStatsReceipt(
+    saveBattlefieldVictory(storage, state, mapId, format, state.decision?.round ?? state.round.round, roster.losses(survivors.length), survivors, roster.usedKinds),
+    stats,
+  );
 }

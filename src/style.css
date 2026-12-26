@@ -1335,6 +1335,12 @@ body.production-menu-open { overflow: hidden; }
 .title-settings-controls label { display: grid; align-content: start; gap: 5px; }
 .title-settings-controls select { width: 100%; min-height: 44px; }
 #title-catalog-heading { scroll-margin-top: 12px; }
+#title-favorites { margin: -6px 0 16px; padding: 0 12px; border: 1px solid #506b5d; border-radius: 6px; }
+#title-favorites summary { padding: 12px 0; font-weight: bold; color: #ffefb6; cursor: pointer; }
+.match-preset-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 10px; }
+.match-preset-row button, .match-preset-action button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+.match-preset-row button:first-child { text-align: left; }
+.match-preset-action { margin-top: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .title-screen[data-title-panel]:not([data-title-panel="home"]) { align-self: start; }
 @media (max-width: 590px) {
   .title-home-menu { grid-template-columns: 1fr 1fr; margin: 12px 0 16px; gap: 6px; }

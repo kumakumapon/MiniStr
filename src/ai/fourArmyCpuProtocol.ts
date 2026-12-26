@@ -1,3 +1,4 @@
+import { validAllyRequests, type AllyRequest } from './allyRequest';
 import { fourArmyDecisionTrace, type CpuDecisionTrace } from './cpuDecisionTrace';
 import { chooseFourArmyCpuCommand, isFourArmyCpuOptions, type FourArmyCpuOptions } from './fourArmyCpu';
 import { boundedInt, exactKeys, isFourArmyObservation, record } from './fourArmyObservation';
@@ -16,6 +17,7 @@ export interface FourArmyCpuRequest extends FourArmyCpuTicket {
   options: FourArmyCpuOptions;
   cpuVersion?: FourArmyCpuVersion;
   explain?: true;
+  requests?: AllyRequest[];
 }
 export type FourArmyCpuResponse = FourArmyCpuTicket & ({ kind: 'command'; command: FourArmyCommand; trace?: CpuDecisionTrace } | { kind: 'error'; error: 'CPU planning failed' });
 export function isFourArmyCpuTicket(v: unknown): v is FourArmyCpuTicket {
@@ -31,10 +33,11 @@ export function isFourArmyCpuRequest(v: unknown): v is FourArmyCpuRequest {
   if (
     !isFourArmyCpuTicket(v) ||
     !record(v) ||
-    !exactKeys(v, ['protocol', 'id', 'generation', 'turn', 'observation', 'options'], ['cpuVersion', 'explain']) ||
+    !exactKeys(v, ['protocol', 'id', 'generation', 'turn', 'observation', 'options'], ['cpuVersion', 'explain', 'requests']) ||
     (Object.hasOwn(v, 'explain') && v.explain !== true) ||
     (Object.hasOwn(v, 'cpuVersion') && !isFourArmyCpuVersion(v.cpuVersion)) ||
     !isFourArmyObservation(v.observation) ||
+    (Object.hasOwn(v, 'requests') && !validAllyRequests(v.requests, v.observation)) ||
     !isFourArmyCpuOptions(v.options)
   )
     return false;
@@ -56,7 +59,7 @@ export function handleFourArmyCpuRequest(input: unknown): FourArmyCpuResponse | 
   try {
     // Unversioned protocol1 clients retain the original deterministic CPU.
     const collector = input.explain ? fourArmyDecisionTrace() : undefined;
-    const command = chooseFourArmyCpuCommand(input.observation, input.options, input.cpuVersion ?? 'four-army-cpu-v1', collector?.trace);
+    const command = chooseFourArmyCpuCommand(input.observation, input.options, input.cpuVersion ?? 'four-army-cpu-v1', collector?.trace, input.requests);
     if (!command) return { ...ticket, kind: 'error', error: 'CPU planning failed' };
     const trace = collector?.selected(command);
     return { ...ticket, kind: 'command', command, ...(trace ? { trace } : {}) };

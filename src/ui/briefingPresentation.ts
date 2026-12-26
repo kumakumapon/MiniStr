@@ -1,12 +1,9 @@
 import { BOARD_ZOOM_LEVELS, boardZoomPercent, parseBoardZoomIndex } from './boardZoom';
-import type { CommandSpeed } from './commandScheduler';
+import type { MatchPresentation } from '../game/matchSettings';
 import { renderCpuSpeedControl } from './cpuSpeed';
 import { getLocale } from './locale';
 
-export interface MatchPresentation {
-  speed: CommandSpeed;
-  zoom: 'auto' | number;
-}
+export type { MatchPresentation };
 
 export function parseMatchZoom(value: string): MatchPresentation['zoom'] | undefined {
   return value === 'auto' ? value : parseBoardZoomIndex(value);

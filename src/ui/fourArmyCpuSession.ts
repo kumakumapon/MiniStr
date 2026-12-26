@@ -1,3 +1,4 @@
+import type { AllyRequest } from '../ai/allyRequest';
 import type { ArmyPolicy } from '../game/armyPolicy';
 import type { CpuDecision } from './cpuDecision';
 import type { CombatSummary } from '../game/combatSummary';
@@ -37,6 +38,7 @@ export class FourArmyCpuSession {
   private stopped = false;
   private readonly planner: FourArmyCpuPlanner;
   explain = false;
+  requests?: (actor: FourArmyId) => AllyRequest[];
   onCommit?: (before: FourArmyState, command: FourArmyCommand, after: FourArmyState, combat?: CombatSummary<FourArmyId>, decision?: CpuDecision) => void;
   constructor(
     state: FourArmyState,
@@ -76,6 +78,7 @@ export class FourArmyCpuSession {
     this.pause();
     this.stopped = true;
     this.onCommit = undefined;
+    this.requests = undefined;
   }
   resume(): void {
     if (this.stopped) throw Error('Four-army CPU session stopped');
@@ -188,6 +191,7 @@ export class FourArmyCpuSession {
               decision = selected;
             }
           : undefined,
+        this.requests?.(actor),
       );
       let command = planned;
       if (!command || this.stopped || !this.running || revision !== this.revision) return undefined;

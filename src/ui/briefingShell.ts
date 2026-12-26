@@ -10,10 +10,11 @@ interface BriefingShell {
   settings?: string;
   actions: string;
   describedBy?: string;
+  favorite?: boolean;
 }
 
 /** Both match controllers supply trusted sections and keep ownership of their setup state. */
-export function renderBriefingShell({ mapName, variants, preview, overview, settings, actions, describedBy }: BriefingShell): string {
+export function renderBriefingShell({ mapName, variants, preview, overview, settings, actions, describedBy, favorite }: BriefingShell): string {
   return `<div class="briefing-overlay" role="dialog" aria-modal="true" aria-labelledby="briefing-title"${describedBy ? ` aria-describedby="${escapeHtml(describedBy)}"` : ''}>
     <section class="briefing-card">
       <div class="briefing-content">
@@ -21,6 +22,7 @@ export function renderBriefingShell({ mapName, variants, preview, overview, sett
         ${variants ?? ''}
         <div class="briefing-columns">${preview}<div class="briefing-overview">${overview}</div></div>
         ${settings ?? ''}
+        ${favorite ? `<div class="match-preset-action"><button type="button" id="save-match-preset" class="save-action"><span aria-hidden="true">☆</span> ${getLocale() === 'en' ? 'Save to favorites' : 'お気に入りに保存'}</button><span role="status"></span></div>` : ''}
       </div>
       <footer class="briefing-actions">${actions}</footer>
     </section></div>`;
