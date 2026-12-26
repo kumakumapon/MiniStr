@@ -3,7 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DAILY_RECORDS_KEY, loadDailyRecords, saveDailyVictory } from './dailyChallenge';
-import { exportBackup, previewBackup, restoreBackup } from './backup';
+import { MATCH_PRESETS_KEY } from './matchPresets';
+import { PLAYER_STATS_KEY, recordPlayerResult } from './playerStats';
+import { exportBackup, previewBackup, previewBackupAsync, restoreBackup } from './backup';
 import { CUSTOM_SCENARIOS_KEY, createScenarioInitialState, loadCustomScenarios, maps, saveGameToSlot, scenarioById, scenarioDefinitionToData, type StorageLike } from './index';
 
 class Store implements StorageLike {
@@ -26,6 +28,24 @@ class Store implements StorageLike {
 }
 const pack = (entries: unknown) => JSON.stringify({ schemaVersion: 1, entries });
 describe('complete local backup', () => {
+  it('validates favorite setups and player totals before either restore path writes to storage', async () => {
+    const source = new Store();
+    source.setItem(MATCH_PRESETS_KEY, JSON.stringify({ version: 1, presets: [] }));
+    expect(recordPlayerResult(source, {}, 4, 'wins', new Set(['infantry']), 123).ok).toBe(true);
+    const target = new Store();
+    const data = pack([...source.data]);
+    expect(previewBackup(target, data).ok).toBe(true);
+    const prepared = await previewBackupAsync(target, data);
+    if (!prepared?.ok) throw Error('Backup rejected');
+    expect(restoreBackup(target, prepared.value).ok).toBe(true);
+    expect(target.data).toEqual(source.data);
+    for (const key of [MATCH_PRESETS_KEY, PLAYER_STATS_KEY]) {
+      const corrupt = pack([[key, '{}']]);
+      expect(restoreBackup(target, corrupt).ok).toBe(false);
+      expect((await previewBackupAsync(target, corrupt))?.ok).toBe(false);
+      expect(target.data).toEqual(source.data);
+    }
+  });
   it('round trips data without touching another app and removes obsolete app entries', () => {
     const source = new Store();
     const initialState = createScenarioInitialState(maps[0]!);

@@ -407,6 +407,7 @@
 }
 
 .army-stars,
+.army-groups,
 .army-row,
 .army-inputs {
   display: flex;
@@ -415,12 +416,14 @@
   align-items: center;
   min-width: 0;
 }
-.army-stars {
+.army-stars,
+.army-groups {
   margin-top: 6px;
   flex-wrap: nowrap;
   overflow-x: auto;
 }
-.turn-assist .army-stars button {
+.turn-assist .army-stars button,
+.turn-assist .army-groups button {
   flex: none;
   color: #ffda7f;
   background: #26382d;
@@ -430,12 +433,53 @@
   font: inherit;
   padding: 4px 9px;
 }
-.army-inputs select {
+.turn-assist .army-groups button {
+  color: #bcecd9;
+  border-color: var(--assist-line);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.group-members {
+  overflow: auto;
+  max-height: min(30vh, 260px);
+}
+.turn-assist .group-members label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.turn-assist .group-members input {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  accent-color: #f1ce7f;
+}
+.group-members label:has(:checked) {
+  background: #234535;
+}
+.turn-assist [data-group-name] {
+  color: inherit;
+  background: #15291d;
+  border: 1px solid var(--assist-line);
+  border-radius: 5px;
+  padding: 6px;
+  font-size: 16px;
+}
+.turn-assist .army-inputs [data-group-status] {
+  margin-right: auto;
+}
+.army-inputs select,
+.army-inputs [data-group-name] {
   min-width: 0;
   max-width: 100%;
   flex: 1 1 9rem;
 }
 .army-row {
+  overflow-wrap: anywhere;
   padding: 6px;
   border-bottom: 1px solid #435849;
 }
@@ -444,6 +488,7 @@
   flex: 1 1 9rem;
 }
 .turn-assist .army-inputs [data-organize='book'],
+.turn-assist .army-inputs [data-organize='savegroup']:enabled,
 .turn-assist .army-row [data-organize^='build-'] {
   background: #f1ce7f;
   border-color: #efda9d;

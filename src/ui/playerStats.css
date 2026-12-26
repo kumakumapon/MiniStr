@@ -1,0 +1,48 @@
+#player-stats {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#player-stats dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+#player-stats dl > div {
+  flex: 1 1 148px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #0f1d1a;
+  border: 1px solid #465c52;
+}
+#player-stats dt,
+#player-stats small {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: #d5dfd7;
+}
+#player-stats dd {
+  margin: 4px 0 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #ffe195;
+}
+#player-stats :is(ul, ol) {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+#player-stats li {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 4.5em;
+  align-items: center;
+  padding: 6px 2px;
+  border-bottom: 1px solid #465c52;
+  font-size: 0.86rem;
+}
+#player-stats li :is(strong, span + span) {
+  text-align: right;
+}

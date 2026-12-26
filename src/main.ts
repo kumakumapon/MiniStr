@@ -6,6 +6,7 @@ import { bindContextPanel, closeContextSheet, compactHudViewport, openContextShe
 import { loadActionSceneSettings, saveActionSceneSetting, renderActionSceneSetting } from './ui/actionSceneSettings';
 import { loadBattleSceneSettings, saveBattleSceneSetting, renderBattleSceneSetting } from './ui/battleSceneSettings';
 import { campaignTimingSummary, isDeadlineCondition, objectiveTimingDescription, scenarioConditionDescription, scenarioTiming, timingProgress, timingSummary } from './ui/turnTiming';
+import { playClock } from './ui/playClock';
 import { updateScreen } from './ui/screenView';
 import { FourArmyPreferences } from './ui/fourArmyPreferences';
 import { editFourArmyMusic } from './ui/fourArmyMusic';
@@ -91,6 +92,7 @@ const titlePreviews = new TitlePreviews();
 const drawMultiplayerPreview = (map: MultiplayerMap, count: 2 | 3 | 4) =>
   import('./ui/multiplayerPreview').then(({ multiplayerPreview }) => multiplayerPreview(map, count));
 
+import type { MatchPreset } from './game/matchPresets';
 import { bindTitleEvents, installShareLink, installTitleDelegation, type TitleEventDeps } from './ui/titleEvents';
 import { renderShareLinkDialog, shareDialogVisible } from './ui/shareLinkDialog';
 const titleState = new TitleState(screens);
@@ -849,6 +851,31 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   syncBoardZoom(game.board.width);
 }
 
+function openMatchPreset(preset: MatchPreset): void {
+  if (!screens.titleOpen || fourArmyScreen?.active) return;
+  if (preset.format === 'multi') {
+    void showMultiplayer(screen => screen.open({ map: preset.map, count: preset.count, preset }), '#title-favorites summary');
+    return;
+  }
+  const base = scenarioById(preset.map);
+  if (!base || !confirmReplaceMatch()) return;
+  titleEventDeps.cancelRecordRead?.();
+  titleState.leaveTitle();
+  campaignRun = undefined; campaignOutcome = undefined;
+  restoreUserSettings();
+  applySettings({ matchMode: preset.mode, difficulty: preset.difficulty, finiteSupplies: preset.finiteSupplies });
+  resetGame(preset.map, preset.tactics ? tacticalScenario(base) : base, preset.human, {
+    ruleVersion: standaloneSeaAirRules(maps.includes(base), preset.deploymentTrial), transportTrial: preset.transportTrial,
+  });
+  redDifficulty = preset.redDifficulty;
+  cpuPolicies = preset.policies;
+  briefingPresentation = preset.presentation;
+  deploymentChoices = preset.choices;
+  if (preset.placements) deploymentPlacements = preset.placements;
+  message = '作戦ブリーフィングを確認してください。';
+  render();
+}
+
 function createOperationOpening(map: ScenarioDefinition): GameState {
   return withTransportTrial({ ...createScenarioInitialState(map), ruleVersion: game.ruleVersion }, game.transportTrial);
 }
@@ -898,8 +925,8 @@ function publishCommand(command: GameCommand, next: GameState, decision?: CpuDec
   }
   commandHistory.push(command);
   if (command.type === 'produce') assist?.organizer.produced(initialState, before.activePlayer, before.turn, commandHistory.length, command.factory, command.kind);
-  if (game.winner && !before.winner) {
-    const result = { initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
+  if ((game.winner || game.draw) && !before.winner && !before.draw) {
+    const result = { play: comparable() ? playClock.finish(initialState) : undefined, initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
     if (assist) assist.review.record(localStorage, result);
     else void import('./game/battlefieldRecords').then(m => m.recordClassicVictory(localStorage, result), () => { message = featureLoadError(); });
   }
@@ -1579,6 +1606,7 @@ function render(): void {
     finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : standaloneSeaAirRules(usesFreePlayUnitLimit(game)) }; initialState = structuredClone(game);
   }
 
+  playClock.sync(screens.current === 'battle' && matchMode === 'cpu' && comparable() && !game.winner && !game.draw && !localStorage.conflicted ? initialState : undefined, commandHistory.length);
   syncOperationOutcome();
   syncDailyOutcome();
   if (!canCommand()) reconTargeting = false;
@@ -2006,6 +2034,7 @@ function render(): void {
     notice: deployment && !deployment.ok ? deployment.error : showBriefing && message === featureLoadError() ? message :
       opening ? assist?.review.rematchNote(rematchConditions(opening), getLocale() === 'en') : undefined,
     backToTitle: true,
+    favorite: showBriefing && comparable() && [...maps, ...operationScenarios].some(map => map === selectedMap || (map.id === selectedMap.id && tacticalScenario(map) === selectedMap)),
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
     ...(usesSeaAirRules(game) && !campaignRun && !dailyLocked() && selectedMap.id !== SEA_AIR_TRAINING_ID && selectedMap.id !== 'training' ? { transportTrial: game.transportTrial } : {}),
@@ -2748,6 +2777,28 @@ function render(): void {
     titleState.openFromMatch(); render();
   }));
   bindTitleEvents(app, titleEventDeps);
+  const favorites = app.querySelector<HTMLDetailsElement>('#title-favorites');
+  favorites?.addEventListener('toggle', () => {
+    if (!favorites.open) return;
+    const host = favorites.querySelector<HTMLElement>('#title-presets')!;
+    void import('./ui/matchPresetUi').then(m => {
+      if (host.isConnected && favorites.open) m.showMatchPresets(host, multiplayerDependencies, openMatchPreset);
+    }, () => { host.textContent = featureLoadError(); });
+  });
+  const favorite = app.querySelector<HTMLButtonElement>('#save-match-preset');
+  favorite?.addEventListener('click', () => {
+    const status = favorite.nextElementSibling!;
+    if (deployment && !deployment.ok) { status.textContent = deployment.error; return; }
+    void import('./ui/matchPresetUi').then(m => {
+      if (!favorite.isConnected || !screens.briefingOpen || !comparable()) return;
+      status.textContent = m.saveMatchPreset(multiplayerDependencies, {
+        format: 'classic', map: selectedMap.id, mode: matchMode, human: humanPlayer, difficulty, redDifficulty, policies: cpuPolicies,
+        finiteSupplies, tactics: !!game.tactics, deploymentTrial: usesDeploymentTrial(game), transportTrial: game.transportTrial,
+        presentation: matchMode === 'spectate' ? briefingPresentation ?? titlePresentation : undefined,
+        choices: deploymentChoices, placements: canPositionDeployment() ? deploymentPlacements : undefined,
+      });
+    }, () => { status.textContent = featureLoadError(); });
+  });
   const briefingZoom = app.querySelector<HTMLButtonElement>('[data-briefing-zoom]');
   briefingZoom?.addEventListener('click', () => toggleBriefingPreview(briefingZoom));
   app.querySelectorAll<HTMLInputElement>('input[name="briefing-match-variants"]').forEach(input => input.addEventListener('change', () => {

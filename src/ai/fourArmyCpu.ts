@@ -1,3 +1,4 @@
+import { allyAssignments, validAllyRequests, type AllyRequest } from './allyRequest';
 import { canUseLandingShore } from '../game/transportTrial';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { FOUR_SITE_ACCESS_LAYOUT_VERSION, EXPANDED_TERRAIN_LAYOUT_VERSION, isStraitDuelLayout, STRAIT_SUPPLY_LAYOUT_VERSION } from '../game/replacementBattlefieldTerrain';
@@ -148,6 +149,7 @@ export function chooseFourArmyCpuCommand(
   options: unknown,
   cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION,
   trace?: FourArmyDecisionTrace,
+  requests?: readonly AllyRequest[],
 ): FourArmyCommand | undefined {
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
@@ -191,6 +193,8 @@ export function chooseFourArmyCpuCommand(
           },
         }
       : view;
+  if (requests && !validAllyRequests(requests, o)) throw Error('Invalid ally request');
+  const tasks = requests && allyAssignments(view, own, requests);
   const ready = own.filter((u) => isDeployedUnit(u) && !u.hasActed).sort((a, b) => a.id.localeCompare(b.id, 'en'));
   const ownIds = o.rules?.version === 2 ? new Set(own.map((unit) => unit.id)) : undefined;
   const aircraft = ownIds ? own.filter((unit) => unitCategory[unit.kind] === 'air').length : 0;
@@ -509,6 +513,7 @@ export function chooseFourArmyCpuCommand(
   }
   for (const u of ready) {
     if (!u.position) continue;
+    const task = tasks?.get(u.id);
     if (u.kind === 'carrier') {
       const recover = recovery && carrierRecoveryOrder(serviceView, u, ownIds, islandSupport);
       if (recover) {
@@ -558,7 +563,8 @@ export function chooseFourArmyCpuCommand(
         (homePressure ? Math.max(0, 6 - manhattanDistance(target.position!, o.capitals[actor])) * 125 : 0) +
         (minority && isGroundUnit(target.kind) ? Math.max(0, 5 - manhattanDistance(target.position!, home)) * (unitStats[target.kind].capturePower ? 180 : 80) : 0) +
         (hold && canal && target.position && manhattanDistance(target.position, hold) <= 1 && unitStats[target.kind].capturePower > 0 ? 300 : 0) +
-        (alliancePlan?.attackBonus(target) ?? 0);
+        (alliancePlan?.attackBonus(target) ?? 0) +
+        (task?.attack(target.position!) ?? 0);
       trace?.checkpoint('damage', damage);
       trace?.checkpoint('counter-risk', damage - risk);
       trace?.checkpoint('target-priority', score);
@@ -573,7 +579,7 @@ export function chooseFourArmyCpuCommand(
       o.player.gold >= (o.extensions?.repairReserve ?? 0) + repairCost(u.kind, REPAIR_HP_STEP);
     const waitScore = repairing ? (stagingRepair ? 900 : 250) : late && tile.owner === 'red' && isPropertyTerrainKind(tile.kind) ? 80 : 1;
     trace?.checkpoint(repairing ? 'repair' : 'wait', waitScore);
-    const waitPriority = holdingCapital ? Math.max(waitScore, u === straitGuard ? 1800 : 750) : waitScore;
+    const waitPriority = holdingCapital ? Math.max(waitScore, u === straitGuard ? 1800 : 750) : Math.max(waitScore, tile.kind === 'factory' ? 0 : (task?.hold ?? 0));
     trace?.checkpoint('capital-guard', waitPriority);
     add({ actor, type: 'wait', unitId: u.id }, waitPriority);
     if ((cpuVersion === 'four-army-cpu-v4' || cpuVersion === 'four-army-cpu-v5' || modernSix) && o.rules && !u.hasMoved) {
@@ -713,7 +719,7 @@ export function chooseFourArmyCpuCommand(
     const destinations = reachablePositionsForPlayer(view, u.id, 'red')
       .map((p) => ({ p, d: distance.get(positionKey(p)) ?? Infinity }))
       .sort((a, b) => a.d - b.d || (modern ? order.compare(a.p, b.p) : a.p.y - b.p.y || a.p.x - b.p.x))
-      .slice(0, 16);
+      .slice(0, task ? undefined : 16);
     for (const { p, d } of u.hasMoved ? [] : destinations) {
       const threats = danger(u, p),
         retreating = u.hp < 45 || (u.fuel ?? unitStats[u.kind].fuel) < unitStats[u.kind].movement;
@@ -792,6 +798,7 @@ export function chooseFourArmyCpuCommand(
         else if (clearingLane && !retreating && threats < 25 && d <= currentDistance + 2) score += 95;
         if (!repairing && !retreating && !cargo && threats < 50) score += alliancePlan.supportMove(u, u.position, p);
       }
+      if (task && !returning && !repairing && !retreating && !holdingCapital && !cargo && threats < Math.min(u.hp, 50) && !alliancePlan?.blocksCapture(p)) score += task.move(p);
       trace?.checkpoint('alliance', score);
       // Entering under lethal projected fire risks resetting the entire claim.
       if (supporting && captureUnit && threats >= u.hp && coastalHomes.some((h) => manhattanDistance(p, h) === 0)) score -= 9000;

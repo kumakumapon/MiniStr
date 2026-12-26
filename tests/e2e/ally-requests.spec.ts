@@ -1,0 +1,33 @@
+import { expect } from '@playwright/test';
+import { test } from './helpers/engineTest';
+
+test('a human can request, revise and withdraw allied support without taking an action', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'ja'));
+  await page.goto('/');
+  await page.locator('[data-map-id="outpost"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('label:has(#four-team-mode)').click();
+  await page.locator('#four-start').click();
+  const assist = page.locator('#four-assist');
+  const action = (name: string) => assist.locator('[data-plan="' + name + '"]');
+  await assist.locator('[data-assist=plan]').click();
+  await action('allies').click();
+  await expect(action('send')).toBeDisabled();
+  await action('ask-support').click();
+  await page.locator('#four-board > [data-x="3"][data-y="3"]').click();
+  await expect(page.locator('#four-board .plan-source')).toHaveCount(1);
+  await action('send').click();
+  await expect(assist.getByRole('status')).toContainText('支援 (4, 4)');
+  await assist.screenshot({ path: info.outputPath('systems-ally-request-mobile.png') });
+  expect(await assist.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await action('back').click();
+  await expect(action('allies')).toHaveText('同盟CPUに要請中');
+  await action('allies').click();
+  await action('ask-defend').click();
+  await action('send').click();
+  await expect(assist.getByRole('status')).toContainText('防衛 (4, 4)');
+  await action('withdraw').click();
+  await expect(assist.getByRole('status')).toContainText('要請なし');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
+});

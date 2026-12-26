@@ -2,6 +2,7 @@ import { unitCost } from '../game/units';
 import { ArmyNotes, deployedPosition, pendingReason, type OrganizerSource, type RosterUnit } from './armyOrganizer';
 import { terrainNames, unitNames, unitTokens } from './labels';
 import { escapeHtml } from './escapeHtml';
+import { groupNameLength } from './armyGroups';
 import type { Position, UnitKind } from '../game/types';
 
 const coords = ({ x, y }: Position) => `(${x + 1}, ${y + 1})`;
@@ -16,6 +17,7 @@ export class ArmyOrganizer {
   private kind = 0;
   private delay = 1;
   private duplicate = false;
+  private draft?: { index: number; name: string; members: Set<string> };
   private en = false;
   private t(ja: string, en: string) {
     return this.en ? en : ja;
@@ -28,6 +30,7 @@ export class ArmyOrganizer {
       this.site = this.kind = 0;
       this.delay = 1;
       this.duplicate = false;
+      this.cancelGroup();
     }
     this.source = source;
     this.notes = undefined;
@@ -65,6 +68,77 @@ export class ArmyOrganizer {
           : '';
       })
       .join('')}</div>`;
+  }
+  cancelGroup() {
+    this.draft = undefined;
+  }
+
+  groupShortcuts() {
+    const groups = this.notes?.groups.list,
+      s = this.source;
+    if (!s || !groups?.length) return '';
+    const ready = new Set(s.units.filter((u) => u.position && !u.hasActed).map((u) => u.id));
+    return `<div class="army-groups" aria-label="${this.t('部隊グループ', 'Unit groups')}">${groups
+      .map((group, i) => {
+        const count = group.members.filter((id) => ready.has(id)).length;
+        return `<button type="button" data-organize="cycle-${i}" data-user-content ${group.members.length ? '' : 'disabled'}>${escapeHtml(group.name)} · ${this.t('未行動', 'Ready')} ${count}/${group.members.length}</button>`;
+      })
+      .join('')}</div>`;
+  }
+
+  private groupStatus() {
+    const d = this.draft!;
+    const error = this.notes!.groups.validate(d.index, d.name, d.members.size);
+    return {
+      disabled: !!error,
+      message:
+        error === 'name'
+          ? this.t('グループ名を入力してください。', 'Enter a group name.')
+          : error === 'duplicate'
+            ? this.t('同じ名前のグループがあります。', 'Name already in use.')
+            : error === 'empty'
+              ? this.t('部隊を選んでください。', 'Choose at least one unit.')
+              : this.t(`${d.members.size}部隊を選択中`, `${d.members.size} selected`),
+    };
+  }
+  editGroup(host: HTMLElement, input: HTMLInputElement) {
+    const d = this.draft,
+      s = this.source;
+    if (!d || !s) return;
+    if (input.hasAttribute('data-group-name')) d.name = input.value;
+    else {
+      const u = s.units[Number(input.value)];
+      if (!u) return;
+      if (input.checked) d.members.add(u.id);
+      else d.members.delete(u.id);
+    }
+    const status = this.groupStatus();
+    host.querySelector('[data-group-status]')!.textContent = status.message;
+    host.querySelector<HTMLButtonElement>('[data-organize=savegroup]')!.disabled = status.disabled;
+  }
+
+  groupPanel() {
+    const groups = this.notes?.groups.list,
+      s = this.source,
+      d = this.draft;
+    if (!groups || !s) return '';
+    if (d) {
+      const status = this.groupStatus();
+      return `<label class="army-inputs">${this.t('グループ名', 'Group name')}<input data-group-name data-user-content maxlength="${groupNameLength}" value="${escapeHtml(d.name)}" autocomplete="off"></label>
+        <div class="group-members">${s.units.map((u, i) => `<label><input data-group-member type="checkbox" value="${i}" ${d.members.has(u.id) ? 'checked' : ''}> ${escapeHtml(this.label(s, u))}</label>`).join('')}</div>
+        <div class="army-inputs"><small data-group-status>${status.message}</small>${control('savegroup', this.t('保存', 'Save'), status.disabled)}${control('discardgroup', this.t('取消', 'Cancel'))}</div>`;
+    }
+    return `<div class="army-inputs">${control('newgroup', this.t('グループを作成', 'Create group'), !s.units.length)}</div>
+      <small>${this.t('名前を押すと順に選択。搭載中の部隊は輸送中の車両・艦船・ヘリを表示します。自軍専用で、再読込や再戦で消えます。', 'Tap a group to cycle through units. Cargo points to its transport. Private to this army until reload or restart.')}</small>
+      ${groups
+        .map(
+          (
+            group,
+            i,
+          ) => `<section><div class="army-row"><span data-user-content>${escapeHtml(group.name)}</span>${control('editgroup-' + i, this.t('編集', 'Edit'))}${control('deletegroup-' + i, this.t('削除', 'Delete'))}</div>
+         <div class="army-inputs">${group.members.length ? s.units.map((u, j) => (group.members.includes(u.id) ? control('member-' + i + '-' + j, this.label(s, u)) : '')).join('') : this.t('所属部隊なし', 'No surviving units')}</div></section>`,
+        )
+        .join('')}`;
   }
   render(selected?: string) {
     const n = this.notes,
@@ -115,15 +189,32 @@ export class ArmyOrganizer {
     else if (input.dataset.roster === 'delay') this.delay = Number(input.value);
     this.duplicate = false;
   }
-  act(action: string, host: HTMLElement) {
+  act(action: string, host: HTMLElement, selected?: string) {
     const n = this.notes,
       s = this.source;
     if (!n || !s) return;
-    const [type, index] = action.split('-'),
+    const [type, index, member] = action.split('-'),
       i = Number(index);
     const field = (name: string) => Number(host.querySelector<HTMLSelectElement>(`[data-roster="${name}"]`)?.value);
     this.duplicate = false;
-    if (type === 'book') {
+    const group = n.groups.list[i];
+    if (type === 'newgroup') {
+      let number = n.groups.list.length + 1;
+      const name = () => this.t(`第${number}隊`, `Group ${number}`);
+      while (n.groups.validate(n.groups.list.length, name(), 1) === 'duplicate') number++;
+      this.draft = { index: n.groups.list.length, name: name(), members: new Set(s.units.filter((u) => u.id === selected).map((u) => u.id)) };
+    } else if (type === 'editgroup' && group) this.draft = { index: i, name: group.name, members: new Set(group.members) };
+    else if (type === 'deletegroup' && group) {
+      if (window.confirm(this.t(`「${group.name}」を削除しますか？`, `Delete “${group.name}”?`))) n.groups.list.splice(i, 1);
+    } else if (type === 'savegroup' && this.draft) {
+      const d = this.draft;
+      if (n.groups.save(d.index, d.name, d.members, s.units)) this.cancelGroup();
+    } else if (type === 'discardgroup') this.cancelGroup();
+    else if (type === 'cycle' || type === 'member') {
+      const u = n.groups.visit(i, s.units, type === 'member' ? s.units[Number(member)]?.id : undefined);
+      const target = u && deployedPosition(s.units, u);
+      if (target?.position) return () => s.visit(target);
+    } else if (type === 'book') {
       const site = s.sites()[field('site')],
         kind = site?.kinds[field('kind')];
       if (site && kind) this.duplicate = !n.book(site, kind, s.round, field('delay'));

@@ -1,6 +1,5 @@
-export const COMMAND_SPEEDS = [0.5, 1, 2, 4] as const;
-
-export type CommandSpeed = typeof COMMAND_SPEEDS[number];
+import { COMMAND_SPEEDS, type CommandSpeed } from '../game/matchSettings';
+export { COMMAND_SPEEDS, type CommandSpeed };
 
 /** Accept only a supported option from a playback speed selector. */
 export function parseCommandSpeed(value: string): CommandSpeed | undefined {

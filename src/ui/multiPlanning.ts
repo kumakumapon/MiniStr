@@ -5,9 +5,10 @@ import { multiForecast } from './moveForecastMulti';
 
 /** Reuse the actual viewer's alliance and upkeep projections. Only our own
  * virtual positions are updated. No new observation is requested. */
-export function multiPlanning(match: object, o: FourArmyObservation): PlanningSource {
+export function multiPlanning(match: object, o: FourArmyObservation, allies?: PlanningSource['allies']): PlanningSource {
   return {
     match,
+    allies,
     army: o.viewer,
     width: o.board.width,
     height: o.board.height,

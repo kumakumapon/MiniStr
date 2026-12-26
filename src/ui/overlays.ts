@@ -90,6 +90,7 @@ export function renderBriefingOverlay(options: {
   spectatorPresentation?: MatchPresentation;
   /** Offers a way back to the title's map list (skirmishes only). */
   backToTitle?: boolean;
+  favorite?: boolean;
   variants?: string;
   preview?: string;
   advancedOpen?: boolean;
@@ -151,6 +152,7 @@ export function renderBriefingOverlay(options: {
     variants: options.variants,
     preview: options.preview ?? '',
     describedBy: 'briefing-copy',
+    favorite: options.favorite,
     overview: `${options.notice ? `<p role="status">${escapeHtml(options.notice)}</p>` : ''}<p id="briefing-copy" class="briefing-copy">${escapeHtml(options.briefing)}</p>${modeChoice}${spectator}${humanChoice}${difficultyChoice}<div class="briefing-objectives"><section><h3>${escapeHtml(headings.victory)}</h3><ul>${list(options.victoryConditions)}</ul></section><section><h3>${escapeHtml(headings.defeat)}</h3><ul>${list(options.defeatConditions)}</ul></section></div><div class="briefing-meta"><span>${uiText.startingGold} <strong>${Number(options.startingGold)}G</strong></span><span class="briefing-timing"><strong>${escapeHtml(options.timing ?? timingSummary({ deadline: options.turnLimit }))}</strong></span><span>${uiText.difficulty} <strong>${escapeHtml(options.difficultyName)}</strong></span>${capacity}</div>${preparation}${options.dailyNote ?? ''}`,
     settings: `<details id="briefing-advanced" class="briefing-advanced" ${options.advancedOpen ? 'open' : ''}><summary id="briefing-advanced-summary">${english ? 'Advanced settings' : '詳細設定'}</summary>${supplyChoice}${carrierSupply}${airliftHint}${namedHint}${tacticalHint}${deploymentTrial}${Object.hasOwn(options, 'transportTrial') ? renderTransportTrialControl('briefing-transport-trial', options.transportTrial) : ''}${options.deployment ?? ''}</details>`,
     actions: `${options.backToTitle && !options.campaignRun ? `<button id="briefing-back-to-title" class="save-action">${uiText.titleBackFromBriefing}</button>` : ''}<button id="open-campaign-briefing" class="save-action">${uiText.campaign}</button><button id="begin-operation" class="end-turn briefing-start" ${options.beginDisabled ? 'disabled' : ''}>${options.campaignRun ? uiText.beginCampaignOperation : uiText.beginOperation} <span aria-hidden="true">→</span></button>`,
@@ -250,6 +252,7 @@ export function renderTitleOverlay(options: {
     <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button>
     <button id="title-sea-air-training" class="save-action">${en ? 'Practice sea and air' : '海空の練習'}</button>
     <button id="open-tactical-puzzles" class="save-action" aria-haspopup="dialog">${en ? 'Tactics puzzles' : '詰め戦術'}</button></nav>
+    <details id="title-favorites"><summary>${en ? 'Favorite battlefields' : 'お気に入り戦域'}</summary><div id="title-presets"></div></details>
     ${renderTitleCatalog(options.maps, options.catalogFilters)}`;
   const multi = options.multiplayerPreferences;
   const settings =

@@ -1,3 +1,4 @@
+import { AllyRequests } from './allyRequests';
 import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord, dailyPracticeConditions } from '../game/dailyMultiBattle';
 import type { DailyMultiConditions, DailyRecord } from '../game/dailyChallenge';
 import { authoredArrival, fourArmyArrival, type FourArmyArrival } from '../game/fourArmyArrival';
@@ -143,6 +144,7 @@ import { fourArmyPostMatch } from './fourArmyPostMatch';
 import { finish, RematchComparison } from './rematchComparison';
 import { bindPostMatch, renderPostMatch } from './postMatchView';
 import type { PostMatch } from '../game/postMatch';
+import { playClock } from './playClock';
 import { recordMultiVictory } from '../game/multiBattlefieldRecords';
 import { battlefieldReceipt } from './medals';
 import { multiReports } from './turnReportMulti';
@@ -155,6 +157,8 @@ import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed 
 import { fourArmyDisplay, observedFourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
 import { featureLoadError, getLocale } from './locale';
 import { escapeHtml, uiText } from './strings';
+import type { MultiPreset } from '../game/matchPresets';
+import { saveMatchPreset } from './matchPresetUi';
 import { renderBriefingShell, renderBriefingPreview, toggleBriefingPreview } from './briefingShell';
 import { parseMatchZoom, renderBriefingPresentation, type MatchPresentation } from './briefingPresentation';
 import type { MatchMode } from './matchControl';
@@ -226,6 +230,7 @@ interface BoardIntel {
 /** Separate state owner and DOM surface: no four-army state reaches legacy scores, saves or commands. */
 export class FourArmyScreen {
   readonly root = document.createElement('div');
+  private allyRequests = new AllyRequests();
   private session?: FourArmyCpuSession;
   private map?: FourArmyMap;
   private daily?: DailyMultiConditions;
@@ -321,6 +326,11 @@ export class FourArmyScreen {
   });
   private humanChoices: FourArmyHumanChoice[] = [];
   private settings = defaultFourArmyCpuSettings();
+  // Reviewing a favorite must not reconfigure the CPU in a suspended match.
+  private presetCpu?: MultiPreset['cpu'];
+  private get displayedCpu(): MultiPreset['cpu'] {
+    return this.phase === 'menu' && this.presetCpu ? this.presetCpu : this.settings;
+  }
   private cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION;
   private order: FourArmyId[] = [...FOUR_ARMY_IDS];
   private setupMap: MultiplayerMap = 'compact';
@@ -562,7 +572,9 @@ export class FourArmyScreen {
     presentation?: MatchPresentation;
     ending?: ExpandedBattle['ending'];
     practice?: DailyMultiConditions;
+    preset?: MultiPreset;
   }): void {
+    this.presetCpu = undefined;
     if (setup) {
       this.deploymentTrial = false;
       this.transportTrial = undefined;
@@ -585,6 +597,7 @@ export class FourArmyScreen {
         this.setupMode = setup.mode === 'spectate' ? 'spectator' : setup.mode === 'hotseat' ? 'custom' : 'human';
         if (setup.mode === 'hotseat') this.setupControllers = fourArmyControllers(['army1', 'army2']);
       }
+      if (setup.preset && !setup.practice) this.applyPreset(setup.preset);
     }
     this.preferences.refresh();
     this.deps.onOpen();
@@ -897,10 +910,12 @@ export class FourArmyScreen {
       this.root.hidden = false;
     }
     this.phase = 'watch';
+    this.presetCpu = undefined;
     this.shell(this.replay ? 'replay' : 'preserve');
   }
 
   private suspend(): void {
+    playClock.sync();
     this.pause(undefined, false);
     this.assist.clear();
     this.concealedRendered = false;
@@ -954,6 +969,64 @@ export class FourArmyScreen {
     const details = this.query<HTMLDetailsElement>('#four-setup-options');
     if (details) details.open = true;
     this.paint();
+  }
+  private applyPreset(p: MultiPreset): void {
+    this.setupCount = p.count;
+    this.setupParticipants = p.participants;
+    this.siteArmies = p.sites;
+    this.order = p.order;
+    this.setupReservations = p.reservations;
+    this.setupTeamMode = !!p.teams;
+    if (p.teams) this.setupTeams = p.teams;
+    this.setupMode = p.mode;
+    this.setupHuman = p.human;
+    this.setupControllers = p.controllers;
+    this.setupPresentation = p.presentation;
+    this.presetCpu = p.cpu;
+    this.seed = p.seed;
+    this.setupEnding = p.ending;
+    this.openBattle = p.open;
+    this.fixedCoordination = p.coordination;
+    this.setupVersionChoice = p.version;
+    this.expandedRules = p.expanded;
+    this.tacticalRules = p.tactics;
+    this.deploymentTrial = p.deploymentTrial;
+    this.transportTrial = p.transportTrial;
+    this.setupHandicap = p.handicap;
+    this.handicapAmounts = p.amounts;
+    this.deadlineScoring = p.scoring;
+  }
+  private savePreset(): string {
+    const made = this.setupOpening();
+    if (!made.ok) return made.error;
+    const controllers = this.setupMatchControllers();
+    return saveMatchPreset(this.deps, {
+      format: 'multi',
+      map: this.setupMap,
+      count: this.setupArmies.length as ArmyCount,
+      participants: [...this.setupArmies],
+      sites: this.siteArmies,
+      order: this.order,
+      reservations: this.setupReservations,
+      teams: this.setupIsAlliance ? this.setupTeams : undefined,
+      mode: this.setupMode,
+      human: this.setupArmies.includes(this.setupHuman) ? this.setupHuman : this.setupArmies[0]!,
+      controllers,
+      presentation: fourArmyHumanArmies(controllers).length ? undefined : (this.setupPresentation ?? this.titlePresentation),
+      cpu: this.displayedCpu,
+      seed: this.seed,
+      ending: this.ending,
+      open: this.openBattle,
+      coordination: this.canCoordinateFixedTeams && this.fixedCoordination,
+      version: this.setupVersion,
+      expanded: this.expandedRules,
+      tactics: this.tacticalRules,
+      deploymentTrial: this.expandedRules && this.deploymentTrial,
+      transportTrial: this.expandedRules ? this.transportTrial : undefined,
+      handicap: this.setupHandicap,
+      amounts: this.setupHandicap === 'manual' ? this.handicapAmounts : {},
+      scoring: this.deadlineScoring,
+    });
   }
   private setupOpening(withHandicap = true): GameResult<FourArmyMap> {
     if (!this.setupDailyPractice && (!/^\d{1,10}$/.test(this.seed) || Number(this.seed) > 0xffffffff))
@@ -1035,6 +1108,7 @@ export class FourArmyScreen {
       this.paint();
       return;
     }
+    this.settings = this.displayedCpu;
     this.install(made.value, state.value, [], [], FOUR_ARMY_LATEST_CPU_VERSION, this.setupMatchControllers());
     this.view = this.humanArmy ?? 'all';
     this.applyPresentation(this.humanArmy ? this.titlePresentation : (this.setupPresentation ?? this.titlePresentation), state.value.board.width);
@@ -1082,6 +1156,7 @@ export class FourArmyScreen {
     const upgrading = support?.keepReports && this.cpuVersion !== cpuVersion;
     if (!support?.keepUndo && !support?.keepReports) this.comparison.clear();
     this.map = support?.keepUndo || upgrading ? map : structuredClone(map);
+    if (!support?.keepUndo && !upgrading) this.allyRequests = new AllyRequests();
     this.research = support?.research;
     this.daily = this.research ? undefined : dailyMultiOrigin(map);
     this.dailyResult = '';
@@ -1122,16 +1197,19 @@ export class FourArmyScreen {
     this.resultMarkup = '';
     if (!support?.keepAutosave) this.autoTurn = this.turnKey(state);
     const session = this.session;
+    session.requests = (actor) => this.allyRequests.forCpu(actor);
     session.onCommit = (before, command, after, combat, decision) => {
       if (this.session !== session) return;
+      this.allyRequests.advance(command, after);
       this.commentary?.observe(before, after, command, command.actor, before.round.round, after.decision?.round ?? after.round.round, decision);
       if (!this.running) this.commentary?.resetPace();
       this.reports.advance(before, after);
       if (this.turnKey(before) !== this.turnKey(after) || command.type === 'resume') this.autoReport = true;
       this.recordRevision++;
       this.recordDaily(after);
-      if (!this.research && after.outcome.type === 'victory' && this.map && this.deps.writable() && !this.deps.conflicted()) {
+      if (!this.research && before.outcome.type === 'ongoing' && after.outcome.type !== 'ongoing' && this.map && this.deps.writable() && !this.deps.conflicted()) {
         this.recordReceipt = recordMultiVictory(this.deps.storage, {
+          play: playClock.finish(this.map),
           map: this.map,
           state: after,
           controllers: this.controllers,
@@ -1166,6 +1244,7 @@ export class FourArmyScreen {
       }
     };
     this.phase = 'watch';
+    this.presetCpu = undefined;
     this.selected = { ...map.capitals[this.humanArmy ?? fourArmyParticipants(map)[0]!] };
     this.prepareHandoff();
   }
@@ -2183,6 +2262,10 @@ export class FourArmyScreen {
       this.shell();
       return;
     }
+    if (id === 'save-match-preset' && this.phase === 'menu' && !this.setupDailyPractice) {
+      button.nextElementSibling!.textContent = this.savePreset();
+      return;
+    }
     if (id === 'four-start') {
       this.start();
       return;
@@ -2195,6 +2278,7 @@ export class FourArmyScreen {
     if (id === 'four-return' && this.session) {
       this.pause(undefined, false);
       this.phase = 'watch';
+      this.presetCpu = undefined;
       this.shell();
       return;
     }
@@ -2642,14 +2726,17 @@ export class FourArmyScreen {
     const army = input.dataset.army;
     if (this.daily && this.phase === 'watch' && army) return;
     if (army && FOUR_ARMY_IDS.some((a) => a === army)) {
-      const next = structuredClone(this.settings),
+      const next = structuredClone(this.displayedCpu),
         key = army as FourArmyId;
       if (input.dataset.setting === 'difficulty') next[key].difficulty = input.value as (typeof next)[typeof key]['difficulty'];
       if (input.dataset.setting === 'policy') next[key].policy = input.value as (typeof next)[typeof key]['policy'];
       if (isFourArmyCpuSettings(next)) {
         this.pause(undefined, false);
-        this.settings = next;
-        if (!this.daily) this.session?.configure(next);
+        if (this.phase === 'menu' && this.presetCpu) this.presetCpu = next;
+        else {
+          this.settings = next;
+          if (!this.daily) this.session?.configure(next);
+        }
         this.notice = text('設定を変更し、一時停止しました。', 'Settings changed. Paused.');
         this.paint();
       }
@@ -2720,7 +2807,7 @@ export class FourArmyScreen {
     return this.displayedArmies
       .map(
         (a) =>
-          `<div class="four-setting-row"><strong class="four-army-label ${a}">${armyEmblem(a)} ${armyName(a)}</strong><label>${text('難易度', 'Difficulty')}<select id="four-difficulty-${a}" data-army="${a}" data-setting="difficulty">${options(['easy', 'normal', 'hard'], this.settings[a].difficulty, [text('易しい', 'Easy'), text('普通', 'Normal'), text('難しい', 'Hard')])}</select></label><label>${text('方針', 'Policy')}<select id="four-policy-${a}" data-army="${a}" data-setting="policy">${options(['balanced', 'offensive', 'defensive'], this.settings[a].policy, [text('均衡', 'Balanced'), text('攻勢', 'Offensive'), text('守勢', 'Defensive')])}</select></label></div>`,
+          `<div class="four-setting-row"><strong class="four-army-label ${a}">${armyEmblem(a)} ${armyName(a)}</strong><label>${text('難易度', 'Difficulty')}<select id="four-difficulty-${a}" data-army="${a}" data-setting="difficulty">${options(['easy', 'normal', 'hard'], this.displayedCpu[a].difficulty, [text('易しい', 'Easy'), text('普通', 'Normal'), text('難しい', 'Hard')])}</select></label><label>${text('方針', 'Policy')}<select id="four-policy-${a}" data-army="${a}" data-setting="policy">${options(['balanced', 'offensive', 'defensive'], this.displayedCpu[a].policy, [text('均衡', 'Balanced'), text('攻勢', 'Offensive'), text('守勢', 'Defensive')])}</select></label></div>`,
       )
       .join('');
   }
@@ -2964,6 +3051,7 @@ export class FourArmyScreen {
       settings,
       actions,
       describedBy: 'four-start-summary',
+      favorite: !practice,
     });
   }
 
@@ -3070,6 +3158,7 @@ export class FourArmyScreen {
   }
 
   private shell(focusTarget: 'preserve' | 'replay' | 'board' = 'preserve'): void {
+    if (this.phase === 'menu') playClock.sync();
     if (this.concealed) {
       this.renderConcealed();
       return;
@@ -3210,6 +3299,16 @@ export class FourArmyScreen {
   private paint(): void {
     const previous = this.frame;
     const live = this.session?.state;
+    const playing =
+      this.active &&
+      this.phase === 'watch' &&
+      live?.outcome.type === 'ongoing' &&
+      !live.paused &&
+      !this.replay &&
+      !this.research &&
+      fourArmyHumanArmies(this.controllers).length === 1 &&
+      (this.rawHumanTurn || this.running);
+    playClock.sync(playing ? this.map : undefined, this.count);
     this.frame = live && { live, shown: this.replay?.state ?? live };
     try {
       this.paintFrame();
@@ -3836,7 +3935,28 @@ export class FourArmyScreen {
       miniMap: this.assist.multiMiniMap(intel.observation, () => fourArmyThreats(intel.observation, intel.projection).attack, intel.projection),
       organizer: canAct && !this.humanAction && !this.production && this.map ? this.roster(intel, this.map) : undefined,
       commander: canAct && !this.humanAction && !this.daily && !this.research ? () => this.commander(viewer, units.length) : undefined,
-      planning: canAct && !this.humanAction && this.map ? multiPlanning(this.map, intel.observation) : undefined,
+      planning:
+        canAct && !this.humanAction && this.map
+          ? multiPlanning(
+              this.map,
+              intel.observation,
+              this.daily || this.research
+                ? undefined
+                : this.allyRequests.planning(
+                    intel.observation,
+                    this.controllers,
+                    () =>
+                      this.active &&
+                      this.phase === 'watch' &&
+                      this.observationCache === intel &&
+                      this.humanTurn &&
+                      this.humanArmy === viewer &&
+                      !this.busy &&
+                      !this.humanAction &&
+                      !this.deps.conflicted(),
+                  ),
+            )
+          : undefined,
       zoom: {
         value: this.zoomIndex,
         restore: (index) => {

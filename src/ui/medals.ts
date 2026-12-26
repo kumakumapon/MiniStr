@@ -16,8 +16,9 @@ export function medalName(id: Medal, en: boolean) {
 export function battlefieldReceipt(result: RecordChange | undefined, en: boolean) {
   if (!result) return '';
   if (!result.ok) return en ? 'Could not save this battlefield record.' : '戦域別攻略記録を保存できませんでした。';
-  if (!result.value.changed) return '';
+  const warning = result.value.statsFailed ? (en ? 'Could not save player statistics.' : 'プレイヤー統計を保存できませんでした。') : '';
+  if (!result.value.changed) return warning;
   const saved = en ? 'Battlefield record updated.' : '戦域別攻略記録を更新しました。';
   const names = result.value.newMedals?.map((id) => medalName(id, en)).join(en ? ' · ' : '・');
-  return names ? saved + (en ? ' New medals · ' : ' 新しい勲章　') + names : saved;
+  return [names ? saved + (en ? ' New medals · ' : ' 新しい勲章　') + names : saved, warning].filter(Boolean).join(' ');
 }

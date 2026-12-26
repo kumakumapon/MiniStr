@@ -124,3 +124,10 @@ Missing/denied lock support fails closed for persistent writes. A denied storage
 The local key `ministr.battlefields.records` accepts schema 1 and 2. Both validate the same battlefield records. Version 2 adds `usedKinds`, a duplicate-free list of known unit types ordered or produced by the player in eligible victories. Version 1 supplies an empty list on read. A new eligible victory writes the combined record as version 2. Medals are derived from the validated fields. Backup import applies the same validation.
 
 Rematch comparison links live in session storage. A link is checked against the starting conditions, save time and command count when resuming in the same tab. Production reservations and favorite units belong to a single army in memory. Neither feature changes the save or replay format. Only committed production orders appear in the command log.
+
+## Favorite setups and player statistics (#470)
+
+- `ministr.matchPresets` stores `{version: 1, presets: [...]}` with at most 12 distinct built-in battlefield and format combinations. Classic and multiplayer settings use separate allowlists. Multiplayer identity includes the army count. A favorite reopens the briefing for review. It contains no game state, command log or custom map.
+- `ministr.player.stats` stores `{schemaVersion: 1, formats, kinds}`. Each of `classic`, `2`, `3` and `4` tracks wins, losses, draws, timed matches and total active seconds. Unit types count appearances and wins once per match. A resumed game without a complete clock can contribute a result without adding to the timed sample. No old victories are inferred from medals or best scores.
+- Both keys are optional, independently validated on read and verified before synchronous or asynchronous backup restore. Earlier backups load without either key. The match save and replay formats are unchanged.
+- Named groups and pending ally requests are private to a match and its sender in memory. The Worker receives only the sender, intent and board coordinates for eligible requests. Replays apply the recorded commands directly.
