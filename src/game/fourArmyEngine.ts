@@ -820,12 +820,18 @@ export function applyFourArmyCommandWithCombat(input: unknown, command: unknown)
   return resolveFourArmyCommand(input, command, true);
 }
 
-/** Validate each command and its transition. The previous output has already passed the state checks. */
-export function* replayFourArmyCommands(initial: unknown, commands: readonly unknown[]): Generator<FourArmyState, GameResult<FourArmyState>> {
+/** Validate each transition. Only a post-match observer needs the transient combat summary. */
+export function* replayFourArmyCommands(
+  initial: unknown,
+  commands: readonly unknown[],
+  observe?: (before: FourArmyState, command: FourArmyCommand, after: FourArmyState, combat?: CombatSummary<FourArmyId>) => void,
+): Generator<FourArmyState, GameResult<FourArmyState>> {
   if (!isFourArmyState(initial)) return fail('4軍の状態が不正です。');
   let state = initial;
   for (const command of commands) {
     if (!isFourArmyCommand(command)) return fail('4軍の命令が不正です。');
+    const before = state;
+    let combat: CombatSummary<FourArmyId> | undefined;
     if (command.type === 'wait') {
       // Waiting changes only the action flags of a legal unit on the active turn.
       if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('待機できる手番ではありません。');
@@ -833,10 +839,12 @@ export function* replayFourArmyCommands(initial: unknown, commands: readonly unk
       if (!units.ok) return units;
       state = { ...state, units: units.value };
     } else {
-      const next = resolveFourArmyCommand(state, command, false);
+      const next = resolveFourArmyCommand(state, command, !!observe);
       if (!next.ok) return next;
+      combat = next.combat;
       state = next.value;
     }
+    observe?.(before, command, state, combat);
     yield state;
   }
   return { ok: true, value: state };

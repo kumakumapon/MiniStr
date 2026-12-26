@@ -1,3 +1,5 @@
+import { openTitlePanel } from './helpers/titleNavigation';
+import { BATTLEFIELD_RECORDS_KEY } from '../../src/game/battlefieldRecords';
 import { expect, test } from '@playwright/test';
 import { createScenarioInitialState, replayCommands, MANUAL_SAVE_KEY, saveGame, scenarioById, type GameCommand } from '../../src/game';
 import { unitLimit } from '../../src/game/facilities';
@@ -35,7 +37,7 @@ test('a blue commander sees blue forces, plays after red CPU and continues the s
   await expect(page.locator('.tile.selected .unit.blue')).toHaveCount(1);
 });
 
-test('a completed blue match opens its replay from blue and keeps blue on rematch', async ({ page }) => {
+function captureSave(finished: boolean) {
   const scenario = scenarioById('highland-crossing')!;
   const initialState = createScenarioInitialState(scenario);
   // Record a short, legal capture so loading and seeking exercise the real replay validator.
@@ -56,10 +58,11 @@ test('a completed blue match opens its replay from blue and keeps blue on rematc
     { type: 'endTurn' },
     { type: 'capture', unitId: flank.id },
   );
+  if (!finished) commands.pop();
   const replayed = replayCommands(initialState, commands);
   if (!replayed.ok) throw new Error(replayed.error);
   const gameState = replayed.value;
-  expect(gameState.winner).toBe('red');
+  expect(gameState.winner).toBe(finished ? 'red' : undefined);
   let raw = '';
   const result = saveGame(
     {
@@ -77,10 +80,15 @@ test('a completed blue match opens its replay from blue and keeps blue on rematc
       commands,
       difficulty: 'normal',
       mode: 'cpu',
-      humanPlayer: 'blue',
+      humanPlayer: finished ? 'blue' : 'red',
     },
   );
   expect(result.ok).toBe(true);
+  return { raw, initialState, count: commands.length };
+}
+
+test('a completed blue match opens its replay from blue and keeps blue on rematch', async ({ page }) => {
+  const { raw, initialState } = captureSave(true);
   await page.addInitScript(
     ({ key, value }) => {
       localStorage.setItem('ministr.locale', 'en');
@@ -102,3 +110,53 @@ test('a completed blue match opens its replay from blue and keeps blue on rematc
   await expect(page.locator('#briefing-title')).toHaveText('Highland Crossing');
   await expect(page.locator('#briefing-copy')).toContainText('northern highlands');
 });
+
+for (const width of [1280, 390]) {
+  test(`review a live win, play a highlight and retain one battlefield record at ${width}`, async ({ page }, info) => {
+    const { raw, count } = captureSave(false);
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript(
+      ({ key, raw }) => {
+        localStorage.setItem(key, raw);
+        localStorage.setItem('ministr.actionScene.settings', JSON.stringify({ twoArmy: false, multiArmy: true }));
+      },
+      { key: MANUAL_SAVE_KEY, raw },
+    );
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.goto('/');
+    await page.locator('#title-continue').click();
+    const report = page.locator('#classic-post-match .post-match');
+    await expect(report).toHaveCount(0);
+    await page.locator('.tile[data-x="10"][data-y="10"]').click();
+    await page.locator(width === 390 ? '#mobile-capture' : '#capture').click();
+    await report.locator(':scope > summary').click();
+    await expect(report.locator('.post-score article')).toHaveCount(2);
+    await expect(report.locator('.post-awards')).toContainText('最多占領');
+    await report.locator('.post-trend select').selectOption('units');
+    await expect(report.locator('.post-trend svg[role="img"]')).toHaveAttribute('aria-label', '部隊数');
+    await report.locator('.post-trend').screenshot({ path: info.outputPath('systems-post-match-trend.png') });
+    expect(await page.locator('.game-over-card').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await report.locator('button[data-highlight]').filter({ hasText: '占領' }).first().click();
+    await expect(report).toHaveCount(0);
+    await expect(page.locator('.replay-toolbar strong')).toContainText(`${count + 1} / ${count + 1}`, { timeout: 15000 });
+    await page.locator('#return-to-report').click();
+    await expect(report.locator('.post-highlights')).toBeVisible();
+    await page.locator('#view-replay').click();
+    await page.locator('#replay-seek').evaluate((input: HTMLInputElement) => {
+      input.value = input.max;
+      input.dispatchEvent(new Event('change'));
+    });
+    await expect(report).toHaveCount(0);
+    await page.locator('#replay-viewpoint').selectOption('all');
+    await expect(report).toBeVisible();
+    await page.locator('#replay-back').click();
+    await expect(report).toHaveCount(0);
+    await page.locator('#replay-exit').click();
+    await page.locator('#result-title-menu').click();
+    await openTitlePanel(page, 'records');
+    await page.locator('#battlefield-records > summary').click();
+    await expect(page.locator('#battlefield-records')).toContainText('1勝');
+    const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), BATTLEFIELD_RECORDS_KEY);
+    expect(record.records).toEqual([expect.objectContaining({ format: 'classic', mapId: 'highland-crossing', wins: 1 })]);
+  });
+}

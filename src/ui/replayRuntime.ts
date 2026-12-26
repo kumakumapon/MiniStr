@@ -9,6 +9,7 @@ export interface ReplayRuntime {
   playing: boolean;
   speed: CommandSpeed;
   timeline: ReplayTimeline;
+  highlight?: { end: number; previous?: ReplayRuntime };
   viewpoint: PlayerId | 'all';
 }
 

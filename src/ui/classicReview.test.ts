@@ -1,0 +1,32 @@
+import { expect, it } from 'vitest';
+import { finishedDefense } from '../../tests/operationsExpansion.fixture';
+import { BattleHistory } from '../game/battleHistory';
+import { valueOf } from '../game/operations.fixture';
+import { summarizeReplay } from '../game/replay';
+import { ClassicReview } from './classicReview';
+
+it('seeks clips without changing a completed match or its paused replay and rejects invalid ranges', () => {
+  const { initialState, commands, gameState } = finishedDefense();
+  const review = new ClassicReview();
+  const end = commands.length;
+  const history = new BattleHistory(initialState, commands, review.observer);
+  expect(history.analysis(end, 'all').ok).toBe(true);
+  expect(history.recon(1, 'red').ok).toBe(true);
+  expect(history.analysis(end, 'all').ok).toBe(true);
+  const mapId = initialState.scenarioId!;
+  const summary = valueOf(summarizeReplay(initialState, commands, mapId, 'easy'));
+  const match = [initialState, commands, gameState, mapId, 'easy', summary] as const;
+  const snapshot = structuredClone(match);
+  const clip = review.clip(undefined, end - 2, end, ...match)!;
+  expect(clip).toMatchObject({ playing: true, viewpoint: 'all', index: end - 2, speed: 1, highlight: { end } });
+  expect(clip.state.winner).toBeUndefined();
+  expect(clip.timeline.seek(end)).toEqual({ ok: true, value: gameState });
+  const paused = { ...clip, index: end, playing: false, highlight: undefined, state: gameState, speed: 4 as const };
+  const next = review.clip(paused, 0, 1, ...match)!;
+  expect(next.highlight?.previous).toBe(paused);
+  expect(paused).toMatchObject({ index: end, playing: false, speed: 4, state: gameState });
+  expect(review.clip(undefined, 0, 0, ...match)).toBeUndefined();
+  expect(review.clip(undefined, -1, 1, ...match)).toBeUndefined();
+  expect(review.clip(undefined, 0, end + 1, ...match)).toBeUndefined();
+  expect(snapshot).toEqual(match);
+});
