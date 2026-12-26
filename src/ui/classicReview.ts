@@ -1,4 +1,5 @@
 import { unitCost } from '../game/units';
+import { classicFinish, RematchComparison } from './rematchComparison';
 import { LiveCommentary, liveHint } from './liveCommentary';
 import { recordClassicVictory, type RecordChange } from '../game/battlefieldRecords';
 import { classicPostMatch } from '../game/postMatchClassic';
@@ -8,10 +9,23 @@ import type { GameState, PlayerId, Position } from '../game/types';
 import { bindPostMatch, renderPostMatch } from './postMatchView';
 import { createReplayRuntime, type ReplayRuntime } from './replayRuntime';
 import { classicReports } from './turnReportClassic';
+import { battlefieldReceipt } from './medals';
 
 /** Both reports observe the same validated prefix, including rewinds after undo. */
 export class ClassicReview {
   readonly reports = classicReports();
+  readonly comparison = new RematchComparison<PlayerId>('classic');
+  readonly finish = classicFinish;
+  rematchNote(opening: object, en: boolean) {
+    if (!this.comparison.active) return;
+    return this.comparison.matches(opening)
+      ? en
+        ? 'Rematch · Compare both results at the end.'
+        : '同条件で再戦します。終局時に前回の結果と比較できます。'
+      : en
+        ? 'Opening conditions changed. Results will not be compared.'
+        : '開始条件を変更したため、前回との比較は行いません。';
+  }
   private stats?: ReturnType<typeof classicPostMatch>;
   private receipt?: { final: GameState; result: RecordChange };
   private match?: GameState;
@@ -54,16 +68,7 @@ export class ClassicReview {
   show(host: HTMLElement, state: GameState, name: (army: PlayerId) => string, en: boolean, play: (index: number, end: number, position?: Position) => void) {
     if (!this.stats) return;
     const result = this.receipt?.final === state ? this.receipt.result : undefined;
-    const note =
-      result && !result.ok
-        ? en
-          ? 'Could not save this battlefield record.'
-          : '戦域別攻略記録を保存できませんでした。'
-        : result?.ok && result.value.changed
-          ? en
-            ? 'Battlefield record updated.'
-            : '戦域別攻略記録を更新しました。'
-          : '';
+    const note = battlefieldReceipt(result, en);
     host.innerHTML = (note ? `<small role="status">${note}</small>` : '') + renderPostMatch(this.stats.snapshot(), name, en);
     bindPostMatch(host, play);
   }

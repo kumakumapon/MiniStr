@@ -405,3 +405,52 @@
   flex: 1 1 110px;
   font-size: 0.86rem;
 }
+
+.army-stars,
+.army-row,
+.army-inputs {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.army-stars {
+  margin-top: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.turn-assist .army-stars button {
+  flex: none;
+  color: #ffda7f;
+  background: #26382d;
+  border: 1px solid #8d794b;
+  border-radius: 7px;
+  min-height: 36px;
+  font: inherit;
+  padding: 4px 9px;
+}
+.army-inputs select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 9rem;
+}
+.army-row {
+  padding: 6px;
+  border-bottom: 1px solid #435849;
+}
+.army-row span,
+.army-row [data-organize^='visit-'] {
+  flex: 1 1 9rem;
+}
+.turn-assist .army-inputs [data-organize='book'],
+.turn-assist .army-row [data-organize^='build-'] {
+  background: #f1ce7f;
+  border-color: #efda9d;
+  color: #14291b;
+}
+.turn-assist .assist-list:has(.army-inputs) {
+  max-height: min(54vh, 510px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}

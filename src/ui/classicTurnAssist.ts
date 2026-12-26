@@ -14,6 +14,9 @@ import { openCommander } from './commander';
 import type { CpuPlanner } from './cpuPlanner';
 import type { GameCommand } from '../game/session';
 import { classicMiniMap } from './miniMap';
+import { hasProductionCapacity, type ProductionRule } from '../game/facilities';
+import { tacticalEnabled } from '../game/tactics';
+import { productionSites, type OrganizerSource } from './armyOrganizer';
 import { ClassicReview } from './classicReview';
 
 export class ClassicTurnAssist extends TurnAssist {
@@ -25,6 +28,29 @@ export class ClassicTurnAssist extends TurnAssist {
     super('classic');
   }
 
+  roster(
+    match: GameState,
+    state: GameState,
+    army: PlayerId,
+    rule: ProductionRule,
+    count: number,
+    visit: OrganizerSource['visit'],
+    produce: OrganizerSource['produce'],
+  ): OrganizerSource {
+    return {
+      match,
+      army,
+      round: state.turn,
+      count,
+      units: state.units.filter((u) => u.owner === army),
+      funds: state.players[army].gold,
+      full: !hasProductionCapacity(state, army),
+      version: state.ruleVersion,
+      sites: () => productionSites(state.board.terrain, knownThreatBoard(state, army).units, army, rule, state.ruleVersion, tacticalEnabled(state, 'submarines')),
+      visit,
+      produce,
+    };
+  }
   commander(
     match: GameState,
     side: PlayerId,

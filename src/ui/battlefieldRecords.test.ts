@@ -9,6 +9,7 @@ import type { StorageLike, GameCommand } from '../game/session';
 import { prepareLocale, setLocale } from './locale';
 import { multiplayerName } from './matchVariants';
 import { scenarioDisplayName } from './scenarioText';
+import { battlefieldReceipt } from './medals';
 import { renderBattlefieldRecords } from './battlefieldRecords';
 
 afterEach(() => setLocale('ja'));
@@ -67,4 +68,24 @@ it('recognizes past mission clears without inventing grades or victory counts, a
   storage.setItem(BATTLEFIELD_RECORDS_KEY, 'broken');
   expect(renderBattlefieldRecords(storage, true, scenarioDisplayName, multiplayerName)).toContain('Cannot read battlefield records');
   expect(storage.getItem(BATTLEFIELD_RECORDS_KEY)).toBe('broken');
+});
+
+it('shows medal requirements, progress and usage in both languages and announces only newly earned medals', () => {
+  const storage = store();
+  const gallery = (en: boolean) => renderBattlefieldRecords(storage, en, scenarioDisplayName, multiplayerName);
+  expect(gallery(false)).toContain('勲章・実績 · 0 / 6');
+  const win = () => saveBattlefieldVictory(storage, {}, 'compact', 4, 16, 2, [{ hp: 60 }], new Set(['tank']));
+  const result = win();
+  expect(battlefieldReceipt(result, false)).toContain('新しい勲章　初勝利');
+  expect(battlefieldReceipt(result, true)).toContain('New medals · First victory');
+  expect(gallery(false)).toContain('勲章・実績 · 1 / 6');
+  expect(gallery(false)).toContain('兵種別の使用状況 · 1 / 20');
+  expect(gallery(true)).toContain('Medals & achievements · 1 / 6');
+  expect(gallery(true)).toContain('Unit checklist · 1 / 20');
+  expect(gallery(true)).toContain('Order or produce every unit type across victories.');
+  expect(battlefieldReceipt(win(), false)).toBe('戦域別攻略記録を更新しました。');
+  expect(battlefieldReceipt({ ok: true, value: { changed: false } }, false)).toBe('');
+  expect(battlefieldReceipt(undefined, true)).toBe('');
+  expect(battlefieldReceipt({ ok: false, error: 'quota' }, true)).toContain('Could not save');
+  expect(battlefieldReceipt({ ok: false, error: 'quota' }, false)).toContain('保存できません');
 });

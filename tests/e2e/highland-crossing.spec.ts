@@ -129,6 +129,7 @@ for (const width of [1280, 390]) {
     await expect(report).toHaveCount(0);
     await page.locator('.tile[data-x="10"][data-y="10"]').click();
     await page.locator(width === 390 ? '#mobile-capture' : '#capture').click();
+    await expect(page.locator('#classic-post-match')).toContainText('新しい勲章　初勝利');
     await report.locator(':scope > summary').click();
     await expect(report.locator('.post-score article')).toHaveCount(2);
     await expect(report.locator('.post-awards')).toContainText('最多占領');
@@ -156,6 +157,16 @@ for (const width of [1280, 390]) {
     await openTitlePanel(page, 'records');
     await page.locator('#battlefield-records > summary').click();
     await expect(page.locator('#battlefield-records')).toContainText('1勝');
+    const gallery = page.locator('#personal-medals');
+    await gallery.locator(':scope > summary').click();
+    await expect(gallery.locator('[data-medal="first"]')).toContainText('獲得済み');
+    await expect(gallery.locator('[data-medal="veteran"]')).toContainText('1 / 5');
+    await gallery.locator('details summary').click();
+    await expect(gallery.locator('.medal-kinds [data-earned="true"]')).toHaveCount(1);
+    await expect(gallery.locator('.medal-kinds [data-earned="true"]')).toContainText('歩兵');
+    expect(await gallery.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await gallery.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: info.outputPath('systems-medals-' + width + '.png') });
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), BATTLEFIELD_RECORDS_KEY);
     expect(record.records).toEqual([expect.objectContaining({ format: 'classic', mapId: 'highland-crossing', wins: 1 })]);
   });

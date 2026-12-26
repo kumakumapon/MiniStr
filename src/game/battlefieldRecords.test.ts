@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { exportBackup, previewBackup, restoreBackup } from './backup';
-import { BATTLEFIELD_RECORDS_KEY as key, loadBattlefieldRecords, parseBattlefieldRecords, recordClassicVictory } from './battlefieldRecords';
+import { previewBackupAsync } from './backupValidation';
+import { unitKinds } from './units';
+import {
+  earnedMedals,
+  medalProgress,
+  personalRoster,
+  saveBattlefieldVictory,
+  BATTLEFIELD_RECORDS_KEY as key,
+  loadBattlefieldRecords,
+  parseBattlefieldRecords,
+  recordClassicVictory,
+} from './battlefieldRecords';
 import { endTurn } from './commands';
 import { dailyMultiConditions } from './dailyChallenge';
 import { dailyMultiMap } from './dailyMultiBattle';
@@ -194,5 +205,90 @@ describe('battlefield record storage and backup validation', () => {
     expect(recordClassicVictory(storage, game).ok).toBe(false);
     storage.setItem = set;
     expect(valueOf(recordClassicVictory(storage, game)).record?.wins).toBe(1);
+  });
+});
+
+describe('personal medals', () => {
+  it('grants each medal once and combines army counts, orders and production across wins', () => {
+    const storage = store();
+    const game = classic();
+    const actor = game.initial.units.find((u) => u.owner === 'red')!;
+    game.commands = [{ type: 'wait', unitId: actor.id }, { type: 'endTurn' }, { type: 'produce', kind: 'carrier', factory: { x: 0, y: 0 } }];
+    const first = valueOf(recordClassicVictory(storage, game));
+    expect(first.newMedals).toEqual(['first', 'lossless', 'excellent']);
+    expect(valueOf(loadBattlefieldRecords(storage)).usedKinds).toEqual([actor.kind]);
+    expect(valueOf(recordClassicVictory(storage, structuredClone(game))).newMedals).toEqual([]);
+    const army = (count: number) => multi(valueOf(createExpandedBattleMap({ participants: FOUR_ARMY_IDS.slice(0, count) })));
+    const second = army(2);
+    const unit = second.map.units.find((u) => u.owner === 'army1')!;
+    second.commands = [
+      { type: 'wait', actor: 'army1', unitId: unit.id },
+      { type: 'produce', actor: 'army2', kind: 'bomber', factory: { x: 1, y: 1 } },
+    ];
+    expect(valueOf(recordMultiVictory(storage, second)).newMedals).toEqual([]);
+    const progress = medalProgress(valueOf(loadBattlefieldRecords(storage)));
+    expect(progress.formats).toEqual([1, 3]);
+    expect(valueOf(loadBattlefieldRecords(storage)).usedKinds).toEqual(unitKinds.filter((kind) => kind === unit.kind || kind === actor.kind));
+    const third = army(3);
+    third.commands = [{ type: 'produce', actor: 'army1', kind: 'carrier', factory: { x: 0, y: 0 } }];
+    expect(valueOf(recordMultiVictory(storage, third)).newMedals).toEqual([]);
+    expect(valueOf(loadBattlefieldRecords(storage)).usedKinds).toContain('carrier');
+    expect(valueOf(recordMultiVictory(storage, army(4))).newMedals).toEqual(['veteran', 'formats']);
+    expect(valueOf(saveBattlefieldVictory(storage, {}, 'compact', 4, 20, 1, [{ hp: 40 }], new Set(unitKinds))).newMedals).toEqual(['allKinds']);
+    const final = medalProgress(valueOf(loadBattlefieldRecords(storage)));
+    expect(earnedMedals(final)).toHaveLength(6);
+    expect(final.veteran).toEqual([5, 5]);
+  });
+
+  it('tracks a transport and its own cargo without crediting inactive units, enemy targets or an unissued order', () => {
+    const roster = personalRoster(
+      [
+        { owner: 'red', id: 'ship', kind: 'landingShip' },
+        { owner: 'red', id: 'foot', kind: 'infantry' },
+        { owner: 'red', id: 't', kind: 'tank' },
+        { owner: 'red', id: 'unused', kind: 'fighter' },
+        { owner: 'blue', id: 'foe', kind: 'destroyer' },
+      ],
+      'red',
+    );
+    roster.order({ type: 'embarkCargo', transportId: 'ship', unitIds: ['foot'] });
+    roster.order({ type: 'deployCargo', transportId: 'ship', deployments: [{ unitId: 't', destination: { x: 1, y: 1 } }] });
+    roster.order({ type: 'attack', unitId: 't', targetId: 'foe' });
+    expect(roster.usedKinds).toEqual(new Set(['landingShip', 'infantry', 'tank']));
+  });
+
+  it('reads legacy marks without inventing historical unit orders and validates updated records on both backup paths', async () => {
+    const source = store(),
+      restored = store();
+    const row = valueOf(recordClassicVictory(store(), classic())).record;
+    const legacy = JSON.stringify({ schemaVersion: 1, records: [row] });
+    source.setItem(key, legacy);
+    const old = valueOf(loadBattlefieldRecords(source));
+    expect(earnedMedals(medalProgress(old))).toEqual(['first', 'lossless', 'excellent']);
+    expect(old.usedKinds).toEqual([]);
+    expect(source.getItem(key)).toBe(legacy);
+    const game = classic();
+    game.commands = [{ type: 'produce', kind: 'rocket', factory: { x: 0, y: 0 } }];
+    expect(valueOf(recordClassicVictory(source, game)).newMedals).toEqual([]);
+    const text = valueOf(exportBackup(source));
+    const preview = await previewBackupAsync(restored, text);
+    valueOf(restoreBackup(restored, valueOf(preview!)));
+    const safe = restored.getItem(key);
+    expect(valueOf(loadBattlefieldRecords(restored))).toMatchObject({ schemaVersion: 2, usedKinds: ['rocket'] });
+    for (const patch of [
+      { usedKinds: ['tank', 'tank'] },
+      { usedKinds: ['unknown'] },
+      { usedKinds: null },
+      { usedKinds: ['tank'], records: [] },
+      { usedKinds: unitKinds.concat('tank') },
+      { medals: ['first'] },
+      { schemaVersion: 1 },
+    ]) {
+      source.setItem(key, JSON.stringify({ ...JSON.parse(safe!), ...patch }));
+      const modified = valueOf(exportBackup(source));
+      expect((await previewBackupAsync(restored, modified))?.ok).toBe(false);
+      expect(restoreBackup(restored, modified).ok).toBe(false);
+      expect(restored.getItem(key)).toBe(safe);
+    }
   });
 });

@@ -72,6 +72,7 @@ import { renderLogisticsRoster, bindLogisticsRoster } from './logisticsRoster';
 import { supplyRange } from './frontline';
 import { weatherAt } from '../game/tactics';
 import { fourArmyControllers, fourArmyHumanArmies, normalizeFourArmyControllers, type FourArmyControllers } from '../game/fourArmyControl';
+import { productionSites, type OrganizerSource } from './armyOrganizer';
 import { fourArmyProductionFacilities, fourArmyProductionOptions, fourArmyReadyUnits } from './fourArmyUiModel';
 import { BoardInput } from './boardInput';
 import { BoardView } from './boardView';
@@ -139,9 +140,11 @@ import { researchBanner, researchForkControls, researchSlotTools } from './fourA
 import { FourArmyReplay } from './fourArmyReplay';
 import { LiveCommentary, liveHint } from './liveCommentary';
 import { fourArmyPostMatch } from './fourArmyPostMatch';
+import { finish, RematchComparison } from './rematchComparison';
 import { bindPostMatch, renderPostMatch } from './postMatchView';
 import type { PostMatch } from '../game/postMatch';
 import { recordMultiVictory } from '../game/multiBattlefieldRecords';
+import { battlefieldReceipt } from './medals';
 import { multiReports } from './turnReportMulti';
 import { opportunityText, TurnAssist } from './turnAssist';
 import { multiForecast, multiOpportunities } from './moveForecastMulti';
@@ -237,7 +240,7 @@ export class FourArmyScreen {
   private review?: PostMatch<FourArmyId>;
   private reviewTask?: AbortController;
   private highlight?: { end: number; view: FourArmyView; selected: Position; fromReplay: boolean };
-  private recordStatus?: 'saved' | 'failed';
+  private recordReceipt?: ReturnType<typeof recordMultiVictory>;
   private readonly assist = new TurnAssist('four');
   private readonly reports = multiReports();
   private replayReports = multiReports();
@@ -428,7 +431,8 @@ export class FourArmyScreen {
   private busy = false;
   private notice = '';
   private savedSignature = '';
-  private verifiedRecord?: { signature: string; text?: string };
+  private verifiedRecord?: { signature: string; text?: string; savedAt?: string };
+  private readonly comparison = new RematchComparison<FourArmyId>('multi');
   private scheduler = new CommandScheduler();
   private codec: FourArmyFileCodec;
   private importMode: 'resume' | 'replay' | 'research' = 'resume';
@@ -464,7 +468,11 @@ export class FourArmyScreen {
     this.autosave = new FourArmyAutosave(
       deps.storage,
       () => deps.writable() && !deps.conflicted(),
-      () => this.paintAutosave(),
+      () => {
+        const save = this.autoSnapshot;
+        if (save && this.autosave.status === 'saved') this.comparison.link(save.savedAt, save.archive.payload.commands.length, true);
+        this.paintAutosave();
+      },
       deps.autosaveCodec,
     );
     this.root.className = 'four-screen';
@@ -1072,6 +1080,7 @@ export class FourArmyScreen {
     // Plans are keyed by the private map instance. Retain it for undo and a
     // CPU upgrade, but never across a change in who controls an army.
     const upgrading = support?.keepReports && this.cpuVersion !== cpuVersion;
+    if (!support?.keepUndo && !support?.keepReports) this.comparison.clear();
     this.map = support?.keepUndo || upgrading ? map : structuredClone(map);
     this.research = support?.research;
     this.daily = this.research ? undefined : dailyMultiOrigin(map);
@@ -1083,7 +1092,7 @@ export class FourArmyScreen {
     this.replay = undefined;
     this.review = undefined;
     this.highlight = undefined;
-    this.recordStatus = undefined;
+    this.recordReceipt = undefined;
     this.cpuVersion = cpuVersion;
     this.controllers = normalizeFourArmyControllers(humanArmy);
     // Human games never acquire an omniscient event log, even after elimination.
@@ -1122,7 +1131,7 @@ export class FourArmyScreen {
       this.recordRevision++;
       this.recordDaily(after);
       if (!this.research && after.outcome.type === 'victory' && this.map && this.deps.writable() && !this.deps.conflicted()) {
-        const recorded = recordMultiVictory(this.deps.storage, {
+        this.recordReceipt = recordMultiVictory(this.deps.storage, {
           map: this.map,
           state: after,
           controllers: this.controllers,
@@ -1130,8 +1139,6 @@ export class FourArmyScreen {
           commands: [...this.prefix, ...session.commands],
           replay: !!this.replay,
         });
-        if (!recorded.ok) this.recordStatus = 'failed';
-        else if (recorded.value.changed) this.recordStatus = 'saved';
       }
       this.experience = advanceFourArmyExperience(this.experience, before, command, after, this.count);
       this.experienceRevision++;
@@ -1506,14 +1513,10 @@ export class FourArmyScreen {
     const retry = this.query<HTMLButtonElement>('#four-research-retry');
     if (retry) retry.hidden = terminal;
     const canReview = terminal && (!this.replay || this.view === 'all');
-    const receipt =
-      this.recordStatus === 'saved'
-        ? text('戦域別攻略記録を更新しました。', 'Battlefield record updated.')
-        : this.recordStatus === 'failed'
-          ? text('戦域別攻略記録を保存できませんでした。', 'Could not save this battlefield record.')
-          : '';
+    const receipt = battlefieldReceipt(this.recordReceipt, getLocale() === 'en');
     const result = terminal
       ? renderFourArmyResult(state, this.controllers, position, !!this.replay, this.deps.conflicted(), !!this.research) +
+        (this.comparison.active && !this.replay ? this.comparison.render(this.finish(state), armyName, getLocale() === 'en') : '') +
         (this.dailyResult && !this.replay ? `<p role="status">${escapeHtml(this.dailyResult)}</p>` : '') +
         (receipt && !this.replay ? `<p role="status">${receipt}</p>` : '') +
         (canReview ? '<div id="four-review"></div>' : `<p class="four-hint">${text('戦績レポートは全体表示で確認できます。', 'Select Whole board for the match report.')}</p>`)
@@ -1627,6 +1630,12 @@ export class FourArmyScreen {
     this.notice = text('1手戻しました。情報取得・戦闘・CPU進行をまたいでは戻せません。', 'Last action undone. Undo cannot cross discoveries, combat or CPU progress.');
     this.shell('board');
   }
+  private finish(state: FourArmyState) {
+    return finish(state, fourArmyParticipants(state), battleWinners(state), state.decision?.round ?? state.round.round, this.count);
+  }
+  private rematchConditions() {
+    return { map: this.map, controllers: this.controlHistory.initial, settings: this.settings, version: this.cpuVersion };
+  }
   private rematch(): void {
     if (this.research) return this.retryResearch();
     if (!this.session || !this.map || this.replay || this.session.state.outcome.type === 'ongoing' || this.deps.conflicted() || !this.replaceAllowed()) return;
@@ -1636,11 +1645,15 @@ export class FourArmyScreen {
       this.paint();
       return;
     }
-    this.install(this.map, made.value, [], [], this.cpuVersion, this.controllers);
+    const previous = !this.daily ? this.finish(this.session.state) : undefined;
+    this.install(this.map, made.value, [], [], this.cpuVersion, this.controlHistory.initial);
+    this.comparison.begin(this.rematchConditions(), previous);
     this.view = this.humanArmy ?? 'all';
     this.savedSignature = '';
     this.autoTurn = undefined;
-    this.notice = text('同じ条件で新しい対局を開始しました。', 'Started a new match with the same conditions.');
+    this.notice =
+      text('同じ条件で新しい対局を開始しました。', 'Started a new match with the same conditions.') +
+      (previous ? text('終局時に前回と比較できます。', ' Compare results at the end.') : '');
     this.shell();
     if (fourArmyHumanArmies(this.controllers).length && !this.rawHumanTurn) void this.play();
   }
@@ -1683,7 +1696,8 @@ export class FourArmyScreen {
     if (encoded === undefined) {
       // A newly imported configurable record has already replayed every command. Its visible
       // end-state sightings were derived during install; encode them and a fresh save date.
-      const result = cached ? encodeFourArmySpectatorSave(this.snapshot()) : await this.codec.run(this.snapshot(), (done, total) => this.verificationProgress(done, total));
+      const snapshot = this.snapshot();
+      const result = cached ? encodeFourArmySpectatorSave(snapshot) : await this.codec.run(snapshot, (done, total) => this.verificationProgress(done, total));
       if (generation !== this.generation || !result) return;
       if (!result.ok) {
         this.busy = false;
@@ -1696,7 +1710,7 @@ export class FourArmyScreen {
         encoded = result.value.text;
         this.checkpoints = result.value.checkpoints;
       }
-      this.verifiedRecord = { signature, text: encoded };
+      this.verifiedRecord = { signature, text: encoded, savedAt: snapshot.savedAt };
     }
     this.busy = false;
     try {
@@ -1704,6 +1718,7 @@ export class FourArmyScreen {
       else {
         if (!this.deps.writable() || this.deps.conflicted()) throw Error('Four-army writer ownership changed');
         this.deps.storage.setItem(FOUR_ARMY_SAVE_KEYS[slot]!, encoded);
+        if (this.verifiedRecord?.savedAt) this.comparison.link(this.verifiedRecord.savedAt, this.count, false);
         this.savedSignature = this.signature();
       }
       this.notice = slot === undefined ? text('JSONを書き出しました。', 'JSON exported.') : text('4軍専用枠へ保存しました。', 'Saved to the four-army slot.');
@@ -1809,7 +1824,10 @@ export class FourArmyScreen {
     if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8)) {
       this.verifiedRecord = { signature: this.savedSignature };
     }
-    if (!research && mode === 'resume') this.recordDaily(saved.archive.payload.state);
+    if (!research && mode === 'resume') {
+      this.recordDaily(saved.archive.payload.state);
+      if (!this.daily) this.comparison.restore(this.rematchConditions(), fourArmyParticipants(saved.archive.payload.map), saved.savedAt, this.count);
+    }
     if (mode === 'replay') this.replay = this.createReplay();
     this.notice = research
       ? text('研究対局を再開しました。戦績には反映しません。', 'Research resumed. Results are excluded.')
@@ -3719,6 +3737,46 @@ export class FourArmyScreen {
     this.observationCache = { key, observation, projection, display, visible };
     return this.observationCache;
   }
+  private roster(intel: BoardIntel, match: FourArmyMap): OrganizerSource {
+    const o = intel.observation,
+      army = o.viewer,
+      units = o.units.filter((u) => u.owner === army);
+    const version = fourArmyRuleVersion(o.rules);
+    const current = () =>
+      this.active &&
+      this.phase === 'watch' &&
+      this.observationCache === intel &&
+      this.humanTurn &&
+      this.humanArmy === army &&
+      !this.busy &&
+      !this.humanAction &&
+      !this.deps.conflicted();
+    return {
+      match,
+      army,
+      round: o.round.round,
+      count: this.count,
+      units,
+      funds: o.player.gold,
+      version,
+      full: units.length >= fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? 16, army, o.setupVersion),
+      sites: () => productionSites(o.board.terrain, o.units, army, 'facility-v2', version, o.rules?.version === 2 && o.rules.tactics),
+      visit: (unit) => {
+        if (!current() || !unit.position) return;
+        if (!unit.hasActed) return this.nextUnit(unit.id);
+        this.clearHuman();
+        closeContextSheet(this.query<HTMLElement>('#four-command-panel'));
+        this.selected = { ...unit.position };
+        this.paint();
+        this.locate();
+      },
+      produce: ({ factory, kind }) => {
+        if (!current()) return;
+        const choice = fourArmyHumanChoices(o, factory).find((c) => c.command.type === 'produce' && c.command.kind === kind);
+        if (choice) void this.applyHuman(choice);
+      },
+    };
+  }
   private paintAssist(intel: BoardIntel, names: ReadonlyMap<string, string>, board: HTMLElement): void {
     const { viewer, alive, round, outcome } = intel.observation;
     if (this.running || this.busy || this.tacticalScene.active || this.view === 'all' || !alive.includes(viewer) || outcome.type !== 'ongoing') {
@@ -3776,6 +3834,7 @@ export class FourArmyScreen {
       locked: !!this.humanAction,
       readonly: !canAct,
       miniMap: this.assist.multiMiniMap(intel.observation, () => fourArmyThreats(intel.observation, intel.projection).attack, intel.projection),
+      organizer: canAct && !this.humanAction && !this.production && this.map ? this.roster(intel, this.map) : undefined,
       commander: canAct && !this.humanAction && !this.daily && !this.research ? () => this.commander(viewer, units.length) : undefined,
       planning: canAct && !this.humanAction && this.map ? multiPlanning(this.map, intel.observation) : undefined,
       zoom: {
@@ -4177,6 +4236,7 @@ export class FourArmyScreen {
       this.paint();
       return;
     }
+    if (command.type === 'produce' && this.map) this.assist.organizer.produced(this.map, command.actor, before.round.round, this.count, command.factory, command.kind);
     if (canUndoFourArmyCommand(before, command, this.session.state, this.controllers)) this.undoHistory.pushSnapshot({ position, state: before, experience: beforeExperience });
     else this.undoHistory.clear();
     if (!delegated && (command.type === 'move' || command.type === 'logistics')) {

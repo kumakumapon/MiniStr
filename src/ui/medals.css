@@ -1,0 +1,69 @@
+#personal-medals .medal-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  padding: 0;
+  margin: 12px 0;
+  gap: 8px;
+  list-style: none;
+}
+#personal-medals .medal-list li {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 6px 10px;
+  padding: 10px;
+  border: 1px solid #465c52;
+  border-radius: 6px;
+  background: #0f1d1a;
+  color: #c6d5cb;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#personal-medals li[data-earned='true'] {
+  border-color: #957942;
+  background: linear-gradient(124deg, #3c321e, #1d261c 85%);
+  color: #ffe195;
+}
+#personal-medals .medal-icon {
+  grid-row: span 2;
+  width: 24px;
+  height: 32px;
+  background: currentcolor;
+  color: #81928a;
+  clip-path: polygon(0 0, 38% 0, 50% 30%, 62% 0, 100% 0, 73% 39%, 93% 50%, 97% 74%, 81% 93%, 50% 100%, 19% 93%, 3% 74%, 7% 50%, 27% 39%);
+  display: grid;
+  align-items: end;
+  justify-content: center;
+  font-size: 14px;
+  font-style: normal;
+  line-height: 22px;
+}
+#personal-medals [data-earned='true'] .medal-icon {
+  background: linear-gradient(#ba4831 32%, #ffe9a5 33%, #ddb458 85%);
+  color: #61401b;
+}
+#personal-medals li strong {
+  font-size: 0.95rem;
+}
+#personal-medals li small {
+  font-size: 0.76rem;
+  color: #e2e9e3;
+}
+#personal-medals .medal-list p {
+  grid-column: 1/-1;
+  margin: 0;
+  color: #d5dfd7;
+}
+#personal-medals .medal-kinds {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+}
+#personal-medals .medal-kinds li {
+  font-size: 0.76rem;
+  padding: 4px 7px;
+  border: 1px solid #526359;
+  border-radius: 4px;
+}
