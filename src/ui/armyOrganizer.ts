@@ -2,6 +2,7 @@ import { samePosition } from '../game/terrain';
 import type { GameState, Position, TerrainKind, Unit, UnitKind } from '../game/types';
 import { productionKindsForRule, type ProductionRule } from '../game/facilities';
 import { unitCost } from '../game/units';
+import { validCallsign } from '../game/veteranIdentity';
 import { ArmyGroups } from './armyGroups';
 
 export type RosterUnit = Pick<Unit, 'id' | 'kind' | 'position' | 'embarkedIn' | 'hp' | 'hasActed'>;
@@ -66,6 +67,14 @@ export function pendingReason(source: OrganizerSource, sites: ProductionSite[], 
 /** Private to one match and controller. No funds, commands or hidden contacts are stored here. */
 export class ArmyNotes {
   readonly groups = new ArmyGroups();
+  // Match-local aliases do not change a veteran's campaign callsign.
+  readonly names = new Map<string, string>();
+  rename(id: string, input: string, units: readonly RosterUnit[]) {
+    const name = input.trim();
+    if (!units.some((u) => u.id === id) || !validCallsign(name)) return 'invalid';
+    if ([...this.names].some(([other, value]) => other !== id && value.toLowerCase() === name.toLowerCase())) return 'duplicate';
+    this.names.set(id, name);
+  }
   readonly favorites = new Set<string>();
   readonly queue: BuildRequest[] = [];
   private receipts: Fulfilled[] = [];
@@ -84,6 +93,7 @@ export class ArmyNotes {
   }
   sync(source: OrganizerSource) {
     this.groups.sync(source.units);
+    for (const id of this.names.keys()) if (!source.units.some((u) => u.id === id)) this.names.delete(id);
     for (const id of this.favorites) if (!source.units.some((u) => u.id === id)) this.favorites.delete(id);
     // Only the current turn is undoable. Restore a consumed reminder once.
     for (const { count, request, round } of this.receipts) {

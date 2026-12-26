@@ -1,9 +1,16 @@
+import { OperationGoals } from './operationGoals';
+import { MarchPlan } from './marchPlan';
+import { MarchView } from './marchView';
 import type { RequestEditor } from './allyRequests';
 import type { Position } from '../game/types';
 import { escapeHtml } from './escapeHtml';
 import { FieldNotes, VirtualMoves, type Pin, type PlanningSource, type PlanTool } from './fieldPlan';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
+class ArmyPlans extends FieldNotes {
+  readonly march = new MarchPlan();
+  readonly goals = new OperationGoals();
+}
 const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
 const tools = ['attack', 'defend', 'rally', 'route', 'edit', 'erase', 'virtual'] as const;
 const icons: Record<Pin, string> = {
@@ -38,9 +45,28 @@ function line(points: readonly Position[]) {
 /** Notes outlive the current panel and hotseat handoff, but not the match.
  * Hypothetical moves belong only to the open panel and one immutable state. */
 export class PlanEditor {
-  private readonly matches = new WeakMap<object, Map<string, FieldNotes>>();
+  private readonly matches = new WeakMap<object, Map<string, ArmyPlans>>();
   private source?: PlanningSource;
-  private notes?: FieldNotes;
+  private notes?: ArmyPlans;
+  private march?: MarchView;
+  private panel?: 'march' | 'goals';
+  private selection?: string;
+  nickname?: (id: string) => string | undefined;
+  get reservations() {
+    return this.notes?.march.destinations.size ?? 0;
+  }
+  get guide() {
+    return this.reservations ? this.march?.guide(this.selection) : undefined;
+  }
+  get progress() {
+    return this.notes?.goals.progress;
+  }
+  inputGoal(text: string) {
+    if (this.panel === 'goals') this.notes?.goals.input(text);
+  }
+  get planTarget() {
+    return this.panel === 'goals' ? this.notes?.goals.target : this.march?.target;
+  }
   private layer?: HTMLElement;
   private tool: PlanTool = 'attack';
   private startLine = true;
@@ -53,29 +79,33 @@ export class PlanEditor {
     this.tool = 'attack';
     this.startLine = true;
     this.request = undefined;
+    this.panel = undefined;
     this.editing = this.trial = this.last = undefined;
     this.message = '';
   }
   detach() {
     this.leave();
+    this.march = undefined;
     this.source = this.notes = undefined;
     this.layer?.remove();
     this.layer = undefined;
   }
-  bind(source?: PlanningSource) {
+  bind(source?: PlanningSource, selected?: string) {
     if (!source) {
       this.detach();
       return;
     }
     if (source.match !== this.source?.match || source.army !== this.source?.army) {
       this.detach();
-      const armies = this.matches.get(source.match) ?? new Map<string, FieldNotes>();
-      this.notes = armies.get(source.army) ?? new FieldNotes();
+      const armies = this.matches.get(source.match) ?? new Map<string, ArmyPlans>();
+      this.notes = armies.get(source.army) ?? new ArmyPlans();
       armies.set(source.army, this.notes);
       this.matches.set(source.match, armies);
     }
     if (!source.allies) this.request = undefined;
     this.source = source;
+    this.selection = selected;
+    if (this.panel !== 'march') this.march = this.reservations ? new MarchView(this.notes!.march, source.snapshot(), selected, this.nickname) : undefined;
   }
   choose(action: string) {
     const notes = this.notes;
@@ -83,7 +113,17 @@ export class PlanEditor {
     this.message = '';
     this.editing = this.last = undefined;
     if (action === 'allies' && !this.trial) this.request = this.source.allies?.edit();
-    else if (action === 'back') this.request = undefined;
+    else if (action === 'back') {
+      this.request = undefined;
+      this.panel = undefined;
+    } else if (action === 'march' && !this.trial) {
+      this.panel = 'march';
+      this.march = new MarchView(notes.march, this.source.snapshot(), this.selection, this.nickname);
+    } else if (action === 'goals' && !this.trial) {
+      this.panel = 'goals';
+      notes.goals.open();
+    } else if (this.panel === 'goals') notes.goals.choose(action);
+    else if (this.panel === 'march') this.march?.choose(action);
     else if (this.request) this.request.choose(action);
     else if (action === 'undo' || action === 'clear') {
       const target = this.trial ?? notes;
@@ -107,6 +147,8 @@ export class PlanEditor {
     const notes = this.notes;
     if (!notes) return;
     this.message = '';
+    if (this.panel === 'goals') return notes.goals.tap(at);
+    if (this.panel === 'march') return this.march?.tap(at);
     if (this.request) {
       this.request.target = at;
       return;
@@ -162,6 +204,8 @@ export class PlanEditor {
   render(en: boolean) {
     const t = (ja: string, eng: string) => (en ? eng : ja);
     const allies = this.source?.allies;
+    if (this.panel === 'goals') return this.notes!.goals.render(en);
+    if (this.panel === 'march' && this.march) return this.march.render(en);
     if (this.request) return this.request.render(en, allies?.sent());
     const notes = this.notes!;
     const trial = this.trial;
@@ -184,7 +228,7 @@ export class PlanEditor {
       : t('印と経路は自軍だけに表示。保存・再開の対象外です。', 'Private to this army. Notes are not saved.');
     return `<section class="assist-detail plan-panel">
      <div class="plan-head"><strong>${trial ? t('仮想移動', 'Trial moves') : t('作戦計画', 'Plan')} · ${t('命令なし', 'No orders')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
-     ${trial ? '' : `<div class="plan-tools">${toolsMarkup}${allies ? button('allies', allies.sent() ? t('同盟CPUに要請中', 'Request sent') : t('同盟CPUに要請', 'Request ally')) : ''}</div>`}
+     ${trial ? '' : `<div class="plan-tools">${toolsMarkup}${button('goals', t('作戦目標', 'Objectives') + (this.progress ? ' ' + this.progress : ''))}${button('march', t('目的地予約', 'Destinations') + (this.reservations ? ' ' + this.reservations : ''))}${allies ? button('allies', allies.sent() ? t('同盟CPUに要請中', 'Request sent') : t('同盟CPUに要請', 'Request ally')) : ''}</div>`}
      <div class="plan-status" role="status">${!trial && this.last ? coord(this.last) + ' ' : ''}${escapeHtml(this.status(en))}</div>
      <div class="plan-tools">
        ${this.tool === 'route' ? button('new', t('新規', 'New route'), this.startLine) : ''}
@@ -202,7 +246,9 @@ export class PlanEditor {
     board.querySelector(':scope > .plan-layer')?.remove();
     const notes = this.notes,
       source = this.source;
-    if (!notes || !source || (!this.request?.target && !this.trial && (!notes.count || notes.hidden))) return;
+    if (!notes || !source) return;
+    const marker = this.panel === 'goals' ? notes.goals.target : this.request?.target;
+    if (this.panel !== 'march' && !marker && !this.trial && (!notes.count || notes.hidden || this.panel === 'goals' || this.request)) return;
     const { width, height } = source;
     const layer = document.createElement('div');
     layer.className = 'plan-layer presentation-effect';
@@ -210,17 +256,18 @@ export class PlanEditor {
     const rect = (p: Position, kind: string) => `<rect class="plan-${kind}" x="${p.x * 100 + 4}" y="${p.y * 100 + 4}" width="92" height="92" rx="7"/>`;
     const pins = notes.ink.pins.map((pin) => `<g class="plan-pin" transform="translate(${pin.at.x * 100 + 30} ${pin.at.y * 100 + 30})">${symbol(pin.kind)}</g>`).join('');
     const trial = this.trial;
-    const art = this.request
-      ? this.request.target
-        ? rect(this.request.target, 'source')
-        : ''
-      : trial
-        ? [
-            ...trial.steps.map((s) => rect(s.unit.position, 'vacated') + line([s.unit.position, s.target])),
-            ...trial.choices.map((p) => rect(p, 'choice')),
-            trial.selected ? rect(trial.selected.position, 'source') : '',
-          ].join('')
-        : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
+    const march = this.panel === 'march' && this.march;
+    const art = march
+      ? (march.origin ? rect(march.origin, 'vacated') : '') + (march.target ? rect(march.target, 'source') : '') + (march.next ? rect(march.next, 'choice') : '')
+      : marker
+        ? rect(marker, 'source')
+        : trial
+          ? [
+              ...trial.steps.map((s) => rect(s.unit.position, 'vacated') + line([s.unit.position, s.target])),
+              ...trial.choices.map((p) => rect(p, 'choice')),
+              trial.selected ? rect(trial.selected.position, 'source') : '',
+            ].join('')
+          : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
     layer.innerHTML = `<svg viewBox="0 0 ${width * 100} ${height * 100}" preserveAspectRatio="none" class="plan-drawing">${art}</svg>`;
     trial?.steps.forEach(({ unit, target }, i) => {
       const origin = board.querySelector(`[data-x="${unit.position.x}"][data-y="${unit.position.y}"] .unit`);

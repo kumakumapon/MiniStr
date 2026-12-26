@@ -461,7 +461,7 @@
 .group-members label:has(:checked) {
   background: #234535;
 }
-.turn-assist [data-group-name] {
+.turn-assist :is([data-group-name], [data-goal-title], [data-unit-name]) {
   color: inherit;
   background: #15291d;
   border: 1px solid var(--assist-line);
@@ -473,7 +473,7 @@
   margin-right: auto;
 }
 .army-inputs select,
-.army-inputs [data-group-name] {
+.army-inputs :is([data-group-name], [data-goal-title], [data-unit-name]) {
   min-width: 0;
   max-width: 100%;
   flex: 1 1 9rem;
@@ -498,4 +498,16 @@
   max-height: min(54vh, 510px);
   grid-template-columns: minmax(0, 1fr);
   gap: 9px;
+}
+.turn-assist .march-suggestions {
+  margin-top: 6px;
+}
+.turn-assist .march-suggestions [data-assist='march-preview'] {
+  color: #aef7ea;
+  border-color: #6bc8ba;
+}
+.turn-assist [data-march-unit] {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
 }

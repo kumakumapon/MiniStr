@@ -251,7 +251,8 @@ export function renderTitleOverlay(options: {
     <button id="daily-start" class="save-action">${labels.daily}</button><button id="title-campaign" class="save-action">${uiText.titleCampaign}</button>
     <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button>
     <button id="title-sea-air-training" class="save-action">${en ? 'Practice sea and air' : '海空の練習'}</button>
-    <button id="open-tactical-puzzles" class="save-action" aria-haspopup="dialog">${en ? 'Tactics puzzles' : '詰め戦術'}</button></nav>
+    <button id="open-tactical-puzzles" class="save-action" aria-haspopup="dialog">${en ? 'Tactics puzzles' : '詰め戦術'}</button>
+    <button id="open-unit-comparison" class="save-action" aria-haspopup="dialog">${en ? 'Unit comparison' : '兵種比較'}</button></nav>
     <details id="title-favorites"><summary>${en ? 'Favorite battlefields' : 'お気に入り戦域'}</summary><div id="title-presets"></div></details>
     ${renderTitleCatalog(options.maps, options.catalogFilters)}`;
   const multi = options.multiplayerPreferences;

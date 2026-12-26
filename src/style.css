@@ -1344,7 +1344,7 @@ body.production-menu-open { overflow: hidden; }
 .title-screen[data-title-panel]:not([data-title-panel="home"]) { align-self: start; }
 @media (max-width: 590px) {
   .title-home-menu { grid-template-columns: 1fr 1fr; margin: 12px 0 16px; gap: 6px; }
-  .title-home-menu > #open-tactical-puzzles:nth-child(odd) { grid-column: 1 / -1; }
+  .title-home-menu > #open-unit-comparison:nth-child(odd) { grid-column: 1 / -1; }
   .title-home-menu button { min-height: 46px; font-size: .85rem; }
   .title-home-header { gap: 6px; }
   .title-home-header button { padding: 6px 8px; }

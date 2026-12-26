@@ -1,3 +1,4 @@
+import { featureLoadError } from './locale';
 import { ArmyOrganizer } from './armyOrganizerView';
 import type { OrganizerSource } from './armyOrganizer';
 import type { Position } from '../game/types';
@@ -74,7 +75,9 @@ export class TurnAssist {
   private prefs?: ReturnType<typeof preferences>;
   private highlighted: HTMLElement[] = [];
   private forecasts = new Map<Position, MoveForecast | undefined>();
-  constructor(private mode: 'classic' | 'four') {}
+  constructor(private mode: 'classic' | 'four') {
+    this.planner.nickname = (id) => this.organizer.nickname(id);
+  }
 
   get isPreviewing(): boolean {
     return this.panel === 'preview';
@@ -147,7 +150,7 @@ export class TurnAssist {
       else if (!view.locked && view.preview?.moves.length && (this.prefs?.confirm || view.readonly)) this.panel = 'preview';
     }
     if (this.isPreviewing && (!view.preview?.moves.length || view.locked)) this.reset();
-    this.planner.bind(view.readonly || view.locked ? undefined : view.planning);
+    this.planner.bind(view.readonly || view.locked ? undefined : view.planning, view.selection);
     this.organizer.bind(view.readonly || view.locked ? undefined : view.organizer, view.en);
     this.view = view;
     this.host = host;
@@ -170,6 +173,7 @@ export class TurnAssist {
     host.addEventListener(
       'input',
       (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.matches('[data-goal-title]')) this.planner.inputGoal(e.target.value);
         if (e.target instanceof HTMLInputElement && e.target.matches('[data-group-name],[data-group-member]')) this.organizer.editGroup(host, e.target);
       },
       { signal },
@@ -227,6 +231,7 @@ export class TurnAssist {
       this.cancel();
       return;
     }
+    if (target.matches('input,select,textarea')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -373,12 +378,19 @@ export class TurnAssist {
   private change = (e: Event) => {
     if (!(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) || !this.view || !this.prefs) return;
     const input = e.target;
-    if (input.matches('[data-group-name],[data-group-member]')) return;
+    if (input.matches('[data-march-unit]') && this.isPlanning) {
+      this.planner.choose('march-unit-' + input.value);
+      this.draw();
+      this.host?.querySelector<HTMLElement>('[data-march-unit]')?.focus({ preventScroll: true });
+      if (this.planner.planTarget) this.showTile(this.planner.planTarget);
+      return;
+    }
+    if (input.matches('[data-group-name],[data-group-member],[data-goal-title],[data-unit-name]')) return;
     if (input instanceof HTMLSelectElement && input.dataset.roster) {
       this.organizer.change(input);
-      if (input.dataset.roster === 'site') {
+      if (input.dataset.roster === 'site' || input.dataset.roster === 'naming') {
         this.draw();
-        this.host?.querySelector<HTMLSelectElement>('[data-roster=site]')?.focus({ preventScroll: true });
+        this.host?.querySelector<HTMLSelectElement>('[data-roster=' + input.dataset.roster + ']')?.focus({ preventScroll: true });
       }
       return;
     }
@@ -420,8 +432,14 @@ export class TurnAssist {
     }
     if (this.isPlanning && button.dataset.plan) {
       e.stopPropagation();
-      this.planner.choose(button.dataset.plan);
+      const action = button.dataset.plan;
+      this.planner.choose(action);
       this.draw();
+      if (action === 'goal-new' || action.startsWith('goal-edit-')) {
+        this.host.querySelector<HTMLInputElement>('[data-goal-title]')?.focus();
+        return;
+      }
+      if (action.startsWith('goal-show-') && this.planner.planTarget) this.showTile(this.planner.planTarget);
       const control = this.host.querySelector<HTMLElement>('[data-plan="' + button.dataset.plan + '"]:enabled') ?? this.host.querySelector<HTMLElement>('[data-assist=close]');
       control?.focus({ preventScroll: true });
       return;
@@ -430,6 +448,19 @@ export class TurnAssist {
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action === 'compare' && v.planning && !v.readonly && !v.locked) {
+      void import('./unitComparison').then(
+        ({ openUnitComparison }) => {
+          if (this.view !== v || !button.isConnected || document.getElementById('unit-comparison')) return;
+          const { state, own } = v.planning!.snapshot();
+          openUnitComparison(state, state.units.find((u) => u.id === v.selection && own.has(u.id))?.kind);
+        },
+        () => {
+          if (button.isConnected) button.textContent = featureLoadError();
+        },
+      );
+      return;
+    }
     if (action === 'commander' && v.commander && !v.readonly && !v.locked) {
       this.reset();
       this.draw();
@@ -444,11 +475,26 @@ export class TurnAssist {
       this.host.querySelector('.mini-map')?.scrollIntoView?.({ block: 'nearest' });
       return;
     }
-    if (action === 'plan' && v.planning && !v.readonly && !v.locked) {
+    if (action === 'march-preview') {
+      const step = this.planner.guide;
+      if (!step || v.locked || v.readonly) return;
+      this.reset();
+      if (step.id !== v.selection) {
+        this.draw();
+        v.nav?.select(step.id);
+      } else if (this.move(step.next)) {
+        this.panel = 'preview';
+        this.intercept(step.next);
+        this.focus('commit');
+      }
+      return;
+    }
+    if ((action === 'plan' || action === 'march' || action === 'goals') && v.planning && !v.readonly && !v.locked) {
       this.reset();
       this.panel = 'plan';
+      if (action !== 'plan') this.planner.choose(action);
       this.draw();
-      this.host.querySelector<HTMLElement>('[data-plan=attack]')?.focus({ preventScroll: true });
+      this.host.querySelector<HTMLElement>('[data-plan=attack],[data-march-unit],[data-plan=goal-new]')?.focus({ preventScroll: true });
       this.host.scrollIntoView?.({ block: 'nearest' });
       return;
     }
@@ -526,7 +572,7 @@ export class TurnAssist {
     const { en, nav, report, preview } = v;
     const t = (ja: string, eng: string) => (en ? eng : ja);
     const button = (action: string, label: string, disabled = false) =>
-      `<button type="button" data-assist="${action}"${disabled ? ' disabled' : ''}${['report', 'units', 'settings', 'preview', 'organizer', 'groups'].includes(action) ? ` aria-expanded="${this.panel === action}"` : ''}>${escapeHtml(label)}</button>`;
+      `<button type="button" data-assist="${action}"${action.startsWith('unit-') ? ' data-user-content' : ''}${disabled ? ' disabled' : ''}${['report', 'units', 'settings', 'preview', 'organizer', 'groups'].includes(action) ? ` aria-expanded="${this.panel === action}"` : ''}>${escapeHtml(label)}</button>`;
     this.planner.paint(v.board);
     host.toggleAttribute('data-planning', this.isPlanning);
     host.toggleAttribute('data-assisted-move', !!this.candidate || this.isPlanning);
@@ -538,6 +584,21 @@ export class TurnAssist {
     }
     const canPreview = !v.locked && !!preview?.moves.length;
     const queue = this.organizer.tab();
+    const guide = this.planner.guide;
+    const goals = this.planner.progress ? button('goals', t('作戦目標', 'Objectives') + ' ' + this.planner.progress) : '';
+    const march = this.planner.reservations ? button('march', t('目的地予約', 'Destinations') + ' ' + this.planner.reservations) : '';
+    const step =
+      guide && (guide.id === v.selection ? this.move(guide.next) : v.nav?.units.some((u) => u.id === guide.id))
+        ? button(
+            'march-preview',
+            (guide.id === v.selection ? t('移動候補を確認', 'Preview step') : t('予約部隊を選択', 'Select unit') + ' ' + coord(guide.from)) +
+              ' · ' +
+              coord(guide.next) +
+              ' → ' +
+              coord(guide.goal),
+          )
+        : '';
+
     const tabs =
       button('report', t('戦況', 'Report') + (report.items.length ? ' ' + report.items.length : '')) +
       (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
@@ -546,12 +607,13 @@ export class TurnAssist {
       (v.commander && !v.readonly && !v.locked ? button('commander', t('指揮官', 'Commander')) : '') +
       (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
       (queue ? button('organizer', queue) : '') +
-      (queue ? button('groups', t('部隊グループ', 'Unit groups')) : '') +
+      (v.planning && !v.readonly && !v.locked ? button('compare', t('兵種比較', 'Compare units')) : '') +
+      (queue ? button('groups', t('部隊グループ・命名', 'Unit groups & names')) : '') +
       button('settings', t('表示設定', 'Options'));
     let detail = '',
       controls = '';
     if (this.panel === 'organizer') detail = this.organizer.render(v.selection);
-    else if (this.panel === 'groups') detail = this.organizer.groupPanel();
+    else if (this.panel === 'groups') detail = this.organizer.groupPanel(v.selection);
     else if (this.panel === 'report') {
       const itemButtons = report.items
         .slice(0, this.expanded ? undefined : 3)
@@ -567,7 +629,12 @@ export class TurnAssist {
       if (this.jump) controls = button('back', t('戻る', 'Back'));
       else if (!this.expanded && report.items.length > 3) controls = button('expand', en ? `Show ${report.items.length - 3} more` : `残り${report.items.length - 3}件を表示`);
     } else if (this.panel === 'units' && nav) {
-      detail = nav.units.map((unit, i) => button('unit-' + i, unit.label)).join('');
+      detail = nav.units
+        .map((unit, i) => {
+          const name = this.organizer.nickname(unit.id);
+          return button('unit-' + i, name ? name + ' · ' + unit.label : unit.label);
+        })
+        .join('');
       controls = button('next', t('次の部隊へ', 'Next unit'));
     } else if (this.panel === 'settings') {
       detail = `<label>${t('手番開始時の戦況', 'Turn reports')} <select data-assist="policy">${[
@@ -590,7 +657,7 @@ export class TurnAssist {
       controls = `<select data-assist="destination" aria-label="${t('移動先候補', 'Destination')}"><option disabled ${p ? '' : 'selected'}>${t('候補', 'Tile')}</option>${preview.moves.map((m, i) => `<option value="${i}" ${p && same(m, p) ? 'selected' : ''}>${coord(m)}</option>`).join('')}</select>`;
       if (!v.readonly && preview.commit) controls += button('commit', t('移動する', 'Move'), !p);
     }
-    host.innerHTML = `<div class="assist-tabs">${tabs}</div>${this.organizer.shortcuts()}${this.organizer.groupShortcuts()}
+    host.innerHTML = `<div class="assist-tabs">${tabs}</div>${this.organizer.nameplate(v.selection)}${march || goals ? `<div class="assist-actions march-suggestions">${goals}${march}${step}</div>` : ''}${this.organizer.shortcuts()}${this.organizer.groupShortcuts()}
       ${
         detail
           ? `<section class="assist-detail">${v.readonly ? `<small>${t('閲覧のみ・現在の盤面で試算', 'Read only · current board estimate')}</small>` : ''}<div class="assist-list" aria-live="polite">${detail}</div>

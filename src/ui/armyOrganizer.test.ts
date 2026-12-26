@@ -153,3 +153,63 @@ it('keeps notes private across hotseat handoffs, confirms charges and clears the
     confirm.mockRestore();
   }
 });
+
+it('ties field names to the own roster without modifying the deployed unit or its campaign identity', () => {
+  const s = source(),
+    n = new ArmyNotes();
+  const veteran = { ...s.units[0]!, callsign: 'Veteran' };
+  const units = [veteran, s.units[1]!];
+  expect(n.rename('enemy', 'Other', units)).toBe('invalid');
+  for (const invalid of ['  ', 'ab\u0000c', '名'.repeat(33)]) expect(n.rename('1', invalid, units)).toBe('invalid');
+  expect(n.rename('1', '  Swift  ', units)).toBeUndefined();
+  expect(n.rename('2', 'swift', units)).toBe('duplicate');
+  expect(n.names.get('1')).toBe('Swift');
+  expect(n.rename('1', 'Eagle', units)).toBeUndefined();
+  expect(veteran.callsign).toBe('Veteran');
+  n.sync(s);
+  expect(n.names.get('1')).toBe('Eagle');
+  n.sync({ ...s, units: units.slice(1) });
+  expect(n.names.size).toBe(0);
+});
+
+it('offers the selected unit first and safely reflects changes in roster labels only in its own army', () => {
+  const view = new ArmyOrganizer(),
+    s = source(),
+    host = document.createElement('section');
+  view.bind(s, true);
+  const draw = () => {
+    host.innerHTML = view.groupPanel('2');
+  };
+  const names = () => host.querySelector<HTMLSelectElement>('[data-roster=naming]')!;
+  const save = (name: string) => {
+    host.querySelector<HTMLInputElement>('[data-unit-name]')!.value = name;
+    view.act('rename', host);
+    draw();
+  };
+  draw();
+  expect(names().value).toBe('1');
+  save('<Fox>');
+  expect(view.nickname('2')).toBe('<Fox>');
+  expect(view.nameplate('2')).toContain('&lt;Fox&gt;');
+  expect(view.render()).toContain('&lt;Fox&gt;');
+  expect(host.querySelector('fox')).toBeNull();
+  names().value = '0';
+  view.change(names());
+  draw();
+  save(' ');
+  expect(host.textContent).toContain('Enter a name');
+  save('<fox>');
+  expect(host.textContent).toContain('Name already in use');
+  save('Sparrow');
+  expect(view.nickname('1')).toBe('Sparrow');
+  view.act('unname', host);
+  expect(view.nameplate('1')).toBe('');
+  view.bind({ ...s, army: 'army2' }, true);
+  expect(view.nickname('2')).toBeUndefined();
+  view.bind(s, true);
+  expect(view.nickname('2')).toBe('<Fox>');
+  view.bind(undefined, true);
+  expect(view.nickname('2')).toBeUndefined();
+  view.bind({ ...s, match: {} }, true);
+  expect(view.nickname('2')).toBeUndefined();
+});
