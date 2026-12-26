@@ -1,3 +1,4 @@
+import type { CpuDecision } from './cpuDecision';
 import { decodeCpuResponse } from './cpuResponse';
 import type { CpuDifficulty } from '../ai';
 import type { ArmyPolicy } from '../game/armyPolicy';
@@ -22,46 +23,66 @@ export class CpuPlanner {
     this.pending?.resolve(undefined);
     this.pending = undefined;
   }
-  plan(input: CpuPlan): Promise<GameCommand | undefined> {
+  plan(input: CpuPlan, onDecision?: (decision: CpuDecision) => void): Promise<GameCommand | undefined> {
     if (this.pending) this.cancel();
     if (!this.worker) {
       try {
         this.worker = this.createWorker();
       } catch {
-        return import('./cpuFallback').then(({ chooseCpuAction }) => chooseCpuAction(input.state, input.difficulty, input.side, input.policy));
+        // Use the same cancellable request path for the lazy fallback.
       }
     }
     const worker = this.worker;
+    const request = onDecision ? { ...input, explain: true as const } : input;
     return new Promise((resolve, reject) => {
-      this.pending = { resolve, reject };
-      worker.onmessage = (event) => {
-        if (this.worker !== worker) return;
-        worker.onmessage = worker.onerror = null;
-        this.pending = undefined;
-        try {
-          resolve(decodeCpuResponse(event.data, input.state));
-        } catch {
+      const pending = { resolve, reject };
+      this.pending = pending;
+      const failed = (message: string) => {
+        if (this.pending !== pending) return;
+        if (worker) {
+          worker.onmessage = worker.onerror = null;
           worker.terminate();
-          this.worker = undefined;
-          reject(Error('Invalid CPU worker response'));
         }
-      };
-      worker.onerror = () => {
-        if (this.worker !== worker) return;
-        worker.onmessage = worker.onerror = null;
-        this.pending = undefined;
-        worker.terminate();
         this.worker = undefined;
-        reject(Error('CPU worker failed'));
+        this.pending = undefined;
+        reject(Error(message));
       };
+      const accept = async (data: unknown) => {
+        if (this.pending !== pending) return;
+        if (worker) worker.onmessage = worker.onerror = null;
+        const envelope = onDecision && data && typeof data === 'object' && 'command' in data && 'trace' in data ? data : undefined;
+        let command: GameCommand;
+        try {
+          command = decodeCpuResponse(envelope ? envelope.command : data, input.state);
+        } catch {
+          return failed('Invalid CPU worker response');
+        }
+        if (envelope) {
+          // A diagnostic chunk failure must never invalidate an otherwise legal command.
+          const detail = await import('./cpuDecision').catch(() => undefined);
+          if (this.pending !== pending) return;
+          const decision = detail?.readCpuDecision(envelope.trace, command, input.state.units, envelope.command);
+          if (decision) onDecision?.(decision);
+        }
+        this.pending = undefined;
+        resolve(command);
+      };
+      if (!worker) {
+        void import('./cpuFallback')
+          .then(({ runCpuPlan }) => {
+            if (this.pending === pending) return accept(runCpuPlan(request));
+          })
+          .catch(() => failed('CPU fallback failed'));
+        return;
+      }
+      worker.onmessage = (event) => {
+        void accept(event.data);
+      };
+      worker.onerror = () => failed('CPU worker failed');
       try {
-        worker.postMessage(input);
+        worker.postMessage(request);
       } catch {
-        worker.onmessage = worker.onerror = null;
-        this.pending = undefined;
-        worker.terminate();
-        this.worker = undefined;
-        reject(Error('CPU request failed'));
+        failed('CPU request failed');
       }
     });
   }

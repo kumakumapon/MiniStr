@@ -1,3 +1,5 @@
+import { unitCost } from '../game/units';
+import { LiveCommentary, liveHint } from './liveCommentary';
 import { recordClassicVictory, type RecordChange } from '../game/battlefieldRecords';
 import { classicPostMatch } from '../game/postMatchClassic';
 import { REPLAY_SCHEMA_VERSION, type ReplayDifficulty, type ReplaySummary } from '../game/replay';
@@ -12,6 +14,29 @@ export class ClassicReview {
   readonly reports = classicReports();
   private stats?: ReturnType<typeof classicPostMatch>;
   private receipt?: { final: GameState; result: RecordChange };
+  private match?: GameState;
+  live?: LiveCommentary<PlayerId>;
+
+  spectator(initial: GameState, state: GameState, count: number) {
+    if (initial !== this.match || !this.live) {
+      this.match = initial;
+      this.live = new LiveCommentary<PlayerId>(['red', 'blue'], (kind) => unitCost(kind, initial.ruleVersion));
+      this.live.start(state, state.turn, count > 0);
+    }
+    return this.live;
+  }
+  renderSpectator(host: HTMLElement, initial: GameState, state: GameState, count: number, whole: boolean, name: (army: PlayerId) => string, en: boolean, speed: number) {
+    const live = this.spectator(initial, state, count);
+    if (!whole) {
+      live.resetPace();
+      const hint = document.createElement('small');
+      hint.className = 'live-hint';
+      hint.textContent = liveHint(en);
+      host.replaceChildren(hint);
+      return;
+    }
+    live.render(host, name, en, speed);
+  }
   readonly observer = {
     reset: (state: GameState, partial: boolean) => {
       this.reports.reset(state, partial);

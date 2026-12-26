@@ -1,3 +1,4 @@
+import { readCpuDecision, type CpuDecision } from './cpuDecision';
 import { isFourArmyCpuOptions, isObservedFourArmyCommand, type FourArmyCpuOptions } from '../ai/fourArmyCpu';
 import { handleFourArmyCpuRequest, isFourArmyCpuTicket, type FourArmyCpuRequest } from '../ai/fourArmyCpuProtocol';
 import { exactKeys, record } from '../ai/fourArmyObservation';
@@ -29,7 +30,12 @@ export class FourArmyCpuPlanner {
     }
     p?.resolve(undefined);
   }
-  plan(state: FourArmyState, options: FourArmyCpuOptions, cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION): Promise<FourArmyCommand | undefined> {
+  plan(
+    state: FourArmyState,
+    options: FourArmyCpuOptions,
+    cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION,
+    onDecision?: (decision: CpuDecision) => void,
+  ): Promise<FourArmyCommand | undefined> {
     if (this.pending) this.cancel();
     if (!isFourArmyState(state) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) return Promise.reject(Error('Invalid four-army CPU plan'));
     if (state.paused || state.outcome.type !== 'ongoing') {
@@ -48,6 +54,7 @@ export class FourArmyCpuPlanner {
       observation: observed.value,
       options: { ...options },
       cpuVersion,
+      ...(onDecision ? { explain: true } : {}),
     };
     let fallback = false;
     if (!this.worker) {
@@ -83,12 +90,14 @@ export class FourArmyCpuPlanner {
           data.turn.round !== request.turn.round ||
           data.turn.index !== request.turn.index ||
           data.kind !== 'command' ||
-          !exactKeys(data, ['protocol', 'id', 'generation', 'turn', 'kind', 'command']) ||
+          !exactKeys(data, ['protocol', 'id', 'generation', 'turn', 'kind', 'command'], onDecision ? ['trace'] : []) ||
           !isObservedFourArmyCommand(request.observation, data.command)
         )
           return failed('Invalid four-army CPU response');
         this.pending = undefined;
         if (this.worker) this.worker.onmessage = this.worker.onerror = null;
+        const decision = onDecision && readCpuDecision(data.trace, data.command, request.observation.units);
+        if (decision) onDecision?.(decision);
         resolve(structuredClone(data.command));
       };
       if (fallback) {

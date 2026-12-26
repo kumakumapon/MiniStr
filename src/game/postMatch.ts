@@ -67,12 +67,26 @@ export interface PostMatch<A extends string = string> {
   awards: PostMatchAward<A>[];
 }
 
-type FieldUnit<A> = Pick<Unit, 'id' | 'kind' | 'position' | 'hp'> & { owner: A };
-interface MatchState<A extends string> {
+type FieldUnit<A> = Pick<Unit, 'id' | 'kind' | 'position' | 'hp' | 'embarkedIn'> & { owner: A };
+export interface MatchState<A extends string> {
   units: readonly FieldUnit<A>[];
   players: Record<A, PlayerState>;
   board: { terrain: readonly (readonly { owner?: A; kind: TerrainKind }[])[] };
 }
+
+/** Shared by post-match reports and full-map CPU observation. */
+export function strengthRows<A extends string>(state: MatchState<A>, armyIds: readonly A[], cost: (kind: UnitKind) => number, paid: ReadonlyMap<A, number>): ArmyStrength<A>[] {
+  const rows = new Map<A, ArmyStrength<A>>();
+  for (const army of armyIds) rows.set(army, { army, gold: state.players[army].gold, income: paid.get(army) ?? 0, units: 0, sites: 0, value: 0 });
+  for (const unit of state.units) {
+    const row = rows.get(unit.owner)!;
+    row.units++;
+    row.value += (cost(unit.kind) * unit.hp) / 100;
+  }
+  for (const row of state.board.terrain) for (const site of row) if (site.owner && isPropertyTerrainKind(site.kind)) rows.get(site.owner)!.sites++;
+  return [...rows.values()];
+}
+
 interface Adapter<A extends string, S> {
   round(state: S): number;
   active(state: S): A | undefined;
@@ -140,15 +154,7 @@ export function postMatch<A extends string, S extends MatchState<A>>(initial: S,
     paid.set(army, (paid.get(army) ?? 0) + amount);
   }
   function sample(state: S): StrengthSample<A> {
-    const rows = new Map<A, ArmyStrength<A>>();
-    for (const army of armyIds) rows.set(army, { army, gold: state.players[army].gold, income: paid.get(army) ?? 0, units: 0, sites: 0, value: 0 });
-    for (const unit of state.units) {
-      const row = rows.get(unit.owner)!;
-      row.units++;
-      row.value += (adapter.cost(unit.kind) * unit.hp) / 100;
-    }
-    for (const row of state.board.terrain) for (const site of row) if (site.owner && isPropertyTerrainKind(site.kind)) rows.get(site.owner)!.sites++;
-    return { round: adapter.round(state), index, armies: [...rows.values()] };
+    return { round: adapter.round(state), index, armies: strengthRows(state, armyIds, adapter.cost, paid) };
   }
   for (const unit of initial.units) enter(unit, openingRound);
   const first = adapter.active(initial);

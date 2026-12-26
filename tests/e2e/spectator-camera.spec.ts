@@ -85,3 +85,49 @@ for (const viewport of [
     await assertMapContains(page, '.tile.spectate-current');
   });
 }
+
+test('whole board alone shows real CPU decisions, and a paused trend follows only completed orders', async ({ page }, info) => {
+  const now = new Date('2026-10-14T12:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('input[name="match-mode"][value="spectate"]').check();
+  await page.locator('#begin-operation').click();
+  await expect(page.locator('.live-hint')).toContainText('全体表示');
+  const panel = page.locator('.live-commentary');
+  await expect(panel).toHaveCount(0);
+  await page.locator('#spectate-whole-board').click();
+  await panel.locator(':scope > summary').click();
+  const graph = panel.locator('[data-live-graph]');
+  await graph.locator('summary').click();
+  await graph.locator('select').selectOption('units');
+  await expect(panel.locator('[data-live-slow]')).toBeChecked();
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(300);
+        return await panel.locator('.live-decision').textContent();
+      },
+      { timeout: 10000 },
+    )
+    .toMatch(/R\d+ · (赤軍|青軍)/);
+  await page.locator('#spectate-toggle').click();
+  await expect(page.locator('#spectate-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(graph.locator('select')).toHaveValue('units');
+  await expect(graph.locator('li')).toHaveCount(2);
+  const series = () => graph.locator('.post-trend').getAttribute('data-series');
+  const snapshot = await series();
+  await page.clock.runFor(2000);
+  expect(await series()).toEqual(snapshot);
+  await panel.screenshot({ path: info.outputPath('systems-cpu-live.png') });
+  await panel.locator('[data-live-explain]').uncheck();
+  await panel.locator('[data-live-slow]').uncheck();
+  await expect(panel.locator('.live-decision')).toBeHidden();
+  await page.locator('#spectate-whole-board').click();
+  await expect(page.locator('.live-commentary, .live-feed, .live-decision, [data-series], [data-assist=plan]')).toHaveCount(0);
+  await page.locator('#spectate-whole-board').click();
+  await expect(panel.locator('[data-live-explain]')).not.toBeChecked();
+  await expect(panel.locator('[data-live-slow]')).not.toBeChecked();
+});

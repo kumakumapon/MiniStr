@@ -759,6 +759,67 @@ test('finished four-army replay shows the report only at the full-map endpoint a
   expect(await page.evaluate(() => localStorage.getItem('ministr.battlefields.records'))).toBeNull();
 });
 
+test('multiplayer CPU explanations and strength charts are exclusive to live whole-board spectators', async ({ page }) => {
+  await open(page);
+  await page.locator('#four-start').click();
+  const live = page.locator('#four-live .live-commentary');
+  await expect(live).toBeAttached();
+  if (!(await live.evaluate((e) => (e as HTMLDetailsElement).open))) await live.locator(':scope > summary').click();
+  await expect(live.locator('[data-live-explain]')).toBeChecked();
+  await page.locator('#four-speed').selectOption('4');
+  await page.locator('#four-step').click();
+  await expect(live.locator('.live-decision')).toContainText('Army 1');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  const graph = live.locator('[data-live-graph]');
+  if (!(await graph.evaluate((e) => (e as HTMLDetailsElement).open))) await graph.locator('summary').click();
+  await graph.locator('.post-trend select').selectOption({ index: 1 });
+  await expect(graph.locator('.post-trend li')).toHaveCount(4);
+  await expect(page.locator('#four-speed')).toHaveValue('4');
+  await playbackControls(page);
+  await page.locator('#four-view').selectOption('army2');
+  await expect(page.locator('#four-live .live-hint')).toContainText('whole board');
+  await expect(page.locator('.live-commentary, .live-decision, .live-chart, [data-assist="plan"]')).toHaveCount(0);
+  await page.locator('#four-view').selectOption('all');
+  await expect(live).toBeAttached();
+  await page.locator('#four-replay').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('0/1');
+  await expect(page.locator('#four-live')).toHaveCount(0);
+  await page.locator('#four-replay-close').click();
+  await expect(live).toBeAttached();
+  await expect(page.locator('#four-speed')).toHaveValue('4');
+});
+
+test('mobile planning leaves the real position and commands intact and conceals markers at handoff', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await page.locator('#four-mode').selectOption('custom');
+  for (const army of ['army1', 'army2']) await page.locator(`#four-controller-${army}`).selectOption('human');
+  await page.locator('#four-start').click();
+  await page.locator('#four-handoff-start').click();
+  await expect(page.locator('#four-live')).toHaveCount(0);
+  await page.locator('#four-assist [data-assist="plan"]').click();
+  await page.locator('[data-plan="defend"]').click();
+  await humanTile(page, 3, 3);
+  await expect(page.locator('.plan-layer .plan-pin')).toHaveCount(1);
+  await page.locator('[data-plan="virtual"]').click();
+  await humanTile(page, 4, 4);
+  await humanTile(page, 3, 4);
+  await expect(page.locator('.plan-layer .plan-ghost')).toHaveCount(1);
+  await expect(page.locator('#four-board > [data-x="4"][data-y="4"] .unit')).toHaveCount(1);
+  await expect(page.locator('#four-board > [data-x="3"][data-y="4"] .unit')).toHaveCount(0);
+  await page.locator('[data-plan="undo"]').click();
+  await expect(page.locator('.plan-layer .plan-ghost')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
+  await page.locator('.hud-status [data-human-action="endTurn"]').click();
+  await expect(page.locator('#four-handoff-title')).toContainText('Army 2');
+  await expect(page.locator('.plan-layer, #four-assist, #four-live')).toHaveCount(0);
+  await page.locator('#four-handoff-start').click();
+  await page.locator('#four-assist [data-assist="plan"]').click();
+  await expect(page.locator('.plan-pin, .plan-ghost')).toHaveCount(0);
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+});
+
 test('four-army opens human play by default and clearly separates live CPU progress from replay', async ({ page }) => {
   await open(page, 'en', 'human');
   await page.locator('#four-start').click();

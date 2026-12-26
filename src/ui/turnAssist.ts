@@ -2,6 +2,8 @@ import type { Position } from '../game/types';
 import type { StorageLike } from '../game/session';
 import type { MoveForecast, Opportunities } from './moveForecast';
 import type { TurnReport } from './turnReport';
+import { PlanEditor } from './fieldPlanView';
+import type { PlanningSource } from './fieldPlan';
 import { escapeHtml } from './escapeHtml';
 
 export function opportunityText(counts: Opportunities, en: boolean): string {
@@ -24,11 +26,12 @@ interface AssistView {
   auto?: boolean;
   locked?: boolean;
   readonly?: boolean;
+  planning?: PlanningSource;
   zoom?: { value: number; restore: (level: number) => void };
   preview?: { moves: Position[]; inspect: (p: Position) => MoveForecast | undefined; commit?: (p: Position) => void };
   nav?: { units: { id: string; label: string }[]; select: (id: string) => void; next: () => void };
 }
-type Panel = 'report' | 'units' | 'settings' | 'preview';
+type Panel = 'report' | 'units' | 'settings' | 'preview' | 'plan';
 const storageKey = 'ministr.turnAssist';
 const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
@@ -53,6 +56,7 @@ export class TurnAssist {
   private host?: HTMLElement;
   private events?: AbortController;
   private panel?: Panel;
+  private readonly planner = new PlanEditor();
   private expanded = false;
   private candidate?: Position;
   private range?: number;
@@ -64,6 +68,10 @@ export class TurnAssist {
 
   get isPreviewing(): boolean {
     return this.panel === 'preview';
+  }
+
+  get isPlanning(): boolean {
+    return this.panel === 'plan';
   }
 
   private clearMarks() {
@@ -81,6 +89,7 @@ export class TurnAssist {
     }
   }
   private reset() {
+    this.planner.leave();
     this.panel = undefined;
     this.candidate = undefined;
     this.range = undefined;
@@ -92,6 +101,8 @@ export class TurnAssist {
   clear() {
     this.events?.abort();
     this.reset();
+    this.planner.detach();
+    this.host?.removeAttribute('data-planning');
     this.host?.removeAttribute('data-assisted-move');
     this.host?.replaceChildren();
     this.host = undefined;
@@ -111,7 +122,9 @@ export class TurnAssist {
       prev.selection !== view.selection ||
       prev.readonly !== view.readonly ||
       prev.en !== view.en ||
-      prev.locked !== view.locked;
+      prev.locked !== view.locked ||
+      prev.planning?.match !== view.planning?.match ||
+      prev.planning?.army !== view.planning?.army;
     if (!prev) this.prefs = preferences(view.storage);
     if (changed) {
       this.reset();
@@ -119,6 +132,7 @@ export class TurnAssist {
       else if (!view.locked && view.preview?.moves.length && (this.prefs?.confirm || view.readonly)) this.panel = 'preview';
     }
     if (this.isPreviewing && (!view.preview?.moves.length || view.locked)) this.reset();
+    this.planner.bind(view.readonly || view.locked ? undefined : view.planning);
     this.view = view;
     this.host = host;
     host.className = 'turn-assist';
@@ -138,6 +152,12 @@ export class TurnAssist {
     host.addEventListener('click', this.click, { signal });
     host.addEventListener('change', this.change, { signal });
     view.root.addEventListener('keydown', this.escape, { signal, capture: true });
+    if (view.planning && !view.readonly && !view.locked) {
+      // Document-level action menus see tile clicks before the board does.
+      // Intercept orders one level earlier, leaving drag, scroll and zoom intact.
+      for (const name of ['click', 'change', 'submit']) window.addEventListener(name, this.planOrder, { signal, capture: true });
+      window.addEventListener('keydown', this.planKey, { signal, capture: true });
+    }
     if (view.preview && !view.locked) {
       view.board.addEventListener('pointerover', this.hover, { signal });
       view.board.addEventListener('pointerleave', this.hideHint, { signal });
@@ -160,7 +180,63 @@ export class TurnAssist {
     this.forecasts.set(p, result);
     return result;
   }
+  private isZoom(target: Element) {
+    return target.closest('#board-zoom-in,#board-zoom-out,#four-zoom-in,#four-zoom-out,#four-fit');
+  }
+
+  private planOrder = (e: Event) => {
+    const target = e.target,
+      v = this.view;
+    if (!this.isPlanning || !v || !(target instanceof Element) || !v.root.contains(target) || this.host?.contains(target) || this.isZoom(target)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const p = e.type === 'click' && v.board.contains(target) && asPosition(target);
+    if (p) this.intercept(p);
+  };
+
+  private planKey = (e: KeyboardEvent) => {
+    const v = this.view,
+      target = e.target;
+    if (!this.isPlanning || !v || !(target instanceof Element)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.cancel();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.planner.choose('undo');
+      this.draw();
+      return;
+    }
+    if (e.key.toLowerCase() === 'n') {
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!v.root.contains(target) || this.host?.contains(target) || this.isZoom(target)) return;
+    const p = v.board.contains(target) && asPosition(target);
+    if (p && e.key.startsWith('Arrow')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const x = p.x + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
+      const y = p.y + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
+      this.tile({ x, y })?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (p && !e.repeat) this.intercept(p);
+    }
+  };
+
   intercept(p: Position): boolean {
+    if (this.isPlanning && this.view) {
+      this.planner.tap(p, this.view.en);
+      this.draw();
+      this.showTile(p);
+      return true;
+    }
     if (!this.isPreviewing) return false;
     const move = this.move(p);
     if (!move) return false;
@@ -286,11 +362,28 @@ export class TurnAssist {
     }
   };
   private click = (e: MouseEvent) => {
-    const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button[data-assist]') : null;
+    const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button[data-assist],button[data-plan]') : null;
+    if (!button || !this.host?.contains(button) || button.disabled) return;
+    if (this.isPlanning && button.dataset.plan) {
+      e.stopPropagation();
+      this.planner.choose(button.dataset.plan);
+      this.draw();
+      const control = this.host.querySelector<HTMLElement>('[data-plan="' + button.dataset.plan + '"]:enabled') ?? this.host.querySelector<HTMLElement>('[data-assist=close]');
+      control?.focus({ preventScroll: true });
+      return;
+    }
     const action = button?.dataset.assist;
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action === 'plan' && v.planning && !v.readonly && !v.locked) {
+      this.reset();
+      this.panel = 'plan';
+      this.draw();
+      this.host.querySelector<HTMLElement>('[data-plan=attack]')?.focus({ preventScroll: true });
+      this.host.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     const index = Number(action.split('-')[1]);
     if (action === 'close') {
       this.cancel();
@@ -366,12 +459,19 @@ export class TurnAssist {
     const t = (ja: string, eng: string) => (en ? eng : ja);
     const button = (action: string, label: string, disabled = false) =>
       `<button type="button" data-assist="${action}"${disabled ? ' disabled' : ''}${['report', 'units', 'settings', 'preview'].includes(action) ? ` aria-expanded="${this.panel === action}"` : ''}>${escapeHtml(label)}</button>`;
-    host.toggleAttribute('data-assisted-move', !!this.candidate);
+    this.planner.paint(v.board);
+    host.toggleAttribute('data-planning', this.isPlanning);
+    host.toggleAttribute('data-assisted-move', !!this.candidate || this.isPlanning);
+    if (this.isPlanning) {
+      host.innerHTML = this.planner.render(en);
+      return;
+    }
     const canPreview = !v.locked && !!preview?.moves.length;
     const tabs =
       button('report', t('戦況', 'Report') + (report.items.length ? ' ' + report.items.length : '')) +
       (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
       (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
+      (v.planning && !v.readonly && !v.locked ? button('plan', t('作戦計画', 'Plan')) : '') +
       button('settings', t('表示設定', 'Options'));
     let detail = '',
       controls = '';
