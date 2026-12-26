@@ -661,6 +661,34 @@ describe('four-army spectator controller', () => {
     await vi.waitFor(() => expect(values.has(FOUR_ARMY_SAVE_KEYS[0])).toBe(true));
     expect(JSON.parse(values.get(FOUR_ARMY_SAVE_KEYS[0])!).archive.payload.commands.rows).toHaveLength(2);
   });
+  it('keeps plan markers through undo, blocks orders during planning and resets notes when control changes', () => {
+    change('#four-mode', 'human');
+    start();
+    click('#four-assist [data-assist="plan"]');
+    click('[data-plan="rally"]');
+    click('#four-board > [data-x="4"][data-y="3"]');
+    expect(query('.plan-layer .plan-pin')).not.toBeNull();
+    vi.mocked(window.confirm).mockClear();
+    click('#four-hud-end');
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.root.dataset.recordCount).toBe('0');
+    click('#four-assist [data-assist="close"]');
+    click('#four-next-unit');
+    click('[data-human-action="wait"]');
+    expect(screen.root.dataset.recordCount).toBe('1');
+    click('#four-undo');
+    expect(screen.root.dataset.recordCount).toBe('0');
+    expect(query('.plan-pin')).not.toBeNull();
+    change('[data-live-controller="army1"]', 'cpu');
+    expect(query('.plan-layer')).toBeNull();
+    expect(query('.live-commentary')).not.toBeNull();
+    change('[data-live-controller="army1"]', 'human');
+    expect(query('.live-commentary')).toBeNull();
+    click('#four-handoff-start');
+    click('#four-assist [data-assist="plan"]');
+    expect(query('.plan-pin')).toBeNull();
+    click('#four-assist [data-assist="close"]');
+  });
   it('keeps reports behind handoff and confirms the same observed roster that the navigator selects', () => {
     values.set('ministr.turnAssist', 'always/no');
     screen.open({ map: 'compact', count: 3, mode: 'hotseat' });

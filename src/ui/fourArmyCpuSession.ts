@@ -1,3 +1,4 @@
+import type { CpuDecision } from './cpuDecision';
 import type { CombatSummary } from '../game/combatSummary';
 import { fourArmyParticipants } from '../game/smallBattle';
 import { normalizeFourArmyControllers, type FourArmyControllers } from '../game/fourArmyControl';
@@ -34,7 +35,8 @@ export class FourArmyCpuSession {
   private running = false;
   private stopped = false;
   private readonly planner: FourArmyCpuPlanner;
-  onCommit?: (before: FourArmyState, command: FourArmyCommand, after: FourArmyState, combat?: CombatSummary<FourArmyId>) => void;
+  explain = false;
+  onCommit?: (before: FourArmyState, command: FourArmyCommand, after: FourArmyState, combat?: CombatSummary<FourArmyId>, decision?: CpuDecision) => void;
   constructor(
     state: FourArmyState,
     createWorker: () => Worker,
@@ -164,7 +166,19 @@ export class FourArmyCpuSession {
     const actor = this.current.round.order[this.current.round.index]!;
     if (this.controllers[actor] === 'human') return undefined;
     try {
-      let command = await this.planner.plan(this.current, this.settings[actor], this.cpuVersion);
+      let decision: CpuDecision | undefined;
+      const explain = this.explain && !Object.values(this.controllers).includes('human');
+      const planned = await this.planner.plan(
+        this.current,
+        this.settings[actor],
+        this.cpuVersion,
+        explain
+          ? (selected) => {
+              decision = selected;
+            }
+          : undefined,
+      );
+      let command = planned;
       if (!command || this.stopped || !this.running || revision !== this.revision) return undefined;
       const view = command.type === 'produce' && this.cpuVersion === 'four-army-cpu-v27' ? observeFourArmy(this.current, actor) : undefined;
       const alternate = view?.ok ? alternateProduction(view.value, command, this.cpuVersion) : undefined;
@@ -182,7 +196,15 @@ export class FourArmyCpuSession {
       const before = this.current;
       this.current = next.value;
       this.history.push(structuredClone(command));
-      if (this.onCommit) this.onCommit(structuredClone(before), structuredClone(command), structuredClone(this.current), next.combat ? structuredClone(next.combat) : undefined);
+      // A rejected production order may have been replaced. Never attribute its trace to a different action.
+      if (this.onCommit)
+        this.onCommit(
+          structuredClone(before),
+          structuredClone(command),
+          structuredClone(this.current),
+          next.combat ? structuredClone(next.combat) : undefined,
+          this.explain && command === planned ? decision : undefined,
+        );
       this.revision++;
       if (this.current.paused || this.current.outcome.type !== 'ongoing') this.pause();
       return structuredClone(command);

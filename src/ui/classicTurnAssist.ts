@@ -2,6 +2,11 @@ import { reachablePositionsForPlayer } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { transportLoadingOrders, type TransportLoadingOrder } from '../game/transportOrders';
 import { isDeployedUnit, type DeployedUnit, type GameState, type PlayerId, type Position } from '../game/types';
+import { observeLogistics, visiblePositions } from '../game/fog';
+import { positionKey } from '../game/terrain';
+import { knownThreatBoard } from '../game/threat';
+import { forecastCandidates } from './moveForecast';
+import type { PlanningSource } from './fieldPlan';
 import { classicForecast, classicOpportunities } from './moveForecastClassic';
 import { StateMemo } from './stateMemo';
 import { TurnAssist, opportunityText } from './turnAssist';
@@ -13,6 +18,35 @@ export class ClassicTurnAssist extends TurnAssist {
   private memo = new StateMemo<GameState>();
   constructor() {
     super('classic');
+  }
+
+  planning(match: object, game: GameState, viewer: PlayerId): PlanningSource {
+    return {
+      match,
+      army: viewer,
+      width: game.board.width,
+      height: game.board.height,
+      snapshot: () => {
+        const state = observeLogistics(knownThreatBoard(game, viewer), viewer);
+        state.rngSeed = 0;
+        state.nextUnitId = 0;
+        state.evacuatedUnits = undefined;
+        if (state.tactics) state.tactics = { ...state.tactics, lastCombat: undefined, revealed: { red: [], blue: [] } };
+        if (state.fortifications?.length) {
+          const visible = new Set(visiblePositions(game, viewer).map(positionKey));
+          state.fortifications = state.fortifications.filter((f) => f.owner === viewer || visible.has(positionKey(f.position)));
+        }
+        const own = new Set(state.units.filter((u) => u.owner === viewer).map((u) => u.id));
+        return {
+          state,
+          own,
+          inspect: (view, id, p, en) => {
+            const army = viewer === 'red' ? (en ? 'Blue' : '青軍') : en ? 'Red' : '赤軍';
+            return forecastCandidates({ state: view, own, opponents: (view) => () => ({ view, army }) }, id, en)(p);
+          },
+        };
+      },
+    };
   }
 
   production(state: GameState, viewer: PlayerId) {

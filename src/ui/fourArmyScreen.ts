@@ -67,7 +67,7 @@ import type { BattleScene } from './battleScene';
 import type { CombatSummary } from '../game/combatSummary';
 import { createExpandedBattleMap, latestExpandedBattleLayout, type ExpandedBattleOptions } from '../game/expandedBattleMap';
 import type { FourArmyControlHistory } from '../game/fourArmyControlHistory';
-import { battleWinners, fourArmyParticipants, fourArmyUnitLimit } from '../game/smallBattle';
+import { alliedArmies, battleWinners, fourArmyParticipants, fourArmyUnitLimit } from '../game/smallBattle';
 import { renderLogisticsRoster, bindLogisticsRoster } from './logisticsRoster';
 import { supplyRange } from './frontline';
 import { weatherAt } from '../game/tactics';
@@ -136,6 +136,7 @@ import { FourArmyCpuSession } from './fourArmyCpuSession';
 import { createFourArmyCpuSession } from './fourArmyCpuBrowser';
 import { FourArmyFileCodec } from './fourArmyFileCodec';
 import { FourArmyReplay } from './fourArmyReplay';
+import { LiveCommentary, liveHint } from './liveCommentary';
 import { fourArmyPostMatch } from './fourArmyPostMatch';
 import { bindPostMatch, renderPostMatch } from './postMatchView';
 import type { PostMatch } from '../game/postMatch';
@@ -143,6 +144,7 @@ import { recordMultiVictory } from '../game/multiBattlefieldRecords';
 import { multiReports } from './turnReportMulti';
 import { opportunityText, TurnAssist } from './turnAssist';
 import { multiForecast, multiOpportunities } from './moveForecastMulti';
+import { multiPlanning } from './multiPlanning';
 import { inspectFourArmyMoves } from './fourArmyInspection';
 import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed } from './commandScheduler';
 import { fourArmyDisplay, observedFourArmyDisplay, type FourArmyDisplay } from './fourArmyBoard';
@@ -224,6 +226,10 @@ export class FourArmyScreen {
   private dailyResult = '';
   private prefix: FourArmyCommand[] = [];
   private replay?: FourArmyReplay;
+  private commentary?: LiveCommentary<FourArmyId>;
+  private get liveCommentary(): LiveCommentary<FourArmyId> | undefined {
+    return !this.replay && this.phase === 'watch' && this.view === 'all' ? this.commentary : undefined;
+  }
   private review?: PostMatch<FourArmyId>;
   private reviewTask?: AbortController;
   private highlight?: { end: number; view: FourArmyView; selected: Position; fromReplay: boolean };
@@ -645,6 +651,7 @@ export class FourArmyScreen {
     this.closeProduction(false);
   }
   private pause(message?: string, redraw = true, keepHandoff = false): void {
+    this.commentary?.resetPace();
     this.reviewTask?.abort();
     this.reviewTask = undefined;
     this.queuedAction = undefined;
@@ -677,6 +684,7 @@ export class FourArmyScreen {
     this.experience = emptyFourArmyExperience();
     this.session?.stop();
     this.session = undefined;
+    this.commentary = undefined;
     this.replay = undefined;
     this.review = undefined;
     this.highlight = undefined;
@@ -1038,7 +1046,10 @@ export class FourArmyScreen {
       this.autosave.cancel();
       this.autoSnapshot = undefined;
     }
-    this.map = structuredClone(map);
+    // Plans are keyed by the private map instance. Retain it for undo and a
+    // CPU upgrade, but never across a change in who controls an army.
+    const upgrading = support?.keepReports && this.cpuVersion !== cpuVersion;
+    this.map = support?.keepUndo || upgrading ? map : structuredClone(map);
     this.daily = dailyMultiOrigin(map);
     this.dailyResult = '';
     this.observationCache = undefined;
@@ -1051,6 +1062,16 @@ export class FourArmyScreen {
     this.recordStatus = undefined;
     this.cpuVersion = cpuVersion;
     this.controllers = normalizeFourArmyControllers(humanArmy);
+    // Human games never acquire an omniscient event log, even after elimination.
+    if (!upgrading) this.commentary = undefined;
+    if (!this.commentary && !fourArmyHumanArmies(this.controllers).length) {
+      this.commentary = new LiveCommentary<FourArmyId>(
+        fourArmyParticipants(map),
+        (kind) => unitCost(kind, fourArmyRuleVersion(map.rules)),
+        (a, b) => alliedArmies(map.match, a, b),
+      );
+      this.commentary.start(state, state.decision?.round ?? state.round.round, commands.length > 0);
+    }
     this.controlHistory = structuredClone(support?.controlHistory ?? { initial: this.controllers, events: [] });
     this.session = this.deps.createSession?.(state, this.settings, cpuVersion, humanArmy) ?? createFourArmyCpuSession(state, this.settings, cpuVersion, humanArmy);
     this.recordRevision++;
@@ -1068,8 +1089,10 @@ export class FourArmyScreen {
     this.resultMarkup = '';
     if (!support?.keepAutosave) this.autoTurn = this.turnKey(state);
     const session = this.session;
-    session.onCommit = (before, command, after, combat) => {
+    session.onCommit = (before, command, after, combat, decision) => {
       if (this.session !== session) return;
+      this.commentary?.observe(before, after, command, command.actor, before.round.round, after.decision?.round ?? after.round.round, decision);
+      if (!this.running) this.commentary?.resetPace();
       this.reports.advance(before, after);
       if (this.turnKey(before) !== this.turnKey(after) || command.type === 'resume') this.autoReport = true;
       this.recordRevision++;
@@ -1144,8 +1167,12 @@ export class FourArmyScreen {
       return;
     }
     // Short clips stay legible even for a record watched at 4×.
-    const delay = () => 450 / (this.highlight ? 1 : this.speed);
-    this.scheduler.start({ initialDelayMs: delay(), nextDelayMs: delay, step: () => this.advance(generation) });
+    const speed = this.highlight ? 1 : this.speed;
+    this.scheduler.start({
+      initialDelayMs: 450 / speed,
+      nextDelayMs: () => 450 / (this.liveCommentary?.speed(speed) ?? speed),
+      step: () => this.advance(generation),
+    });
     this.paint();
   }
   private async advance(generation: number): Promise<boolean> {
@@ -1164,7 +1191,10 @@ export class FourArmyScreen {
           const event = observedFourArmyEvent(before, command, after, this.view, this.replay.position);
           if (event) this.presentFeedback(event);
         }
-      } else if (this.count < FOUR_ARMY_COMMAND_LIMIT) await this.session.step();
+      } else if (this.count < FOUR_ARMY_COMMAND_LIMIT) {
+        this.session.explain = this.liveCommentary?.explain ?? false;
+        await this.session.step();
+      }
       if (generation !== this.generation) return false;
       if (!this.replay) this.captureCheckpoint();
       this.busy = false;
@@ -2893,6 +2923,7 @@ export class FourArmyScreen {
         speed.disabled = true;
       }
       this.query('.four-map-viewport')?.insertAdjacentHTML('afterend', '<div id="four-assist"></div>');
+      if (this.commentary && !this.replay) this.query('.four-map-viewport')?.insertAdjacentHTML('afterend', '<div id="four-live"></div>');
       this.query('.four-map-heading .four-buttons')?.insertAdjacentHTML(
         'beforeend',
         `<button type="button" id="four-cancel-transport-target" class="save-action" hidden>${text('展開を取り消す', 'Cancel deployment')}</button>`,
@@ -3185,9 +3216,23 @@ export class FourArmyScreen {
       range.value = String(this.replay.position);
       this.query('#four-replay-count')!.textContent = `${this.replay.position}/${this.replay.commands.length}`;
     }
+    this.paintCommentary();
     this.paintSupport(state);
     this.paintUnitMenu(names);
     this.paintAssist(intel, names, activeBoard);
+  }
+  private paintCommentary(): void {
+    const host = this.query('#four-live');
+    if (!host) return;
+    const commentary = this.liveCommentary;
+    const en = getLocale() === 'en';
+    if (commentary) commentary.render(host, armyName, en, this.speed);
+    else if (!host.querySelector('.live-hint')) {
+      const hint = document.createElement('small');
+      hint.className = 'live-hint';
+      hint.textContent = liveHint(en);
+      host.replaceChildren(hint);
+    }
   }
   private attackChoice(projection?: GameState): FourArmyHumanChoice | undefined {
     if (!this.session || !this.humanArmy || !this.humanSource) return;
@@ -3208,6 +3253,7 @@ export class FourArmyScreen {
     return command.type !== 'deployCargo' || !this.deployPassengerId || command.deployments[0]?.unitId === this.deployPassengerId;
   }
   private async chooseHumanTile(): Promise<void> {
+    if (this.assist.isPlanning) return;
     if (!this.humanTurn && this.observationCache && this.view !== 'all' && !this.concealed && !this.busy && !this.running && !this.tacticalScene.active) {
       if (!this.assist.intercept(this.selected)) {
         const intel = this.observationCache;
@@ -3375,6 +3421,7 @@ export class FourArmyScreen {
     const view = this.observationCache?.projection;
     const unit = view?.units.find((unit) => unit.id === this.unitActionMenu.unitId);
     if (
+      this.assist.isPlanning ||
       !this.rawHumanTurn ||
       this.handoff ||
       !observation ||
@@ -3541,6 +3588,7 @@ export class FourArmyScreen {
       auto,
       locked: !!this.humanAction,
       readonly: !canAct,
+      planning: canAct && !this.humanAction && this.map ? multiPlanning(this.map, intel.observation) : undefined,
       zoom: {
         value: this.zoomIndex,
         restore: (index) => {
@@ -3843,6 +3891,7 @@ export class FourArmyScreen {
   }
 
   private async applyTransportLoading(order: FourArmyLoadingOrder): Promise<void> {
+    if (this.assist.isPlanning) return;
     if (!this.session || !this.humanTurn || this.busy || this.deps.conflicted() || this.count + (order.move ? 2 : 1) > FOUR_ARMY_COMMAND_LIMIT) return;
     const before = this.session.state;
     const experience = this.experience;
@@ -3874,6 +3923,7 @@ export class FourArmyScreen {
     await this.finishHumanCommand(true);
   }
   private async applyHuman(choice: FourArmyHumanChoice, cargoForm?: HTMLFormElement): Promise<void> {
+    if (this.assist.isPlanning) return;
     if (!choice || !this.session || !this.humanTurn || this.busy || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.deps.conflicted()) return;
     if (choice.command.type === 'endTurn' && this.confirmEndTurn) {
       const { observation } = this.boardIntel(this.session.state);
@@ -4003,6 +4053,7 @@ export class FourArmyScreen {
   }
 
   private submitMobilization(command: Extract<FourArmyCommand, { type: 'cancelReservation' | 'surrender' }>): void {
+    if (this.assist.isPlanning) return;
     const state = this.session?.state;
     if (!state?.mobilization || !this.session || this.replay || this.deps.conflicted() || this.count >= FOUR_ARMY_COMMAND_LIMIT) return;
     const cancel = command.type === 'cancelReservation';

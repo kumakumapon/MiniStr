@@ -138,7 +138,7 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
 /** Optional diagnostics for offline matches. No game state or private occupancy is passed to the observer. */
 export interface FourArmyDecisionTrace {
   checkpoint(reason: string, subtotal: number): void;
-  candidate(command: FourArmyCommand, score: number): void;
+  candidate(command: FourArmyCommand, score: number, reason?: string): void;
   ranked(candidates: readonly { command: FourArmyCommand; score: number }[]): void;
 }
 
@@ -200,9 +200,9 @@ export function chooseFourArmyCpuCommand(
   const modern = cpuVersion !== 'four-army-cpu-v1',
     order = fourArmyCpuOrder(o),
     visible = new Set(o.visible.map(positionKey));
-  const add = (command: FourArmyCommand, score: number) => {
+  const add = (command: FourArmyCommand, score: number, reason?: string) => {
     if (ownIds && (command.type === 'embark' || command.type === 'disembark')) command = { ...withCargoManifest(view, command, ownIds), actor: command.actor };
-    trace?.candidate(command, score);
+    trace?.candidate(command, score, reason);
     if (Number.isFinite(score)) candidates.push({ command, score, key: modern ? order.key(command) : JSON.stringify(command) });
   };
   const actor = o.viewer,
@@ -503,7 +503,7 @@ export function chooseFourArmyCpuCommand(
         const suppliedAdvance = !islandSupport || !supplyDuel || o.round.round > guardThrough || fixedSupplyAvailable(serviceView, destination, unit.kind, 'red');
         const advance = closer && !holdShore && exposure === 0 && suppliedAdvance;
         if (straitBoarding ? retreat || advance : closer || safer)
-          add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure);
+          add({ actor, type: 'move', unitId: unit.id, destination }, 410 + (closer ? 65 : 0) + (safer ? 100 : 0) - 2 * exposure, 'deployment-step');
       }
     }
   }
@@ -512,11 +512,11 @@ export function chooseFourArmyCpuCommand(
     if (u.kind === 'carrier') {
       const recover = recovery && carrierRecoveryOrder(serviceView, u, ownIds, islandSupport);
       if (recover) {
-        add({ ...recover, actor }, 9000);
+        add({ ...recover, actor }, 9000, 'carrier-recovery');
         continue;
       }
       const support = carrierOrder(serviceView, u, [...enemies.map((enemy) => enemy.position!), ...hostileHomes], ownIds);
-      if (support) add({ ...support, actor }, 645);
+      if (support) add({ ...support, actor }, 645, 'carrier');
     }
     if (u.kind === 'submarine' && !u.submerged && enemies.some((enemy) => unitCategory[enemy.kind] === 'sea' && manhattanDistance(enemy.position!, u.position!) <= 6))
       add({ actor, type: 'dive', unitId: u.id }, 325);
@@ -670,7 +670,7 @@ export function chooseFourArmyCpuCommand(
             .filter((unit) => manhattanDistance(unit.position!, u.position!) <= 8)
             .flatMap((unit) => neighbours(unit.position!).filter((p) => manhattanDistance(p, u.position!) === 0 || !occupied?.has(positionKey(p))))
         : [];
-    if (supplyTargets.some((p) => manhattanDistance(p, u.position!) === 0)) add({ actor, type: 'wait', unitId: u.id }, 700);
+    if (supplyTargets.some((p) => manhattanDistance(p, u.position!) === 0)) add({ actor, type: 'wait', unitId: u.id }, 700, 'supply-rendezvous');
     const redirected = newAlliance && captureUnit && !cargo && !embarkTargets.length && !preparingBeachhead ? alliancePlan?.captureTargets(u, rawTargets) : undefined;
     const targets = supplyTargets.length
       ? supplyTargets

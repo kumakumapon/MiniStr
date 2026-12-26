@@ -7,25 +7,53 @@ const metrics = ['value', 'units', 'sites', 'income', 'gold'] as const;
 const dashes = ['', '8 3', '2 3', '12 3 2 3'];
 const number = (n: number) => n.toLocaleString('en-US');
 
-function chart<A extends string>(samples: StrengthSample<A>[], armyName: (army: A) => string, en: boolean): string {
+function seriesFor(samples: StrengthSample[]) {
+  return samples.map((s) => [s.index ? s.round : 0, ...s.armies.flatMap((a) => metrics.map((key) => a[key]))]);
+}
+
+/** Preserve the selected metric and historical cursor across a spectator tick. */
+export function updateStrengthChart(root: HTMLElement, samples: StrengthSample[]) {
+  const graph = root.querySelector<HTMLElement>('.post-trend');
+  if (!graph) return;
+  const slider = graph.querySelector('input')!;
+  const old = JSON.parse(graph.dataset.series!) as number[][];
+  const pinned = slider.value === slider.max ? undefined : old[slider.valueAsNumber]?.[0];
+  const series = seriesFor(samples);
+  graph.dataset.series = JSON.stringify(series);
+  slider.disabled = series.length <= 1;
+  slider.max = String(series.length - 1);
+  slider.value =
+    pinned === undefined
+      ? slider.max
+      : String(
+          Math.max(
+            0,
+            series.findIndex((row) => row[0] === pinned),
+          ),
+        );
+  bindChart(root);
+}
+
+export function strengthChart<A extends string>(samples: StrengthSample<A>[], armyName: (army: A) => string, en: boolean, live = false): string {
   if (!samples.length) return '';
   const labels = en ? ['Strength', 'Units', 'Facilities', 'Round income', 'Funds'] : ['戦力', '部隊数', '施設数', 'ラウンド収入', '所持金'];
+  const hint = live ? (en ? 'Right edge shows the current position.' : '右端は現在の戦況です。') : en ? 'The last point is the final position.' : '右端は終局時点です。';
   const options = metrics.map((key, i) => `<option value="${key}">${labels[i]}</option>`).join('');
   const lines = samples[0]!.armies
     .map(({ army }, i) => `<li><svg viewBox="0 0 30 8" aria-hidden="true"><path d="M0 4h30" stroke-dasharray="${dashes[i]}"/></svg>${armyName(army)} <b></b></li>`)
     .join('');
   // A numeric series keeps the graph interactive without retaining the game states or user text.
-  const series = samples.map((s) => [s.index ? s.round : 0, ...s.armies.flatMap((a) => metrics.map((key) => a[key]))]);
+  const series = seriesFor(samples);
   return `<section class="post-trend" data-series="${escapeHtml(JSON.stringify(series))}" data-en="${en}">
     <label>${en ? 'Force trends' : '戦力推移グラフ'}<select>${options}</select></label>
     <div class="post-plot"></div>
     <label><output aria-live="polite"></output><input type="range" min="0" max="${series.length - 1}" value="${series.length - 1}" ${series.length === 1 ? 'disabled' : ''} aria-label="${en ? 'Round' : 'ラウンド'}"></label>
     <ul>${lines}</ul>
-    <small>${en ? 'Strength is unit cost weighted by remaining HP. The last point is the final position.' : '戦力は各部隊の価格に残りHPの割合を掛けた合計。右端は終局時点です。'}</small>
+    <small>${en ? 'Strength is unit cost weighted by remaining HP.' : '戦力は各部隊の価格に残りHPの割合を掛けた合計。'} ${hint}</small>
   </section>`;
 }
 
-function bindChart(root: HTMLElement) {
+export function bindChart(root: HTMLElement) {
   const graph = root.querySelector<HTMLElement>('.post-trend');
   if (!graph) return;
   const series = JSON.parse(graph.dataset.series!) as number[][];
@@ -111,7 +139,7 @@ export function renderPostMatch<A extends string>(stats: PostMatch<A>, name: (ar
     <summary>${en ? 'Match report · Trends · Highlights · Awards' : '戦績レポート・戦力推移・ハイライト・表彰'}</summary>
     <div class="post-score">${scores}</div>
     <small>${en ? 'Loss cost uses full unit prices. Income excludes starting funds.' : '損失額は失った部隊の定価の合計。収入は初期資金を除きます。'}</small>
-    ${chart(stats.trend, armyName, en)}
+    ${strengthChart(stats.trend, armyName, en)}
     <section class="post-highlights"><h4>${en ? 'Highlights · Full map' : 'ハイライト再生・全体視点'}</h4>${highlights || (en ? 'No major events.' : '該当する場面はありません。')}</section>
     <section class="post-awards"><h4>${en ? 'Unit awards' : '部隊表彰'}</h4>${awards ? `<ul>${awards}</ul>` : en ? 'No awards.' : '該当部隊はありません。'}</section>
   </details>`;

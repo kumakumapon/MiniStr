@@ -1,0 +1,101 @@
+.live-hint {
+  display: block;
+  color: #bbcfc4;
+  margin: 8px 2px;
+}
+.live-commentary {
+  min-width: 0;
+  margin: 8px 0;
+  background: #10221f;
+  color: #e3f0e7;
+  border: 1px solid #426d60;
+  border-radius: 8px;
+  font:
+    0.875rem/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  padding: 0 12px;
+  text-align: left;
+}
+.live-commentary[open] {
+  padding-bottom: 12px;
+}
+.live-commentary summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 11px 0;
+  color: #ffe1a3;
+  font-weight: bold;
+}
+.live-current:not(:empty) {
+  display: block;
+  font-weight: 500;
+  color: #d2e5da;
+}
+.live-commentary[open] .live-current {
+  display: none;
+}
+.live-pace:not(:empty) {
+  color: #13231f;
+  background: #f8d07c;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.live-commentary .live-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  border-block: 1px solid #39534d;
+}
+.live-commentary .live-settings label {
+  min-height: 44px;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.live-commentary .live-settings input {
+  width: 18px;
+  height: 18px;
+  accent-color: #f5ca7a;
+  margin: 0;
+}
+.live-commentary .live-decision {
+  border-left: 3px solid #64cfac;
+  background: #1d3931;
+  padding: 8px 10px;
+  margin: 10px 0;
+}
+.live-commentary .live-feed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 10em;
+  overflow: auto;
+}
+.live-commentary .live-feed li {
+  padding: 3px 0;
+  color: #c0d4ca;
+}
+.live-commentary .live-feed li:first-child {
+  color: #ffdf95;
+}
+.live-commentary small {
+  color: #b5ccbf;
+  display: block;
+}
+.live-chart {
+  padding-bottom: 10px;
+}
+.live-chart ul {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.live-commentary input:focus-visible,
+.live-commentary summary:focus-visible,
+.live-commentary select:focus-visible {
+  outline: 2px solid #ffdf95;
+  outline-offset: 1px;
+}

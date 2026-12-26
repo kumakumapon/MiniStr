@@ -1,8 +1,6 @@
-import { chooseCpuAction } from '../ai';
-import type { CpuPlan } from './cpuPlanner';
+import { runCpuPlan } from './cpuFallback';
 
 // Only the deterministic CPU decision runs here. Persistence, audio and DOM stay on the UI thread.
-self.onmessage = (event: MessageEvent<CpuPlan>) => {
-  const { state, difficulty, side, policy } = event.data;
-  self.postMessage(chooseCpuAction(state, difficulty, side, policy));
+self.onmessage = (event: MessageEvent<Parameters<typeof runCpuPlan>[0]>) => {
+  self.postMessage(runCpuPlan(event.data));
 };

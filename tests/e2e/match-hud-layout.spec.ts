@@ -328,3 +328,59 @@ test('conceals the report across a hotseat handoff and checks opportunities befo
   await page.locator('#handoff-start').click();
   await expect(page.locator('#classic-assist')).toContainText('青軍 戦況報告');
 });
+
+for (const width of [1280, 390]) {
+  test.describe('private field notes at ' + width, () => {
+    test.use({ hasTouch: width === 390 });
+    test('plots a route and rehearses two moves without issuing commands', async ({ page }, info) => {
+      test.setTimeout(60_000); // Includes two full battlefield screenshots and touch interaction.
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((language) => localStorage.setItem('ministr.locale', language), width === 390 ? 'ja' : 'en');
+      await page.goto('/');
+      await page.locator('[data-map-id="skirmish"]').click();
+      await page.locator('#begin-operation').click();
+      const assist = page.locator('#classic-assist');
+      const board = page.locator('.board');
+      const tile = (x: number, y: number) => board.locator(`.tile[data-x="${x}"][data-y="${y}"]`);
+      const tap = (x: number, y: number) => (width === 390 ? tile(x, y).tap() : tile(x, y).click());
+      const tool = (name: string) => assist.locator(`[data-plan="${name}"]`).click();
+      await assist.locator('[data-assist=plan]').click();
+      const save = () => page.evaluate(() => localStorage.getItem('ministr.save.auto'));
+      const before = await save();
+      await tap(3, 2);
+      await tool('route');
+      await tap(0, 1);
+      await tap(1, 2);
+      await tap(3, 3);
+      await expect(board.locator('.plan-route text')).toHaveCount(3);
+      await expect(board.locator('.plan-pin')).toHaveCount(1);
+      await tool('hide');
+      await expect(board.locator('.plan-pin, .plan-route')).toHaveCount(0);
+      await tool('hide');
+      await page.locator('.battlefield-wrap').screenshot({ path: info.outputPath('systems-field-notes.png') });
+      await tool('virtual');
+      await tap(0, 1);
+      await tap(0, 2);
+      await tap(1, 1);
+      await tap(0, 1);
+      await expect(board.locator('.plan-ghost')).toHaveCount(2);
+      await expect(tile(0, 1).locator('.unit')).toHaveCount(1);
+      await expect(tile(1, 1).locator('.unit')).toHaveCount(1);
+      await expect(tile(0, 2).locator('.unit')).toHaveCount(0);
+      await expect(board.locator('.tile.selected')).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+      await page.locator('.battlefield-wrap').screenshot({ path: info.outputPath('systems-field-trial.png') });
+      await tool('undo');
+      await expect(board.locator('.plan-ghost')).toHaveCount(1);
+      if (width === 390) await assist.locator('[data-assist=close]').tap();
+      else await page.keyboard.press('Escape');
+      await expect(board.locator('.plan-ghost')).toHaveCount(0);
+      await expect(board.locator('.plan-pin')).toHaveCount(1);
+      await expect(board.locator('.plan-route')).toHaveCount(1);
+      expect(await save()).toBe(before);
+      await tap(0, 1);
+      await expect(tile(0, 1)).toHaveClass(/selected/);
+      await expect(board.locator('.plan-pin')).toHaveCount(1);
+    });
+  });
+}

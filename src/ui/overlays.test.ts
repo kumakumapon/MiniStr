@@ -82,6 +82,17 @@ describe('overlay renderers', () => {
     expect(result).not.toContain('CPU');
   });
 
+  it('uses only recognized side classes for headquarters in the briefing', () => {
+    const map = structuredClone(maps[0]!);
+    const capital = map.board.terrain.flat().find((tile) => tile.kind === 'capital')!;
+    Object.assign(capital, { owner: 'red" data-invalid="yes' });
+    const root = document.createElement('div');
+    root.innerHTML = renderScenarioBriefingMap(map, false, false);
+    expect(root.querySelector('[data-invalid]')).toBeNull();
+    expect(root.querySelector('.briefing-hq:not(.red):not(.blue)')).not.toBeNull();
+    expect(root.querySelector('.briefing-hq.red, .briefing-hq.blue')).not.toBeNull();
+  });
+
   it('keeps the map and match format above advanced settings and the launch action outside the scrolling content', () => {
     const map = maps[0]!;
     const target = { x: 1, y: 1 };
