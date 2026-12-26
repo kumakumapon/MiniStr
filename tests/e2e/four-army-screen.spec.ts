@@ -718,6 +718,47 @@ test('multiplayer replay import preserves the current match until explicitly res
   await expect(page.locator('#four-view')).toBeEnabled();
 });
 
+test('finished four-army replay shows the report only at the full-map endpoint and returns from a short highlight', async ({ page }) => {
+  const { fourArmyHumanFinishedFixture } = await import('../../src/game/fourArmyHuman.fixture');
+  const finished = fourArmyHumanFinishedFixture('army4', true);
+  const total = finished.archive.payload.commands.length;
+  const encoded = encodeFourArmySpectatorSave(finished);
+  if (!encoded.ok) throw Error(encoded.error);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ministr.actionScene.settings', JSON.stringify({ twoArmy: false, multiArmy: false })));
+  await open(page);
+  await tools(page);
+  await page.locator('#four-import-replay').click();
+  await page.locator('#four-file').setInputFiles({ name: 'finished.json', mimeType: 'application/json', buffer: Buffer.from(encoded.value) });
+  await expect(page.locator('#four-replay-count')).toHaveText(`0/${total}`);
+  await playbackControls(page);
+  await page.locator('#four-view').selectOption('army4');
+  await page.locator('#four-replay-end').click();
+  await expect(page.locator('#four-replay-count')).toHaveText(`${total}/${total}`);
+  await expect(page.locator('#four-review')).toHaveCount(0);
+  await page.locator('#four-view').selectOption('all');
+  await page.locator('#four-review-open').click();
+  await expect(page.locator('.post-match[open] .post-score article')).toHaveCount(4);
+  await expect(page.locator('.post-awards')).toContainText('Most captures');
+  await page.locator('.post-trend select').selectOption({ index: 1 });
+  const capture = page.locator('button[data-highlight]').filter({ hasText: 'Capture' }).first();
+  const end = await capture.getAttribute('data-highlight');
+  await capture.click();
+  await expect(page.locator('#four-notice')).toHaveText('End of highlight.');
+  await expect(page.locator('#four-replay-count')).toHaveText(`${end}/${total}`);
+  await expect(page.locator('#four-speed')).toHaveValue('1');
+  await expect(page.locator('#four-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.post-match')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to report' }).click();
+  await expect(page.locator('#four-replay-count')).toHaveText(`${total}/${total}`);
+  await expect(page.locator('#four-speed')).toHaveValue(String(finished.speed));
+  await expect(page.locator('.post-match[open]')).toBeVisible();
+  await page.locator('#four-replay-start').click();
+  await expect(page.locator('#four-replay-count')).toHaveText(`0/${total}`);
+  await expect(page.locator('#four-review')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('ministr.battlefields.records'))).toBeNull();
+});
+
 test('four-army opens human play by default and clearly separates live CPU progress from replay', async ({ page }) => {
   await open(page, 'en', 'human');
   await page.locator('#four-start').click();

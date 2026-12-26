@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFourArmyCommand, applyFourArmyCommandWithCombat, createFourArmyState, type FourArmyCommand } from './fourArmyEngine';
+import { applyFourArmyCommand, applyFourArmyCommandWithCombat, createFourArmyState, replayFourArmyCommands, type FourArmyCommand } from './fourArmyEngine';
 import { fourArmyCombatMap, fourArmyCombatState } from './fourArmyCombat.fixture';
 import { fourArmyBattleIsVisible } from '../ui/fourArmyBattleScene';
 import { renderBattleScene } from '../ui/battleScene';
@@ -59,9 +59,14 @@ describe('resolved four-army combat presentation', () => {
     if (!r.ok) throw Error(r.error);
     r = applyFourArmyCommand(r.value, { actor: 'army2', type: 'endTurn' });
     if (!r.ok) throw Error(r.error);
-    const shown = applyFourArmyCommandWithCombat(r.value, { actor: 'army1', type: 'move', unitId: 'a1', destination: { x: 4, y: 2 } });
+    const move: FourArmyCommand = { actor: 'army1', type: 'move', unitId: 'a1', destination: { x: 4, y: 2 } };
+    const shown = applyFourArmyCommandWithCombat(r.value, move);
     if (!shown.ok) throw Error(shown.error);
     expect(shown.combat?.ambush).toBe(true);
+    const summaries: unknown[] = [];
+    const replay = replayFourArmyCommands(r.value, [move], (_before, _command, _after, summary) => summaries.push(summary));
+    expect([...replay]).toEqual([shown.value]);
+    expect(summaries).toEqual([shown.combat]);
     expect(shown.combat?.attacker).toMatchObject({ owner: 'army2', unitId: 'a2' });
     expect(shown.combat?.defender).toMatchObject({ owner: 'army1', unitId: 'a1', position: { x: 3, y: 2 } });
   });

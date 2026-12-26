@@ -5,10 +5,11 @@ import { isDeployedUnit, type DeployedUnit, type GameState, type PlayerId, type 
 import { classicForecast, classicOpportunities } from './moveForecastClassic';
 import { StateMemo } from './stateMemo';
 import { TurnAssist, opportunityText } from './turnAssist';
-import { classicReports } from './turnReportClassic';
+import { ClassicReview } from './classicReview';
 
 export class ClassicTurnAssist extends TurnAssist {
-  readonly reports = classicReports();
+  readonly review = new ClassicReview();
+  readonly reports = this.review.reports;
   private memo = new StateMemo<GameState>();
   constructor() {
     super('classic');

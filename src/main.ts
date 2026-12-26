@@ -70,6 +70,7 @@ import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic
 import './style.css';
 import './ui/battleScene.css';
 import './ui/turnAssist.css';
+import './ui/postMatchView.css';
 import type { ClassicTurnAssist } from './ui/classicTurnAssist';
 import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
@@ -276,7 +277,7 @@ let reportPending = false;
 let inspected: { state: GameState; viewer: PlayerId; id: string } | undefined;
 let insightCache: { initial: GameState; commands: readonly GameCommand[]; history: BattleHistory } | undefined;
 function historyFor(initial: GameState, commands: readonly GameCommand[]): BattleHistory {
-  if (!insightCache || insightCache.initial !== initial || insightCache.commands !== commands) insightCache = { initial, commands, history: new BattleHistory(initial, commands, assist?.reports) };
+  if (!insightCache || insightCache.initial !== initial || insightCache.commands !== commands) insightCache = { initial, commands, history: new BattleHistory(initial, commands, assist?.review.observer) };
   return insightCache.history;
 }
 const renderMemo = new StateMemo<GameState>();
@@ -871,6 +872,11 @@ function publishCommand(command: GameCommand, next: GameState): void {
     if (spectateFollow && spectateLastAction && !cpuSkipRequested) centerSpectatorOn(spectateLastAction);
   }
   commandHistory.push(command);
+  if (game.winner && !before.winner) {
+    const result = { initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
+    if (assist) assist.review.record(localStorage, result);
+    else void import('./game/battlefieldRecords').then(m => m.recordClassicVictory(localStorage, result), () => { message = featureLoadError(); });
+  }
   // Only the upkeep of the side about to play is reported, and only to that side:
   // the CPU's repairs would reveal hidden units and funds. In hotseat the notice
   // is shown after the handoff, once the new player has the device.
@@ -1125,7 +1131,9 @@ function advanceReplay(): boolean {
   const effects = presentationEffectsForCommand(before, command, replay.state);
   if (observableReplay) pendingPresentationEffects.push(...(replay.viewpoint === 'all' ? effects : effectsForViewer(effects, before.activePlayer, viewer(), new Set([...visiblePositions(before, viewer()), ...visiblePositions(replay.state, viewer())].map(key)))));
   replay.index += 1;
-  if (replay.index >= replay.file.commands.length) {
+  if (replay.highlight && replay.index >= replay.highlight.end) {
+    replay.playing = false; commandScheduler.cancel(); message = getLocale() === 'en' ? 'Highlight complete.' : 'ハイライトの再生が完了しました。';
+  } else if (replay.index >= replay.file.commands.length) {
     replay.playing = false; commandScheduler.cancel(); message = 'リプレイの再生が完了しました。';
   }
   render();
@@ -2018,7 +2026,7 @@ function render(): void {
     ${scenarioLoadError ? `<p class="scenario-warning">組み込みシナリオの読み込みに失敗したため、緊急スカーミッシュで起動しています。${escapeHtml(scenarioLoadError)}</p>` : ''}
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
-    ${replay ? `<section class="replay-toolbar" aria-label="リプレイ再生コントロール"><div><p class="card-kicker">REPLAY</p><strong aria-live="polite">${Number(replay.index)} / ${replay.file.commands.length} 手</strong></div><button id="replay-toggle" class="end-turn" aria-label="${replay.playing ? 'リプレイを一時停止' : replay.index >= replay.file.commands.length ? 'リプレイを最初から再生' : 'リプレイを再生'}" ${replay.file.commands.length === 0 ? 'disabled' : ''}>${replay.playing ? '一時停止' : replay.index >= replay.file.commands.length ? 'もう一度再生' : '再生'}</button><button id="replay-step" class="save-action" ${replay.playing || replay.index >= replay.file.commands.length ? 'disabled' : ''}>1手送り</button><label class="replay-speed">速度<select id="replay-speed" aria-label="リプレイ再生速度">${COMMAND_SPEEDS.map(speed => `<option value="${speed}" ${speed === replay!.speed ? 'selected' : ''}>${speed}x</option>`).join('')}</select></label>${renderReplayNavigation(replay.index, replay.file.commands.length, replay.viewpoint, replay.timeline)}${renderResearchFork(replay, researchPolicy, researchForkPending)}<button id="replay-exit" class="save-action">リプレイを終了</button></section>` : ''}
+    ${replay?.highlight ? `<section class="replay-toolbar"><strong aria-live="polite">${getLocale() === 'en' ? 'Highlight' : 'ハイライト'} · ${replay.index} / ${replay.highlight.end}</strong><button id="return-to-report" class="save-action">${getLocale() === 'en' ? 'Back to report' : '戦績レポートに戻る'}</button></section>` : replay ? `<section class="replay-toolbar" aria-label="リプレイ再生コントロール"><div><p class="card-kicker">REPLAY</p><strong aria-live="polite">${Number(replay.index)} / ${replay.file.commands.length} 手</strong></div><button id="replay-toggle" class="end-turn" aria-label="${replay.playing ? 'リプレイを一時停止' : replay.index >= replay.file.commands.length ? 'リプレイを最初から再生' : 'リプレイを再生'}" ${replay.file.commands.length === 0 ? 'disabled' : ''}>${replay.playing ? '一時停止' : replay.index >= replay.file.commands.length ? 'もう一度再生' : '再生'}</button><button id="replay-step" class="save-action" ${replay.playing || replay.index >= replay.file.commands.length ? 'disabled' : ''}>1手送り</button><label class="replay-speed">速度<select id="replay-speed" aria-label="リプレイ再生速度">${COMMAND_SPEEDS.map(speed => `<option value="${speed}" ${speed === replay!.speed ? 'selected' : ''}>${speed}x</option>`).join('')}</select></label>${renderReplayNavigation(replay.index, replay.file.commands.length, replay.viewpoint, replay.timeline)}${renderResearchFork(replay, researchPolicy, researchForkPending)}<button id="replay-exit" class="save-action">リプレイを終了</button></section>` : ''}
     ${concealed ? '' : `<section class="battle-layout hud-layout"><div class="battlefield-wrap ${escapeHtml(mapTheme)}"><div class="battlefield-heading"><div><h2 data-user-content>${escapeHtml(scenarioDisplayName(renderedMap))}</h2></div><p class="status-message" aria-live="polite">${escapeHtml(message)}</p></div><div class="hud-board-tools">${boardZoomControls}${boardUnitActions}${cancelUnloading}<button type="button" class="save-action" data-hud-open aria-controls="command-panel">${getLocale() === 'en' ? 'Info' : '作戦情報'}</button><details class="hud-help"><summary aria-label="${getLocale() === 'en' ? 'Keyboard controls' : 'キー操作'}">?</summary><p id="board-instructions" class="board-instructions">盤面では矢印キーでマスを移動し、Enter または Space で選択・行動、Esc で選択を解除できます。敵部隊を選択またはフォーカスすると、移動範囲と攻撃危険域を確認できます。N キーで次の未行動部隊へ移動します。</p></details></div>${spectateCameraControls}<div class="battlefield-stage"><div id="board-viewport" class="board-viewport" tabindex="0" aria-label="盤面スクロール領域" style="max-height:min(70vh, ${Number(boardViewportHeight)}px)"><div data-zoom="${boardZoomPercent(boardZoomIndex)}" class="board ${reconTargeting ? 'recon-targeting' : ''}" role="group" data-user-attributes="aria-label" aria-label="${escapeHtml(translateText(`${scenarioDisplayName(renderedMap)}の戦術マップ`))}" aria-describedby="board-instructions" style="grid-template-columns:repeat(${Number(renderedGame.board.width)},${Number(tileSize)}px);grid-template-rows:repeat(${Number(renderedGame.board.height)},${Number(tileSize)}px);aspect-ratio:${Number(renderedGame.board.width)} / ${Number(renderedGame.board.height)}"></div></div></div><div id="classic-assist"></div></div><aside id="command-panel" class="command-panel hud-panel" aria-label="作戦情報" tabindex="-1">${hudPanel}</aside>
   </section>${mobileActionBar}`}</main>`, !concealed);
   bindContextPanel(app, hudState);
@@ -2059,6 +2067,39 @@ function render(): void {
   if (gameOverOverlay || briefing || titleOverlay || campaignOverlay || editorOverlay || concealed || activeTacticalScene || productionOverlay || shareDialog) app.querySelector('main')?.setAttribute('inert', '');
   // Finish text/attribute writes before restoring scroll or measuring effects.
   localizeControls(app, app.querySelector<HTMLElement>('.board'));
+  const recordsHost = app.querySelector<HTMLElement>('#title-battlefields');
+  if (recordsHost) void import('./ui/battlefieldRecords').then(m => {
+    if (recordsHost.isConnected) recordsHost.innerHTML = m.renderBattlefieldRecords(localStorage, getLocale() === 'en', scenarioDisplayName, multiplayerName, operationCatalog);
+  }, () => { recordsHost.textContent = featureLoadError(); });
+  if (replay && !replay.highlight && replay.viewpoint === 'all' && replay.index === replay.file.commands.length && (renderedGame.winner || renderedGame.draw) && !activeTacticalScene && !boardCovered)
+    app.querySelector('.replay-toolbar')?.insertAdjacentHTML('afterend', '<div id="classic-post-match"></div>');
+  const review = app.querySelector<HTMLElement>('#classic-post-match');
+  if (review && assist && (analysis?.ok || recordedContacts?.ok)) {
+    assist.review.show(review, renderedGame, army => sideName('hotseat', army), getLocale() === 'en', (start, end, position) => {
+      if (!review.isConnected || activeTacticalScene) return;
+      const clip = assist?.review.clip(replay, start, end, initialState, commandHistory, game, selectedMap.id, difficulty, summary);
+      if (!clip) { message = featureLoadError(); render(); return; }
+      replay = clip; selected = undefined; pendingPresentationEffects = [];
+      message = getLocale() === 'en' ? 'Playing highlight.' : 'ハイライトを再生中です。';
+      render();
+      app.querySelector('#board-viewport')?.scrollIntoView?.({ block: 'center' });
+      if (position) centerBoardOnPosition(app, position);
+      scheduleReplay();
+    });
+  }
+  app.querySelector('#return-to-report')?.addEventListener('click', () => {
+    if (!replay?.highlight) return;
+    commandScheduler.cancel(); dismissTacticalScene(false); pendingPresentationEffects = [];
+    replay = replay.highlight.previous;
+    message = getLocale() === 'en' ? 'Back to report.' : '戦績レポートに戻りました。';
+    render();
+    const panel = app.querySelector<HTMLDetailsElement>('#classic-post-match .post-match');
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary')?.focus({ preventScroll: true });
+      panel.querySelector('.post-highlights')?.scrollIntoView?.({ block: 'center' });
+    }
+  });
   restoreScroll();
   bindSeaAirCargo(app, app.querySelector('main[inert]') ? undefined : cargoSheet);
   const loadingDialog = app.querySelector<HTMLDialogElement>('#transport-load-confirmation');
@@ -3700,7 +3741,7 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') {
-    const close = app.querySelector<HTMLButtonElement>('#editor-close, #campaign-close, #briefing-back-to-title, #share-link-cancel');
+    const close = app.querySelector<HTMLButtonElement>('#editor-close, #campaign-close, #briefing-back-to-title, #share-link-cancel, #return-to-report');
     if (close) { event.preventDefault(); close.click(); return; }
     if (replay) { event.preventDefault(); leaveReplay(); return; }
   }
