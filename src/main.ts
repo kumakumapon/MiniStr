@@ -101,7 +101,6 @@ const fileReadGate = new AsyncRequestGate();
 import { installModalFocusTrap } from './ui/modalFocus';
 import { focusIfChanged, FocusRestoreGuard } from './ui/focusRestore';
 import { EditorHistory, inspectEditorScenario, paintEditor, resizeEditor, type PaintMode } from './game/editorTools';
-import { renderEditorView } from './ui/editorView';
 import { deleteCustomScenario, scenarioDefinitionToData } from './game/maps';
 import { createReplayRuntime, type ReplayRuntime } from './ui/replayRuntime';
 import { renderReplayNavigation } from './ui/replayControls';
@@ -371,6 +370,26 @@ let campaignOutcome: { result: CampaignGradeResult; persisted: boolean; nextScen
 
 let editor: ScenarioEditorState = createScenarioEditor();
 let editorNotice = '';
+let renderEditorView: typeof import('./ui/editorView').renderEditorView | undefined;
+function openEditorView(): void {
+  screens.editorOpen = true;
+  editorNotice = '編集したシナリオはJSONとして書き出せます。';
+  if (!renderEditorView) {
+    const revision = screens.revision;
+    editorNotice = getLocale() === 'en' ? 'Loading editor…' : 'マップ編集を読み込んでいます…';
+    void import('./ui/editorView').then(m => {
+      if (!screens.editorOpen || screens.revision !== revision) return;
+      renderEditorView = m.renderEditorView;
+      editorNotice = '編集したシナリオはJSONとして書き出せます。';
+      render();
+    }, () => {
+      if (!screens.editorOpen || screens.revision !== revision) return;
+      editorNotice = featureLoadError();
+      render();
+    });
+  }
+  render();
+}
 const editorHistory = new EditorHistory();
 let paintMode: PaintMode = 'brush';
 function syncEditorHistoryControls(): void {
@@ -1580,7 +1599,7 @@ const titleEventDeps: TitleEventDeps = {
   },
   message: () => message,
   openCampaign: () => openCampaignMenu(),
-  openEditor: () => { screens.editorOpen = true; editorNotice = '編集したシナリオはJSONとして書き出せます。'; render(); },
+  openEditor: openEditorView,
   isCampaignRun: () => campaignRun !== undefined,
   chooseReplayFile: event => chooseReplayFile(event),
   previewMusic: army => { musicPlayer.setArmy(army); void musicPlayer.unlock(); },
@@ -1947,9 +1966,11 @@ function render(): void {
   }).join('')}</ul></details>` : '';
   const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, northCorridorStages.length, campaignNotice, campaignCards, archive);
   const editorSection = (id: string) => app.querySelector<HTMLDetailsElement>(id)?.open ?? !window.matchMedia?.('(max-width: 760px), (max-height: 500px)').matches;
-  const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory, {
+  const editorOverlay = !screens.editorOpen ? '' : !renderEditorView
+    ? `<div class="editor-overlay" role="dialog" aria-modal="true" aria-labelledby="editor-loading"><section class="editor-screen"><p id="editor-loading" role="status">${escapeHtml(editorNotice)}</p><button id="editor-close" class="save-action">${getLocale() === 'en' ? 'Close' : '閉じる'}</button></section></div>`
+    : renderEditorView(editor, editorNotice, paintMode, editorHistory, {
     settings: editorSection('#editor-settings'), json: editorSection('#editor-json-options'),
-  }) : '';
+  });
   const boardZoomControls = `<div class="board-zoom-controls" aria-label="盤面の拡大率"><button id="board-zoom-out" class="save-action" aria-label="盤面を縮小" title="盤面を縮小" ${boardZoomIndex === 0 ? 'disabled' : ''}>−</button><span aria-live="polite">${boardZoomPercent(boardZoomIndex)}%</span><button id="board-zoom-in" class="save-action" aria-label="盤面を拡大" title="盤面を拡大" ${boardZoomIndex === BOARD_ZOOM_LEVELS.length - 1 ? 'disabled' : ''}>＋</button></div>`;
   const boardUnitActions = matchMode === 'spectate' || replayMode ? '' : `<button type="button" id="open-unit-actions" class="save-action" aria-haspopup="dialog" ${canAct && canWait ? '' : 'disabled'}>${getLocale() === 'en' ? 'Actions' : '行動'}</button>`;
   const cameraExpanded = app.querySelector<HTMLDetailsElement>('#spectate-camera')?.open ?? !compactSpectating;
@@ -2109,7 +2130,7 @@ function render(): void {
   app.insertAdjacentHTML('beforeend', briefing);
   if (briefing && briefingScroll) app.querySelector<HTMLElement>('.briefing-content')!.scrollTop = briefingScroll;
   app.insertAdjacentHTML('beforeend', titleOverlay);
-  titlePreviews.connect(app);
+  titlePreviews.connect(app, titleState.catalogFilters.open);
   app.insertAdjacentHTML('beforeend', shareDialog);
   app.insertAdjacentHTML('beforeend', campaignOverlay);
   app.insertAdjacentHTML('beforeend', editorOverlay);
@@ -2791,9 +2812,7 @@ function render(): void {
   }));
   app.querySelector<HTMLButtonElement>('#undo')?.addEventListener('click', guardCommand(() => {
     if (!undoAllowed(matchMode)) return; const checkpoint = undoStack.pop(); if (checkpoint) { game = checkpoint.state; commandHistory.length = checkpoint.commandCount; selected = undefined; message = '1手戻しました。'; } render(); }));
-  document.querySelector<HTMLButtonElement>('#open-editor')?.addEventListener('click', guardMenu(() => {
-    screens.editorOpen = true; editorNotice = '編集したシナリオはJSONとして書き出せます。'; render();
-  }));
+  document.querySelector<HTMLButtonElement>('#open-editor')?.addEventListener('click', guardMenu(openEditorView));
   document.querySelector<HTMLButtonElement>('#editor-close')?.addEventListener('click', () => { screens.editorOpen = false; titleState.backToTitleIfOpenedThere(); render(); });
   document.querySelector<HTMLButtonElement>('#open-title')?.addEventListener('click', guardMenu(() => {
     titleState.openFromMatch(); render();
@@ -2855,7 +2874,7 @@ function render(): void {
   app.querySelector<HTMLButtonElement>('#title-record-cancel')?.addEventListener('click', () => {
     pendingMultiplayerRecord = undefined; titleState.setNotice(''); focusSelector = '#title-import-replay'; render();
   });
-  if (screens.editorOpen) {
+  if (screens.editorOpen && renderEditorView) {
     app.querySelector('#editor-go-board')?.addEventListener('click', () => {
       const board = app.querySelector<HTMLElement>('#editor-board-viewport');
       board?.scrollIntoView({ block: 'start', inline: 'nearest' });

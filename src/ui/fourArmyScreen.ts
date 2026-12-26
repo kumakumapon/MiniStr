@@ -1590,7 +1590,7 @@ export class FourArmyScreen {
       undo.textContent = text('1手戻す', 'Undo one action') + ` (${this.undoHistory.length})`;
     }
     const terminal = !this.highlight && position === this.count && state.outcome.type !== 'ongoing' && this.frame?.live.outcome.type !== 'ongoing';
-    const goal = this.query<HTMLElement>('#four-daily-goal');
+    const goal = this.daily && !this.replay ? this.query<HTMLElement>('#four-daily-goal') : undefined;
     if (goal) goal.hidden = terminal;
     const retry = this.query<HTMLButtonElement>('#four-research-retry');
     if (retry) retry.hidden = terminal;
