@@ -21,7 +21,13 @@ export function renderScenarioBriefingMap(
   const locations = new Map(objectives.map((position) => [`${position.x},${position.y}`, position]));
   const marker = (x: number, y: number, kind: string, label: string) =>
     `<span aria-hidden="true" class="briefing-marker ${kind}" style="left:${((x + 0.5) / board.width) * 100}%;top:${((y + 0.5) / board.height) * 100}%">${label}</span>`;
-  const capitals = board.terrain.flatMap((row, y) => row.flatMap((tile, x) => (tile.kind === 'capital' ? [marker(x, y, `briefing-hq ${tile.owner ?? ''}`, '⚑')] : [])));
+  const capitals = board.terrain.flatMap((row, y) =>
+    row.flatMap((tile, x) => {
+      if (tile.kind !== 'capital') return [];
+      const style = tile.owner === 'red' ? 'briefing-hq red' : tile.owner === 'blue' ? 'briefing-hq blue' : 'briefing-hq';
+      return [marker(x, y, style, '⚑')];
+    }),
+  );
   const targets = [...locations.values()].map(({ x, y }) => marker(x, y, 'briefing-objective', '◇'));
   const legend = [
     ...(capitals.length ? [`<span><b>⚑</b> ${english ? 'Headquarters' : '司令部'}</span>`] : []),
