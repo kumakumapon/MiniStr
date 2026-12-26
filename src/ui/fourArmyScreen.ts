@@ -1,4 +1,5 @@
 import { AllyRequests } from './allyRequests';
+import { dailyGoalSummary } from './dailyChallenge';
 import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord, dailyPracticeConditions } from '../game/dailyMultiBattle';
 import type { DailyMultiConditions, DailyRecord } from '../game/dailyChallenge';
 import { authoredArrival, fourArmyArrival, type FourArmyArrival } from '../game/fourArmyArrival';
@@ -1589,6 +1590,8 @@ export class FourArmyScreen {
       undo.textContent = text('1手戻す', 'Undo one action') + ` (${this.undoHistory.length})`;
     }
     const terminal = !this.highlight && position === this.count && state.outcome.type !== 'ongoing' && this.frame?.live.outcome.type !== 'ongoing';
+    const goal = this.daily && !this.replay ? this.query<HTMLElement>('#four-daily-goal') : undefined;
+    if (goal) goal.hidden = terminal;
     const retry = this.query<HTMLButtonElement>('#four-research-retry');
     if (retry) retry.hidden = terminal;
     const canReview = terminal && (!this.replay || this.view === 'all');
@@ -3210,6 +3213,10 @@ export class FourArmyScreen {
         speed.value = '1';
         speed.disabled = true;
       }
+      if (this.daily && !this.replay) {
+        const goal = dailyGoalSummary(this.deps.storage);
+        if (goal) this.query('.four-map-heading h2')?.insertAdjacentHTML('afterend', `<small id="four-daily-goal">${escapeHtml(goal)}</small>`);
+      }
       this.query('.four-map-viewport')?.insertAdjacentHTML('afterend', '<div id="four-assist"></div>');
       if (this.commentary && !this.replay) this.query('.four-map-viewport')?.insertAdjacentHTML('afterend', '<div id="four-live"></div>');
       this.query('.four-map-heading .four-buttons')?.insertAdjacentHTML(
@@ -3965,8 +3972,36 @@ export class FourArmyScreen {
           this.paint();
         },
       },
+      batchWait:
+        canAct && !this.humanAction && !this.production
+          ? (ids) => {
+              if (this.observationCache !== intel || this.busy || !this.session || !this.humanTurn || this.humanArmy !== viewer || this.deps.conflicted()) return;
+              const position = this.count;
+              if (position + ids.length > FOUR_ARMY_COMMAND_LIMIT) {
+                this.notice = text('命令数の上限を超えます。', 'Command limit exceeded.');
+                this.paint();
+                return;
+              }
+              const before = this.session.state,
+                experience = this.experience;
+              this.pause(undefined, false);
+              this.reports.remember(before);
+              const steps = this.session.submitWaits(viewer, ids);
+              if (!steps) {
+                this.notice = text('待機できません。盤面を確認してください。', 'Unable to wait. Check the board.');
+                this.paint();
+                return;
+              }
+              if (canUndoFourArmyCommand(before, steps[0]!.command, steps[steps.length - 1]!.after, this.controllers))
+                this.undoHistory.pushSnapshot({ position, state: before, experience });
+              else this.undoHistory.clear();
+              steps.forEach((step, index) => this.captureCheckpoint(position + index + 1, step.after));
+              this.notice = text(ids.length + '部隊が待機しました。', ids.length + ' units waited.');
+              void this.finishHumanCommand(false);
+            }
+          : undefined,
       nav: {
-        units: units.map((u) => ({ id: u.id, label: `${names.get(u.id)} (${u.position!.x + 1}, ${u.position!.y + 1}) · HP ${u.hp}` })),
+        units: units.map((u) => ({ id: u.id, kind: u.kind, position: u.position!, label: `${names.get(u.id)} (${u.position!.x + 1}, ${u.position!.y + 1}) · HP ${u.hp}` })),
         select,
         next: () => select(),
       },

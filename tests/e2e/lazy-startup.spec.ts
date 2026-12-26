@@ -153,3 +153,32 @@ test('a title record can be replayed and sought on the desktop without the side 
   await page.locator('#four-replay-start').click();
   await expect(page.locator('#four-replay-count')).toHaveText('0/128');
 });
+
+test('waits for editor artwork only when opened and ignores a closed request', async ({ page }) => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  await page.route(/\/editorView-[^/]+\.js$/, async (route) => {
+    requests++;
+    await blocked;
+    await route.continue();
+  });
+  try {
+    await page.goto('/');
+    await openTitlePanel(page, 'records');
+    expect(requests).toBe(0);
+    await page.locator('#title-editor').click();
+    await expect(page.locator('#editor-loading')).toBeVisible();
+    await expect.poll(() => requests).toBe(1);
+    await page.locator('#editor-close').click();
+  } finally {
+    release();
+  }
+  await expect(page.locator('#title-editor')).toBeVisible();
+  await page.locator('#title-editor').click();
+  await expect(page.locator('.editor-tile').first()).toBeVisible();
+  await page.locator('#editor-close').click();
+  await expect(page.locator('#title-editor')).toBeVisible();
+});

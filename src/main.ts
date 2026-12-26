@@ -63,8 +63,8 @@ import { remainingRecon } from './game/recon';
 import { renderControlObjective, renderOperationChallenges, renderReconControl } from './ui/operationsExpansion';
 import { deleteOperationRecord, loadOperationRecords, operationIds, operationVictory, resetOperationRecords, saveOperationVictory, type OperationRecord } from './game/operationRecords';
 import { applyDeploymentPreset, deleteDeploymentPreset, loadDeploymentPresets, resetDeploymentPresets, saveDeploymentPreset } from './game/deploymentPresets';
-import { scheduledDaily, dailyConditions, dailyDateKey, dailyConditionsForScenario, dailyScenario, dailyVictory, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
-import { dailySaveNotice, renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
+import { scheduledDaily, dailyConditions, dailyDateKey, dailyConditionsForScenario, challengeScenario, dailyVictory, type DailyConditions, deleteDailyRecord, isDailyScenarioId, isStandardDailyDefinition, loadDailyRecords, resetDailyRecords, saveDailyVictory, type DailyRecord } from './game/dailyChallenge';
+import { dailyGoalSummary, dailySaveNotice, renderDailyBriefingNote, renderDailyResult } from './ui/dailyChallenge';
 import { ANALYSIS_METRICS, presetNameKey, reconContactLabel, renderBattleAnalysis, renderReconMarker, renderReconPanel, type AnalysisMetric } from './ui/standaloneSystems';
 import { weaponNames } from './ui/labels';
 import { hasUsableWeapon, weaponsForUnit, type WeaponSlot } from './game/classic';
@@ -101,7 +101,6 @@ const fileReadGate = new AsyncRequestGate();
 import { installModalFocusTrap } from './ui/modalFocus';
 import { focusIfChanged, FocusRestoreGuard } from './ui/focusRestore';
 import { EditorHistory, inspectEditorScenario, paintEditor, resizeEditor, type PaintMode } from './game/editorTools';
-import { renderEditorView } from './ui/editorView';
 import { deleteCustomScenario, scenarioDefinitionToData } from './game/maps';
 import { createReplayRuntime, type ReplayRuntime } from './ui/replayRuntime';
 import { renderReplayNavigation } from './ui/replayControls';
@@ -371,6 +370,26 @@ let campaignOutcome: { result: CampaignGradeResult; persisted: boolean; nextScen
 
 let editor: ScenarioEditorState = createScenarioEditor();
 let editorNotice = '';
+let renderEditorView: typeof import('./ui/editorView').renderEditorView | undefined;
+function openEditorView(): void {
+  screens.editorOpen = true;
+  editorNotice = '編集したシナリオはJSONとして書き出せます。';
+  if (!renderEditorView) {
+    const revision = screens.revision;
+    editorNotice = getLocale() === 'en' ? 'Loading editor…' : 'マップ編集を読み込んでいます…';
+    void import('./ui/editorView').then(m => {
+      if (!screens.editorOpen || screens.revision !== revision) return;
+      renderEditorView = m.renderEditorView;
+      editorNotice = '編集したシナリオはJSONとして書き出せます。';
+      render();
+    }, () => {
+      if (!screens.editorOpen || screens.revision !== revision) return;
+      editorNotice = featureLoadError();
+      render();
+    });
+  }
+  render();
+}
 const editorHistory = new EditorHistory();
 let paintMode: PaintMode = 'brush';
 function syncEditorHistoryControls(): void {
@@ -411,9 +430,8 @@ const multiplayerDependencies: ConstructorParameters<typeof FourArmyScreen>[0] =
   exportDiagnostics,
   onDailyVictory: record => {
     const saved = saveDailyVictory(localStorage, record);
-    if (!saved.ok) return translateText(saved.error);
-    dailyCatalog = saved.value.catalog;
-    return translateText(dailySaveNotice(saved.value));
+    if (saved.ok) dailyCatalog = saved.value.catalog;
+    return translateText(saved.ok ? dailySaveNotice(saved.value) : saved.error) + dailyGoalSummary(localStorage, record);
   },
   storage: localStorage,
   persistent: () => localStorage.persistent,
@@ -647,7 +665,7 @@ const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDai
 /** Rematches use the recorded board revision. Official daily matches use their canonical opening. */
 function restartDefinition(): ScenarioDefinition {
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
-  const canonical = daily && dailyScenario(daily.date, daily.generation);
+  const canonical = daily && challengeScenario(daily);
   return canonical?.ok ? canonical.value : selectedMap;
 }
 
@@ -1448,11 +1466,9 @@ function syncDailyOutcome(): void {
   if (!result.ok) { dailyOutcome = { code, notice: result.error }; return; }
   const { bestTurns, bestLosses, bestRemainingHp } = result.value.record;
   const figures = { bestTurns, bestLosses, bestRemainingHp };
-  const saved = saveDailyVictory(localStorage, result.value.record);
-  if (saved.ok) {
-    dailyCatalog = saved.value.catalog;
-    dailyOutcome = { code, record: figures, notice: dailySaveNotice(saved.value) };
-  } else dailyOutcome = { code, record: figures, notice: saved.error };
+  const saved = saveDailyVictory(localStorage, result.value.record, conditions.weekly);
+  if (saved.ok && !conditions.weekly) dailyCatalog = saved.value.catalog;
+  dailyOutcome = { code, record: figures, notice: saved.ok ? dailySaveNotice(saved.value) : saved.error };
 }
 function dailyBriefingConditions() {
   const origin = dailyConditionsForScenario(selectedMap.id);
@@ -1488,7 +1504,10 @@ function startDaily(displayedCode?: string, practice = false): void {
     return;
   }
   if (practice) return;
-  const scenario = dailyScenario(day.date);
+  startChallenge(day);
+}
+function startChallenge(day: DailyConditions): void {
+  const scenario = challengeScenario(day);
   if (!scenario.ok) { dailyNotice = scenario.error; render(); return; }
   titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined;
   resetGame(scenario.value.id, scenario.value);
@@ -1580,7 +1599,7 @@ const titleEventDeps: TitleEventDeps = {
   },
   message: () => message,
   openCampaign: () => openCampaignMenu(),
-  openEditor: () => { screens.editorOpen = true; editorNotice = '編集したシナリオはJSONとして書き出せます。'; render(); },
+  openEditor: openEditorView,
   isCampaignRun: () => campaignRun !== undefined,
   chooseReplayFile: event => chooseReplayFile(event),
   previewMusic: army => { musicPlayer.setArmy(army); void musicPlayer.unlock(); },
@@ -1879,7 +1898,7 @@ function render(): void {
     mapName: scenarioDisplayName(renderedMap),
     difficultyName: matchDifficultyName(),
     research: research !== undefined,
-    campaignResult: (research ? renderResearchStatus(research, true) : '') + campaignResult + (operationOutcome ? renderOperationChallenges(renderedMap.id, operationOutcome) + `<p role="status">${escapeHtml(operationNotice)}</p>` : '') + (dailyOutcome && !campaignRun ? renderDailyResult({ ...dailyOutcome, copyNotice: dailyCopyNotice }) : ''),
+    campaignResult: (research ? renderResearchStatus(research, true) : '') + campaignResult + (operationOutcome ? renderOperationChallenges(renderedMap.id, operationOutcome) + `<p role="status">${escapeHtml(operationNotice)}</p>` : '') + (dailyOutcome && !campaignRun ? renderDailyResult({ ...dailyOutcome, copyNotice: dailyCopyNotice, goal: dailyOutcome.record && dailyGoalSummary(localStorage, dailyOutcome.record) }) : ''),
     campaignActions: campaignResultActions,
     reasonLabel: victoryReason(renderedGame, renderedMap) === 'objectiveLost' ? '必要な作戦対象を失いました。' : victoryReason(renderedGame, renderedMap) === 'decision' ? uiText.decisionVictory : victoryReason(renderedGame, renderedMap) === 'control' ? '拠点支配得点で勝利しました。' : undefined,
     sideNames: matchMode === 'cpu' && humanPlayer === 'red' ? undefined : { red: sideName(matchMode, 'red', humanPlayer), blue: sideName(matchMode, 'blue', humanPlayer) },
@@ -1947,9 +1966,11 @@ function render(): void {
   }).join('')}</ul></details>` : '';
   const campaignOverlay = renderCampaignOverlay(screens.campaignMenuOpen, northCorridorStages.length, campaignNotice, campaignCards, archive);
   const editorSection = (id: string) => app.querySelector<HTMLDetailsElement>(id)?.open ?? !window.matchMedia?.('(max-width: 760px), (max-height: 500px)').matches;
-  const editorOverlay = screens.editorOpen ? renderEditorView(editor, editorNotice, paintMode, editorHistory, {
+  const editorOverlay = !screens.editorOpen ? '' : !renderEditorView
+    ? `<div class="editor-overlay" role="dialog" aria-modal="true" aria-labelledby="editor-loading"><section class="editor-screen"><p id="editor-loading" role="status">${escapeHtml(editorNotice)}</p><button id="editor-close" class="save-action">${getLocale() === 'en' ? 'Close' : '閉じる'}</button></section></div>`
+    : renderEditorView(editor, editorNotice, paintMode, editorHistory, {
     settings: editorSection('#editor-settings'), json: editorSection('#editor-json-options'),
-  }) : '';
+  });
   const boardZoomControls = `<div class="board-zoom-controls" aria-label="盤面の拡大率"><button id="board-zoom-out" class="save-action" aria-label="盤面を縮小" title="盤面を縮小" ${boardZoomIndex === 0 ? 'disabled' : ''}>−</button><span aria-live="polite">${boardZoomPercent(boardZoomIndex)}%</span><button id="board-zoom-in" class="save-action" aria-label="盤面を拡大" title="盤面を拡大" ${boardZoomIndex === BOARD_ZOOM_LEVELS.length - 1 ? 'disabled' : ''}>＋</button></div>`;
   const boardUnitActions = matchMode === 'spectate' || replayMode ? '' : `<button type="button" id="open-unit-actions" class="save-action" aria-haspopup="dialog" ${canAct && canWait ? '' : 'disabled'}>${getLocale() === 'en' ? 'Actions' : '行動'}</button>`;
   const cameraExpanded = app.querySelector<HTMLDetailsElement>('#spectate-camera')?.open ?? !compactSpectating;
@@ -2045,7 +2066,7 @@ function render(): void {
     fixedConditions: dailyLocked(),
     mapName: scenarioDisplayName(renderedMap),
     deployment: ((game.ruleVersion ?? 0) >= 12 && !dailyLocked() && matchMode !== 'hotseat' ? renderArmyPolicies(cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '') + (deploymentBase && deploymentBase.id !== 'training' && screens.briefingOpen ? renderDeployment(deploymentBase, deploymentChoices, matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue'], deploymentOpen, deploymentNotice, { catalog: presetCatalog, notice: presetNotice, draftNames: presetDraftNames }, canPositionDeployment() ? { placements: deploymentPlacements } : undefined, game.ruleVersion) + renderOperationChallenges(renderedMap.id) : ''),
-    dailyNote: (dailyLocked() && screens.briefingOpen ? renderDailyBriefingNote({ conditions: dailyBriefingConditions(), standard: !!deployment?.ok && isStandardDailyDefinition(deployment.value) }) : ''),
+    dailyNote: (dailyLocked() && screens.briefingOpen ? renderDailyBriefingNote({ conditions: dailyBriefingConditions(), standard: !!deployment?.ok && isStandardDailyDefinition(deployment.value), goal: dailyGoalSummary(localStorage) }) : ''),
     beginDisabled: deployment !== undefined && !deployment.ok,
     briefing: scenarioDisplayBriefing(renderedMap),
     victoryConditions: [...(briefingSide === 'red' ? renderedMap.victoryConditions : renderedMap.defeatConditions).map(condition => scenarioConditionDescription(renderedMap, condition, briefingSide)), ...(renderedDecisionRound === undefined ? [] : [uiText.decisionRule(renderedDecisionRound)])],
@@ -2109,7 +2130,7 @@ function render(): void {
   app.insertAdjacentHTML('beforeend', briefing);
   if (briefing && briefingScroll) app.querySelector<HTMLElement>('.briefing-content')!.scrollTop = briefingScroll;
   app.insertAdjacentHTML('beforeend', titleOverlay);
-  titlePreviews.connect(app);
+  titlePreviews.connect(app, titleState.catalogFilters.open);
   app.insertAdjacentHTML('beforeend', shareDialog);
   app.insertAdjacentHTML('beforeend', campaignOverlay);
   app.insertAdjacentHTML('beforeend', editorOverlay);
@@ -2136,6 +2157,10 @@ function render(): void {
   if (gameOverOverlay || briefing || titleOverlay || campaignOverlay || editorOverlay || concealed || activeTacticalScene || productionOverlay || shareDialog) app.querySelector('main')?.setAttribute('inert', '');
   // Finish text/attribute writes before restoring scroll or measuring effects.
   localizeControls(app, app.querySelector<HTMLElement>('.board'));
+  const dailyCard = app.querySelector<HTMLElement>('.daily-card');
+  if (dailyCard) void import('./ui/weeklyChallenge').then(m => {
+    if (dailyCard.isConnected) m.bindChallenges(dailyCard, localStorage, dailyClock, confirmReplaceMatch, startChallenge);
+  }, () => { dailyCard.append(featureLoadError()); });
   const recordsHost = app.querySelector<HTMLElement>('#title-battlefields');
   if (recordsHost) void import('./ui/battlefieldRecords').then(m => {
     if (recordsHost.isConnected) recordsHost.innerHTML = m.renderBattlefieldRecords(localStorage, getLocale() === 'en', scenarioDisplayName, multiplayerName, operationCatalog);
@@ -2365,6 +2390,15 @@ function render(): void {
     learningOpen = next;
     focusSelector = '#learning-panel > summary';
     render();
+  });
+  app.querySelector('#open-cpu-league')?.addEventListener('click', async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    try {
+      const { openLeague } = await import('./ui/leagueView');
+      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active && !document.getElementById('cpu-league')) openLeague();
+    } catch {
+      if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
+    }
   });
   app.querySelector('#open-unit-comparison')?.addEventListener('click', async event => {
     const button = event.currentTarget as HTMLButtonElement;
@@ -2778,9 +2812,7 @@ function render(): void {
   }));
   app.querySelector<HTMLButtonElement>('#undo')?.addEventListener('click', guardCommand(() => {
     if (!undoAllowed(matchMode)) return; const checkpoint = undoStack.pop(); if (checkpoint) { game = checkpoint.state; commandHistory.length = checkpoint.commandCount; selected = undefined; message = '1手戻しました。'; } render(); }));
-  document.querySelector<HTMLButtonElement>('#open-editor')?.addEventListener('click', guardMenu(() => {
-    screens.editorOpen = true; editorNotice = '編集したシナリオはJSONとして書き出せます。'; render();
-  }));
+  document.querySelector<HTMLButtonElement>('#open-editor')?.addEventListener('click', guardMenu(openEditorView));
   document.querySelector<HTMLButtonElement>('#editor-close')?.addEventListener('click', () => { screens.editorOpen = false; titleState.backToTitleIfOpenedThere(); render(); });
   document.querySelector<HTMLButtonElement>('#open-title')?.addEventListener('click', guardMenu(() => {
     titleState.openFromMatch(); render();
@@ -2842,7 +2874,7 @@ function render(): void {
   app.querySelector<HTMLButtonElement>('#title-record-cancel')?.addEventListener('click', () => {
     pendingMultiplayerRecord = undefined; titleState.setNotice(''); focusSelector = '#title-import-replay'; render();
   });
-  if (screens.editorOpen) {
+  if (screens.editorOpen && renderEditorView) {
     app.querySelector('#editor-go-board')?.addEventListener('click', () => {
       const board = app.querySelector<HTMLElement>('#editor-board-viewport');
       board?.scrollIntoView({ block: 'start', inline: 'nearest' });
@@ -3082,8 +3114,32 @@ function render(): void {
         boardZoomIndex = zoom; titlePresentation.zoom = zoom;
         updateBoardZoomView(app, renderedGame.board.width, renderedGame.board.height, zoom);
       } },
+      batchWait: canAct && !readOnly && !locked ? ids => {
+        if (game !== renderedGame || !canCommand() || activeTacticalScene || !ids.length) return;
+        if (localStorage.checkForChanges()) { pauseForStorageConflict(); return; }
+        if (!withinInteractiveMatchBudget(initialState, game, commandHistory.length + ids.length)) {
+          message = en ? 'Command limit exceeded.' : '命令数の上限を超えます。';
+          render();
+          return;
+        }
+        const steps: { command: GameCommand; state: GameState }[] = [];
+        let state = game;
+        for (const unitId of ids) {
+          const command: GameCommand = { type: 'wait', unitId };
+          const result = applyGameCommand(state, command);
+          if (!result.ok) { message = commandErrorMessage(result.error); render(); return; }
+          state = result.value;
+          steps.push({ command, state });
+        }
+        checkpointUndo();
+        for (const step of steps) publishCommand(step.command, step.state);
+        selected = selectedFacility = undefined;
+        unitActionMenu.close();
+        message = en ? ids.length + ' units waited.' : ids.length + '部隊が待機しました。';
+        render();
+      } : undefined,
       nav: {
-        units: units.map(u => ({ id: u.id, label: `${unitNames[u.kind]} (${u.position.x + 1}, ${u.position.y + 1}) · HP ${u.hp}` })),
+        units: units.map(u => ({ id: u.id, kind: u.kind, position: u.position, label: `${unitNames[u.kind]} (${u.position.x + 1}, ${u.position.y + 1}) · HP ${u.hp}` })),
         select: choose,
         next: () => { if (units.length) choose(units[(units.findIndex(u => u.id === id) + 1) % units.length]!.id); },
       },

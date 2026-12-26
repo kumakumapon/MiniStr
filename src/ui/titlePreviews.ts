@@ -25,7 +25,7 @@ export class TitlePreviews {
     return `<span class="title-preview-slot" data-title-preview="${escapeHtml(id)}" aria-hidden="true"></span>`;
   }
 
-  connect(root: HTMLElement): void {
+  connect(root: HTMLElement, prioritizeFirst = false): void {
     if (!this.drawings.size) return;
     this.observer = this.observe((entries) => {
       for (const entry of entries) if (entry.isIntersecting) this.draw(entry.target);
@@ -34,8 +34,11 @@ export class TitlePreviews {
       const draw = this.drawings.get(element.dataset.titlePreview!);
       if (!draw) continue;
       this.pending.set(element, draw);
-      if (this.observer) this.observer.observe(element);
+      // The filters and home menu can push the first result below the fold.
+      // Draw that result now, keeping all other cards lazy.
+      if (this.observer && !prioritizeFirst) this.observer.observe(element);
       else this.draw(element);
+      prioritizeFirst = false;
     }
     this.drawings.clear();
   }

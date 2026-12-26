@@ -99,3 +99,33 @@
   outline: 2px solid #ffdf95;
   outline-offset: 1px;
 }
+.live-goals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 8px;
+  margin: 8px 0;
+  max-height: 25em;
+  overflow: auto;
+}
+.live-goals article {
+  background: #182f2a;
+  border-radius: 6px;
+  padding: 8px;
+  min-width: 0;
+}
+.live-goals strong {
+  color: #f8d07c;
+}
+.live-goals ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.live-goals li {
+  border-top: 1px solid #39534d;
+  padding: 4px 0;
+}
+.live-goals li span {
+  display: block;
+  color: #c0d4ca;
+}

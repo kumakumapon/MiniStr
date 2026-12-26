@@ -1,4 +1,4 @@
-import { openTitlePanel } from './titleNavigation';
+import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error The runtime is a dev dependency; production/test source does not require its optional declaration package.
@@ -155,7 +155,7 @@ describe('share link in the distributed application', () => {
     await settle();
     // Editor
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     await settle();
     await hashChange(VALID);
     expect(q('#editor-close')).not.toBeNull();
@@ -202,7 +202,7 @@ describe('share link in the distributed application', () => {
     launch();
     await settle();
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     await settle();
     await hashChange(VALID);
     await hashChange(FRONT);
