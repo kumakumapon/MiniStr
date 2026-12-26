@@ -126,7 +126,8 @@ export class MiniMapView {
       this.drawing = artwork(this.map);
       this.cursor = undefined;
     }
-    this.view = v;
+    // Keep the rendered perspective even if the caller reuses its view or source object.
+    this.view = { ...v, source: { ...source } };
     const { width, height, cells } = this.map;
     const controls = layerNames
       .map((name) => {
