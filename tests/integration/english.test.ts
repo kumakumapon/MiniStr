@@ -1,4 +1,4 @@
-import { openTitlePanel } from './titleNavigation';
+import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error jsdom does not require an optional declaration package in production.
@@ -114,7 +114,7 @@ describe('English distributed UI', () => {
     click('#begin-operation');
     click('#open-title');
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     expectEnglish('editor');
     for (const text of dialogs) expect(text).not.toMatch(japanese);
   });
@@ -124,7 +124,7 @@ describe('English distributed UI', () => {
     openTitlePanel(dom.window.document, 'settings');
     click('#title-tactical-preset'); // Preserve this original-layout regression fixture.
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     const data = operationData({ id: 'custom-language', name: '占領', briefing: '利用者の作戦説明は翻訳しない' });
     const editorJson = document.querySelector('#editor-json');
     editorJson.value = JSON.stringify(data);
@@ -158,7 +158,7 @@ describe('English distributed UI', () => {
     expect([...document.querySelectorAll('.save-slot-manager strong')].map((node) => node.textContent)).toContain('丘の隊');
     for (const [key, value] of before) expect(dom.window.localStorage.getItem(key), key).toBe(value);
     expectEnglish('English after round trip');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     expect(document.querySelector('#editor-catalog option[value="custom-language"]')?.textContent).toBe(data.name);
     expectEnglish('editor with authored map name');
   });

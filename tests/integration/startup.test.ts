@@ -1,4 +1,4 @@
-import { openTitlePanel } from './titleNavigation';
+import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // jsdom is intentionally instantiated per test: startup listeners/timers cannot leak between apps.
@@ -248,12 +248,12 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector<HTMLButtonElement>('#briefing-preset-red-0-apply')?.disabled).toBe(true);
   });
 
-  it('reconstructs stale observations after undo and save/resume without exposing full analysis', () => {
+  it('reconstructs stale observations after undo and save/resume without exposing full analysis', async () => {
     const document = launch();
     openTitlePanel(dom.window.document, 'settings');
     click('#title-tactical-preset'); // Preserve this original-layout regression fixture.
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     change(
       '#editor-json',
       JSON.stringify(
@@ -318,10 +318,10 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector<HTMLButtonElement>('#briefing-preset-red-0-save')?.disabled).toBe(false);
     expect(dom.window.localStorage.getItem('ministr.save.manual')).toBe('retained');
   });
-  it('deploys a custom force and preserves evacuation progress through undo, save and resume', () => {
+  it('deploys a custom force and preserves evacuation progress through undo, save and resume', async () => {
     const document = launch();
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     change('#editor-json', JSON.stringify(operationData({ id: 'distributed-withdrawal' })));
     click('#editor-import');
     expect(document.querySelector('#editor-notice')?.textContent).toContain('JSONを反映しました');
@@ -461,10 +461,10 @@ describe('distributed application boundaries', () => {
     expect(boardMarkup()).toBe(before);
   });
 
-  it('opens editor, blocks empty operation, paints and undoes without losing the draft', () => {
+  it('opens editor, blocks empty operation, paints and undoes without losing the draft', async () => {
     const document = launch();
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     click('#editor-start');
     expect(document.querySelector('.editor-overlay')).not.toBeNull();
     expect(document.querySelector('.editor-notice')?.textContent).toContain('司令部');
@@ -482,7 +482,7 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector('.title-overlay')).not.toBeNull();
   });
 
-  it('preserves an active match when replacement is cancelled, and closes the editor with Escape', () => {
+  it('preserves an active match when replacement is cancelled, and closes the editor with Escape', async () => {
     const document = launch();
     click('#title-training');
     click('#begin-operation');
@@ -494,7 +494,7 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector('.title-overlay')).not.toBeNull();
     click('#title-resume');
     expect(document.querySelector('.tile[data-x="0"][data-y="2"]')?.textContent).toContain('歩');
-    click('#open-editor');
+    await openEditor(dom.window.document, 'match');
     dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
     expect(document.querySelector('.editor-overlay')).toBeNull();
   });

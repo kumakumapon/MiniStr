@@ -1,4 +1,4 @@
-import { openTitlePanel } from './titleNavigation';
+import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error jsdom is a runtime development dependency, as in startup.test.ts.
@@ -39,10 +39,10 @@ function stored() {
 }
 afterEach(() => dom?.window.close());
 describe('distributed recon, control and operation records', () => {
-  it('targets, cancels, undoes and restores scans without retaining vision into the next turn', () => {
+  it('targets, cancels, undoes and restores scans without retaining vision into the next turn', async () => {
     let document = launch();
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     change('#editor-json', JSON.stringify(scanScenarioData()));
     click('#editor-import');
     click('#editor-start');
@@ -71,7 +71,7 @@ describe('distributed recon, control and operation records', () => {
     expect(document.querySelector('#recon-target')?.textContent).toContain('残り1回');
     click('#open-title');
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     change('#editor-json', JSON.stringify(scanScenarioData()));
     click('#editor-import');
     click('#editor-start');
@@ -137,12 +137,12 @@ describe('distributed recon, control and operation records', () => {
     click('.load-save-slot[data-save-slot="manual"]');
     expect(dom.window.localStorage.getItem(OPERATION_RECORDS_KEY)).toBeNull();
   });
-  it('offers both control operations and exports a mirrored public scoring condition in the editor', () => {
+  it('offers both control operations and exports a mirrored public scoring condition in the editor', async () => {
     const document = launch();
     expect(document.querySelector('.title-map-card[data-map-id="control-crossroads"]')).not.toBeNull();
     expect(document.querySelector('.title-map-card[data-map-id="control-coast"]')).not.toBeNull();
     openTitlePanel(dom.window.document, 'records');
-    click('#title-editor');
+    await openEditor(dom.window.document);
     const data = scanScenarioData();
     data.board.cells = [[0, 0, 'city']];
     change('#editor-json', JSON.stringify(data));
