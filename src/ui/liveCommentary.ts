@@ -2,10 +2,13 @@ import { strengthRows, type MatchState, type StrengthSample } from '../game/post
 import type { Position, UnitKind } from '../game/types';
 import { decisionText, type CpuDecision } from './cpuDecision';
 import { escapeHtml } from './escapeHtml';
+import { SpectatorGoals, type SpectatorOrder } from './spectatorGoals';
 import { strengthChart, bindChart, updateStrengthChart } from './postMatchView';
 
 export const liveHint = (en: boolean) =>
-  en ? 'Switch to the whole board for CPU decisions, live reports and force trends.' : '全体表示に切り替えると、CPUの思考解説・戦況実況・戦力推移を確認できます。';
+  en
+    ? 'Switch to the whole board for CPU decisions, objectives, live reports and force trends.'
+    : '全体表示に切り替えると、CPUの思考解説・攻略目標・戦況実況・戦力推移を確認できます。';
 
 type State<A extends string> = MatchState<A> & {
   activePlayer?: A;
@@ -13,12 +16,6 @@ type State<A extends string> = MatchState<A> & {
   paused?: boolean;
   outcome?: { type: string };
 };
-interface Order {
-  type: string;
-  unitId?: string;
-  targetId?: string;
-  factory?: Position;
-}
 type EventKind = 'approach' | 'breakthrough' | 'capture' | 'hq' | 'lead' | 'battle' | 'kill' | 'landing';
 interface News<A> {
   round: number;
@@ -78,6 +75,7 @@ export class LiveCommentary<A extends string> {
   private panel?: HTMLDetailsElement;
   private language?: boolean;
   private chartRevision = -1;
+  private goals?: SpectatorGoals<A>;
   private inputSpeed = 1;
   constructor(
     private armies: readonly A[],
@@ -86,6 +84,7 @@ export class LiveCommentary<A extends string> {
   ) {}
 
   start(state: State<A>, round: number, partial = false) {
+    this.goals = new SpectatorGoals(state, this.allied);
     this.news = [];
     this.order = undefined;
     this.important = false;
@@ -116,9 +115,10 @@ export class LiveCommentary<A extends string> {
     this.news.unshift(event);
     if (this.news.length > 6) this.news.pop();
   }
-  observe(before: State<A>, after: State<A>, command: Order, actor: A, round: number, nextRound: number, decision?: CpuDecision) {
+  observe(before: State<A>, after: State<A>, command: SpectatorOrder, actor: A, round: number, nextRound: number, decision?: CpuDecision) {
     if (!this.samples.length) this.start(before, round, true);
     this.important = false;
+    this.goals!.observe(after, command, actor, round, decision);
     const unit = before.units.find((u) => u.id === command.unitId);
     const moved = unit && after.units.find((u) => u.id === unit.id);
     this.order = decision && this.explain ? { army: actor, round, decision, at: moved?.position ?? unit?.position ?? command.factory } : undefined;
@@ -191,6 +191,10 @@ export class LiveCommentary<A extends string> {
       panel.innerHTML = `<summary>${en ? 'CPU analysis & live report' : 'CPU思考解説・戦況実況'} <span class="live-pace"></span><span class="live-current"></span></summary>
         <div class="live-settings">${check('explain', en ? 'CPU decisions' : '思考解説', this.explain)}${check('feed', en ? 'Reports' : '戦況実況', this.broadcast)}${check('slow', en ? 'Slow highlights to 1×' : '重要場面で等速', this.slow)}</div>
         <div class="live-decision"></div>
+        <details data-live-goals><summary>${en ? 'Objectives & assigned units' : '攻略目標・担当部隊'}</summary>
+          <small>${en ? 'Latest observed turn per army. Orders and current positions of surviving units. Estimated captures are based on movement.' : '各軍の直近の手番で出た命令と、残存部隊の現在地です。移動先から判断した占領目標には「推定」と表示します。'}</small>
+          <div class="live-goals"></div>
+        </details>
         <ol class="live-feed"></ol>
         <details data-live-graph><summary>${en ? 'Force trends' : '戦力推移グラフ'}</summary><div class="live-chart"></div></details>
         <small>${en ? 'Full map only. HQ alerts, captures, landings, major hits and changes of lead slow the next interval.' : '全体表示限定。司令部接近・占領・上陸・大打撃・戦力逆転で次の1手まで等速になります。'}</small>`;
@@ -212,6 +216,7 @@ export class LiveCommentary<A extends string> {
         redraw();
       };
       panel.ontoggle = redraw;
+      panel.querySelector<HTMLDetailsElement>('[data-live-goals]')!.ontoggle = redraw;
       panel.querySelector<HTMLDetailsElement>('[data-live-graph]')!.ontoggle = redraw;
     }
     if (this.panel.parentElement !== host) host.replaceChildren(this.panel);
@@ -234,6 +239,9 @@ export class LiveCommentary<A extends string> {
         : en
           ? 'Waiting for the next CPU decision…'
           : '次のCPU判断を待っています…';
+    if (panel.querySelector<HTMLDetailsElement>('[data-live-goals]')!.open && this.goals) {
+      panel.querySelector<HTMLElement>('.live-goals')!.innerHTML = this.goals.render(this.armies, name, en);
+    }
     const feed = panel.querySelector<HTMLElement>('.live-feed')!;
     feed.hidden = !this.broadcast;
     feed.replaceChildren(

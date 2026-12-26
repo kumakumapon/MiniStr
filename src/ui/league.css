@@ -1,0 +1,142 @@
+#cpu-league {
+  width: min(94vw, 660px);
+  max-width: 96vw;
+  padding: 0;
+  background: #10221e;
+  color: #edf3e8;
+  border: 1px solid #90ae9d;
+  border-radius: 12px;
+  overflow: hidden;
+  max-height: 90dvh;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+#cpu-league[open] {
+  display: flex;
+  flex-direction: column;
+}
+#cpu-league::backdrop {
+  background: #030e0bd6;
+}
+#cpu-league header,
+.league-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#cpu-league header {
+  padding: 8px 14px;
+  border-bottom: 1px solid #506b5d;
+}
+#cpu-league h2,
+#cpu-league h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: #ffdf82;
+}
+.league-body {
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#cpu-league fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+#cpu-league label {
+  font-size: 0.8rem;
+  min-width: 0;
+  color: #bed6c9;
+}
+#cpu-league :is(input, select, button) {
+  font: inherit;
+  color: #f4f0e5;
+  background: #213d34;
+  padding: 6px;
+  border: 1px solid #70907e;
+  border-radius: 6px;
+  min-height: 44px;
+}
+#cpu-league :is(input, select) {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  box-sizing: border-box;
+}
+#cpu-league button {
+  cursor: pointer;
+  padding-inline: 14px;
+  font-weight: 700;
+}
+#cpu-league #league-run:enabled {
+  background: #ffdf82;
+  color: #10221e;
+  flex: 1;
+}
+#cpu-league :disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+#cpu-league p,
+#cpu-league small {
+  font-size: 0.8rem;
+  color: #cee0d5;
+  margin: 8px 0 12px;
+}
+#cpu-league progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  accent-color: #efcd77;
+  margin: 10px 0 6px;
+}
+#league-status {
+  color: #ffdf82;
+  font-weight: bold;
+}
+#cpu-league table {
+  width: 100%;
+  margin: 10px 0;
+  border-spacing: 0;
+  text-align: center;
+  font-size: clamp(0.77rem, 2vw, 0.9rem);
+}
+#cpu-league :is(td, th) {
+  border-bottom: 1px solid #3d5c4b;
+  padding: 7px 2px;
+}
+#cpu-league thead {
+  color: #c5dbce;
+  background: #233b33;
+}
+#cpu-league tr > :nth-child(2) {
+  text-align: left;
+}
+#cpu-league td:last-child {
+  color: #ffdf82;
+  font-weight: 700;
+}
+#cpu-league ol {
+  padding-left: 1.4rem;
+  margin: 6px 0 10px;
+  font-size: 0.82rem;
+}
+#cpu-league li {
+  padding: 6px;
+  background: #192f29;
+  margin-bottom: 3px;
+}
+#cpu-league li[aria-current] {
+  border-left: 3px solid #edcc78;
+}
+#cpu-league li strong {
+  display: block;
+  color: #9adbb8;
+}

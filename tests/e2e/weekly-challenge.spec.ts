@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test';
+import { openTitlePanel } from './helpers/titleNavigation';
+
+test('sets an optional daily goal, keeps it after reload and shows it only on daily briefings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const goal = page.locator('#daily-goal');
+  const limit = page.locator('#daily-goal-limit');
+  await expect(goal).toHaveValue('');
+  await goal.selectOption('losses');
+  await limit.selectOption('3');
+  await expect(page.locator('#daily-goal-status')).toContainText('損失3部隊以内で勝利');
+  await page.reload();
+  await openTitlePanel(page, 'records');
+  await expect(goal).toHaveValue('losses');
+  await expect(limit).toHaveValue('3');
+  await expect(page.locator('.weekly-card')).toContainText('W1-20261221-crossroads-hold');
+  expect(await page.locator('.title-screen').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.locator('.weekly-card').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('systems-weekly-challenge-mobile.png') });
+  await page.locator('#daily-start').click();
+  await expect(page.locator('.daily-briefing')).toContainText('損失3部隊以内で勝利');
+  await expect(page.locator('.daily-briefing')).toContainText('D6-20261225');
+});
+
+test('refreshes a stale week at Monday 00:00 UTC and starts only the confirmed W1 board', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.clock.setFixedTime(new Date('2026-12-27T23:59:59Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  const card = page.locator('.weekly-card');
+  await expect(card).toContainText('Weekly challenge');
+  await expect(card).toContainText('W1-20261221');
+  await expect(card).not.toContainText(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  await page.locator('#daily-goal').selectOption('turns');
+  await expect(page.locator('#daily-goal-status')).toContainText('Win within 20');
+  await page.clock.setFixedTime(new Date('2026-12-28T00:00:00Z'));
+  await page.locator('#weekly-start').press('Enter');
+  await expect(page.locator('#weekly-start')).toBeFocused();
+  await expect(card).toContainText('The week changed');
+  await expect(card).toContainText('W1-20261228-coastal-landing');
+  await card.screenshot({ path: info.outputPath('systems-weekly-challenge-english.png') });
+  await page.locator('#weekly-start').press('Enter');
+  await expect(page.locator('.daily-briefing')).toContainText('Weekly challenge');
+  await expect(page.locator('.daily-briefing')).not.toContainText('Win within');
+  await expect(page.locator('#briefing-supply-mode')).toBeDisabled();
+  await page.locator('#begin-operation').click();
+  await expect(page.locator('#map')).toHaveValue('weekly-w1-20261228-coastal-landing');
+  await expect(page.locator('#difficulty')).toBeDisabled();
+});
+
+test('changing the optional goal leaves the official multi-army day intact', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T01:00:00Z'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await page.locator('#daily-goal').selectOption('losses');
+  await expect(page.locator('#daily-goal-limit')).toHaveValue('0');
+  await page.locator('#daily-goal').selectOption('');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.daily.goal'))).toBeNull();
+  await page.locator('#daily-goal').selectOption('turns');
+  await page.locator('#daily-goal-limit').selectOption('18');
+  const code = await page.locator('.daily-facts code').innerText();
+  await page.locator('#daily-start').click();
+  await expect(page.locator('.four-map-heading')).toContainText(code);
+  await expect(page.locator('#four-difficulty-army1')).toBeDisabled();
+  await expect(page.locator('#four-daily-goal')).toContainText('18ターン');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.daily.goal'))).toBe('turns:18');
+});

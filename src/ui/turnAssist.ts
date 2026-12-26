@@ -1,3 +1,4 @@
+import { BatchWait, type ReadyUnit } from './batchWait';
 import { featureLoadError } from './locale';
 import { ArmyOrganizer } from './armyOrganizerView';
 import type { OrganizerSource } from './armyOrganizer';
@@ -37,7 +38,8 @@ interface AssistView {
   organizer?: OrganizerSource;
   zoom?: { value: number; restore: (level: number) => void };
   preview?: { moves: Position[]; inspect: (p: Position) => MoveForecast | undefined; commit?: (p: Position) => void };
-  nav?: { units: { id: string; label: string }[]; select: (id: string) => void; next: () => void };
+  batchWait?: (ids: string[]) => void;
+  nav?: { units: ReadyUnit[]; select: (id: string) => void; next: () => void };
 }
 type Panel = 'report' | 'units' | 'settings' | 'preview' | 'plan' | 'organizer' | 'groups';
 const storageKey = 'ministr.turnAssist';
@@ -64,6 +66,7 @@ export class TurnAssist {
   private host?: HTMLElement;
   private events?: AbortController;
   private panel?: Panel;
+  private batch?: BatchWait;
   readonly organizer = new ArmyOrganizer();
   private readonly planner = new PlanEditor();
   private readonly overview = new MiniMapView();
@@ -84,7 +87,7 @@ export class TurnAssist {
   }
 
   get isPlanning(): boolean {
-    return this.panel === 'plan';
+    return this.panel === 'plan' || !!this.batch;
   }
 
   private clearMarks() {
@@ -102,6 +105,7 @@ export class TurnAssist {
     }
   }
   private reset() {
+    this.batch = undefined;
     this.organizer.cancelGroup();
     this.planner.leave();
     this.panel = undefined;
@@ -144,7 +148,7 @@ export class TurnAssist {
       prev.planning?.army !== view.planning?.army;
     if (!view.miniMap || prev?.miniMap?.viewer !== view.miniMap.viewer) this.overview.clear();
     if (!prev) this.prefs = preferences(view.storage);
-    if (changed) {
+    if (changed || (this.batch && !view.batchWait)) {
       this.reset();
       if (view.auto && !view.readonly && (this.prefs?.show === 'always' || (this.prefs?.show === 'important' && view.report.items.some((i) => i.important)))) this.panel = 'report';
       else if (!view.locked && view.preview?.moves.length && (this.prefs?.confirm || view.readonly)) this.panel = 'preview';
@@ -235,7 +239,8 @@ export class TurnAssist {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      this.planner.choose('undo');
+      if (this.batch) this.batch.allTiles();
+      else this.planner.choose('undo');
       this.draw();
       return;
     }
@@ -260,7 +265,8 @@ export class TurnAssist {
 
   intercept(p: Position): boolean {
     if (this.isPlanning && this.view) {
-      this.planner.tap(p, this.view.en);
+      if (this.batch) this.batch.tap(p);
+      else this.planner.tap(p, this.view.en);
       this.draw();
       this.showTile(p);
       return true;
@@ -378,6 +384,12 @@ export class TurnAssist {
   private change = (e: Event) => {
     if (!(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) || !this.view || !this.prefs) return;
     const input = e.target;
+    if (this.batch && input.matches('[data-batch-kind]')) {
+      this.batch.filter(input.value);
+      this.draw();
+      this.host?.querySelector<HTMLElement>('[data-batch-kind]')?.focus({ preventScroll: true });
+      return;
+    }
     if (input.matches('[data-march-unit]') && this.isPlanning) {
       this.planner.choose('march-unit-' + input.value);
       this.draw();
@@ -448,6 +460,23 @@ export class TurnAssist {
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action.startsWith('batch') && v.batchWait && v.nav && v.planning && !v.locked && !v.readonly) {
+      if (action === 'batch' && this.panel === 'units') this.batch = new BatchWait(v.nav.units);
+      if (!this.batch) return;
+      if (action === 'batch-all') this.batch.allTiles();
+      if (action === 'batch-apply') {
+        const ids = this.batch.selected.map((u) => u.id);
+        if (!ids.length || !window.confirm(v.en ? 'End actions for ' + ids.length + ' units?' : ids.length + '部隊の行動を終了しますか？')) return;
+        this.reset();
+        this.draw();
+        v.batchWait(ids);
+        return;
+      }
+      this.draw();
+      this.host.querySelector<HTMLElement>('[data-batch-kind]')?.focus({ preventScroll: true });
+      this.host.scrollIntoView?.({ block: this.host.closest('.hud-panel') ? 'nearest' : 'end', behavior: 'instant' });
+      return;
+    }
     if (action === 'compare' && v.planning && !v.readonly && !v.locked) {
       void import('./unitComparison').then(
         ({ openUnitComparison }) => {
@@ -579,7 +608,13 @@ export class TurnAssist {
     host.toggleAttribute('data-minimap', !!v.miniMap && this.overview.open && !this.isPlanning);
     if (this.isPlanning) {
       this.overview.detach();
-      host.innerHTML = this.planner.render(en);
+      host.innerHTML = this.batch
+        ? this.batch.render(
+            en,
+            (id) => this.organizer.nickname(id),
+            (p, corner) => this.mark(p, corner ? 'assist-focus' : 'assist-choice'),
+          )
+        : this.planner.render(en);
       return;
     }
     const canPreview = !v.locked && !!preview?.moves.length;
@@ -635,7 +670,7 @@ export class TurnAssist {
           return button('unit-' + i, name ? name + ' · ' + unit.label : unit.label);
         })
         .join('');
-      controls = button('next', t('次の部隊へ', 'Next unit'));
+      controls = button('next', t('次の部隊へ', 'Next unit')) + (v.batchWait && !v.readonly && !v.locked ? button('batch', t('一括待機', 'Group wait')) : '');
     } else if (this.panel === 'settings') {
       detail = `<label>${t('手番開始時の戦況', 'Turn reports')} <select data-assist="policy">${[
         ['important', t('重要時のみ', 'Important only')],

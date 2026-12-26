@@ -7,7 +7,7 @@ import { isResearchKey, parseResearch } from './research';
 import { isFourArmySaveKey, FOUR_ARMY_FILE_BYTES, FOUR_RESEARCH_KEY } from './fourArmySaveMetadata';
 import { FOUR_ARMY_MUSIC_KEY, MUSIC_SETTINGS_KEY, parseFourArmyMusic, parseMusicSettings } from './musicSettings';
 import { CAMPAIGN_STORAGE_KEY, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, parseCampaignProgress } from './campaign';
-import { DAILY_RECORDS_KEY, parseDailyRecords } from './dailyChallenge';
+import { DAILY_GOAL_KEY, DAILY_RECORDS_KEY, WEEKLY_RECORDS_KEY, dailyGoal, parseDailyRecords } from './dailyChallenge';
 import { DEPLOYMENT_PRESETS_KEY, parseDeploymentPresets } from './deploymentPresets';
 import { OPERATION_RECORDS_KEY, parseOperationRecords } from './operationRecords';
 import { parseBoundedJson } from './jsonBoundary';
@@ -111,8 +111,10 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
       } else if (key === OPERATION_RECORDS_KEY) {
         const records = parseOperationRecords(raw);
         if (!records.ok) return records;
-      } else if (key === DAILY_RECORDS_KEY) {
-        const daily = parseDailyRecords(raw);
+      } else if (key === DAILY_GOAL_KEY) {
+        if (!dailyGoal(raw)) return { ok: false, error: '追加目標が不正です。' };
+      } else if (key === DAILY_RECORDS_KEY || key === WEEKLY_RECORDS_KEY) {
+        const daily = parseDailyRecords(raw, key === WEEKLY_RECORDS_KEY);
         if (!daily.ok) return daily;
       } else if (key === MUSIC_SETTINGS_KEY) {
         if (!parseMusicSettings(raw)) return { ok: false, error: 'BGM設定が不正です。' };

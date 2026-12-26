@@ -136,6 +136,25 @@ export class FourArmyCpuSession {
     this.history.push(structuredClone(command));
     this.onCommit?.(structuredClone(before), structuredClone(command), structuredClone(after), combat ? structuredClone(combat) : undefined);
   }
+  /** Validate the entire set before publishing any of the ordinary wait commands. */
+  submitWaits(actor: FourArmyId, ids: readonly string[]): CommittedHumanStep[] | undefined {
+    if (this.stopped || this.current.paused || this.controllers[actor] !== 'human' || !ids.length) return;
+    const observed = observeFourArmy(this.current, actor);
+    if (!observed.ok) return;
+    const steps: CommittedHumanStep[] = [];
+    let before = this.current;
+    for (const unitId of ids) {
+      const command: FourArmyCommand = { actor, type: 'wait', unitId };
+      if (!isObservedFourArmyCommand(observed.value, command)) return;
+      const next = applyFourArmyCommandWithCombat(before, command);
+      if (!next.ok) return;
+      steps.push({ before, command, after: next.value });
+      before = next.value;
+    }
+    this.pause();
+    for (const step of steps) this.commitHumanStep(step);
+    return steps;
+  }
   /** Publish a confirmed loading plan as ordinary record entries. A hidden contact can stop its move. */
   submitTransportLoading(order: FourArmyLoadingOrder): { steps: CommittedHumanStep[]; loaded: boolean } | undefined {
     const { actor, transportId } = order.command;

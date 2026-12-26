@@ -15,6 +15,8 @@ import { CURRENT_RULE_VERSION, FINITE_SUPPLY_RULE_VERSION, SEA_AIR_RULE_VERSION,
  * edit of `d1`.
  */
 export const DAILY_RECORDS_KEY = 'ministr.daily.records';
+export const WEEKLY_RECORDS_KEY = 'ministr.weekly.records';
+export const DAILY_GOAL_KEY = 'ministr.daily.goal';
 export const MAX_DAILY_RECORDS = 60;
 export const MAX_DAILY_RECORD_BYTES = 32_000;
 export const DAILY_GENERATIONS = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'] as const;
@@ -29,6 +31,7 @@ export type DailyPreset = 'standard' | 'frontline';
 export type DailyConditions = {
   /** UTC calendar date. */
   date: string;
+  weekly?: true;
   size: MapGenerationOptions['size'];
   sea: MapGenerationOptions['sea'];
   seed: string;
@@ -169,6 +172,30 @@ export function scheduledDaily(date: string): GameResult<DailyConditions | Daily
   return multi ? { ok: true, value: multi } : dailyConditions(date);
 }
 
+/**
+ * W1 is a separate two-army series. The start of a week, seed and terrain
+ * generation all derive from UTC, even if the match is resumed on a later date.
+ */
+export function weeklyConditions(date: string): DailyConditions | undefined {
+  if (!isDailyDate(date)) return;
+  const monday = new Date(date);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  const start = dailyDateKey(monday);
+  const generation = start >= DAILY_D6_START && dailyTemplate(start) === 'ridge-pass' ? 'd6' : start >= DAILY_D5_START ? 'd5' : 'd2';
+  const day = dailyConditions(start, generation);
+  if (!day.ok || day.value.generation === 'd1') return;
+  const seed = 'W1-' + start.replaceAll('-', '');
+  return { ...day.value, weekly: true, seed, code: seed + '-' + day.value.template };
+}
+
+export function challengeScenario(conditions: DailyConditions): GameResult<ScenarioDefinition> {
+  if (!conditions.weekly) return dailyScenario(conditions.date, conditions.generation);
+  const week = weeklyConditions(conditions.date);
+  if (!week || week.generation === 'd1') return fail('週間チャレンジの週が不正です。');
+  const made = week.generation === 'd6' ? dailyD6Scenario(week) : week.generation === 'd5' ? dailyD5Scenario(week) : dailyD2Scenario(week);
+  return made.ok ? { ok: true, value: { ...made.value, id: 'weekly-' + week.code.toLowerCase() } } : made;
+}
+
 /** The canonical definition of a date, normalized exactly as a saved or loaded scenario would be. */
 export function dailyScenario(date: string, generation: DailyConditions['generation'] = dailyGeneration(date)): GameResult<ScenarioDefinition> {
   const conditions = dailyConditions(date, generation);
@@ -189,6 +216,11 @@ const expandedDate = (digits: string) => `${digits.slice(0, 4)}-${digits.slice(4
 
 /** Read the origin's generation so that saved d1 matches keep their frozen data. */
 export function dailyConditionsForScenario(id: string): DailyConditions | undefined {
+  const weekly = /^weekly-w1-(\d{8})-[a-z-]+$/.exec(id);
+  if (weekly) {
+    const week = weeklyConditions(expandedDate(weekly[1]!));
+    return week && id === 'weekly-' + week.code.toLowerCase() ? week : undefined;
+  }
   const natural = naturalId.exec(id);
   if (natural) {
     const generation = natural[1] as Exclude<DailyConditions['generation'], 'd1'>;
@@ -220,7 +252,7 @@ function sameDefinition(left: ScenarioDefinition, right: ScenarioDefinition): bo
 /** True only when the definition is exactly the canonical one for its date (forces, budget, seed included). */
 export function isStandardDailyDefinition(scenario: ScenarioDefinition): boolean {
   const conditions = dailyConditionsForScenario(scenario.id);
-  const canonical = conditions && dailyScenario(conditions.date, conditions.generation);
+  const canonical = conditions && challengeScenario(conditions);
   return !!canonical?.ok && sameDefinition(scenario, canonical.value);
 }
 
@@ -231,7 +263,7 @@ export function isStandardDailyDefinition(scenario: ScenarioDefinition): boolean
 export function dailyMatchOf(initial: GameState): DailyConditions | undefined {
   const conditions = dailyConditionsForScenario(initial.scenarioId ?? '');
   if (!conditions || initial.scenarioSnapshot === undefined) return undefined;
-  const canonical = dailyScenario(conditions.date, conditions.generation);
+  const canonical = challengeScenario(conditions);
   const actual = scenarioForState(initial);
   if (!canonical.ok || !actual || !sameDefinition(actual, canonical.value) || !matchesScenarioInitialState(initial, actual)) return undefined;
   return conditions;
@@ -276,7 +308,7 @@ export function dailyVictory(
   };
 }
 
-export function parseDailyRecords(text: string): GameResult<DailyRecords> {
+export function parseDailyRecords(text: string, weekly = false): GameResult<DailyRecords> {
   if (new TextEncoder().encode(text).byteLength > MAX_DAILY_RECORD_BYTES) return fail('日替わりチャレンジの記録が大きすぎます。');
   const parsed = parseBoundedJson(text, MAX_DAILY_RECORD_BYTES);
   if (!parsed.ok) return parsed;
@@ -311,6 +343,10 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
       !Number.isFinite(Date.parse(raw.updatedAt))
     )
       return fail('日替わりチャレンジの記録の値が不正です。');
+    if (weekly) {
+      const week = weeklyConditions(raw.date);
+      if (!week || raw.date !== week.date || raw.generation !== week.generation) return fail('週間記録の対象週が不正です。');
+    }
     const key = `${raw.generation}/${raw.date}`;
     if (keys.has(key)) return fail('同じ日付の記録が重複しています。');
     keys.add(key);
@@ -319,10 +355,10 @@ export function parseDailyRecords(text: string): GameResult<DailyRecords> {
   records.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return { ok: true, value: { schemaVersion: 1, records } };
 }
-export function loadDailyRecords(storage: StorageLike): GameResult<DailyRecords> {
+export function loadDailyRecords(storage: StorageLike, weekly = false): GameResult<DailyRecords> {
   try {
-    const text = storage.getItem(DAILY_RECORDS_KEY);
-    return text === null ? { ok: true, value: emptyRecords() } : parseDailyRecords(text);
+    const text = storage.getItem(weekly ? WEEKLY_RECORDS_KEY : DAILY_RECORDS_KEY);
+    return text === null ? { ok: true, value: emptyRecords() } : parseDailyRecords(text, weekly);
   } catch {
     return fail('日替わりチャレンジの記録を読み出せませんでした。');
   }
@@ -336,11 +372,11 @@ export interface DailySaveResult {
 }
 
 /** Compare scores only within the newest rules for each date and generation. */
-export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): GameResult<DailySaveResult> {
-  const checked = parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [candidate] }));
+export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord, weekly = false): GameResult<DailySaveResult> {
+  const checked = parseDailyRecords(JSON.stringify({ schemaVersion: 1, records: [candidate] }), weekly);
   if (!checked.ok) return checked;
   candidate = checked.value.records[0]!;
-  const loaded = loadDailyRecords(storage);
+  const loaded = loadDailyRecords(storage, weekly);
   if (!loaded.ok) return loaded;
   const existing = loaded.value.records.find((record) => record.date === candidate.date && record.generation === candidate.generation);
   // A resumed match can finish after a newer version has already recorded a win.
@@ -371,10 +407,10 @@ export function saveDailyVictory(storage: StorageLike, candidate: DailyRecord): 
     .slice(0, MAX_DAILY_RECORDS);
   if (!next.includes(merged)) return { ok: true, value: { catalog: loaded.value, changed: false, retained: false } };
   const text = JSON.stringify({ schemaVersion: 1, records: next });
-  const validated = parseDailyRecords(text);
+  const validated = parseDailyRecords(text, weekly);
   if (!validated.ok) return validated;
   try {
-    storage.setItem(DAILY_RECORDS_KEY, text);
+    storage.setItem(weekly ? WEEKLY_RECORDS_KEY : DAILY_RECORDS_KEY, text);
     return { ok: true, value: { catalog: validated.value, changed: true, retained: true } };
   } catch {
     return fail('日替わりチャレンジの記録を保存できませんでした。既存記録は保持されています。');
@@ -400,4 +436,10 @@ export function resetDailyRecords(storage: StorageLike): GameResult<DailyRecords
   } catch {
     return fail('日替わりチャレンジの記録を初期化できませんでした。');
   }
+}
+
+/** Optional personal target. A qualifying victory is always required. */
+export function dailyGoal(value: string | null) {
+  if (!value || !/^(losses:(0|[1-9]\d?)|turns:[1-9]\d?)$/.test(value)) return;
+  return { losses: value.startsWith('losses:'), limit: Number(value.split(':')[1]) };
 }

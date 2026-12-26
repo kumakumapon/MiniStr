@@ -1,0 +1,58 @@
+.daily-target {
+  margin-block: 12px;
+  border-block: 1px solid #506b5d;
+  padding-block: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.daily-target label:not([hidden]) {
+  display: grid;
+  gap: 5px;
+  font-size: 0.82rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.daily-target select {
+  color: #f4f0e5;
+  border: 1px solid #7b9789;
+  background: #16201c;
+  border-radius: 5px;
+  min-height: 44px;
+}
+.daily-target small {
+  color: #c7d9ce;
+  line-height: 1.5;
+}
+#daily-goal-status {
+  color: #ffe275;
+  margin: 0;
+  flex-basis: 100%;
+}
+#daily-goal-status:empty {
+  display: none;
+}
+.weekly-card {
+  margin-block: 16px;
+  background: linear-gradient(135deg, #263e4a, #16252e);
+  padding: 14px;
+  border: 1px solid #72b0c6;
+  border-radius: 8px;
+  min-width: 0;
+  color: #f4f0e5;
+  line-height: 1.5;
+  font-size: 0.85rem;
+}
+.weekly-card p,
+.weekly-card h3 {
+  margin: 5px 0;
+}
+.weekly-card h3 {
+  font-size: 1.25rem;
+}
+.weekly-card button {
+  min-height: 44px;
+}
+#weekly-best {
+  color: #ffe275;
+}
