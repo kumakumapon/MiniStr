@@ -2366,6 +2366,15 @@ function render(): void {
     focusSelector = '#learning-panel > summary';
     render();
   });
+  app.querySelector('#open-unit-comparison')?.addEventListener('click', async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    try {
+      const { openUnitComparison } = await import('./ui/unitComparison');
+      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active && !document.getElementById('unit-comparison')) openUnitComparison();
+    } catch {
+      if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
+    }
+  });
   app.querySelector('#open-tactical-puzzles')?.addEventListener('click', async event => {
     const button = event.currentTarget as HTMLButtonElement;
     button.disabled = true;

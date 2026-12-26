@@ -17,6 +17,8 @@ export class ArmyOrganizer {
   private kind = 0;
   private delay = 1;
   private duplicate = false;
+  private naming?: string;
+  private nameError?: ReturnType<ArmyNotes['rename']>;
   private draft?: { index: number; name: string; members: Set<string> };
   private en = false;
   private t(ja: string, en: string) {
@@ -51,9 +53,18 @@ export class ArmyOrganizer {
     const name = this.t('生産予約・★お気に入り', 'Build queue · ★ Favorites');
     return due ? name + this.t(`  期日${due}件`, ` Due ${due}`) : name + (this.notes.queue.length ? ' ' + this.notes.queue.length : '');
   }
+  nickname(id?: string) {
+    return id ? this.notes?.names.get(id) : undefined;
+  }
+  nameplate(id?: string) {
+    const name = this.nickname(id);
+    return name ? `<div class="army-row" data-nameplate><strong data-user-content>${escapeHtml(name)}</strong></div>` : '';
+  }
   private label(source: OrganizerSource, u: RosterUnit) {
     const at = deployedPosition(source.units, u)?.position;
-    return [unitNames[u.kind], at && coords(at), u.embarkedIn && this.t('搭載中', 'Aboard'), `HP ${u.hp}`, u.hasActed && this.t('行動済み', 'Spent')].filter(Boolean).join(' ');
+    return [this.nickname(u.id), unitNames[u.kind], at && coords(at), u.embarkedIn && this.t('搭載中', 'Aboard'), `HP ${u.hp}`, u.hasActed && this.t('行動済み', 'Spent')]
+      .filter(Boolean)
+      .join(' ');
   }
   shortcuts() {
     const n = this.notes,
@@ -64,12 +75,13 @@ export class ArmyOrganizer {
         if (!n.favorites.has(u.id)) return '';
         const at = deployedPosition(s.units, u)?.position;
         return at
-          ? `<button type="button" data-organize="visit-${i}" aria-label="★ ${escapeHtml(this.label(s, u))}">★ ${escapeHtml(unitTokens[u.kind])} ${coords(at)}</button>`
+          ? `<button type="button" data-organize="visit-${i}" data-user-content aria-label="★ ${escapeHtml(this.label(s, u))}">★ ${escapeHtml(this.nickname(u.id) ?? unitTokens[u.kind])} ${coords(at)}</button>`
           : '';
       })
       .join('')}</div>`;
   }
   cancelGroup() {
+    this.naming = this.nameError = undefined;
     this.draft = undefined;
   }
 
@@ -117,7 +129,24 @@ export class ArmyOrganizer {
     host.querySelector<HTMLButtonElement>('[data-organize=savegroup]')!.disabled = status.disabled;
   }
 
-  groupPanel() {
+  private nameEditor(s: OrganizerSource, selected?: string) {
+    const unit = s.units.find((u) => u.id === (this.naming ?? selected)) ?? s.units[0];
+    if (!unit) return '';
+    const name = this.nickname(unit.id);
+    const tip =
+      this.nameError === 'duplicate'
+        ? this.t('同じ名前の部隊があります。', 'Name already in use.')
+        : this.nameError
+          ? this.t('部隊名を1〜32文字で入力してください。', 'Enter a name of 1–32 characters.')
+          : this.t('この対局の自軍だけに表示されます。', 'Visible only to your army in this match.');
+    const label = this.t('部隊名', 'Unit name');
+    return `<div class="army-inputs"><strong>${label}</strong>
+      <select data-roster="naming" data-user-content aria-label="${this.t('命名する部隊', 'Unit to name')}">${s.units.map((u, i) => option(i, this.label(s, u), u === unit)).join('')}</select></div>
+      <div class="army-inputs"><input data-unit-name data-user-content maxlength="32" autocomplete="off" aria-label="${label}" placeholder="${label}" value="${escapeHtml(name ?? '')}">
+      ${control('rename', this.t('名前を保存', 'Save name'))}${control('unname', this.t('名前を解除', 'Clear name'), !name)}</div>
+      <small role="status">${tip}</small>`;
+  }
+  groupPanel(selected?: string) {
     const groups = this.notes?.groups.list,
       s = this.source,
       d = this.draft;
@@ -125,18 +154,19 @@ export class ArmyOrganizer {
     if (d) {
       const status = this.groupStatus();
       return `<label class="army-inputs">${this.t('グループ名', 'Group name')}<input data-group-name data-user-content maxlength="${groupNameLength}" value="${escapeHtml(d.name)}" autocomplete="off"></label>
-        <div class="group-members">${s.units.map((u, i) => `<label><input data-group-member type="checkbox" value="${i}" ${d.members.has(u.id) ? 'checked' : ''}> ${escapeHtml(this.label(s, u))}</label>`).join('')}</div>
+        <div class="group-members" data-user-content>${s.units.map((u, i) => `<label><input data-group-member type="checkbox" value="${i}" ${d.members.has(u.id) ? 'checked' : ''}> ${escapeHtml(this.label(s, u))}</label>`).join('')}</div>
         <div class="army-inputs"><small data-group-status>${status.message}</small>${control('savegroup', this.t('保存', 'Save'), status.disabled)}${control('discardgroup', this.t('取消', 'Cancel'))}</div>`;
     }
     return `<div class="army-inputs">${control('newgroup', this.t('グループを作成', 'Create group'), !s.units.length)}</div>
       <small>${this.t('名前を押すと順に選択。搭載中の部隊は輸送中の車両・艦船・ヘリを表示します。自軍専用で、再読込や再戦で消えます。', 'Tap a group to cycle through units. Cargo points to its transport. Private to this army until reload or restart.')}</small>
+      ${this.nameEditor(s, selected)}
       ${groups
         .map(
           (
             group,
             i,
           ) => `<section><div class="army-row"><span data-user-content>${escapeHtml(group.name)}</span>${control('editgroup-' + i, this.t('編集', 'Edit'))}${control('deletegroup-' + i, this.t('削除', 'Delete'))}</div>
-         <div class="army-inputs">${group.members.length ? s.units.map((u, j) => (group.members.includes(u.id) ? control('member-' + i + '-' + j, this.label(s, u)) : '')).join('') : this.t('所属部隊なし', 'No surviving units')}</div></section>`,
+         <div class="army-inputs" data-user-content>${group.members.length ? s.units.map((u, j) => (group.members.includes(u.id) ? control('member-' + i + '-' + j, this.label(s, u)) : '')).join('') : this.t('所属部隊なし', 'No surviving units')}</div></section>`,
         )
         .join('')}`;
   }
@@ -170,19 +200,24 @@ export class ArmyOrganizer {
       ${control('book', this.t('予約する', 'Schedule'))}</div>`
       : this.t('自軍の生産施設がありません。', 'No production sites owned.');
     const fav = s.units
-      .map((u, i) => (n.favorites.has(u.id) ? `<div class="army-row">${control('visit-' + i, this.label(s, u))}${control('remove-' + i, this.t('解除', 'Remove'))}</div>` : ''))
+      .map((u, i) =>
+        n.favorites.has(u.id) ? `<div class="army-row" data-user-content>${control('visit-' + i, this.label(s, u))}${control('remove-' + i, this.t('解除', 'Remove'))}</div>` : '',
+      )
       .join('');
     const options = s.units.map((u, i) => (!n.favorites.has(u.id) ? option(i, this.label(s, u), selected === u.id) : '')).join('');
     return `<strong>${this.t('生産予約', 'Production queue')} · R${s.round} · ${s.funds.toLocaleString()} G</strong>
       <small>${this.t('指定手番以降に「生産する」で確定。資金は実行時に消費します。', 'Confirm each build when due. Gold is spent only on production.')}</small>
       ${orders}${book}${this.duplicate ? `<small role="status">${this.t('この施設・手番には予約があります。', 'This site is already booked for that round.')}</small>` : ''}
       <strong>★ ${this.t('お気に入り部隊', 'Favorite units')}</strong>
-      ${options ? `<div class="army-inputs"><select data-roster="unit" aria-label="${this.t('登録部隊', 'Choose unit')}">${options}</select>${control('add', this.t('★ 登録', '★ Add'))}</div>` : ''}
+      ${options ? `<div class="army-inputs"><select data-roster="unit" data-user-content aria-label="${this.t('登録部隊', 'Choose unit')}">${options}</select>${control('add', this.t('★ 登録', '★ Add'))}</div>` : ''}
       ${fav}
       <small>${this.t('予約と★はこの対局の自軍専用です。再読込や再戦で消えます。', 'Queue and favorites are private to this army. Reloading or restarting clears both.')}</small>`;
   }
   change(input: HTMLSelectElement) {
-    if (input.dataset.roster === 'site') {
+    if (input.dataset.roster === 'naming') {
+      this.naming = this.source?.units[Number(input.value)]?.id;
+      this.nameError = undefined;
+    } else if (input.dataset.roster === 'site') {
       this.site = Number(input.value);
       this.kind = 0;
     } else if (input.dataset.roster === 'kind') this.kind = Number(input.value);
@@ -198,7 +233,17 @@ export class ArmyOrganizer {
     const field = (name: string) => Number(host.querySelector<HTMLSelectElement>(`[data-roster="${name}"]`)?.value);
     this.duplicate = false;
     const group = n.groups.list[i];
-    if (type === 'newgroup') {
+    if (type === 'rename' || type === 'unname') {
+      const unit = s.units[field('naming')];
+      const input = host.querySelector<HTMLInputElement>('[data-unit-name]');
+      if (!unit || !input) return;
+      this.naming = unit.id;
+      if (type === 'rename') this.nameError = n.rename(unit.id, input.value, s.units);
+      else {
+        this.nameError = undefined;
+        n.names.delete(unit.id);
+      }
+    } else if (type === 'newgroup') {
       let number = n.groups.list.length + 1;
       const name = () => this.t(`第${number}隊`, `Group ${number}`);
       while (n.groups.validate(n.groups.list.length, name(), 1) === 'duplicate') number++;

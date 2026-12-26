@@ -1,0 +1,41 @@
+import { expect } from '@playwright/test';
+import { test } from './helpers/engineTest';
+
+test('compares registry data on a phone and returns to the same match', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const open = page.locator('#open-unit-comparison');
+  await open.click();
+  const dialog = page.locator('#unit-comparison');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('select').first().selectOption('destroyer');
+  await dialog.locator('select').last().selectOption('submarine');
+  await expect(dialog).toContainText('爆雷');
+  await expect(dialog).toContainText('13,000 G');
+  expect(await dialog.locator('.compare-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('systems-unit-comparison-mobile.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.locator('[data-map-id=skirmish]').click();
+  await page.locator('#begin-operation').click();
+  const compare = page.locator('#classic-assist [data-assist=compare]');
+  await compare.click();
+  await expect(dialog).toContainText('対局の規則');
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(compare).toBeVisible();
+});
+test('compares units during a multiplayer turn without issuing orders', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await page.locator('[data-map-id=skirmish]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('#four-start').click();
+  await page.locator('#four-assist [data-assist=compare]').click();
+  const dialog = page.locator('#unit-comparison');
+  await expect(dialog).toContainText('Match rules');
+  await dialog.getByRole('combobox', { name: 'Unit A' }).selectOption('artillery');
+  await expect(dialog).toContainText('indirect');
+  await dialog.screenshot({ path: info.outputPath('systems-unit-comparison-en.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
+});

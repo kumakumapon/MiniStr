@@ -1,0 +1,127 @@
+#unit-comparison {
+  width: min(94vw, 660px);
+  max-width: 96vw;
+  max-height: 90dvh;
+  padding: 0;
+  border-radius: 12px;
+  background: #10221e;
+  border: 1px solid #90ae9d;
+  color: #f5f5e4;
+  overflow: hidden;
+}
+#unit-comparison[open] {
+  display: flex;
+  flex-direction: column;
+}
+#unit-comparison::backdrop {
+  background: #030e0bd6;
+}
+#unit-comparison header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 0;
+  gap: 8px;
+}
+#unit-comparison h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: #ffdd8a;
+}
+#unit-comparison p {
+  margin: 6px 14px 12px;
+  color: #c7d9d2;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+#unit-comparison button,
+#unit-comparison select {
+  min-height: 44px;
+  padding: 5px;
+  border: 1px solid #6b9184;
+  background: #223e36;
+  color: inherit;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+#unit-comparison button {
+  padding-inline: 16px;
+}
+.compare-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.compare-scroll table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: clamp(0.76rem, 2.4vw, 0.94rem);
+  font-variant-numeric: tabular-nums;
+}
+.compare-scroll :is(th, td) {
+  overflow-wrap: anywhere;
+  padding: 7px 5px;
+  text-align: center;
+  border-bottom: 1px solid #ffffff18;
+}
+.compare-scroll th:first-child {
+  width: 27%;
+  text-align: left;
+  padding-left: 10px;
+}
+.compare-scroll tbody th {
+  font-weight: 500;
+  color: #c2d6cf;
+}
+.compare-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #1b342d;
+  vertical-align: bottom;
+}
+.compare-scroll thead th div {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.compare-scroll thead select {
+  width: 100%;
+  min-width: 0;
+}
+.compare-scroll .unit {
+  position: relative;
+  inset: auto;
+  width: 46px;
+  height: 46px;
+  margin: 0;
+}
+.compare-scroll tbody tr:nth-child(odd) {
+  background: #ffffff06;
+}
+.compare-scroll tbody td + td {
+  border-left: 1px solid #ffffff1c;
+}
+.compare-scroll .compare-section th {
+  background: #304d42;
+  color: #ffdf9d;
+  font-weight: bold;
+}
+.compare-scroll strong {
+  color: #ffdc8f;
+}
+@media (max-height: 520px) {
+  #unit-comparison {
+    max-height: 96dvh;
+  }
+  #unit-comparison header {
+    padding-top: 3px;
+  }
+  #unit-comparison p {
+    margin-block: 3px;
+  }
+  .compare-scroll thead th div {
+    display: none;
+  }
+}
