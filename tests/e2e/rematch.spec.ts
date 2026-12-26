@@ -26,12 +26,14 @@ test('classic rematch retains the seed and positions, survives manual reload and
   const initial = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!).initialState);
   expect(initial.rngSeed).toBe(470);
   expect(initial.units.map((u: { position: unknown }) => u.position)).toEqual(scenario.initialUnits.map(({ x, y }) => ({ x, y })));
+  // Resume in mobile layout so automatic zoom never replaces a panel mid-screenshot.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await page.locator('#title-continue').click();
-  await end.click();
+  await page.locator('#mobile-end').click();
+  await page.locator('#mobile-end-confirmation [value=end]').click();
   await expect(panel).toContainText('Rematch comparison');
   await expect(panel.locator('section')).toHaveCount(2);
-  await page.setViewportSize({ width: 390, height: 844 });
   await panel.screenshot({ path: info.outputPath('systems-rematch-mobile.png') });
   expect(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 844 });
