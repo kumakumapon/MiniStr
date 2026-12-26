@@ -30,7 +30,20 @@ for (const multi of [false, true]) {
       const initial = await save();
       await toggle.click();
       await expect(map).toBeVisible();
-      await expect(map.locator('[data-mini-layer]')).toHaveCount(4);
+      await expect(map.locator('[data-mini-layer]')).toHaveCount(6);
+      for (const name of ['supply', 'front']) {
+        const control = map.locator('[data-mini-layer=' + name + ']');
+        const overlay = map.locator('[data-mini-group=' + name + ']');
+        await expect(control).toHaveAttribute('aria-pressed', 'false');
+        await expect(overlay).toHaveAttribute('visibility', 'hidden');
+        if (touch) await control.tap();
+        else await control.press('Enter');
+        await expect(overlay).toHaveAttribute('visibility', 'visible');
+        await expect(map.locator('[data-mini-info=' + name + ']')).toBeVisible();
+      }
+      await expect(map.locator('.mini-source')).toHaveAttribute('d', /M/);
+      await expect(map.locator('[data-mini-group=front] path').first()).toHaveAttribute('d', /M/);
+      await expect(map.locator('[data-mini-info=supply]')).toContainText(multi ? '自軍の補給地点' : 'Own sources');
       await expect(map.locator('.mini-self').first()).toBeAttached();
       await expect(map.locator('.mini-enemy')).toHaveCount(0);
       await expect(map.locator('[data-mini-layer="ready"] span')).not.toHaveText('0');

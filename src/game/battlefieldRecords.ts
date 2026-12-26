@@ -1,8 +1,10 @@
 import { armyCountOptions, multiplayerMaps, type ArmyCount } from './battlefieldFormats';
+import type { FourArmyCommand } from './fourArmyEngine';
 import { parseBoundedJson } from './jsonBoundary';
 import { maps, operationScenarios } from './maps';
 import type { GameCommand, SavedMatchMode, StorageLike } from './session';
-import { otherPlayer, type GameResult, type GameState, type PlayerId } from './types';
+import { otherPlayer, type GameResult, type GameState, type PlayerId, type UnitKind } from './types';
+import { unitKinds, unitKindSet } from './units';
 
 export const BATTLEFIELD_RECORDS_KEY = 'ministr.battlefields.records';
 export const SWIFT_ROUND = 15;
@@ -20,10 +22,65 @@ export interface BattlefieldRecord {
   achievements: Achievement[];
 }
 interface BattlefieldRecords {
-  schemaVersion: 1;
+  schemaVersion: 2;
   records: BattlefieldRecord[];
+  usedKinds: UnitKind[];
 }
-export type RecordChange = GameResult<{ changed: boolean; record?: BattlefieldRecord }>;
+
+export const medals = ['first', 'lossless', 'excellent', 'veteran', 'formats', 'allKinds'] as const;
+export type Medal = (typeof medals)[number];
+export type RecordChange = GameResult<{ changed: boolean; record?: BattlefieldRecord; newMedals?: Medal[] }>;
+
+// Derive the collection from verified records instead of trusting imported badges.
+// v1 recorded victories and marks, but cannot tell us which units received orders.
+export function medalProgress({ records, usedKinds }: BattlefieldRecords): Record<Medal, [number, number]> {
+  const counts = new Set(records.map((r) => (r.format === 'classic' ? 2 : r.format)));
+  return {
+    first: [Number(records.length > 0), 1],
+    lossless: [Number(records.some((r) => r.achievements.includes('lossless'))), 1],
+    excellent: [Number(records.some((r) => r.bestGrade === 'S')), 1],
+    veteran: [
+      Math.min(
+        5,
+        records.reduce((sum, r) => sum + r.wins, 0),
+      ),
+      5,
+    ],
+    formats: [counts.size, 3],
+    allKinds: [usedKinds.length, unitKinds.length],
+  };
+}
+
+export function earnedMedals(progress: ReturnType<typeof medalProgress>): Medal[] {
+  return medals.filter((id) => progress[id][0] === progress[id][1]);
+}
+
+// Count the player's orders from the validated log, including units subsequently
+// lost. New units are already credited by their production command.
+export function personalRoster(units: readonly { id: string; kind: UnitKind; owner: string }[], human: string) {
+  const opening = new Map(units.filter((u) => u.owner === human).map((u) => [u.id, u.kind]));
+  const usedKinds = new Set<UnitKind>();
+  function credit(id: string) {
+    const kind = opening.get(id);
+    if (kind) usedKinds.add(kind);
+  }
+  let expected = opening.size;
+  return {
+    usedKinds,
+    losses: (surviving: number) => expected - surviving,
+    order(command: GameCommand | FourArmyCommand) {
+      if (command.type === 'produce') {
+        expected++;
+        usedKinds.add(command.kind);
+      }
+      if (command.type === 'merge') expected--;
+      if ('unitId' in command) credit(command.unitId);
+      if ('transportId' in command) credit(command.transportId);
+      if (command.type === 'embarkCargo') command.unitIds.forEach(credit);
+      if (command.type === 'deployCargo') command.deployments.forEach((d) => credit(d.unitId));
+    },
+  };
+}
 const failure = (error: string) => ({ ok: false as const, error });
 const validMap = (id: unknown, format: unknown) =>
   format === 'classic'
@@ -50,9 +107,24 @@ function validRecord(record: unknown): record is BattlefieldRecord {
 export function parseBattlefieldRecords(raw: string): GameResult<BattlefieldRecords> {
   const parsed = parseBoundedJson(raw, 64_000, 4096);
   if (!parsed.ok) return parsed;
-  const value = parsed.value as Partial<BattlefieldRecords> | null;
-  if (!value || value.schemaVersion !== 1 || Object.keys(value).length !== 2 || !Array.isArray(value.records) || value.records.length > 256)
+  const value = parsed.value as (Partial<Omit<BattlefieldRecords, 'schemaVersion'>> & { schemaVersion?: number }) | null;
+  if (
+    !value ||
+    (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
+    Object.keys(value).length !== (value.schemaVersion === 1 ? 2 : 3) ||
+    !Array.isArray(value.records) ||
+    value.records.length > 256
+  )
     return failure('戦域別攻略記録の形式が不正です。');
+  const usedKinds = value.schemaVersion === 1 ? [] : value.usedKinds;
+  if (
+    !Array.isArray(usedKinds) ||
+    usedKinds.length > unitKinds.length ||
+    (!value.records.length && usedKinds.length > 0) ||
+    new Set(usedKinds).size !== usedKinds.length ||
+    usedKinds.some((kind) => !unitKindSet.has(kind))
+  )
+    return failure('戦域別攻略記録の兵種が不正です。');
   const rows = new Set<string>();
   for (const record of value.records) {
     if (!validRecord(record)) return failure('戦域別攻略記録の内容が不正です。');
@@ -60,13 +132,13 @@ export function parseBattlefieldRecords(raw: string): GameResult<BattlefieldReco
     if (rows.has(key)) return failure('同じ戦域・形式の攻略記録が重複しています。');
     rows.add(key);
   }
-  return { ok: true, value: { schemaVersion: 1, records: value.records } };
+  return { ok: true, value: { schemaVersion: 2, records: value.records, usedKinds } };
 }
 
 export function loadBattlefieldRecords(storage: StorageLike): GameResult<BattlefieldRecords> {
   try {
     const raw = storage.getItem(BATTLEFIELD_RECORDS_KEY);
-    return raw === null ? { ok: true, value: { schemaVersion: 1, records: [] } } : parseBattlefieldRecords(raw);
+    return raw === null ? { ok: true, value: { schemaVersion: 2, records: [], usedKinds: [] } } : parseBattlefieldRecords(raw);
   } catch {
     return failure('戦域別攻略記録を読み出せませんでした。');
   }
@@ -83,6 +155,7 @@ export function saveBattlefieldVictory(
   round: number,
   losses: number,
   survivors: readonly { hp: number }[],
+  usedKinds: ReadonlySet<UnitKind> = new Set(),
 ): RecordChange {
   const seen = recorded.get(storage) ?? new WeakSet<object>();
   if (seen.has(terminal)) return { ok: true, value: { changed: false } };
@@ -102,11 +175,17 @@ export function saveBattlefieldVictory(
     achievements: achievements.filter((a) => earned.includes(a) || old?.achievements.includes(a)),
   };
   if (!validRecord(record) || losses < 0) return failure('対局の結果を確認できませんでした。');
-  const next = { schemaVersion: 1, records: [...rows.filter((r) => r !== old), record] };
+  const next: BattlefieldRecords = {
+    schemaVersion: 2,
+    records: [...rows.filter((r) => r !== old), record],
+    usedKinds: unitKinds.filter((kind) => loaded.value.usedKinds.includes(kind) || usedKinds.has(kind)),
+  };
+  const previous = earnedMedals(medalProgress(loaded.value));
+  const newMedals = earnedMedals(medalProgress(next)).filter((id) => !previous.includes(id));
   try {
     storage.setItem(BATTLEFIELD_RECORDS_KEY, JSON.stringify(next));
     recorded.set(storage, seen.add(terminal));
-    return { ok: true, value: { changed: true, record } };
+    return { ok: true, value: { changed: true, record, newMedals } };
   } catch {
     return failure('戦域別攻略記録を保存できませんでした。');
   }
@@ -130,12 +209,12 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
     return { ok: true, value: { changed: false } };
   const survivors = [...final.units, ...(final.evacuatedUnits ?? [])].filter((u) => u.owner === human);
   // Account for newly created or merged units without replaying the match.
-  let losses = initial.units.filter((u) => u.owner === human).length - survivors.length;
+  const roster = personalRoster(initial.units, human);
   let actor = initial.activePlayer;
   for (const command of commands) {
     if (command.type === 'endTurn') actor = otherPlayer(actor);
-    else if (actor === human) losses += Number(command.type === 'produce') - Number(command.type === 'merge');
+    else if (actor === human) roster.order(command);
   }
   const round = Math.max(1, final.turn - Number(commands.at(-1)?.type === 'endTurn' && final.activePlayer === 'red'));
-  return saveBattlefieldVictory(storage, final, id, 'classic', round, losses, survivors);
+  return saveBattlefieldVictory(storage, final, id, 'classic', round, roster.losses(survivors.length), survivors, roster.usedKinds);
 }

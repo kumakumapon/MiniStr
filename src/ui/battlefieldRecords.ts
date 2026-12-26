@@ -1,10 +1,61 @@
 import { armyCountOptions, multiplayerMaps, type MultiplayerMap } from '../game/battlefieldFormats';
-import { loadBattlefieldRecords, STRONG_HP, SWIFT_ROUND, type Achievement, type BattlefieldFormat, type BattlefieldRecord } from '../game/battlefieldRecords';
+import {
+  earnedMedals,
+  medals,
+  medalProgress,
+  type Medal,
+  loadBattlefieldRecords,
+  STRONG_HP,
+  SWIFT_ROUND,
+  type Achievement,
+  type BattlefieldFormat,
+  type BattlefieldRecord,
+} from '../game/battlefieldRecords';
 import { loadCampaignProgress, NORTH_CORRIDOR_ID, northCorridorStages } from '../game/campaign';
 import { maps, operationScenarios, type ScenarioDefinition } from '../game/maps';
 import { loadOperationRecords, type OperationRecords } from '../game/operationRecords';
 import type { StorageLike } from '../game/session';
 import { escapeHtml } from './escapeHtml';
+import { unitKinds } from '../game/units';
+import { englishUnitNames, japaneseUnitNames } from './unitNameText';
+import { medalName } from './medals';
+import './medals.css';
+
+function renderMedals(records: Parameters<typeof medalProgress>[0], en: boolean) {
+  const progress = medalProgress(records);
+  const achieved = earnedMedals(progress);
+  const unitNames = en ? englishUnitNames : japaneseUnitNames;
+  const goals: Record<Medal, string> = {
+    first: en ? 'Win on a built-in battlefield.' : '組み込み戦域で初めて勝利する。',
+    lossless: en ? 'Win without losing a unit of your own.' : '自軍の部隊を1つも失わずに勝利する。',
+    excellent: en ? 'Earn an S in a single win.' : '1回の勝利でS評価を獲得する。',
+    veteran: en ? 'Win five matches. Rematches count.' : '再戦を含めて通算5勝する。',
+    formats: en ? 'Win with two, three and four armies.' : '2軍・3軍・4軍でそれぞれ勝利する。',
+    allKinds: en ? 'Order or produce every unit type across victories.' : '勝利した対局で全兵種に命令を出すか、生産する。複数の対局で達成可能。',
+  };
+  const cards = medals
+    .map((id) => {
+      const earned = achieved.includes(id);
+      const [current, total] = progress[id];
+      const status = earned ? (en ? 'Earned' : '獲得済み') : en ? 'In progress' : '未獲得';
+      return `<li data-medal="${id}" data-earned="${earned}"><i class="medal-icon" aria-hidden="true">${earned ? '★' : ''}</i><strong>${medalName(id, en)}</strong>
+    <small>${status}${total > 1 ? ` · ${current} / ${total}` : ''}</small><p>${goals[id]}</p></li>`;
+    })
+    .join('');
+  const kinds = unitKinds
+    .map((kind) => {
+      const earned = records.usedKinds.includes(kind);
+      const status = earned ? (en ? 'Used' : '使用済み') : en ? 'Unused' : '未使用';
+      return `<li data-earned="${earned}"><span aria-hidden="true">${earned ? '✓' : '–'}</span> ${escapeHtml(unitNames[kind])}<span class="visually-hidden"> ${status}</span></li>`;
+    })
+    .join('');
+  return `<details id="personal-medals" class="history-panel"><summary>${en ? 'Medals & achievements' : '勲章・実績'} · ${achieved.length} / ${medals.length}</summary>
+  <p>${en ? 'Personal battlefield wins with one human against CPUs. Medals give no combat benefits.' : '人間1軍とCPUの対局で、戦域別攻略記録に残る勝利が対象です。勲章による戦力の変化はありません。'}</p>
+  <ul class="medal-list">${cards}</ul>
+  <details><summary>${en ? 'Unit checklist' : '兵種別の使用状況'} · ${records.usedKinds.length} / ${unitKinds.length}</summary>
+  <p>${en ? 'Older records do not include unit usage. Unused starting units and orders from other armies do not count.' : '過去の攻略記録に兵種の情報は含まれていません。初期配置のみで命令を出さなかった部隊や、他軍の命令は含みません。'}</p>
+  <ul class="medal-kinds">${kinds}</ul></details></details>`;
+}
 
 interface Row {
   name: string;
@@ -79,5 +130,5 @@ export function renderBattlefieldRecords(
   const separate = en
     ? `Campaign ${chapters}. See Campaign on Home for chapter grades. Earlier mission records count towards clears and best rounds only.`
     : `キャンペーン ${chapters}。章の評価はホームの「キャンペーン」で確認できます。従来の単体作戦からは攻略済みと最短ラウンドを引き継ぎます。`;
-  return `${start}${title} · ${cleared} / ${total}</summary>${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>`;
+  return `${start}${title} · ${cleared} / ${total}</summary>${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>${renderMedals(loaded.value, en)}`;
 }

@@ -202,3 +202,67 @@
 .post-awards small {
   display: inline;
 }
+
+.rematch-comparison {
+  margin: 8px auto;
+  padding: 0 12px 10px;
+  color: #e6ecdf;
+  background: #102824;
+  border: 1px solid #62877c;
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 740px;
+  text-align: left;
+  font:
+    0.875rem/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.rematch-comparison summary {
+  cursor: pointer;
+  color: #ffe297;
+  min-height: 44px;
+  padding: 12px 0 6px;
+  font-weight: 700;
+}
+.rematch-comparison:not([open]) {
+  padding-bottom: 0;
+}
+.rematch-comparison > div {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(194px, 100%), 1fr));
+  margin-top: 10px;
+}
+.rematch-comparison > div > section {
+  background: #1c3731;
+  border-radius: 4px;
+  padding: 6px 9px;
+}
+.rematch-comparison h4,
+.rematch-comparison p,
+.rematch-comparison dl,
+.rematch-comparison dd {
+  margin: 0;
+  font: inherit;
+}
+.rematch-comparison h4,
+.rematch-comparison strong {
+  color: #ffebba;
+  font-weight: 700;
+}
+.rematch-comparison dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 6px;
+}
+.rematch-comparison dd {
+  font-variant-numeric: tabular-nums;
+}
+.rematch-comparison small {
+  display: inline-block;
+  color: #b4d8cc;
+  min-width: 3em;
+  text-align: right;
+}

@@ -5,6 +5,11 @@ import { createScenarioInitialState, replayCommands, MANUAL_SAVE_KEY, saveGame, 
 import { unitLimit } from '../../src/game/facilities';
 
 test('a blue commander sees blue forces, plays after red CPU and continues the same seat', async ({ page }) => {
+  // Hold the first CPU tick while checking blue's fog and clicking Skip.
+  // A normal CPU repaint replaces the button between WebKit's input checks.
+  const now = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1_000));
   page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/');
   await page.locator('.title-map-card[data-map-id="highland-crossing"]').click();
@@ -19,6 +24,7 @@ test('a blue commander sees blue forces, plays after red CPU and continues the s
   await expect(page.locator('.board .unit.blue').first()).toBeAttached();
   await expect(page.locator('.board .unit.red')).toHaveCount(0);
   await page.locator('#skip-cpu').click();
+  await page.clock.resume();
   await expect(page.locator('#end')).toBeEnabled();
   await expect(page.locator('.turn-indicator.blue')).toContainText('プレイヤー');
   await page.locator('[data-hud-menu]').click();
@@ -129,6 +135,7 @@ for (const width of [1280, 390]) {
     await expect(report).toHaveCount(0);
     await page.locator('.tile[data-x="10"][data-y="10"]').click();
     await page.locator(width === 390 ? '#mobile-capture' : '#capture').click();
+    await expect(page.locator('#classic-post-match')).toContainText('新しい勲章　初勝利');
     await report.locator(':scope > summary').click();
     await expect(report.locator('.post-score article')).toHaveCount(2);
     await expect(report.locator('.post-awards')).toContainText('最多占領');
@@ -156,6 +163,16 @@ for (const width of [1280, 390]) {
     await openTitlePanel(page, 'records');
     await page.locator('#battlefield-records > summary').click();
     await expect(page.locator('#battlefield-records')).toContainText('1勝');
+    const gallery = page.locator('#personal-medals');
+    await gallery.locator(':scope > summary').click();
+    await expect(gallery.locator('[data-medal="first"]')).toContainText('獲得済み');
+    await expect(gallery.locator('[data-medal="veteran"]')).toContainText('1 / 5');
+    await gallery.locator('details summary').click();
+    await expect(gallery.locator('.medal-kinds [data-earned="true"]')).toHaveCount(1);
+    await expect(gallery.locator('.medal-kinds [data-earned="true"]')).toContainText('歩兵');
+    expect(await gallery.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await gallery.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: info.outputPath('systems-medals-' + width + '.png') });
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), BATTLEFIELD_RECORDS_KEY);
     expect(record.records).toEqual([expect.objectContaining({ format: 'classic', mapId: 'highland-crossing', wins: 1 })]);
   });

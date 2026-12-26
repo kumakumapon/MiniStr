@@ -262,11 +262,32 @@ let loadingConfirmation: { state: GameState; order: TransportLoadingOrder; passe
 let unloadingTarget: { state: GameState; transportId: string; passengerId: string } | undefined;
 let assist: ClassicTurnAssist | undefined;
 let assistRequested = false;
+type ClassicReview = ClassicTurnAssist['review'];
+let pendingComparison: ((review: ClassicReview) => void) | undefined;
+function prepareComparison(action?: (review: ClassicReview) => void) {
+  pendingComparison = assist ? undefined : action;
+  if (assist) {
+    assist.review.comparison.clear();
+    action?.(assist.review);
+  }
+}
+function rematchConditions(opening = initialState) {
+  // Old saves without an embedded map have already been validated against this definition.
+  const start = opening.scenarioSnapshot ? opening : { ...opening, scenarioSnapshot: scenarioDefinitionToData(selectedMap) };
+  return { opening: start, matchMode, difficulty, cpuPolicies: (opening.ruleVersion ?? 0) >= 12 ? cpuPolicies : undefined,
+    side: matchMode === 'cpu' ? humanPlayer : undefined, redDifficulty: matchMode === 'spectate' ? redDifficulty : undefined };
+}
+function comparable() {
+  return !campaignRun && !dailyLocked() && !research && !replay && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID;
+}
 function prepareAssist(): void {
   if (assistRequested) return;
   assistRequested = true;
   void import('./ui/classicTurnAssist').then(({ ClassicTurnAssist }) => {
     assist = new ClassicTurnAssist();
+    pendingComparison?.(assist.review);
+    if (pendingComparison && !screens.briefingOpen) assist.review.comparison.check(rematchConditions());
+    pendingComparison = undefined;
     // BattleHistory will feed the exact legal prefix to the new observer.
     insightCache = undefined;
     if (document?.body && app.isConnected && !fourArmyScreen?.active && !screens.titleOpen && !screens.briefingOpen) render();
@@ -778,6 +799,7 @@ function standaloneSeaAirRules(freePlayLimit: boolean, trial = false): GameState
 }
 
 function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId = 'red', recordedRules?: Pick<GameState, 'ruleVersion' | 'transportTrial'>): void {
+  prepareComparison();
   humanPlayer = side;
   research = undefined;
   briefingPresentation = undefined;
@@ -875,6 +897,7 @@ function publishCommand(command: GameCommand, next: GameState, decision?: CpuDec
     if (spectateFollow && spectateLastAction && !cpuSkipRequested) centerSpectatorOn(spectateLastAction);
   }
   commandHistory.push(command);
+  if (command.type === 'produce') assist?.organizer.produced(initialState, before.activePlayer, before.turn, commandHistory.length, command.factory, command.kind);
   if (game.winner && !before.winner) {
     const result = { initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
     if (assist) assist.review.record(localStorage, result);
@@ -962,6 +985,7 @@ function persist(key: string): boolean {
   if (key === AUTO_SAVE_KEY && !autosaveAllowed(matchMode)) return false;
   if (key === MANUAL_SAVE_KEY && manualSaveTarget(matchMode) !== 'manual') return false;
   const result = research ? saveResearch(localStorage, key === AUTO_SAVE_KEY ? RESEARCH_AUTO_KEY : RESEARCH_MANUAL_KEY, research, savedMatch()) : saveGame(localStorage, key, savedMatch());
+  if (result.ok && 'savedAt' in result.value) assist?.review.comparison.link(result.value.savedAt, commandHistory.length, key === AUTO_SAVE_KEY);
   message = result.ok ? (research ? (getLocale() === 'en' ? 'Research saved separately.' : '研究専用の保存先にセーブしました。') : 'セーブしました。') : result.error;
   return result.ok;
 }
@@ -971,6 +995,7 @@ function saveNamedSlot(): void {
   if (!name) { message = 'セーブをキャンセルしました。'; return; }
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const result = saveGameToSlot(localStorage, id, name, savedMatch());
+  if (result.ok) assist?.review.comparison.link(result.value.savedAt, commandHistory.length, false);
   message = result.ok ? `「${name}」にセーブしました。` : result.error;
 }
 function hasSave(): boolean {
@@ -1030,6 +1055,8 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   }
   // A resumed daily match keeps its saved settings; the player's own are kept aside and given back on leaving it.
   if (!research && !campaignRun && isDailyScenarioId(map.id)) dailyUserSettings = settingsBeforeLoad;
+  const conditions = rematchConditions();
+  prepareComparison(comparable() ? review => review.comparison.restore(conditions, ['red', 'blue'], saved.savedAt, saved.commands.length) : undefined);
   finishCampaignBattle();
   undoStack = new UndoHistory(() => initialState, () => commandHistory);
   selected = undefined;
@@ -1976,7 +2003,8 @@ function render(): void {
     advancedOpen: !!briefingContent?.querySelector('#briefing-advanced[open]') || !!deployment && !deployment.ok,
     variants: briefingVariant ? renderMatchVariants(briefingVariant, 'standard', 'briefing-match-variants') : undefined,
     visible: showBriefing,
-    notice: deployment && !deployment.ok ? deployment.error : showBriefing && message === featureLoadError() ? message : undefined,
+    notice: deployment && !deployment.ok ? deployment.error : showBriefing && message === featureLoadError() ? message :
+      opening ? assist?.review.rematchNote(rematchConditions(opening), getLocale() === 'en') : undefined,
     backToTitle: true,
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
@@ -2100,6 +2128,9 @@ function render(): void {
       if (position) centerBoardOnPosition(app, position);
       scheduleReplay();
     });
+    if (comparable() && assist.review.comparison.active) {
+      review.insertAdjacentHTML('afterbegin', assist.review.comparison.render(assist.review.finish(game, commandHistory.length), army => sideName('hotseat', army), getLocale() === 'en'));
+    }
   }
   app.querySelector('#return-to-report')?.addEventListener('click', () => {
     if (!replay?.highlight) return;
@@ -2953,6 +2984,25 @@ function render(): void {
       root: app, board: assistBoard, viewport: assistViewport, storage: localStorage, en, label: sideName('hotseat', me),
       report: recordedContacts?.ok ? assist.reports.get(me,en) : { round: renderedGame.turn, partial: true, items: [] },
       miniMap: assist.miniMap(renderedGame, me),
+      organizer: canAct && !readOnly && !locked ? assist.roster(initialState, renderedGame, me, productionRule, commandHistory.length,
+        unit => {
+          if (game !== renderedGame || !canCommand() || !unit.position) return;
+          unitActionMenu.close();
+          selected = unit.hasActed ? undefined : unit.id;
+          selectedFacility = undefined;
+          focusBoardPosition(unit.position);
+          centerBoardOnPosition(app, unit.position);
+        },
+        ({factory, kind}) => {
+          if (game !== renderedGame || !canCommand()) return;
+          if (localStorage.checkForChanges()) { pauseForStorageConflict(); return; }
+          if (dispatch({type:'produce', factory, kind}, true)) {
+            selected = selectedFacility = undefined;
+            unitActionMenu.close();
+            message = en ? 'Queued unit produced.' : '予約した部隊を生産しました。';
+          }
+          render();
+        }) : undefined,
       commander: canAct && !readOnly && !locked && !campaignRun && !research && !dailyLocked() && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID
         ? () => assist?.commander(initialState, me, en, sideName('hotseat', me), app, cpuPlanner,
           () => screens.current === 'battle' && canCommand() && !localStorage.conflicted ? game : undefined,
@@ -3098,7 +3148,10 @@ function render(): void {
   document.querySelector<HTMLButtonElement>('#restart')?.addEventListener('click', guardMenu(() => {
     if (research) { retryCurrentResearch(); return; }
     if (!confirmReplaceMatch()) return;
-    resetGame(selectedMap.id, restartDefinition(), humanPlayer, initialState); message = 'ユニットを選択して行動してください。'; render();
+    const prior = comparable() ? { conditions: rematchConditions(), game, count: commandHistory.length } : undefined;
+    resetGame(selectedMap.id, restartDefinition(), humanPlayer, initialState);
+    if (prior) prepareComparison(review => review.comparison.begin(prior.conditions, review.finish(prior.game, prior.count)));
+    message = 'ユニットを選択して行動してください。'; render();
   }));
   document.querySelector<HTMLButtonElement>('#open-campaign')?.addEventListener('click', guardMenu(openCampaignMenu));
   document.querySelector<HTMLButtonElement>('#open-campaign-briefing')?.addEventListener('click', guardMenu(openCampaignMenu));
@@ -3286,6 +3339,7 @@ function render(): void {
     cpuSpeed = presentation.speed;
     setMatchZoom(presentation.zoom);
     initialState = structuredClone(game);
+    assist?.review.comparison.check(rematchConditions());
     screens.briefingOpen = false;
     message = matchMode === 'hotseat' ? `2人対戦を開始しました。${sideName('hotseat', game.activePlayer)}から操作してください。`
       : matchMode === 'spectate' ? uiText.spectateStarted : game.activePlayer !== humanPlayer ? uiText.enemyTurnTitle : '作戦を開始しました。ユニットを選択してください。';

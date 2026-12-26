@@ -118,3 +118,9 @@ The browser adapter requires the origin-wide Web Lock `ministr.storage.writer.v1
 Acquisition uses `ifAvailable`, so a second tab is not left waiting indefinitely. It keeps a private read snapshot, reports that saving is unavailable, and offers current-match export and retry. Retry never merges a stale snapshot: external changes still require export and reload. The adapter's snapshot is a tab-local view, not an atomic multi-key read of another tab's ongoing transaction. A backup exports that snapshot, including corrupt raw entries. Reload after closing the other tab to read the latest data.
 
 Missing/denied lock support fails closed for persistent writes. A denied storage provider retains the pre-existing, visibly announced memory-only mode. `pagehide` releases ownership and invalidates pending grants; `pageshow` reacquires before allowing writes. Quota and rollback failures retain their existing error paths. This excludes competing v1.4.2 writers; legacy tabs and direct storage calls do not participate, so external-change checks remain necessary. Crash durability and a migration to IndexedDB are separate work.
+
+## Battlefield records and match aids in v1.9.5
+
+The local key `ministr.battlefields.records` accepts schema 1 and 2. Both validate the same battlefield records. Version 2 adds `usedKinds`, a duplicate-free list of known unit types ordered or produced by the player in eligible victories. Version 1 supplies an empty list on read. A new eligible victory writes the combined record as version 2. Medals are derived from the validated fields. Backup import applies the same validation.
+
+Rematch comparison links live in session storage. A link is checked against the starting conditions, save time and command count when resuming in the same tab. Production reservations and favorite units belong to a single army in memory. Neither feature changes the save or replay format. Only committed production orders appear in the command log.
