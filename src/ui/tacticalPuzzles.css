@@ -1,0 +1,288 @@
+#tactical-puzzles {
+  width: min(94vw, 790px);
+  max-width: 100%;
+  max-height: 94dvh;
+  padding: clamp(12px, 2.5vw, 22px);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f4f0e5;
+  border: 1px solid #577365;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #1c2f28, #101917);
+  box-shadow: 0 12px 70px #000b;
+}
+#tactical-puzzles::backdrop {
+  background: #030b08c9;
+}
+#tactical-puzzles :is(h2, p) {
+  margin: 0;
+}
+#tactical-puzzles header,
+#tactical-puzzles .puzzle-budget {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#tactical-puzzles h2 {
+  font-size: clamp(1rem, 3.5vw, 1.375rem);
+}
+#tactical-puzzles header span {
+  color: #b8d0c3;
+  font-size: 0.8rem;
+}
+#tactical-puzzles header button {
+  margin-left: auto;
+}
+#tactical-puzzles button:not(.tile) {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #ecf4ee;
+  background: #223c32;
+  border: 1px solid #526f61;
+}
+#tactical-puzzles button:not(.tile):enabled:hover {
+  border-color: #f6d370;
+}
+#tactical-puzzles nav,
+#tactical-puzzles .puzzle-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+#tactical-puzzles nav {
+  margin: 12px 0 18px;
+}
+#tactical-puzzles nav button {
+  background: #15221e;
+}
+#tactical-puzzles nav b {
+  color: #d2b16b;
+  margin-right: 4px;
+}
+#tactical-puzzles nav button[aria-pressed='true'] {
+  border-color: #e6bf62;
+  background: #383527;
+  color: #ffdf95;
+  box-shadow: inset 0 -2px #e6bf62;
+}
+#tactical-puzzles .puzzle-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(238px, 1fr);
+  grid-template-areas: 'map goal' 'map controls';
+  grid-template-rows: auto 1fr;
+  gap: 12px 18px;
+}
+#tactical-puzzles .puzzle-goal {
+  grid-area: goal;
+  display: grid;
+  gap: 12px;
+}
+#tactical-puzzles .puzzle-goal p {
+  font-size: 1rem;
+  line-height: 1.5;
+  font-weight: 700;
+}
+#tactical-puzzles .puzzle-budget {
+  justify-content: space-between;
+  padding: 10px 0;
+  font-size: 0.8rem;
+  color: #d4e6dc;
+  border-block: 1px solid #385447;
+}
+#tactical-puzzles .puzzle-budget strong {
+  color: #f6d370;
+}
+#tactical-puzzles .puzzle-budget i {
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin: 0 1px;
+  border-radius: 2px;
+  background: #40564b;
+  vertical-align: middle;
+}
+#tactical-puzzles .puzzle-budget .ready {
+  background: #f6d370;
+}
+#tactical-puzzles .puzzle-map {
+  grid-area: map;
+  min-width: 0;
+  align-self: start;
+}
+#tactical-puzzles .puzzle-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border: 3px solid #456354;
+  border-radius: 4px;
+  background: #101917;
+}
+#tactical-puzzles .tile {
+  padding: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 0;
+  overflow: hidden;
+}
+#tactical-puzzles .tile.selected {
+  box-shadow: inset 0 0 0 3px #fff1a8;
+}
+#tactical-puzzles .tile:focus-visible {
+  outline: 3px dashed white;
+  outline-offset: -4px;
+}
+#tactical-puzzles .unit-owner-marker {
+  width: clamp(12px, 2.4vw, 17px);
+  height: clamp(12px, 2.4vw, 17px);
+  font-size: clamp(0.5rem, 1.5vw, 0.6875rem);
+}
+#tactical-puzzles .unit small {
+  font-size: clamp(0.5625rem, 1.5vw, 0.75rem);
+}
+#tactical-puzzles .puzzle-star {
+  position: absolute;
+  z-index: 4;
+  top: 1px;
+  right: 2px;
+  color: #ffdf69;
+  text-shadow:
+    0 1px 3px black,
+    0 0 4px black;
+  font-size: clamp(1rem, 3vw, 1.375rem);
+  line-height: 1;
+}
+#tactical-puzzles .puzzle-order {
+  position: absolute;
+  inset: 3%;
+  z-index: 1;
+  border: 3px solid #ffdb57;
+  box-shadow: 0 0 0 1px #3a280b;
+  border-radius: 5px;
+}
+#tactical-puzzles [data-order='move'] .puzzle-order {
+  inset: 39%;
+  background: #ffdc64;
+  border: 1px solid #574624;
+  border-radius: 50%;
+}
+#tactical-puzzles [data-order='attack'] .puzzle-order {
+  border-radius: 50%;
+  border-color: #ff8470;
+  box-shadow:
+    0 0 0 2px #5e1d16,
+    inset 0 0 0 1px #5e1d16;
+}
+#tactical-puzzles .puzzle-key {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding-top: 8px;
+  color: #f6d370;
+  font-size: 0.8rem;
+}
+#tactical-puzzles .puzzle-key span:nth-child(2) {
+  color: #ff9d8f;
+}
+#tactical-puzzles .puzzle-controls {
+  grid-area: controls;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+#tactical-puzzles .puzzle-controls p {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #d0e4d9;
+}
+#tactical-puzzles [role='status'] {
+  min-height: 3em;
+}
+#tactical-puzzles [data-outcome='cleared'] {
+  color: #93edbb;
+  font-weight: bold;
+  min-height: 0;
+}
+#tactical-puzzles [data-outcome='spent'],
+#tactical-puzzles [data-outcome='stuck'] {
+  color: #ffbda9;
+}
+#tactical-puzzles button.puzzle-primary {
+  color: #17211e;
+  background: #f6d370;
+  border-color: #fff1a8;
+}
+#tactical-puzzles .puzzle-controls .puzzle-hint {
+  padding: 8px 10px;
+  background: #302e21;
+  color: #ffe4a6;
+  border-left: 3px solid #e5b94e;
+}
+@media (max-width: 690px) {
+  #tactical-puzzles .puzzle-layout {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'goal' 'map' 'controls';
+    gap: 10px;
+  }
+  #tactical-puzzles nav {
+    margin: 8px 0 12px;
+  }
+  #tactical-puzzles nav b {
+    display: block;
+    margin: 0;
+  }
+  #tactical-puzzles button:not(.tile) {
+    padding: 4px;
+    font-size: 0.8125rem;
+  }
+  #tactical-puzzles .puzzle-map {
+    width: min(100%, 440px);
+    justify-self: center;
+  }
+  #tactical-puzzles .puzzle-goal {
+    gap: 8px;
+  }
+  #tactical-puzzles .puzzle-goal p {
+    font-size: 0.9375rem;
+  }
+  #tactical-puzzles .puzzle-budget {
+    padding: 6px 0;
+  }
+  #tactical-puzzles .puzzle-controls {
+    gap: 8px;
+  }
+  #tactical-puzzles [role='status'] {
+    min-height: 0;
+  }
+}
+@media (max-width: 360px) {
+  #tactical-puzzles {
+    width: 98vw;
+    padding: 8px;
+  }
+  #tactical-puzzles nav button:not(.tile) {
+    font-size: 0.75rem;
+  }
+  #tactical-puzzles header span {
+    font-size: 0.6875rem;
+  }
+}
+@media (max-height: 490px) and (min-width: 691px) {
+  #tactical-puzzles {
+    padding: 8px 14px;
+  }
+  #tactical-puzzles nav {
+    margin: 6px 0 8px;
+  }
+  #tactical-puzzles .puzzle-map {
+    width: min(100%, 54dvh);
+    justify-self: center;
+  }
+  #tactical-puzzles .puzzle-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr);
+    gap: 8px;
+  }
+}

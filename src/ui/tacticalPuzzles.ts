@@ -1,0 +1,242 @@
+import { TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
+import { unitAt } from '../game/state';
+import { positionKey, samePosition } from '../game/terrain';
+import type { Unit } from '../game/types';
+import { escapeHtml } from './escapeHtml';
+import { terrainNames } from './labels';
+import { roadMask } from './roadAppearance';
+import { renderTerrainArt } from './terrainAppearance';
+import { englishUnitNames, japaneseUnitNames } from './unitNameText';
+import './tacticalPuzzles.css';
+
+const copy = {
+  crossfire: {
+    title: ['交差砲火', 'Crossfire'],
+    goal: ['青の歩兵を2部隊とも撃破せよ。', 'Eliminate both blue infantry units.'],
+    hint: ['砲兵の主砲は射程2〜3。東の敵は戦車に任せよう。', 'Artillery has a range of 2–3 tiles. Leave the eastern unit to your tank.'],
+  },
+  landing: {
+    title: ['海峡上陸', 'Landfall'],
+    goal: ['輸送艦の歩兵を東岸の★の砂浜へ上陸させよ。', 'Land the infantry aboard your ship on the ★ beach to the east.'],
+    hint: ['砂浜の西隣は敵艦が封鎖中。駆逐艦で航路を開こう。', 'Use the destroyer to clear the water just west of the beach before moving your landing ship.'],
+  },
+  factory: {
+    title: ['峠の工場', 'The pass'],
+    goal: ['★の工場を歩兵で占領せよ。ターン終了も1手。青は待機。', 'Capture the ★ factory with infantry. Ending a turn costs one order. Blue holds.'],
+    hint: ['砲撃で道を開き、歩兵を工場まで一気に進めよう。占領は2ターン連続で。', 'Shell the roadblock so the infantry can reach the factory in one move. Capture on both turns.'],
+  },
+};
+
+function miniature(unit: Unit, en: boolean) {
+  const friendly = unit.owner === 'red';
+  return `<span class="unit ${unit.owner} unit-${unit.kind}" aria-hidden="true">
+    <span class="unit-art"></span><small>${unit.hp}</small>
+    <i class="unit-owner-marker">${friendly ? (en ? 'R' : '自') : en ? 'B' : '敵'}</i>
+    ${unit.kind === 'landingShip' ? '<span class="cargo-marker">1</span>' : ''}
+  </span>`;
+}
+
+/** A temporary practice board, isolated from the title and any suspended match. */
+export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => void {
+  const lang = en ? 1 : 0;
+  const names = en ? englishUnitNames : japaneseUnitNames;
+  const actions = { move: en ? 'Move' : '移動', attack: en ? 'Attack' : '攻撃', capture: en ? 'Capture' : '占領', deployCargo: en ? 'Land' : '上陸' };
+  const dialog = document.createElement('dialog');
+  dialog.id = 'tactical-puzzles';
+  dialog.lang = en ? 'en' : 'ja';
+  dialog.setAttribute('aria-labelledby', 'puzzle-title');
+  const prior = document.activeElement;
+  let index = 0;
+  let game = new TacticalPuzzle(tacticalPuzzles[index]!);
+  let selected: string | undefined;
+  let hint = false;
+  const solved = new Set<number>();
+
+  function close() {
+    if (!dialog.isConnected) return;
+    if (dialog.open) dialog.close?.();
+    dialog.remove();
+    if (prior instanceof HTMLElement) prior.focus();
+    onClose?.();
+  }
+
+  function start(i: number) {
+    index = i;
+    game = new TacticalPuzzle(tacticalPuzzles[i]!);
+    selected = undefined;
+    hint = false;
+  }
+
+  function render(focus?: string) {
+    const { state, puzzle, outcome, remaining } = game;
+    const { board } = state;
+    const problem = copy[puzzle.id];
+    const cleared = outcome === 'cleared';
+    if (cleared) solved.add(index);
+    const choices = selected ? game.choices(selected) : [];
+    const actor = state.units.find((u) => u.id === selected);
+    const capture = choices.some((c) => c.command.type === 'capture');
+    const landing = choices.some((c) => c.command.type === 'deployCargo');
+    const cells = board.terrain
+      .map((row, y) =>
+        row
+          .map((terrain, x) => {
+            const position = { x, y };
+            const key = positionKey(position);
+            const unit = unitAt(state, position);
+            const action = choices.find((c) => samePosition(c.position, position))?.command.type;
+            const goal = puzzle.target && samePosition(puzzle.target, position);
+            const active = !!unit && unit.id === selected;
+            const friendly = unit?.owner === 'red';
+            const enabled = action || (friendly && game.choices(unit.id).length);
+            const label = [
+              String.fromCharCode(65 + x) + (y + 1),
+              terrainNames[terrain.kind],
+              goal && (en ? 'Objective' : '目標'),
+              unit && `${friendly ? (en ? 'Red' : '赤') : en ? 'Blue' : '青'} ${names[unit.kind]} HP ${unit.hp}`,
+              action && actions[action],
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            return `<button type="button" class="tile ${terrain.kind}${active ? ' selected' : ''}" data-puzzle-cell="${key}" ${action ? `data-order="${action}"` : ''}
+          aria-label="${escapeHtml(label)}" ${friendly ? `aria-pressed="${active}"` : ''} ${enabled ? '' : 'disabled'}>
+        ${renderTerrainArt(terrain.kind, puzzle.id === 'landing' ? 'coastal' : 'temperate', terrain.kind === 'road' ? roadMask(board, x, y) : undefined)}
+        ${goal ? '<span class="puzzle-star" aria-hidden="true">★</span>' : ''}
+        ${unit ? miniature(unit, en) : ''}
+        ${action ? '<span class="puzzle-order" aria-hidden="true"></span>' : ''}
+      </button>`;
+          })
+          .join(''),
+      )
+      .join('');
+    let guidance = en ? 'Select a red unit, then a marked tile.' : '赤の部隊を選び、印のあるマスを押してください。';
+    if (actor)
+      guidance =
+        names[actor.kind] +
+        ' · ' +
+        (capture
+          ? en
+            ? 'Capture here.'
+            : 'このマスを占領できます。'
+          : landing
+            ? en
+              ? 'Choose a beach.'
+              : '上陸する砂浜を選択。'
+            : en
+              ? 'Select a marked tile.'
+              : '印のあるマスを選択。');
+    if (cleared) guidance = en ? 'Objective complete!' : '目標達成！';
+    if (outcome === 'spent') guidance = en ? 'Out of orders. Undo or retry.' : '手数切れ。1手戻すか、再挑戦しましょう。';
+    if (outcome === 'stuck') guidance = en ? 'No actions left. Undo or retry.' : '行動できる部隊がありません。1手戻すか、再挑戦しましょう。';
+    const progress = puzzle.id === 'factory' && puzzle.target ? board.terrain[puzzle.target.y]![puzzle.target.x]!.capturePoints : undefined;
+    if (outcome === 'playing' && progress === 10 && !actor)
+      guidance =
+        state.turn === 1
+          ? en
+            ? 'Capture 10/20 · End the turn to continue.'
+            : '占領 10/20 · ターンを終了して占領を続けましょう。'
+          : en
+            ? 'Capture 10/20 · Select your infantry.'
+            : '占領 10/20 · 工場の歩兵を選択してください。';
+    const complete = solved.size === tacticalPuzzles.length;
+    dialog.innerHTML = `
+      <header><h2 id="puzzle-title">${en ? 'Tactics puzzles' : '詰め戦術'}</h2>
+        <span>${en ? 'Solved' : 'クリア'} ${solved.size} / ${tacticalPuzzles.length}</span>
+        <button type="button" data-action="close">${en ? 'Close' : '閉じる'}</button>
+      </header>
+      <nav aria-label="${en ? 'Choose a puzzle' : '問題を選択'}">${tacticalPuzzles
+        .map(
+          (p, i) => `
+        <button type="button" data-action="problem-${i}" aria-pressed="${index === i}">
+          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${copy[p.id].title[lang]}
+        </button>`,
+        )
+        .join('')}
+      </nav>
+      <div class="puzzle-layout">
+        <div class="puzzle-goal">
+          <p>${problem.goal[lang]}</p>
+          <div class="puzzle-budget"><span>${en ? 'Turn' : 'ターン'} ${state.turn} / ${puzzle.turns}</span>
+            <span aria-hidden="true">${Array.from({ length: puzzle.orders }, (_, i) => `<i class="${i < remaining ? 'ready' : ''}"></i>`).join('')}</span>
+            <strong>${en ? `Orders left ${remaining} / ${puzzle.orders}` : `残り ${remaining} / ${puzzle.orders} 手`}</strong>
+          </div>
+        </div>
+        <div class="puzzle-map">
+          <div class="puzzle-grid" role="group" aria-label="${problem.title[lang]}">${cells}</div>
+          <div class="puzzle-key">
+            <span>● ${actions.move}</span><span>◎ ${actions.attack}</span>
+            ${puzzle.target ? `<span>★ ${puzzle.id === 'factory' ? actions.capture : actions.deployCargo}</span>` : ''}
+          </div>
+        </div>
+        <div class="puzzle-controls">
+          <p role="status" data-outcome="${outcome}">${guidance}</p>
+          ${capture ? `<button type="button" class="puzzle-primary" data-action="capture">${actions.capture}</button>` : ''}
+          ${game.canEndTurn ? `<button type="button" data-action="turn">${en ? 'End turn' : 'ターン終了'}</button>` : ''}
+          ${cleared ? `<button type="button" class="puzzle-primary" data-action="next">${complete ? (en ? 'Finish' : '終了') : en ? 'Next puzzle' : '次の問題'}</button>` : ''}
+          <div class="puzzle-tools">
+            <button type="button" data-action="undo" ${game.canUndo ? '' : 'disabled'}>${en ? 'Undo' : '1手戻す'}</button>
+            <button type="button" data-action="retry">${en ? 'Retry' : '再挑戦'}</button>
+            <button type="button" data-action="hint" aria-expanded="${hint}">${en ? 'Hint' : 'ヒント'}</button>
+          </div>
+          ${hint ? `<p class="puzzle-hint">${problem.hint[lang]}</p>` : ''}
+        </div>
+      </div>`;
+    if (!focus) return;
+    const preferred = cleared && focus !== 'hint' ? 'next' : focus;
+    const button =
+      dialog.querySelector<HTMLButtonElement>(`[data-action="${preferred}"]:enabled, [data-puzzle-cell="${preferred}"]:enabled`) ??
+      dialog.querySelector<HTMLButtonElement>('[data-puzzle-cell]:enabled, .puzzle-controls button:enabled');
+    button?.focus({ preventScroll: true });
+  }
+
+  dialog.onclick = (event) => {
+    const button = event.target instanceof Element ? event.target.closest('button') : undefined;
+    if (!button || button.disabled) return;
+    const { action, puzzleCell } = button.dataset;
+    if (puzzleCell) {
+      const [x, y] = puzzleCell.split(',').map(Number);
+      const position = { x: x!, y: y! };
+      if (selected && game.act(selected, position)) {
+        if (!game.choices(selected).length) selected = undefined;
+      } else {
+        const unit = unitAt(game.state, position);
+        selected = unit && game.choices(unit.id).length && selected !== unit.id ? unit.id : undefined;
+      }
+    } else if (action === 'close') return close();
+    else if (action === 'hint') hint = !hint;
+    else if (action === 'next') {
+      if (solved.size === tacticalPuzzles.length) return close();
+      let next = (index + 1) % tacticalPuzzles.length;
+      while (solved.has(next)) next = (next + 1) % tacticalPuzzles.length;
+      start(next);
+    } else if (action?.startsWith('problem-')) {
+      const i = Number(action.slice('problem-'.length));
+      if (index === i || !tacticalPuzzles[i]) return;
+      start(i);
+    } else {
+      if (action === 'retry') game.retry();
+      if (action === 'undo') game.undo();
+      if (action === 'turn') game.endTurn();
+      if (action === 'capture' && selected && game.puzzle.target) game.act(selected, game.puzzle.target);
+      selected = undefined;
+    }
+    render(action ?? puzzleCell);
+  };
+  dialog.onkeydown = (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  };
+  dialog.oncancel = (event) => {
+    event.preventDefault();
+    close();
+  };
+  dialog.onclose = close;
+  render();
+  document.body.append(dialog);
+  if (dialog.showModal) dialog.showModal();
+  else dialog.setAttribute('open', '');
+  return close;
+}

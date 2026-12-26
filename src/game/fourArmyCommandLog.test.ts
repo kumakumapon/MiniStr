@@ -51,6 +51,8 @@ describe('lossless four-army command log', () => {
       null,
       [],
       [99, 0],
+      ['0', 0],
+      [{ toString: null }, 0],
       [0, 4],
       [0, -1],
       [0, 1.5],

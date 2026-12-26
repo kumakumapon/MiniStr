@@ -1,0 +1,48 @@
+import { expect } from '@playwright/test';
+import { test } from './helpers/engineTest';
+
+test('commander issues one real order, allows undo and stops before ending a standard turn', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('#begin-operation').click();
+  const button = page.locator('#classic-assist [data-assist=commander]');
+  const dialog = page.locator('#commander');
+  await button.click();
+  await dialog.locator('select').selectOption('offensive');
+  await expect(dialog.locator('.commander-hint')).toContainText('前進');
+  await page.screenshot({ path: info.outputPath('systems-commander-mobile.png') });
+  await expect(page.locator('#undo')).toBeDisabled();
+  await dialog.locator('[data-delegate=one]').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#undo')).toBeEnabled();
+  await page.locator('#undo').evaluate((e) => (e as HTMLButtonElement).click());
+  await expect(page.locator('#undo')).toBeDisabled();
+  await button.click();
+  await expect(dialog.locator('select')).toHaveValue('offensive');
+  await dialog.locator('[data-delegate=rest]').click();
+  await expect(dialog.locator('output')).toContainText('委任できる命令はありません', { timeout: 16000 });
+  await dialog.locator('[data-delegate=stop]').click();
+  await expect(button).toBeVisible();
+  await expect(page.locator('#undo')).toBeEnabled();
+  await expect(page.locator('.turn-indicator')).toHaveClass(/red/);
+});
+
+test('multiplayer delegation remains a human order and leaves control with the same player', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('#four-start').click();
+  const button = page.locator('#four-assist [data-assist=commander]');
+  await button.click();
+  await page.locator('#commander-policy').selectOption('defensive');
+  await page.locator('#commander [data-delegate=one]').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  await expect(page.locator('#four-turn')).toContainText('Your turn');
+  await button.click();
+  await expect(page.locator('#commander-policy')).toHaveValue('defensive');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#commander')).toHaveCount(0);
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+});

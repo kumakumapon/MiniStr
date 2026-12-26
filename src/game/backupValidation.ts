@@ -2,7 +2,7 @@ import { BATTLEFIELD_RECORDS_KEY, parseBattlefieldRecords } from './battlefieldR
 import { ACTION_SCENE_SETTINGS_KEY, parseActionSceneSettings } from './actionSceneSettings';
 import { BATTLE_SCENE_SETTINGS_KEY, parseBattleSceneSettings } from './battleSceneSettings';
 import { isResearchKey, parseResearch } from './research';
-import { isFourArmySaveKey, FOUR_ARMY_FILE_BYTES } from './fourArmySaveMetadata';
+import { isFourArmySaveKey, FOUR_ARMY_FILE_BYTES, FOUR_RESEARCH_KEY } from './fourArmySaveMetadata';
 import { FOUR_ARMY_MUSIC_KEY, MUSIC_SETTINGS_KEY, parseFourArmyMusic, parseMusicSettings } from './musicSettings';
 import { CAMPAIGN_STORAGE_KEY, NORTH_CORRIDOR_ID, NORTH_CORRIDOR_PROGRESS_KEY, parseCampaignProgress } from './campaign';
 import { DAILY_RECORDS_KEY, parseDailyRecords } from './dailyChallenge';
@@ -24,6 +24,7 @@ export interface BackupPreview {
   hasDaily?: boolean;
   removedEntryCount: number;
 }
+const isMultiplayerRecord = (key: string) => isFourArmySaveKey(key) || key === FOUR_RESEARCH_KEY;
 const validatedBackups = new WeakMap<BackupPreview, Map<string, string>>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -41,7 +42,7 @@ function inspectBackup(text: string): GameResult<{ entries: Map<string, string>;
       typeof e[0] !== 'string' ||
       !e[0].startsWith('ministr.') ||
       typeof e[1] !== 'string' ||
-      e[1].length > (isFourArmySaveKey(e[0]) ? FOUR_ARMY_FILE_BYTES : 1_000_000) ||
+      e[1].length > (isMultiplayerRecord(e[0]) ? FOUR_ARMY_FILE_BYTES : 1_000_000) ||
       entries.has(e[0])
     )
       return { ok: false, error: 'バックアップの項目が不正です。' };
@@ -69,7 +70,7 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
       } else if (isResearchKey(key)) {
         const study = parseResearch(raw);
         if (!study.ok) return { ok: false, error: `${key}: ${study.error}` };
-      } else if (isFourArmySaveKey(key)) {
+      } else if (isMultiplayerRecord(key)) {
         continue;
       } else if (key === CAMPAIGN_STORAGE_KEY || key === NORTH_CORRIDOR_PROGRESS_KEY) {
         const campaign = parseCampaignProgress(raw, key === NORTH_CORRIDOR_PROGRESS_KEY ? NORTH_CORRIDOR_ID : undefined);
@@ -145,7 +146,7 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
     const preview: BackupPreview = {
       ...(createdAt === undefined ? {} : { createdAt }),
       entryCount: keys.size,
-      saveCount: [...keys].filter((k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isFourArmySaveKey(k))
+      saveCount: [...keys].filter((k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isMultiplayerRecord(k))
         .length,
       hasScenarios: keys.has(CUSTOM_SCENARIOS_KEY),
       hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY) || keys.has(NORTH_CORRIDOR_PROGRESS_KEY),
@@ -158,12 +159,12 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
     return { ok: false, error: '現在の保存項目を読み出せませんでした。' };
   }
 }
-export function previewBackupSync(storage: StorageLike, text: string, verify: (raw: string) => GameResult<unknown>): GameResult<BackupPreview> {
+export function previewBackupSync(storage: StorageLike, text: string, verify: (raw: string, key: string) => GameResult<unknown>): GameResult<BackupPreview> {
   const inspected = inspectBackup(text);
   if (!inspected.ok) return inspected;
   for (const [key, raw] of inspected.value.entries)
-    if (isFourArmySaveKey(key)) {
-      const result = verify(raw);
+    if (isMultiplayerRecord(key)) {
+      const result = verify(raw, key);
       if (!result.ok) return { ok: false, error: `${key}: ${result.error}` };
     }
   return makePreview(storage, inspected.value);
@@ -174,10 +175,11 @@ export async function previewBackupAsync(storage: StorageLike, text: string, cur
   const inspected = inspectBackup(text);
   if (!inspected.ok) return inspected;
   for (const [key, raw] of inspected.value.entries)
-    if (isFourArmySaveKey(key)) {
-      let verify: typeof import('./fourArmySpectatorSave').verifyFourArmySpectatorSaveAsync;
+    if (isMultiplayerRecord(key)) {
+      let verify: (raw: string, current: () => boolean) => Promise<GameResult<unknown> | undefined>;
       try {
-        ({ verifyFourArmySpectatorSaveAsync: verify } = await import('./fourArmySpectatorSave'));
+        verify =
+          key === FOUR_RESEARCH_KEY ? (await import('./fourArmyResearch')).verifyFourResearchAsync : (await import('./fourArmySpectatorSave')).verifyFourArmySpectatorSaveAsync;
       } catch {
         return current() ? { ok: false, error: '複数軍の保存検証を読み込めませんでした。ページを再読み込みしてください。' } : undefined;
       }

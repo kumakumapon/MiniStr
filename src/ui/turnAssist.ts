@@ -2,6 +2,8 @@ import type { Position } from '../game/types';
 import type { StorageLike } from '../game/session';
 import type { MoveForecast, Opportunities } from './moveForecast';
 import type { TurnReport } from './turnReport';
+import { MiniMapView } from './miniMapView';
+import { multiMiniMap, type MiniMapSource } from './miniMap';
 import { PlanEditor } from './fieldPlanView';
 import type { PlanningSource } from './fieldPlan';
 import { escapeHtml } from './escapeHtml';
@@ -27,6 +29,8 @@ interface AssistView {
   locked?: boolean;
   readonly?: boolean;
   planning?: PlanningSource;
+  miniMap?: MiniMapSource;
+  commander?: () => void;
   zoom?: { value: number; restore: (level: number) => void };
   preview?: { moves: Position[]; inspect: (p: Position) => MoveForecast | undefined; commit?: (p: Position) => void };
   nav?: { units: { id: string; label: string }[]; select: (id: string) => void; next: () => void };
@@ -57,6 +61,8 @@ export class TurnAssist {
   private events?: AbortController;
   private panel?: Panel;
   private readonly planner = new PlanEditor();
+  private readonly overview = new MiniMapView();
+  readonly multiMiniMap = multiMiniMap;
   private expanded = false;
   private candidate?: Position;
   private range?: number;
@@ -102,6 +108,8 @@ export class TurnAssist {
     this.events?.abort();
     this.reset();
     this.planner.detach();
+    this.overview.clear();
+    this.host?.removeAttribute('data-minimap');
     this.host?.removeAttribute('data-planning');
     this.host?.removeAttribute('data-assisted-move');
     this.host?.replaceChildren();
@@ -125,6 +133,7 @@ export class TurnAssist {
       prev.locked !== view.locked ||
       prev.planning?.match !== view.planning?.match ||
       prev.planning?.army !== view.planning?.army;
+    if (!view.miniMap || prev?.miniMap?.viewer !== view.miniMap.viewer) this.overview.clear();
     if (!prev) this.prefs = preferences(view.storage);
     if (changed) {
       this.reset();
@@ -295,6 +304,12 @@ export class TurnAssist {
     }
   };
   cancel(): boolean {
+    if (!this.panel && this.overview.open) {
+      this.overview.open = false;
+      this.draw();
+      this.focus('map');
+      return true;
+    }
     if (!this.panel) return false;
     if (this.jump) {
       this.back();
@@ -376,6 +391,20 @@ export class TurnAssist {
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action === 'commander' && v.commander && !v.readonly && !v.locked) {
+      this.reset();
+      this.draw();
+      v.commander();
+      return;
+    }
+    if (action === 'map' && v.miniMap) {
+      this.overview.open = !this.overview.open;
+      if (this.overview.open && !this.isPreviewing && !this.jump) this.reset();
+      this.draw();
+      this.focus('map');
+      this.host.querySelector('.mini-map')?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     if (action === 'plan' && v.planning && !v.readonly && !v.locked) {
       this.reset();
       this.panel = 'plan';
@@ -462,7 +491,9 @@ export class TurnAssist {
     this.planner.paint(v.board);
     host.toggleAttribute('data-planning', this.isPlanning);
     host.toggleAttribute('data-assisted-move', !!this.candidate || this.isPlanning);
+    host.toggleAttribute('data-minimap', !!v.miniMap && this.overview.open && !this.isPlanning);
     if (this.isPlanning) {
+      this.overview.detach();
       host.innerHTML = this.planner.render(en);
       return;
     }
@@ -472,6 +503,8 @@ export class TurnAssist {
       (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
       (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
       (v.planning && !v.readonly && !v.locked ? button('plan', t('作戦計画', 'Plan')) : '') +
+      (v.commander && !v.readonly && !v.locked ? button('commander', t('指揮官', 'Commander')) : '') +
+      (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
       button('settings', t('表示設定', 'Options'));
     let detail = '',
       controls = '';
@@ -520,6 +553,8 @@ export class TurnAssist {
       <div class="assist-actions">${controls}${this.jump ? '' : button('close', this.isPreviewing ? t('取消', 'Cancel') : t('閉じる', 'Close'))}</div></section>`
           : ''
       }
+      ${v.miniMap ? this.overview.render({ source: v.miniMap, report: v.report, viewport: v.viewport, board: v.board, root: v.root, en: v.en }) : ''}
       <div class="assist-hint" role="status"></div>`;
+    this.overview.mount(host);
   }
 }

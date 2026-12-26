@@ -1,3 +1,5 @@
+import { fourResearchFixture } from '../../src/game/fourArmyResearch.fixture';
+import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_RESEARCH_KEY } from '../../src/game/fourArmySaveMetadata';
 import { openTitlePanel } from './helpers/titleNavigation';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -180,4 +182,32 @@ test('a changed replay cursor cancels an asynchronous fork without replacing the
   await expect(page.locator('#research-fork')).toBeEnabled();
   expect(await page.evaluate((key) => localStorage.getItem(key), RESEARCH_AUTO_KEY)).toBeNull();
   await protectedData(page, entries);
+});
+
+test('Continue opens a verified three-army study without starting regular autosaves', async ({ page }) => {
+  const { raw } = fourResearchFixture(3);
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key: FOUR_RESEARCH_KEY, raw });
+  await page.goto('/');
+  await page.locator('#title-continue').click();
+  await expect(page.locator('#four-research-banner')).toContainText('研究対局');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '2');
+  await expect(page.locator('[data-assist=commander]')).toHaveCount(0);
+  await page.locator('#four-research-retry').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  expect(await page.evaluate((key) => localStorage.getItem(key), FOUR_ARMY_AUTO_SAVE_KEY)).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), FOUR_RESEARCH_KEY)).toBe(raw);
+});
+
+test('title import checks a research branch before replacing the screen and never writes to other slots', async ({ page }) => {
+  const { raw } = fourResearchFixture(4);
+  const protectedEntries = await seed(page, 'en');
+  const invalid = JSON.stringify({ ...JSON.parse(raw), branchIndex: 2 });
+  await importJson(page, invalid, true);
+  await expect(page.locator('.title-notice')).toContainText('Invalid research record');
+  await expect(page.locator('#four-research-banner')).toHaveCount(0);
+  await importJson(page, raw, true);
+  await expect(page.locator('#four-research-banner')).toContainText('Research');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '2');
+  expect(await page.evaluate((key) => localStorage.getItem(key), FOUR_RESEARCH_KEY)).toBeNull();
+  await protectedData(page, protectedEntries);
 });

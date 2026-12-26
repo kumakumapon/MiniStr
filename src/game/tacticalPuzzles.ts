@@ -1,0 +1,207 @@
+import { reachablePositions } from './commands';
+import { applyGameCommand, type GameCommand } from './session';
+import { createBoard, createGameState, unitAt } from './state';
+import { manhattanDistance, samePosition } from './terrain';
+import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
+
+interface Puzzle {
+  id: 'crossfire' | 'landing' | 'factory';
+  orders: number;
+  turns: number;
+  target?: Position;
+  create(): GameState;
+  cleared(state: GameState): boolean;
+}
+
+function unit(id: string, owner: PlayerId, kind: UnitKind, x: number, y: number, hp = 100): Unit {
+  return { id, owner, kind, position: { x, y }, hp, hasMoved: false, hasActed: false };
+}
+
+function setup(units: Unit[]): GameState {
+  return { ...createGameState(createBoard(6, 4), 471), ruleVersion: SEA_AIR_RULE_VERSION, units };
+}
+
+const beach = { x: 5, y: 1 };
+const factory = { x: 4, y: 1 };
+
+/** Short, deterministic open-board problems. There is no scenario ID, save or AI session. */
+export const tacticalPuzzles: readonly Puzzle[] = [
+  {
+    id: 'crossfire',
+    orders: 2,
+    turns: 1,
+    create() {
+      const state = setup([
+        unit('guns', 'red', 'artillery', 0, 0),
+        unit('armor', 'red', 'tank', 3, 1),
+        unit('north', 'blue', 'infantry', 3, 0, 30),
+        unit('east', 'blue', 'infantry', 4, 1, 30),
+      ]);
+      const rows = state.board.terrain;
+      rows.forEach((row, y) => {
+        row[2] = { kind: y === 1 ? 'road' : 'sea' };
+        row[5] = { kind: y < 2 ? 'forest' : 'mountain' };
+      });
+      rows[1] = rows[1]!.map(() => ({ kind: 'road' }));
+      rows[2]![0] = { kind: 'forest' };
+      rows[3]![1] = { kind: 'forest' };
+      rows[3]![4] = { kind: 'forest' };
+      return state;
+    },
+    cleared: (state) => !state.units.some((u) => u.owner === 'blue'),
+  },
+  {
+    id: 'landing',
+    orders: 3,
+    turns: 1,
+    target: beach,
+    create() {
+      const state = setup([
+        unit('escort', 'red', 'destroyer', 4, 2),
+        unit('ship', 'red', 'landingShip', 0, 1),
+        { id: 'marines', owner: 'red', kind: 'infantry', hp: 100, embarkedIn: 'ship', hasMoved: false, hasActed: false },
+        unit('blockade', 'blue', 'destroyer', 4, 1, 20),
+        unit('guard', 'blue', 'infantry', 5, 3),
+      ]);
+      state.board.terrain.forEach((row, y) => {
+        row.forEach((_, x) => {
+          row[x] = { kind: x === 5 ? (y === beach.y ? 'beach' : y === 0 ? 'mountain' : 'plain') : 'sea' };
+        });
+      });
+      state.board.terrain[3]![1] = { kind: 'forest' };
+      state.board.terrain[3]![2] = { kind: 'beach' };
+      return state;
+    },
+    cleared: (state) => unitAt(state, beach)?.id === 'marines',
+  },
+  {
+    id: 'factory',
+    orders: 5,
+    turns: 2,
+    target: factory,
+    create() {
+      const state = setup([
+        unit('rifles', 'red', 'infantry', 1, 1),
+        unit('guns', 'red', 'artillery', 2, 3),
+        unit('patrol', 'blue', 'infantry', 3, 1, 30),
+        unit('reserve', 'blue', 'tank', 5, 3),
+      ]);
+      const rows = state.board.terrain;
+      rows[1] = rows[1]!.map(() => ({ kind: 'road' }));
+      rows[factory.y]![factory.x] = { kind: 'factory', owner: 'blue', capturePoints: 20 };
+      for (const y of [0, 2]) {
+        rows[y]![1] = { kind: 'forest' };
+        rows[y]![2] = { kind: 'mountain' };
+        rows[y]![3] = { kind: 'mountain' };
+        rows[y]![4] = { kind: 'forest' };
+      }
+      return state;
+    },
+    cleared: (state) => state.board.terrain[factory.y]![factory.x]!.owner === 'red',
+  },
+];
+
+type PuzzleCommand = Extract<GameCommand, { type: 'move' | 'attack' | 'deployCargo' | 'capture' }>;
+interface PuzzleOption {
+  position: Position;
+  command: PuzzleCommand;
+}
+
+/** Produce choices from game rules, not a walkthrough. Invalid taps cannot consume orders. */
+function options(state: GameState, id: string): PuzzleOption[] {
+  const actor = state.units.find((u) => u.id === id);
+  if (!actor || actor.owner !== 'red' || !isDeployedUnit(actor) || actor.hasActed) return [];
+  const choices: PuzzleOption[] = [];
+  const offer = (position: Position, command: PuzzleCommand) => {
+    if (applyGameCommand(state, command).ok) choices.push({ position, command });
+  };
+  if (!actor.hasMoved) {
+    for (const destination of reachablePositions(state, id)) {
+      choices.push({ position: destination, command: { type: 'move', unitId: id, destination } });
+    }
+  }
+  for (const target of state.units) {
+    if (target.owner === 'blue' && isDeployedUnit(target)) offer(target.position, { type: 'attack', unitId: id, targetId: target.id });
+    if (target.embarkedIn === id) {
+      state.board.terrain.forEach((row, y) =>
+        row.forEach((_, x) => {
+          const destination = { x, y };
+          if (manhattanDistance(actor.position, destination) === 1) {
+            offer(destination, { type: 'deployCargo', transportId: id, deployments: [{ unitId: target.id, destination }] });
+          }
+        }),
+      );
+    }
+  }
+  offer(actor.position, { type: 'capture', unitId: id });
+  return choices;
+}
+
+// Generate the legal choices once per order. Rendering, selection and undo
+// can then reuse them without re-running movement searches or combat.
+function frame(state: GameState) {
+  const legal = new Map<string, readonly PuzzleOption[]>();
+  for (const unit of state.units) {
+    const choices = options(state, unit.id);
+    if (choices.length) legal.set(unit.id, choices);
+  }
+  return { state, legal };
+}
+
+/** Immutable game snapshots make one undo restore the exact roll, cargo and turn upkeep. */
+export class TacticalPuzzle {
+  private history: ReturnType<typeof frame>[];
+  readonly puzzle: Puzzle;
+  constructor(puzzle: Puzzle) {
+    this.puzzle = puzzle;
+    this.history = [frame(puzzle.create())];
+  }
+  private get current() {
+    return this.history[this.history.length - 1]!;
+  }
+  get state(): GameState {
+    return this.current.state;
+  }
+  get remaining() {
+    return this.puzzle.orders - (this.history.length - 1);
+  }
+  get canUndo() {
+    return this.history.length > 1;
+  }
+  get outcome(): 'playing' | 'cleared' | 'spent' | 'stuck' {
+    if (this.puzzle.cleared(this.state)) return 'cleared';
+    if (!this.remaining) return 'spent';
+    if (isGameOver(this.state)) return 'stuck';
+    return this.state.turn < this.puzzle.turns || this.current.legal.size ? 'playing' : 'stuck';
+  }
+  get canEndTurn() {
+    return this.state.turn < this.puzzle.turns && this.outcome === 'playing';
+  }
+  choices(id: string) {
+    return this.outcome === 'playing' ? (this.current.legal.get(id) ?? []) : [];
+  }
+  act(id: string, position: Position): boolean {
+    const choice = this.choices(id).find((c) => samePosition(c.position, position));
+    if (!choice) return false;
+    const result = applyGameCommand(this.state, choice.command);
+    if (!result.ok) return false;
+    this.history.push(frame(result.value));
+    return true;
+  }
+  endTurn(): boolean {
+    if (!this.canEndTurn) return false;
+    // Blue always holds. Its pass is part of the same player order and undo.
+    const blue = applyGameCommand(this.state, { type: 'endTurn' });
+    if (!blue.ok) return false;
+    const red = applyGameCommand(blue.value, { type: 'endTurn' });
+    if (!red.ok) return false;
+    this.history.push(frame(red.value));
+    return true;
+  }
+  undo() {
+    if (this.canUndo) this.history.pop();
+  }
+  retry() {
+    this.history.length = 1;
+  }
+}

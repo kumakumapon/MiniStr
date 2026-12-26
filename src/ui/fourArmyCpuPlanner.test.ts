@@ -338,3 +338,26 @@ it.each([
   expect(replay).toEqual({ ok: true, value: session.state });
   session.stop();
 });
+
+it('plans for the current human from their own observation without changing controllers or committing late proposals', async () => {
+  const w = fakeWorker();
+  const session = new FourArmyCpuSession(initial(), () => w as unknown as Worker, undefined, undefined, 'army1');
+  const proposal = session.planDelegated('defensive');
+  const request = w.postMessage.mock.calls[0]![0] as FourArmyCpuRequest;
+  expect(request.options).toEqual({ policy: 'defensive', difficulty: 'normal' });
+  expect(request.observation.viewer).toBe('army1');
+  expect(request.observation).not.toHaveProperty('rngSeed');
+  expect(request.explain).toBeUndefined();
+  respond(w);
+  const order = await proposal;
+  expect(order?.actor).toBe('army1');
+  expect(session.commandCount).toBe(0);
+  expect(session.controllers.army1).toBe('human');
+  const cancelled = session.planDelegated('balanced');
+  session.pause();
+  expect(await cancelled).toBeUndefined();
+  expect(session.submit(order!)).toBe(true);
+  expect(session.commandCount).toBe(1);
+  const cpu = new FourArmyCpuSession(initial(), () => w as unknown as Worker);
+  expect(await cpu.planDelegated('offensive')).toBeUndefined();
+});

@@ -129,40 +129,8 @@ export function isFourArmySpectatorEnvelope(v: unknown): v is FourArmySpectatorS
   );
 }
 
-export interface VerifiedFourArmySave {
-  save: FourArmySpectatorSave;
-  checkpoints: FourArmyCheckpoint[];
-  experience?: FourArmyExperience;
-}
-export interface FourArmyVerificationProgress extends FourArmyCheckpoint {
-  total: number;
-}
-/** Full history remains authoritative. Persisted files cannot supply trusted checkpoints. */
-export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVerificationProgress, GameResult<VerifiedFourArmySave>> {
-  const bounded = parseBoundedJson(text, FOUR_ARMY_FILE_BYTES, 1_000_000);
-  if (!bounded.ok) return bounded;
-  let input = bounded.value;
-  if (!record(input)) return fail('4軍対局の保存形式が不正です。');
-  if (input.schemaVersion === 1) {
-    const legacy = parseBoundedJson(text, 1_000_000);
-    if (!legacy.ok) return legacy;
-  } else if (
-    input.schemaVersion === 2 ||
-    input.schemaVersion === 3 ||
-    input.schemaVersion === 4 ||
-    input.schemaVersion === 5 ||
-    input.schemaVersion === 6 ||
-    input.schemaVersion === 7 ||
-    input.schemaVersion === 8
-  ) {
-    if (!record(input.archive) || !record(input.archive.payload)) return fail('4軍対局の保存形式が不正です。');
-    const commands = unpackFourArmyCommands(input.archive.payload.commands);
-    if (!commands.ok) return commands;
-    input = { ...input, archive: { ...input.archive, payload: { ...input.archive.payload, commands: commands.value } } };
-  }
-  if (!isFourArmySpectatorEnvelope(input)) return fail('4軍対局の保存形式が不正です。');
-  const save = input,
-    map = save.archive.payload.map;
+export function matchesFourArmyMap(save: FourArmySpectatorSave): boolean {
+  const map = save.archive.payload.map;
   const expected =
     record(map) && (!map.match || isSmallBattle(map.match))
       ? map.match
@@ -207,7 +175,44 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
               (save.archive.schemaVersion !== 2 && !((save.schemaVersion === 3 || save.schemaVersion === 4) && save.archive.schemaVersion === 3))) ||
     (canonical(map) !== canonical(expected.value) && !dailyMultiOrigin(map))
   )
-    return fail('この4軍対局では四方の前線の固定初期条件を使用します。');
+    return false;
+  return true;
+}
+
+export interface VerifiedFourArmySave {
+  save: FourArmySpectatorSave;
+  checkpoints: FourArmyCheckpoint[];
+  experience?: FourArmyExperience;
+}
+export interface FourArmyVerificationProgress extends FourArmyCheckpoint {
+  total: number;
+}
+/** Full history remains authoritative. Persisted files cannot supply trusted checkpoints. */
+export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVerificationProgress, GameResult<VerifiedFourArmySave>> {
+  const bounded = parseBoundedJson(text, FOUR_ARMY_FILE_BYTES, 1_000_000);
+  if (!bounded.ok) return bounded;
+  let input = bounded.value;
+  if (!record(input)) return fail('4軍対局の保存形式が不正です。');
+  if (input.schemaVersion === 1) {
+    const legacy = parseBoundedJson(text, 1_000_000);
+    if (!legacy.ok) return legacy;
+  } else if (
+    input.schemaVersion === 2 ||
+    input.schemaVersion === 3 ||
+    input.schemaVersion === 4 ||
+    input.schemaVersion === 5 ||
+    input.schemaVersion === 6 ||
+    input.schemaVersion === 7 ||
+    input.schemaVersion === 8
+  ) {
+    if (!record(input.archive) || !record(input.archive.payload)) return fail('4軍対局の保存形式が不正です。');
+    const commands = unpackFourArmyCommands(input.archive.payload.commands);
+    if (!commands.ok) return commands;
+    input = { ...input, archive: { ...input.archive, payload: { ...input.archive.payload, commands: commands.value } } };
+  }
+  if (!isFourArmySpectatorEnvelope(input)) return fail('4軍対局の保存形式が不正です。');
+  const save = input;
+  if (!matchesFourArmyMap(save)) return fail('この4軍対局では四方の前線の固定初期条件を使用します。');
   const experience =
     (save.schemaVersion === 4 || save.schemaVersion === 5 || save.schemaVersion === 6 || save.schemaVersion === 7 || save.schemaVersion === 8) &&
     save.format === 'ministr-four-army-configurable'
@@ -253,7 +258,14 @@ export async function verifyFourArmySpectatorSaveAsync(
   current: () => boolean = () => true,
   progress?: (done: number, total: number) => void,
 ): Promise<GameResult<VerifiedFourArmySave> | undefined> {
-  const verifier = verifyFourArmySpectatorSave(text);
+  return runFourArmyVerification(verifyFourArmySpectatorSave(text), current, progress);
+}
+export async function runFourArmyVerification<T>(
+  verifier: Generator<FourArmyVerificationProgress, GameResult<T>>,
+  current: () => boolean,
+  progress?: (done: number, total: number) => void,
+): Promise<GameResult<T> | undefined> {
+  if (!current()) return;
   let next = verifier.next();
   let sliceStart = performance.now();
   while (!next.done) {

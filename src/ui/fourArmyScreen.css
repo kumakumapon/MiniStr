@@ -510,6 +510,33 @@ strong.four-army-label {
   flex: 1;
   min-width: 160px;
 }
+.four-screen .four-research-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 6px;
+  padding: 8px 12px;
+  border-left: 3px solid #90e1cd;
+  background: #173831;
+  color: #d6f5e8;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.four-research-bar > div {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.four-screen .four-research-bar button {
+  min-height: 44px;
+  flex: 0 1 auto;
+  white-space: normal;
+}
+.four-screen .four-research-tools button {
+  flex: 1 1 8rem;
+  min-width: 0;
+  white-space: normal;
+}
 .four-screen #four-unit {
   width: 100%;
 }

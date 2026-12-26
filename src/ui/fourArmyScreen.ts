@@ -135,6 +135,7 @@ import type { GameResult, Position, GameState } from '../game/types';
 import { FourArmyCpuSession } from './fourArmyCpuSession';
 import { createFourArmyCpuSession } from './fourArmyCpuBrowser';
 import { FourArmyFileCodec } from './fourArmyFileCodec';
+import { researchBanner, researchForkControls, researchSlotTools } from './fourArmyResearchView';
 import { FourArmyReplay } from './fourArmyReplay';
 import { LiveCommentary, liveHint } from './liveCommentary';
 import { fourArmyPostMatch } from './fourArmyPostMatch';
@@ -144,6 +145,7 @@ import { recordMultiVictory } from '../game/multiBattlefieldRecords';
 import { multiReports } from './turnReportMulti';
 import { opportunityText, TurnAssist } from './turnAssist';
 import { multiForecast, multiOpportunities } from './moveForecastMulti';
+import { openCommander } from './commander';
 import { multiPlanning } from './multiPlanning';
 import { inspectFourArmyMoves } from './fourArmyInspection';
 import { CommandScheduler, COMMAND_SPEEDS, parseCommandSpeed, type CommandSpeed } from './commandScheduler';
@@ -169,7 +171,8 @@ import {
   type FourArmyExperience,
   type FourArmyObservedEvent,
 } from '../game/fourArmyExperience';
-import { FOUR_ARMY_AUTO_SAVE_KEY, canReplayFourArmySave } from '../game/fourArmySaveMetadata';
+import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_RESEARCH_KEY, canReplayFourArmySave } from '../game/fourArmySaveMetadata';
+import { encodeFourResearch, fourResearchActor, previousResearchTurn, verifyFourResearchAsync, type FourResearchOrigin } from '../game/fourArmyResearch';
 export { canReplayFourArmySave } from '../game/fourArmySaveMetadata';
 import { FourArmyUndoHistory, canUndoFourArmyCommand } from './fourArmyUndo';
 import { FourArmyAutosave } from './fourArmyAutosave';
@@ -226,6 +229,7 @@ export class FourArmyScreen {
   private dailyResult = '';
   private prefix: FourArmyCommand[] = [];
   private replay?: FourArmyReplay;
+  private research?: FourResearchOrigin;
   private commentary?: LiveCommentary<FourArmyId>;
   private get liveCommentary(): LiveCommentary<FourArmyId> | undefined {
     return !this.replay && this.phase === 'watch' && this.view === 'all' ? this.commentary : undefined;
@@ -383,6 +387,7 @@ export class FourArmyScreen {
         ? text(`${count}軍対局の準備`, `${count}-army match setup`)
         : text(`${count}軍観戦の準備`, `${count}-army observation setup`);
     }
+    if (this.research) return this.replay ? text('研究対局リプレイ', 'Research replay') : text(`${count}軍研究対局`, `${count}-army research`);
     if (this.replay) return text(`${count}軍リプレイ`, `${count}-army replay`);
     const humans = fourArmyHumanArmies(this.controllers);
     const observing = !humans.length || (this.view === 'all' && humans.every((army) => !this.liveState?.alive.includes(army)));
@@ -426,7 +431,7 @@ export class FourArmyScreen {
   private verifiedRecord?: { signature: string; text?: string };
   private scheduler = new CommandScheduler();
   private codec: FourArmyFileCodec;
-  private importMode: 'resume' | 'replay' = 'resume';
+  private importMode: 'resume' | 'replay' | 'research' = 'resume';
   private experience = emptyFourArmyExperience();
   private experienceRevision = 0;
   private recordRevision = 0;
@@ -607,7 +612,17 @@ export class FourArmyScreen {
     this.locate();
   }
   private recordDaily(state: FourArmyState): void {
-    if (!this.daily || !this.map || !this.session || !this.deps.onDailyVictory || this.replay || state.outcome.type !== 'victory' || state.outcome.winner !== 'army1') return;
+    if (
+      this.research ||
+      !this.daily ||
+      !this.map ||
+      !this.session ||
+      !this.deps.onDailyVictory ||
+      this.replay ||
+      state.outcome.type !== 'victory' ||
+      state.outcome.winner !== 'army1'
+    )
+      return;
     if (
       this.controlHistory.events.length ||
       this.cpuVersion !== dailyMultiCpu(this.daily) ||
@@ -684,6 +699,7 @@ export class FourArmyScreen {
     this.experience = emptyFourArmyExperience();
     this.session?.stop();
     this.session = undefined;
+    this.research = undefined;
     this.commentary = undefined;
     this.replay = undefined;
     this.review = undefined;
@@ -815,7 +831,7 @@ export class FourArmyScreen {
     return `${toggle}<fieldset><legend>${text('地点ごとの参入条件', 'Arrival by site')}</legend><p class="four-hint">${text('開戦時に敵対する2チーム以上が必要です。予約軍は指定ラウンド以降、開始区域が空いた境界で参入します。', 'Start with at least two opposing teams. Reserved armies enter once their starting area is clear, from their scheduled round.')}</p>${rows.join('')}</fieldset>`;
   }
   private liveControllerForm(): string {
-    if (!this.session || this.daily || this.replay || this.session.state.outcome.type !== 'ongoing') return '';
+    if (!this.session || this.daily || this.research || this.replay || this.session.state.outcome.type !== 'ongoing') return '';
     return `<details><summary>${text('操作担当を変更', 'Change controllers')}</summary><p>${text('変更時にCPUを停止します。残り行動を引き継ぎ、変更履歴を保存します。', 'Changing pauses CPUs. Remaining actions and the switch history are preserved.')}</p>${fourArmyParticipants(
       this.session.state,
     )
@@ -827,7 +843,7 @@ export class FourArmyScreen {
       .join('')}</details>`;
   }
   private switchController(army: FourArmyId, value: string): void {
-    if (this.daily) return;
+    if (this.daily || this.research) return;
     if (
       !this.session ||
       !this.map ||
@@ -1032,7 +1048,14 @@ export class FourArmyScreen {
     checkpoints: FourArmyCheckpoint[] = [],
     cpuVersion: FourArmyCpuVersion = FOUR_ARMY_CPU_VERSION,
     humanArmy?: FourArmyId | FourArmyControllers,
-    support?: { controlHistory?: FourArmyControlHistory; experience?: FourArmyExperience; keepUndo?: boolean; keepAutosave?: boolean; keepReports?: boolean },
+    support?: {
+      research?: FourResearchOrigin;
+      controlHistory?: FourArmyControlHistory;
+      experience?: FourArmyExperience;
+      keepUndo?: boolean;
+      keepAutosave?: boolean;
+      keepReports?: boolean;
+    },
   ): void {
     this.pause(undefined, false);
     this.assist.clear();
@@ -1050,7 +1073,8 @@ export class FourArmyScreen {
     // CPU upgrade, but never across a change in who controls an army.
     const upgrading = support?.keepReports && this.cpuVersion !== cpuVersion;
     this.map = support?.keepUndo || upgrading ? map : structuredClone(map);
-    this.daily = dailyMultiOrigin(map);
+    this.research = support?.research;
+    this.daily = this.research ? undefined : dailyMultiOrigin(map);
     this.dailyResult = '';
     this.observationCache = undefined;
     this.prefix = structuredClone([...commands]);
@@ -1097,7 +1121,7 @@ export class FourArmyScreen {
       if (this.turnKey(before) !== this.turnKey(after) || command.type === 'resume') this.autoReport = true;
       this.recordRevision++;
       this.recordDaily(after);
-      if (after.outcome.type === 'victory' && this.map && this.deps.writable() && !this.deps.conflicted()) {
+      if (!this.research && after.outcome.type === 'victory' && this.map && this.deps.writable() && !this.deps.conflicted()) {
         const recorded = recordMultiVictory(this.deps.storage, {
           map: this.map,
           state: after,
@@ -1319,7 +1343,7 @@ export class FourArmyScreen {
     return `${state.round.round}:${state.round.index}:${state.round.order[state.round.index]}`;
   }
   private ensureAutosave(lifecycle = false): void {
-    if (!this.active || this.phase !== 'watch' || this.replay || !this.session) return;
+    if (this.research || !this.active || this.phase !== 'watch' || this.replay || !this.session) return;
     const state = this.frame?.live ?? this.session.state;
     const waiting = waitingFourArmyReservations(state).some((army) => this.controllers[army] === 'human') && state.outcome.type === 'ongoing';
     if (!this.rawHumanTurn && !waiting && !lifecycle) return;
@@ -1461,6 +1485,14 @@ export class FourArmyScreen {
       if (events) events.innerHTML = markup.events;
       this.historyMarkupKey = key;
     }
+    const fork = this.query<HTMLButtonElement>('#four-research-start');
+    if (fork) {
+      const previous = this.query<HTMLButtonElement>('#four-research-previous');
+      if (previous) previous.disabled = position === 0 || this.busy;
+      const army = this.researchActor(state);
+      fork.disabled = !army;
+      fork.textContent = army ? text(`${armyName(army)}で研究を開始`, `Play as ${armyName(army)}`) : text('手番開始で分岐', 'Fork at turn start');
+    }
     const undo = this.query<HTMLButtonElement>('#four-undo');
     const undoHost = this.query<HTMLElement>('#four-undo-controls');
     if (undoHost)
@@ -1471,6 +1503,8 @@ export class FourArmyScreen {
       undo.textContent = text('1手戻す', 'Undo one action') + ` (${this.undoHistory.length})`;
     }
     const terminal = !this.highlight && position === this.count && state.outcome.type !== 'ongoing' && this.frame?.live.outcome.type !== 'ongoing';
+    const retry = this.query<HTMLButtonElement>('#four-research-retry');
+    if (retry) retry.hidden = terminal;
     const canReview = terminal && (!this.replay || this.view === 'all');
     const receipt =
       this.recordStatus === 'saved'
@@ -1479,7 +1513,7 @@ export class FourArmyScreen {
           ? text('戦域別攻略記録を保存できませんでした。', 'Could not save this battlefield record.')
           : '';
     const result = terminal
-      ? renderFourArmyResult(state, this.controllers, position, !!this.replay, this.deps.conflicted()) +
+      ? renderFourArmyResult(state, this.controllers, position, !!this.replay, this.deps.conflicted(), !!this.research) +
         (this.dailyResult && !this.replay ? `<p role="status">${escapeHtml(this.dailyResult)}</p>` : '') +
         (receipt && !this.replay ? `<p role="status">${receipt}</p>` : '') +
         (canReview ? '<div id="four-review"></div>' : `<p class="four-hint">${text('戦績レポートは全体表示で確認できます。', 'Select Whole board for the match report.')}</p>`)
@@ -1584,7 +1618,7 @@ export class FourArmyScreen {
       this.checkpoints.filter((p) => p.position <= entry.position),
       this.cpuVersion,
       this.controllers,
-      { experience: entry.experience, keepUndo: true, controlHistory: this.controlHistory, keepAutosave: true },
+      { research: this.research, experience: entry.experience, keepUndo: true, controlHistory: this.controlHistory, keepAutosave: true },
     );
     this.zoomIndex = zoom;
     this.cell = boardTileSize(zoom);
@@ -1594,6 +1628,7 @@ export class FourArmyScreen {
     this.shell('board');
   }
   private rematch(): void {
+    if (this.research) return this.retryResearch();
     if (!this.session || !this.map || this.replay || this.session.state.outcome.type === 'ongoing' || this.deps.conflicted() || !this.replaceAllowed()) return;
     const made = createFourArmyState(this.map);
     if (!made.ok) {
@@ -1616,6 +1651,10 @@ export class FourArmyScreen {
   }
   private async save(slot?: number): Promise<void> {
     if (!this.session) return;
+    if (this.research) {
+      if (slot === undefined) await this.writeResearch(true);
+      return;
+    }
     this.pause(undefined, false);
     if (slot !== undefined && (!this.deps.writable() || this.deps.conflicted())) {
       this.notice = text('このタブでは保存できません。JSONを書き出してください。', 'Saving is unavailable in this tab. Export JSON instead.');
@@ -1674,12 +1713,25 @@ export class FourArmyScreen {
     this.paint();
     this.slots();
   }
-  private async load(textValue: string, mode: 'resume' | 'replay'): Promise<void> {
+  private async load(textValue: string, mode: 'resume' | 'replay' | 'research'): Promise<void> {
     this.pause(undefined, false);
     const generation = this.generation;
     this.busy = true;
     this.notice = text('記録を検証しています…', 'Verifying the record…');
     this.paint();
+    if (mode === 'research') {
+      const current = () => generation === this.generation && this.active;
+      try {
+        const error = await this.openResearch(textValue, current);
+        if (error && current()) this.notice = error;
+      } finally {
+        if (current()) {
+          this.busy = false;
+          this.paint();
+        }
+      }
+      return;
+    }
     const result = await this.codec.run(textValue, (done, total) => this.verificationProgress(done, total));
     if (generation !== this.generation || !result) return;
     this.busy = false;
@@ -1697,6 +1749,9 @@ export class FourArmyScreen {
 
   /** The caller has verified the record with FourArmyFileCodec. An error leaves the live match intact. */
   openVerifiedRecord(record: FourArmyFileResult, mode: 'resume' | 'replay'): string | undefined {
+    return this.restoreRecord(record, mode);
+  }
+  private restoreRecord(record: Omit<FourArmyFileResult, 'text'>, mode: 'resume' | 'replay', research?: FourResearchOrigin): string | undefined {
     const saved = record.save;
     if (mode === 'replay' && !canReplayFourArmySave(saved)) {
       return text(
@@ -1738,6 +1793,7 @@ export class FourArmyScreen {
     this.transportTrial = saved.archive.payload.map.rules?.transportTrial;
     this.setupPresentation = undefined;
     this.install(saved.archive.payload.map, saved.archive.payload.state, saved.archive.payload.commands, record.checkpoints, saved.cpuVersion, incomingControllers, {
+      research,
       experience: record.experience,
       controlHistory:
         saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8)
@@ -1753,11 +1809,124 @@ export class FourArmyScreen {
     if (saved.format === 'ministr-four-army-configurable' && (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8)) {
       this.verifiedRecord = { signature: this.savedSignature };
     }
-    if (mode === 'resume') this.recordDaily(saved.archive.payload.state);
+    if (!research && mode === 'resume') this.recordDaily(saved.archive.payload.state);
     if (mode === 'replay') this.replay = this.createReplay();
-    this.notice = text('停止状態で読み込みました。', 'Loaded and paused.');
+    this.notice = research
+      ? text('研究対局を再開しました。戦績には反映しません。', 'Research resumed. Results are excluded.')
+      : text('停止状態で読み込みました。', 'Loaded and paused.');
     this.openMatch();
     return undefined;
+  }
+  /** Title and in-game imports both require an independently verified research envelope. */
+  async openResearch(raw: string, current: () => boolean): Promise<string | undefined> {
+    const verified = await verifyFourResearchAsync(raw, current, (done, total) => {
+      if (this.active) this.verificationProgress(done, total);
+    });
+    if (!verified || !current()) return;
+    if (!verified.ok) return text('研究記録を確認できません。現在の対局と保存は保持しています。', 'Invalid research record. The current match and saves are unchanged.');
+    return this.restoreRecord(verified.value, 'resume', verified.value.origin);
+  }
+  private researchActor(state: FourArmyState) {
+    if (!this.replay || this.highlight || this.research || this.running || this.busy || this.tacticalScene.active || this.deps.conflicted()) return;
+    const actor = fourResearchActor(state, this.replay.commands, this.replay.position);
+    return this.view === 'all' || this.view === actor ? actor : undefined;
+  }
+  private forkResearch(): void {
+    if (!this.replay || !this.map) return;
+    const state = this.replay.state;
+    const army = this.researchActor(state);
+    if (!army || !this.replaceAllowed()) return;
+    this.startResearch({ army, index: this.replay.position, state }, this.replay.commands);
+  }
+  private retryResearch(): void {
+    if (!this.research || this.replay || this.busy || this.deps.conflicted() || !this.replaceAllowed()) return;
+    this.startResearch(this.research, this.prefix);
+  }
+  private startResearch(origin: FourResearchOrigin, commands: readonly FourArmyCommand[]): void {
+    if (!this.map) return;
+    this.install(
+      this.map,
+      origin.state,
+      commands.slice(0, origin.index),
+      this.checkpoints.filter((c) => c.position <= origin.index),
+      this.cpuVersion,
+      origin.army,
+      { research: origin },
+    );
+    this.savedSignature = '';
+    this.notice = text('分岐時点から研究対局を開始しました。研究専用枠に手動で保存できます。', 'Research started at the fork. Use the separate manual research slot to save.');
+    this.shell('board');
+    this.locate();
+  }
+  private async writeResearch(exportFile: boolean): Promise<void> {
+    if (!this.research || !this.session || this.busy) return;
+    this.pause();
+    const generation = this.generation;
+    const current = () => this.active && this.generation === generation;
+    const progress = (done: number, total: number) => this.verificationProgress(done, total);
+    try {
+      const storage = this.deps.storage;
+      const previous = exportFile ? null : storage.getItem(FOUR_RESEARCH_KEY);
+      if (previous !== null && !window.confirm(text('研究専用枠を上書きしますか？', 'Replace the separate research save?'))) return;
+      this.busy = true;
+      this.notice = text('研究記録を検証中…', 'Verifying research…');
+      this.paint();
+      const signature = this.signature();
+      const encoded = encodeFourResearch(this.snapshot(), this.research.index);
+      if (!encoded.ok) throw Error('Research size');
+      if (previous !== null) {
+        const original = await verifyFourResearchAsync(previous, current, progress);
+        if (!original) return;
+        if (!original.ok) {
+          this.notice = text(
+            '研究枠の原本を確認できません。原本を取り出してから削除してください。',
+            'Could not verify the existing research save. Export its original before deleting it.',
+          );
+          return;
+        }
+      }
+      const verified = await verifyFourResearchAsync(encoded.value, current, progress);
+      if (!verified || !current()) return;
+      if (!verified.ok || this.signature() !== signature) throw Error('Research verification');
+      if (exportFile) downloadJson('ministr-four-army-research.json', encoded.value);
+      else {
+        if (!this.deps.writable() || this.deps.conflicted() || storage.getItem(FOUR_RESEARCH_KEY) !== previous) throw Error('Research writer changed');
+        storage.setItem(FOUR_RESEARCH_KEY, encoded.value);
+        this.savedSignature = signature;
+      }
+      this.notice = exportFile ? text('研究JSONを書き出しました。', 'Research JSON exported.') : text('研究専用枠に保存しました。', 'Saved to the research slot.');
+    } catch {
+      this.notice = text('研究記録を保存できませんでした。既存の保存は保持しています。', 'Could not save research. Existing saves are unchanged.');
+    } finally {
+      if (current()) {
+        this.busy = false;
+        this.paint();
+      }
+    }
+  }
+  private async researchSlot(action: string): Promise<void> {
+    this.pause();
+    try {
+      const storage = this.deps.storage;
+      const raw = storage.getItem(FOUR_RESEARCH_KEY);
+      if (raw === null) {
+        this.notice = text('研究専用枠は空です。', 'The research slot is empty.');
+      } else if (action === 'four-research-load') {
+        await this.load(raw, 'research');
+        return;
+      } else if (action === 'four-research-original') {
+        downloadJson('ministr-four-army-research-original.json', raw);
+        this.notice = text('研究枠の原本を書き出しました。', 'Original research file exported.');
+      } else if (action === 'four-research-delete' && window.confirm(text('3・4軍研究専用枠を削除しますか？', 'Delete the multi-army research save?'))) {
+        if (!this.deps.writable() || this.deps.conflicted() || storage.getItem(FOUR_RESEARCH_KEY) !== raw) throw Error('Research writer changed');
+        storage.removeItem(FOUR_RESEARCH_KEY);
+        if (this.research) this.savedSignature = '';
+        this.notice = text('研究専用枠を削除しました。', 'Research save deleted.');
+      }
+    } catch {
+      this.notice = text('研究専用枠を操作できませんでした。', 'Could not access the research slot.');
+    }
+    this.paint();
   }
   private async file(input: HTMLInputElement): Promise<void> {
     const file = input.files?.[0];
@@ -1783,6 +1952,14 @@ export class FourArmyScreen {
   }
   private async click(button: HTMLButtonElement): Promise<void> {
     const id = button.id;
+    if (id === 'four-research-previous' && this.replay && !this.busy && !this.highlight && !this.research) {
+      await this.seek(previousResearchTurn(this.replay.commands, this.replay.position), false);
+      return;
+    }
+    if (id === 'four-research-start') return this.forkResearch();
+    if (id === 'four-research-retry') return this.retryResearch();
+    if (id === 'four-research-save') return this.writeResearch(false);
+    if (id === 'four-research-load' || id === 'four-research-delete' || id === 'four-research-original') return this.researchSlot(id);
     if (id === 'four-review-open') {
       await this.analyseMatch();
       return;
@@ -2020,7 +2197,7 @@ export class FourArmyScreen {
       await this.step();
       return;
     }
-    if (id === 'four-upgrade-cpu' && !this.daily && this.session && this.map && !this.replay && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION) {
+    if (id === 'four-upgrade-cpu' && !this.research && !this.daily && this.session && this.map && !this.replay && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION) {
       this.pause();
       this.install(this.map, this.session.state, [...this.prefix, ...this.session.commands], this.checkpoints, FOUR_ARMY_LATEST_CPU_VERSION, this.controllers, {
         experience: this.experience,
@@ -2075,9 +2252,9 @@ export class FourArmyScreen {
       await this.save();
       return;
     }
-    if (id === 'four-import' || id === 'four-import-replay') {
+    if (id === 'four-import' || id === 'four-import-replay' || id === 'four-research-import') {
       this.pause();
-      this.importMode = id === 'four-import' ? 'resume' : 'replay';
+      this.importMode = id === 'four-research-import' ? 'research' : id === 'four-import' ? 'resume' : 'replay';
       this.query<HTMLInputElement>('#four-file')!.click();
       return;
     }
@@ -2530,7 +2707,9 @@ export class FourArmyScreen {
       .join('');
   }
   private fileTools(): string {
-    return `<details class="four-tools"><summary>${text('保存・リプレイ', 'Saves & replay')}</summary><label>${text('記録名', 'Record name')}<input id="four-name" maxlength="40" value="${escapeHtml(this.name)}"></label><div class="four-buttons">${FOUR_ARMY_SAVE_KEYS.map((_, i) => `<button data-save-slot="${i}">${text(`保存${i + 1}へ保存`, `Save to slot ${i + 1}`)}</button>`).join('')}<button id="four-export">${text('JSONを書き出す', 'Export JSON')}</button><button id="four-import">${text('JSONから再開', 'Import match')}</button><button id="four-import-replay">${text('JSONをリプレイ', 'Import replay')}</button><button id="four-backup">${text('全データをバックアップ', 'Back up all data')}</button></div><div id="four-slots"></div><section class="four-auto-tools"><h3>${text('手番開始の自動保存', 'Turn-start autosave')}</h3><p id="four-auto-status" role="status"></p><div class="four-buttons"><button id="four-auto-load">${text('自動保存から再開', 'Resume autosave')}</button><button id="four-auto-export">${text('自動保存の原本を書出し', 'Export autosave original')}</button><button id="four-auto-delete">${text('自動保存を削除', 'Delete autosave')}</button><button id="four-auto-retry" hidden>${text('自動保存を再試行', 'Retry autosave')}</button></div></section><p class="four-hint">${text('3・4軍専用の手動2枠と自動1枠です。自動保存は人間軍の手番開始時に更新し、手動枠・通常対局・研究保存を上書きしません。記録は65,536命令・8MBまで。ブラウザーの空き容量により保存できない場合はJSONを書き出してください。', 'Two manual slots and one turn-start autosave for multi-army play. Autosave never overwrites manual, normal or research saves. Records support up to 65,536 commands and 8MB. Export JSON if browser storage is full.')}</p></details><input id="four-file" type="file" accept=".json,application/json" hidden>`;
+    if (this.research)
+      return `<details class="four-tools"><summary>${text('保存・リプレイ', 'Saves & replay')}</summary><label>${text('記録名', 'Record name')}<input id="four-name" maxlength="40" value="${escapeHtml(this.name)}"></label><div class="four-buttons"><button id="four-export">${text('研究JSONを書き出す', 'Export research JSON')}</button><button id="four-backup">${text('全データをバックアップ', 'Back up all data')}</button></div>${researchSlotTools()}</details><input id="four-file" type="file" accept=".json,application/json" hidden>`;
+    return `<details class="four-tools"><summary>${text('保存・リプレイ', 'Saves & replay')}</summary><label>${text('記録名', 'Record name')}<input id="four-name" maxlength="40" value="${escapeHtml(this.name)}"></label><div class="four-buttons">${FOUR_ARMY_SAVE_KEYS.map((_, i) => `<button data-save-slot="${i}">${text(`保存${i + 1}へ保存`, `Save to slot ${i + 1}`)}</button>`).join('')}<button id="four-export">${text('JSONを書き出す', 'Export JSON')}</button><button id="four-import">${text('JSONから再開', 'Import match')}</button><button id="four-import-replay">${text('JSONをリプレイ', 'Import replay')}</button><button id="four-backup">${text('全データをバックアップ', 'Back up all data')}</button></div><div id="four-slots"></div><section class="four-auto-tools"><h3>${text('手番開始の自動保存', 'Turn-start autosave')}</h3><p id="four-auto-status" role="status"></p><div class="four-buttons"><button id="four-auto-load">${text('自動保存から再開', 'Resume autosave')}</button><button id="four-auto-export">${text('自動保存の原本を書出し', 'Export autosave original')}</button><button id="four-auto-delete">${text('自動保存を削除', 'Delete autosave')}</button><button id="four-auto-retry" hidden>${text('自動保存を再試行', 'Retry autosave')}</button></div></section><p class="four-hint">${text('3・4軍専用の手動2枠と自動1枠です。自動保存は人間軍の手番開始時に更新し、手動枠・通常対局・研究保存を上書きしません。記録は65,536命令・8MBまで。ブラウザーの空き容量により保存できない場合はJSONを書き出してください。', 'Two manual slots and one turn-start autosave for multi-army play. Autosave never overwrites manual, normal or research saves. Records support up to 65,536 commands and 8MB. Export JSON if browser storage is full.')}</p>${researchSlotTools()}</details><input id="four-file" type="file" accept=".json,application/json" hidden>`;
   }
   private setZoom(index: number): void {
     this.zoomIndex = clampBoardZoomIndex(index);
@@ -2913,9 +3092,11 @@ export class FourArmyScreen {
           COMMAND_SPEEDS.map(String),
           String(this.speed),
           COMMAND_SPEEDS.map((s) => s + '×'),
-        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-unit-actions" aria-haspopup="dialog" hidden disabled>${text('行動', 'Actions')}</button><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one action')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible actions in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
+        )}</select></label><label>${text('視点', 'View')}<select id="four-view">${options(['all', ...this.displayedArmies], this.view, [text('全体表示', 'Whole board'), ...this.displayedArmies.map(armyName)])}</select></label><button id="four-menu" ${this.daily ? 'disabled' : ''}>${text('開始条件', 'Setup')}</button><button id="four-replay">${text('リプレイ再生', 'Replay record')}</button></section></details></div>${renderTurnProgress('', { id: 'four-turn', tone: 'four-turn' })}<p id="four-action-feedback" class="four-action-feedback" role="status" aria-live="polite"></p><section class="four-armies" aria-label="${text('軍別情報', 'Army information')}"><div id="four-army-info"></div></section>${replayControls}<div class="four-layout battle-layout"><section class="four-map-panel battlefield-wrap theme-${this.terrainTheme}"><div class="four-map-heading"><h2>${this.mapTitle}</h2><div class="four-buttons"><button id="four-unit-actions" aria-haspopup="dialog" hidden disabled>${text('行動', 'Actions')}</button><button id="four-zoom-out" aria-label="${text('盤面を縮小', 'Zoom out')}">−</button><button id="four-fit">${text('縮小', 'Overview')}</button><span id="four-zoom-label" aria-live="polite"></span><button id="four-zoom-in" aria-label="${text('盤面を拡大', 'Zoom in')}">＋</button></div><div class="four-display-controls" role="group" aria-label="${text('盤面表示', 'Map display')}"><label class="four-threat-control"><input id="four-show-threats" type="checkbox" ${this.showThreats ? 'checked' : ''}> ${text('敵の脅威範囲', 'Enemy threat range')}</label><label class="four-threat-control"><input id="four-show-supply" type="checkbox" ${this.showSupply ? 'checked' : ''}> ${text('補給範囲', 'Supply range')}</label>${legend}</div></div><div id="four-brief"></div><div class="four-map-viewport board-viewport"><div id="four-board" class="board" tabindex="-1" role="group" aria-label="${text(`${this.displayedArmies.length}軍対局盤面`, `${this.displayedArmies.length}-army board`)}" aria-describedby="four-selection"></div></div><p class="four-hint">${text('部隊→移動先・敵をタップして操作。矢印で移動、Enter／Spaceで操作、Nで次の未行動部隊、Escで選択取消。盤面は縦横にスクロールできます。', 'Select a unit, then tap a destination or enemy. Arrows navigate; Enter/Space act; N selects the next ready unit; Esc clears selection. Scroll to explore the board.')}</p><details id="four-tile-info"><summary>${text('マス情報', 'Tile information')}</summary><div id="four-tile-rows"></div></details><p id="four-threat-hint" class="four-hint" hidden>${text('視認済みの敵の移動と射程から計算した目安です。敵の残弾・燃料・未発見の部隊は使いません。', 'Estimate from the movement and range of visible enemies. Remaining enemy ammo, fuel and unseen units are excluded.')}</p></section><aside class="four-inspector command-panel" id="four-command-panel" tabindex="-1" aria-label="${text('作戦情報', 'Operation information')}">${this.renderObjectives()}<section id="four-human-panel" class="four-human" aria-label="${text('自軍操作', 'Your army controls')}" hidden></section><section id="four-undo-controls" class="four-undo-controls" hidden><button id="four-undo">${text('1手戻す', 'Undo one action')}</button><details><summary>${text('戻せる操作', 'Undo limits')}</summary><p class="four-hint">${text('単一人間軍の同じ手番内で、情報が増えない可逆操作を最大8手。戦闘・偵察・新しい視界の取得・CPU進行・読込より前には戻せません。', 'One human army: up to eight reversible actions in this turn. Undo cannot cross combat, reconnaissance, new visibility, CPU progress or loading.')}</p></details></section><section><h2>${text('選択情報', 'Selection')}</h2><output id="four-selection"></output><label>${text('表示中の部隊', 'Visible units')}<select id="four-unit"></select></label><button id="four-locate">${text('部隊へ移動', 'Locate unit')}</button></section><details class="four-history"><summary>${text('目撃履歴', 'Sighting history')}</summary><div id="four-sightings"></div></details><details class="four-history"><summary>${text('観測済みの行動', 'Observed actions')}</summary><div id="four-events"></div></details>${this.liveControllerForm()}<details><summary>${text('軍別CPU設定', 'Army CPU settings')}${this.replay ? text('（保存時）', ' (at save)') : ''}</summary>${this.settingsForm()}${!this.map?.pathVersion ? `<p class="four-hint">${text('この保存の移動・接触規則を維持しています。回転に対応した新規則は新しい対局で使います。', 'This record retains its movement and contact rules. New matches use the rotation-consistent rules.')}</p>` : ''}${!this.research && !this.daily && this.cpuVersion !== FOUR_ARMY_LATEST_CPU_VERSION ? `<p class="four-hint">${text('旧保存のCPU判断を維持しています。切り替えると、この先の判断に改善版を使います。元の保存は再保存するまで変わりません。', 'This record retains its original CPU. Switching changes future decisions; the saved original is kept until you save again.')}</p>${!this.replay ? `<button id="four-upgrade-cpu">${text('改善版CPUへ切り替え', 'Use improved CPU')}</button>` : ''}` : ''}</details>${music}${this.fileTools()}</aside></div>`;
     if (this.phase === 'watch') {
       this.mobileMarkup = '';
+      if (this.research) this.query('#four-result-host')?.insertAdjacentHTML('beforebegin', researchBanner(this.research, !!this.replay));
+      else if (this.replay && !this.highlight && this.displayedArmies.length >= 3) this.query('.four-replay-controls')?.insertAdjacentHTML('afterend', researchForkControls());
       if (this.highlight) {
         this.query('#four-replay-close')!.textContent = text('戦績レポートに戻る', 'Back to report');
         const speed = this.query<HTMLSelectElement>('#four-speed')!;
@@ -2992,6 +3173,12 @@ export class FourArmyScreen {
         this.deps.conflicted() ||
         (!this.replay && (this.rawHumanTurn || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.liveState?.outcome.type !== 'ongoing')) ||
         (!!this.replay && this.replay.position >= this.replay.commands.length);
+    const researchSave = this.query<HTMLButtonElement>('#four-research-save');
+    if (researchSave) researchSave.disabled = this.busy || !this.deps.writable() || this.deps.conflicted();
+    const retry = this.query<HTMLButtonElement>('#four-research-retry');
+    if (retry) retry.disabled = this.busy || this.deps.conflicted();
+    const remove = this.query<HTMLButtonElement>('#four-research-delete');
+    if (remove) remove.disabled = this.busy || !this.deps.writable() || this.deps.conflicted();
     this.saveButtons.forEach((b) => (b.disabled = !this.session || this.busy || !this.deps.writable()));
     const exp = this.query<HTMLButtonElement>('#four-export');
     if (exp) exp.disabled = !this.session || this.busy;
@@ -3588,6 +3775,8 @@ export class FourArmyScreen {
       auto,
       locked: !!this.humanAction,
       readonly: !canAct,
+      miniMap: this.assist.multiMiniMap(intel.observation, () => fourArmyThreats(intel.observation, intel.projection).attack, intel.projection),
+      commander: canAct && !this.humanAction && !this.daily && !this.research ? () => this.commander(viewer, units.length) : undefined,
       planning: canAct && !this.humanAction && this.map ? multiPlanning(this.map, intel.observation) : undefined,
       zoom: {
         value: this.zoomIndex,
@@ -3922,6 +4111,37 @@ export class FourArmyScreen {
     }
     await this.finishHumanCommand(true);
   }
+  private commander(army: FourArmyId, ready: number): void {
+    const session = this.session;
+    if (!session || !this.humanTurn || !this.map) return;
+    let expected = this.count;
+    openCommander<FourArmyCommand>(
+      {
+        match: this.map,
+        army,
+        ready,
+        current: () =>
+          this.active &&
+          this.phase === 'watch' &&
+          this.session === session &&
+          this.count === expected &&
+          this.humanTurn &&
+          this.humanArmy === army &&
+          !this.busy &&
+          !this.deps.conflicted() &&
+          expected < FOUR_ARMY_COMMAND_LIMIT,
+        plan: (policy) => session.planDelegated(policy),
+        cancel: () => session.pause(),
+        apply: async (command) => {
+          await this.commitHumanOrder(command, undefined, true);
+          return this.count === ++expected;
+        },
+      },
+      getLocale() === 'en',
+      armyName(army),
+      this.root,
+    );
+  }
   private async applyHuman(choice: FourArmyHumanChoice, cargoForm?: HTMLFormElement): Promise<void> {
     if (this.assist.isPlanning) return;
     if (!choice || !this.session || !this.humanTurn || this.busy || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.deps.conflicted()) return;
@@ -3937,6 +4157,10 @@ export class FourArmyScreen {
     const command = choice.command;
     if (command.type === 'fortify' && !window.confirm(text('500Gで陣地を設営し、この部隊の行動を終了しますか？', 'Spend 500 gold to fortify and finish this unit’s action?')))
       return;
+    await this.commitHumanOrder(command, cargoForm);
+  }
+  private async commitHumanOrder(command: FourArmyCommand, cargoForm?: HTMLFormElement, delegated = false): Promise<void> {
+    if (!this.session) return;
     const weaponSlot = this.weaponSlot;
     const selectedSource = this.humanSource;
     const before = this.session.state,
@@ -3955,7 +4179,7 @@ export class FourArmyScreen {
     }
     if (canUndoFourArmyCommand(before, command, this.session.state, this.controllers)) this.undoHistory.pushSnapshot({ position, state: before, experience: beforeExperience });
     else this.undoHistory.clear();
-    if (command.type === 'move' || command.type === 'logistics') {
+    if (!delegated && (command.type === 'move' || command.type === 'logistics')) {
       const moved = this.session.state.units.find((u) => u.id === command.unitId);
       if (moved?.position) {
         this.selected = { ...moved.position };
@@ -3980,13 +4204,13 @@ export class FourArmyScreen {
       }
     }
     const transport = command.type === 'embark' || command.type === 'disembark' || command.type === 'embarkCargo' || command.type === 'deployCargo';
-    if (transport) {
+    if (transport && !delegated) {
       if (cargoForm) finishSeaAirCargo(cargoForm);
       closeContextSheet(this.query<HTMLElement>('#four-command-panel'));
       this.selectOwnedUnitTile(command.transportId);
       this.notice = cargoResultMessage(command, before.units, this.session.state.units);
     }
-    await this.finishHumanCommand(transport);
+    await this.finishHumanCommand(transport && !delegated);
   }
   private async finishHumanCommand(focus: boolean): Promise<void> {
     this.paint();
