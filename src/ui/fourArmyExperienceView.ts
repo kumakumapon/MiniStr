@@ -89,7 +89,7 @@ export function renderFourArmyHistory(experience: FourArmyExperience, view: Four
   };
 }
 /** Full results are revealed only after the whole match has ended. Never expose hidden survivors on a human loss. */
-export function renderFourArmyResult(state: FourArmyState, controllers: FourArmyControllers, count: number, readonly: boolean, conflicted: boolean): string {
+export function renderFourArmyResult(state: FourArmyState, controllers: FourArmyControllers, count: number, readonly: boolean, conflicted: boolean, research = false): string {
   if (state.outcome.type === 'ongoing') return '';
   const humans = fourArmyHumanArmies(controllers);
   const unentered = state.match?.version === 4 ? fourArmyUnentered(state) : [];
@@ -148,5 +148,5 @@ export function renderFourArmyResult(state: FourArmyState, controllers: FourArmy
     })
     .join(
       '',
-    )}</tbody></table></div><p class="four-hint">${text('通常2軍の戦績・キャンペーンには反映しません。', 'Four-army results do not affect normal two-army or campaign records.')}</p><div class="four-buttons">${readonly ? '' : `<button id="four-rematch" class="four-primary" ${conflicted ? 'disabled' : ''}>${text('同条件で再戦', 'Rematch same conditions')}</button>`}<button id="four-result-export">${text('記録を書き出す', 'Export record')}</button></div><p class="four-hint">${text('再戦はseed・手番順・人間／CPU割当・規則・CPU版・現在のCPU設定を引き継ぎます。', 'Rematches retain the seed, turn order, controllers, rules, CPU version and current CPU settings.')}</p></section>`;
+    )}</tbody></table></div><p class="four-hint">${research ? text('研究対局は戦績・日替わり・攻略記録の対象外です。', 'Research is excluded from results, daily and battlefield records.') : text('通常2軍の戦績・キャンペーンには反映しません。', 'Four-army results do not affect normal two-army or campaign records.')}</p><div class="four-buttons">${readonly ? '' : `<button id="four-rematch" class="four-primary" ${conflicted ? 'disabled' : ''}>${research ? text('分岐からやり直す', 'Retry from fork') : text('同条件で再戦', 'Rematch same conditions')}</button>`}<button id="four-result-export">${research ? text('研究JSONを書き出す', 'Export research JSON') : text('記録を書き出す', 'Export record')}</button></div><p class="four-hint">${research ? text('分岐時の状態に戻し、現在のCPU設定でやり直します。', 'Retry restores the fork with current CPU settings.') : text('再戦はseed・手番順・人間／CPU割当・規則・CPU版・現在のCPU設定を引き継ぎます。', 'Rematches retain the seed, turn order, controllers, rules, CPU version and current CPU settings.')}</p></section>`;
 }

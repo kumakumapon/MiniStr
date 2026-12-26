@@ -14,7 +14,7 @@ import type { FourArmyScreen } from './ui/fourArmyScreen';
 import './ui/fourArmyScreen.css';
 import type { FourArmyFileCodec } from './ui/fourArmyFileCodec';
 import type { FourArmyFileResult } from './game/fourArmySpectatorProtocol';
-import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, fourArmySlotName, isFourArmySaveKey, canReplayFourArmySave } from './game/fourArmySaveMetadata';
+import { FOUR_ARMY_AUTO_SAVE_KEY, FOUR_ARMY_FILE_BYTES, FOUR_ARMY_SAVE_KEYS, FOUR_RESEARCH_KEY, FOUR_RESEARCH_FORMAT, fourArmySlotName, isFourArmySaveKey, canReplayFourArmySave } from './game/fourArmySaveMetadata';
 import { armyCountOptions, type MultiplayerMap, multiplayerCardId, multiplayerName, multiplayerOnlyMaps, multiplayerSize, multiplayerVariant, renderMatchVariants } from './ui/matchVariants';
 import { boardTileSelector, syncBoardFocus } from './ui/boardFocus';
 import { TileMarkupCache } from './ui/tileMarkupCache';
@@ -1197,18 +1197,18 @@ function resumeResearch(key: string): void {
 const multiplayerSaveKeys = [FOUR_ARMY_AUTO_SAVE_KEY, ...FOUR_ARMY_SAVE_KEYS];
 const multiplayerSaveNames = new Map<string, { raw: string; name?: string }>();
 function hasOtherMatchSaves(): boolean {
-  return [...multiplayerSaveKeys, RESEARCH_MANUAL_KEY, RESEARCH_AUTO_KEY].some(key => localStorage.getItem(key) !== null);
+  return [...multiplayerSaveKeys, FOUR_RESEARCH_KEY, RESEARCH_MANUAL_KEY, RESEARCH_AUTO_KEY].some(key => localStorage.getItem(key) !== null);
 }
 async function resumeMultiplayerSlot(key: string): Promise<void> {
   const initialPanel = titleState.panel;
-  if (!screens.titleOpen || !isFourArmySaveKey(key)) return;
+  if (!screens.titleOpen || (!isFourArmySaveKey(key) && key !== FOUR_RESEARCH_KEY)) return;
   const raw = localStorage.getItem(key);
   if (raw === null) return;
   const request = fileReadGate.begin();
   const revision = screens.revision;
   pendingMultiplayerRecord = undefined;
   const current = () => fileReadGate.isCurrent(request) && revision === screens.revision && titleState.panel === initialPanel && !fourArmyScreen?.active && !localStorage.conflicted;
-  if (!await verifyMultiplayerRecord(raw, current, true)) return;
+  if (!await verifyMultiplayerRecord(raw, current, true, key === FOUR_RESEARCH_KEY)) return;
   if (!fourArmyScreen?.active) {
     titleState.panel = 'records';
     titleState.setNotice(message);
@@ -1223,7 +1223,7 @@ function continueLatestOtherSave(): boolean {
   const classic = listSaveSlots(localStorage).find(slot => slot.status === 'valid');
   let latest = classic ? Date.parse(classic.savedAt) : -Infinity;
   let chosen: string | undefined;
-  for (const key of multiplayerSaveKeys) {
+  for (const key of [...multiplayerSaveKeys, FOUR_RESEARCH_KEY]) {
     const raw = localStorage.getItem(key);
     if (raw === null) continue;
     const file = parseBoundedJson(raw, FOUR_ARMY_FILE_BYTES, 1_000_000);
@@ -1247,7 +1247,8 @@ function continueLatestOtherSave(): boolean {
 }
 function renderMultiplayerSaves(): string {
   const en = getLocale() === 'en';
-  const rows = multiplayerSaveKeys.map((key, index) => {
+  const study = localStorage.getItem(FOUR_RESEARCH_KEY) === null ? '' : `<li><strong>${en ? '3–4 army research' : '3・4軍の研究対局'}</strong><button class="save-action" id="resume-four-research" data-multiplayer-save="${FOUR_RESEARCH_KEY}">${en ? 'Resume' : '再開'}</button></li>`;
+  const rows = study + multiplayerSaveKeys.map((key, index) => {
     const raw = localStorage.getItem(key);
     if (raw === null) { multiplayerSaveNames.delete(key); return ''; }
     let cached = multiplayerSaveNames.get(key);
@@ -1266,7 +1267,7 @@ function renderPendingRecord(): string {
   const en = getLocale() === 'en';
   return `<section class="title-record-choice" aria-labelledby="title-record-name"><h3 id="title-record-name" data-user-content>${escapeHtml(saved.name)}</h3><div class="backup-actions"><button id="title-record-resume" class="save-action">${en ? 'Resume match' : '対局として再開'}</button>${canReplayFourArmySave(saved) ? `<button id="title-record-replay" class="save-action">${en ? 'Replay record' : '記録を再生'}</button>` : ''}<button id="title-record-cancel" class="save-action">${en ? 'Cancel' : '取消'}</button></div></section>`;
 }
-async function verifyMultiplayerRecord(raw: string, current: () => boolean, resume: boolean): Promise<boolean> {
+async function verifyMultiplayerRecord(raw: string, current: () => boolean, resume: boolean, study = false): Promise<boolean> {
   titleRecordCodec?.cancel();
   titleRecordRevision = screens.revision;
   const verifying = getLocale() === 'en' ? 'Verifying the record…' : '記録を検証しています…';
@@ -1274,6 +1275,14 @@ async function verifyMultiplayerRecord(raw: string, current: () => boolean, resu
   message = verifying;
   render();
   try {
+    if (study) {
+      const screen = await loadMultiplayer();
+      if (!current()) return false;
+      const error = await screen.openResearch(raw, current);
+      if (!current()) return false;
+      message = error ?? '';
+      return true;
+    }
     const { FourArmyFileCodec } = await import('./ui/fourArmyFileCodec');
     if (!current()) return false;
     const checked = await (titleRecordCodec ??= new FourArmyFileCodec()).run(raw);
@@ -1335,8 +1344,8 @@ async function importReplay(file: File): Promise<boolean> {
   if (!isCurrent()) return false;
   const envelope = parseBoundedJson(text, FOUR_ARMY_FILE_BYTES, 1_000_000);
   const record = envelope.ok && envelope.value && typeof envelope.value === 'object' ? envelope.value : undefined;
-  if (record && 'format' in record && ['ministr-four-army-spectator', 'ministr-four-army-match', 'ministr-four-army-configurable'].some(format => format === record.format)) {
-    const applied = await verifyMultiplayerRecord(text, isCurrent, false);
+  if (record && 'format' in record && [FOUR_RESEARCH_FORMAT, 'ministr-four-army-spectator', 'ministr-four-army-match', 'ministr-four-army-configurable'].some(format => format === record.format)) {
+    const applied = await verifyMultiplayerRecord(text, isCurrent, false, record.format === FOUR_RESEARCH_FORMAT);
     if (applied) render();
     return applied;
   }
@@ -2297,6 +2306,16 @@ function render(): void {
     focusSelector = '#learning-panel > summary';
     render();
   });
+  app.querySelector('#open-tactical-puzzles')?.addEventListener('click', async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      const puzzles = await import('./ui/tacticalPuzzles');
+      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active) puzzles.openTacticalPuzzles(getLocale() === 'en', () => button.focus());
+    } catch {
+      if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
+    } finally { button.disabled = false; }
+  });
   app.querySelector('#title-training')?.addEventListener('click', () => {
     if (!confirmReplaceMatch()) return;
     titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined; restoreUserSettings(); matchMode = 'cpu'; difficulty = 'easy'; learningOpen = true;
@@ -2933,6 +2952,20 @@ function render(): void {
     assist.update({
       root: app, board: assistBoard, viewport: assistViewport, storage: localStorage, en, label: sideName('hotseat', me),
       report: recordedContacts?.ok ? assist.reports.get(me,en) : { round: renderedGame.turn, partial: true, items: [] },
+      miniMap: assist.miniMap(renderedGame, me),
+      commander: canAct && !readOnly && !locked && !campaignRun && !research && !dailyLocked() && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID
+        ? () => assist?.commander(initialState, me, en, sideName('hotseat', me), app, cpuPlanner,
+          () => screens.current === 'battle' && canCommand() && !localStorage.conflicted ? game : undefined,
+          command => {
+            if (localStorage.checkForChanges()) { pauseForStorageConflict(); return false; }
+            if (!dispatch(command, true)) return false;
+            selected = selectedFacility = undefined;
+            unitActionMenu.close();
+            message = en ? 'Delegated order issued.' : '委任した命令を実行しました。';
+            render();
+            return true;
+          }, () => !!activeTacticalScene)
+        : undefined,
       planning: !readOnly && canAct && !locked ? assist.planning(initialState, renderedGame, me) : undefined,
       auto: canAct && reportPending, locked, key: renderedGame, selection: id, readonly: readOnly,
       zoom: { get value() { return boardZoomIndex; }, restore: zoom => {

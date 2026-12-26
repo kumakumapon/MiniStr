@@ -10,14 +10,54 @@ import type { PlanningSource } from './fieldPlan';
 import { classicForecast, classicOpportunities } from './moveForecastClassic';
 import { StateMemo } from './stateMemo';
 import { TurnAssist, opportunityText } from './turnAssist';
+import { openCommander } from './commander';
+import type { CpuPlanner } from './cpuPlanner';
+import type { GameCommand } from '../game/session';
+import { classicMiniMap } from './miniMap';
 import { ClassicReview } from './classicReview';
 
 export class ClassicTurnAssist extends TurnAssist {
+  readonly miniMap = classicMiniMap;
   readonly review = new ClassicReview();
   readonly reports = this.review.reports;
   private memo = new StateMemo<GameState>();
   constructor() {
     super('classic');
+  }
+
+  commander(
+    match: GameState,
+    side: PlayerId,
+    en: boolean,
+    label: string,
+    root: HTMLElement,
+    planner: CpuPlanner,
+    read: () => GameState | undefined,
+    issue: (order: GameCommand) => boolean,
+    scene: () => boolean,
+  ) {
+    let expected = read();
+    if (!expected) return;
+    openCommander<GameCommand>(
+      {
+        match,
+        army: side,
+        legacy: (match.ruleVersion ?? 0) < 12,
+        ready: expected.units.filter((u) => u.owner === side && !u.hasActed).length,
+        current: () => !!expected && expected.activePlayer === side && expected === read(),
+        plan: (policy) => planner.plan({ state: expected!, difficulty: 'normal', side, policy }),
+        apply: (command) => {
+          if (!issue(command)) return false;
+          expected = read();
+          return true;
+        },
+        cancel: () => planner.cancel(),
+        scene,
+      },
+      en,
+      label,
+      root,
+    );
   }
 
   planning(match: object, game: GameState, viewer: PlayerId): PlanningSource {

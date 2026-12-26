@@ -48,7 +48,7 @@ describe('turn reports from each army’s own observations', () => {
       round: 1,
       partial: false,
       items: [
-        { text: '歩兵が損傷 · HP −11', important: true, position: { x: 1, y: 1 } },
+        { text: '歩兵が損傷 · HP −11', marker: 'damage', important: true, position: { x: 1, y: 1 } },
         { text: '敵装甲兵員輸送車 · 最終目撃 R1', important: false, position: { x: 3, y: 1 } },
       ],
     });
@@ -64,7 +64,7 @@ describe('turn reports from each army’s own observations', () => {
     reports.advance(initial, hit);
     const next: GameState = { ...hit, units: hit.units.slice(1), activePlayer: 'blue' };
     reports.advance(hit, next);
-    expect(reports.get('blue', true).items).toEqual([{ text: 'Infantry lost', position: { x: 1, y: 1 }, important: true }]);
+    expect(reports.get('blue', true).items).toEqual([{ text: 'Infantry lost', marker: 'damage', position: { x: 1, y: 1 }, important: true }]);
     const merged = { ...next, units: next.units.slice(0, 1) };
     reports.advance(next, merged);
     const opponent: GameState = { ...merged, activePlayer: 'red', turn: 2 };

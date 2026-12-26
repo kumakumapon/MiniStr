@@ -1,9 +1,12 @@
 import { fourArmyControllers, fourArmyHumanArmies, type FourArmyControllers } from './fourArmyControl';
+import { waitingFourArmyReservations } from './fourArmyMobilization';
 import { parseBoundedJson } from './jsonBoundary';
 import type { FourArmySpectatorSave } from './fourArmySpectatorSave';
 
 export const FOUR_ARMY_SAVE_KEYS = ['ministr.fourArmy.save.1', 'ministr.fourArmy.save.2'] as const;
 export const FOUR_ARMY_AUTO_SAVE_KEY = 'ministr.fourArmy.autosave';
+export const FOUR_RESEARCH_KEY = 'ministr.fourArmy.research';
+export const FOUR_RESEARCH_FORMAT = 'ministr-four-army-research';
 export const FOUR_ARMY_FILE_BYTES = 8_000_000;
 export const isFourArmySaveKey = (key: string): boolean => key === FOUR_ARMY_AUTO_SAVE_KEY || FOUR_ARMY_SAVE_KEYS.some((k) => k === key);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -28,7 +31,8 @@ export function savedFourArmyControllers(save: FourArmySpectatorSave): FourArmyC
     : fourArmyControllers(save.format === 'ministr-four-army-match' ? [save.humanArmy] : []);
 }
 export function canReplayFourArmySave(saved: FourArmySpectatorSave): boolean {
-  if (saved.archive.payload.state.outcome.type !== 'ongoing') return true;
+  const { state } = saved.archive.payload;
+  if (state.outcome.type !== 'ongoing') return true;
   if (
     saved.format === 'ministr-four-army-configurable' &&
     (saved.schemaVersion === 6 || saved.schemaVersion === 7 || saved.schemaVersion === 8) &&
@@ -36,5 +40,7 @@ export function canReplayFourArmySave(saved: FourArmySpectatorSave): boolean {
   )
     return false;
   const humans = fourArmyHumanArmies(savedFourArmyControllers(saved));
-  return humans.length <= 1 || !humans.some((army) => saved.archive.payload.state.alive.includes(army));
+  if (humans.length <= 1) return true;
+  const waiting = waitingFourArmyReservations(state);
+  return !humans.some((army) => state.alive.includes(army) || waiting.includes(army));
 }

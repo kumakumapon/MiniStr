@@ -1,0 +1,171 @@
+.turn-assist .mini-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(106px, 34%);
+  gap: 6px 9px;
+  align-items: center;
+  max-width: 430px;
+  margin: 7px auto;
+  padding: 8px;
+  background: #10241d;
+  border: 1px solid #597969;
+  border-radius: 6px;
+  scroll-margin-bottom: 80px;
+}
+.turn-assist .mini-surface {
+  display: block;
+  padding: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px #081412,
+    0 0 0 2px #567363;
+  background: #182921;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.mini-surface svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.mini-sites {
+  fill: #25342b;
+  stroke-width: 2;
+}
+.mini-friendly {
+  stroke: #72dfff;
+}
+.mini-hostile {
+  stroke: #ff9282;
+}
+.mini-neutral {
+  stroke: #c6c7b8;
+}
+.mini-sites .mini-hq {
+  fill: #fff7bf;
+}
+.mini-units {
+  stroke: #101f1b;
+  stroke-width: 1.2;
+}
+.mini-self {
+  fill: #7de4ff;
+}
+.mini-ally {
+  fill: #a1ff92;
+}
+.mini-enemy {
+  fill: #ff806d;
+}
+.mini-surface [data-mini-group='ready'] {
+  fill: none;
+  stroke: #cbfffa;
+  stroke-width: 1.5;
+}
+.mini-surface [data-mini-group='capture'] {
+  fill: #ffdf67;
+  stroke: #50380d;
+  stroke-width: 1.4;
+}
+.mini-surface [data-mini-group='battle'] {
+  fill: none;
+  stroke: #ffac95;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 1px #180700);
+}
+.mini-viewport,
+.mini-cursor {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.mini-cursor {
+  stroke: #ffe766;
+  stroke-width: 2.5;
+}
+.mini-layers {
+  display: grid;
+  gap: 4px;
+}
+.turn-assist .mini-layers button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 4px;
+  min-height: 38px;
+  border: 1px solid #6d8b7d;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.1;
+  cursor: pointer;
+  background: #11231d;
+  color: #bac7c2;
+}
+.turn-assist .mini-layers button[aria-pressed='true'] {
+  background: #29473a;
+  border-color: #8cac97;
+  color: #fff;
+}
+.turn-assist .mini-layers button[aria-pressed='false'] b {
+  opacity: 0.45;
+}
+.mini-layers button span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.mini-layers b {
+  font-size: 1rem;
+  line-height: 1;
+}
+[data-mini-layer='capture'] b {
+  color: #ffe276;
+}
+[data-mini-layer='battle'] b {
+  color: #ffaf96;
+}
+[data-mini-layer='ready'] b {
+  color: #9dffef;
+}
+[data-mini-layer='danger'] b {
+  color: #ff8696;
+}
+.mini-map output,
+.mini-map details {
+  grid-column: 1/-1;
+  font-size: 0.81rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.mini-map summary {
+  cursor: pointer;
+  color: #bed5c8;
+}
+.mini-map details[open] {
+  max-height: 110px;
+  overflow: auto;
+}
+.mini-map details small {
+  margin-top: 6px;
+}
+@media (max-width: 900px), (max-height: 500px) {
+  .turn-assist .mini-layers button {
+    min-height: 44px;
+  }
+  .turn-assist .mini-map {
+    max-width: 360px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .battlefield-wrap:has(.turn-assist[data-minimap]) #board-viewport {
+    max-height: clamp(125px, calc(100dvh - 535px), 45dvh) !important;
+  }
+  .four-screen .four-map-panel:has(.turn-assist[data-minimap]) .four-map-viewport {
+    min-height: 0;
+    max-height: clamp(125px, calc(100dvh - 600px), 43dvh);
+  }
+}

@@ -328,3 +328,80 @@
     max-height: clamp(125px, calc(100dvh - 475px), 52dvh) !important;
   }
 }
+
+#commander {
+  width: min(420px, calc(100% - 24px));
+  box-sizing: border-box;
+  border: 1px solid #74987d;
+  border-radius: 12px;
+  color: #f4f4e5;
+  padding: 16px;
+  background: #10241f;
+  font:
+    0.94rem/1.55 system-ui,
+    sans-serif;
+  max-height: 90dvh;
+  overflow: auto;
+}
+#commander::backdrop {
+  background: #04110eb8;
+}
+#commander.delegating {
+  margin-bottom: max(20px, env(safe-area-inset-bottom));
+  padding: 10px 14px;
+}
+#commander.delegating::backdrop {
+  background: #04110e20;
+}
+#commander header,
+#commander footer,
+#commander label,
+.commander-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#commander header {
+  color: #ffe1a3;
+  font-size: 1.12rem;
+}
+#commander label {
+  margin-top: 12px;
+}
+#commander button,
+#commander select {
+  font: inherit;
+  font-weight: 600;
+  color: #edf3e8;
+  background: #27493c;
+  border: 1px solid #739e87;
+  border-radius: 6px;
+  min-height: 44px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+#commander button:focus-visible,
+#commander select:focus-visible {
+  outline: 2px solid #ffd883;
+  outline-offset: 2px;
+}
+#commander .commander-actions button {
+  flex: 1 1 112px;
+}
+#commander [data-delegate='rest'] {
+  color: #17271e;
+  background: #e3c582;
+}
+#commander .commander-hint {
+  color: #96dec3;
+  margin: 6px 0;
+}
+#commander footer {
+  margin-top: 12px;
+}
+#commander output {
+  flex: 1 1 110px;
+  font-size: 0.86rem;
+}

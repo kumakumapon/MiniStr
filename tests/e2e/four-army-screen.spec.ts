@@ -985,3 +985,68 @@ test('four-army battle holds CPU progress and cancels on pause, menu and backgro
   expect(await count(page)).toBe(last);
   await expect(page.locator('#four-toggle')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('multi-army research forks an old spectator replay, retries and resumes separately from normal saves', async ({ page }) => {
+  const original = JSON.stringify(fourArmySpectatorFixture(3));
+  await page.addInitScript((raw) => {
+    if (!localStorage.getItem('ministr.fourArmy.save.1')) localStorage.setItem('ministr.fourArmy.save.1', raw);
+  }, original);
+  await open(page);
+  await tools(page);
+  await page.locator('#four-import-replay').click();
+  await page.locator('#four-file').setInputFiles({ name: 'original.json', mimeType: 'application/json', buffer: Buffer.from(original) });
+  await expect(page.locator('#four-replay-count')).toHaveText('0/3');
+  await page.locator('#four-position').evaluate((e) => {
+    (e as HTMLInputElement).value = '2';
+  });
+  await page.locator('#four-position').dispatchEvent('change');
+  await expect(page.locator('#four-replay-count')).toHaveText('2/3');
+  await page.locator('#four-research-previous').click();
+  await expect(page.locator('#four-replay-count')).toHaveText('1/3');
+  await page.locator('#four-research-start').click();
+  const banner = page.locator('#four-research-banner');
+  await expect(banner).toContainText('Fork 1');
+  await expect(banner).toContainText('No autosave');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  await expect(page.locator('#four-view')).toHaveValue('army2');
+  await expect(page.locator('[data-save-slot]')).toHaveCount(0);
+  await page.locator('#four-board').focus();
+  await page.keyboard.press('n');
+  await page.locator('[data-human-action="wait"]').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '2');
+  await page.locator('#four-research-save').click();
+  await expect(page.locator('#four-notice')).toHaveText('Saved to the research slot.');
+  const raw = await page.evaluate(() => localStorage.getItem('ministr.fourArmy.research')!);
+  const { parseFourResearch } = await import('../../src/game/fourArmyResearch');
+  const checked = parseFourResearch(raw);
+  if (!checked.ok) throw Error(checked.error);
+  expect(checked.value.origin).toMatchObject({ index: 1, army: 'army2' });
+  expect(checked.value.save.archive.payload.commands.map((c) => c.type)).toEqual(['endTurn', 'wait']);
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await banner.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.locator('#four-research-retry').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  if (viewport) await page.setViewportSize(viewport);
+  await page.reload();
+  await page.locator('#title-open-records').click();
+  await page.locator('#resume-four-research').click();
+  await expect(banner).toContainText('Fork 1');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '2');
+  await expect(page.locator('#four-view')).toHaveValue('army2');
+  await tools(page);
+  await page.locator('#four-research-import').click();
+  await page.locator('#four-file').setInputFiles({ name: 'incorrect.json', mimeType: 'application/json', buffer: Buffer.from(original) });
+  await expect(page.locator('#four-notice')).toContainText('Invalid research record.');
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '2');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.fourArmy.research'))).toBe(raw);
+  await page.locator('#four-research-delete').click();
+  await expect(page.locator('#four-notice')).toHaveText('Research save deleted.');
+  expect(
+    await page.evaluate(() => [
+      localStorage.getItem('ministr.fourArmy.research'),
+      localStorage.getItem('ministr.fourArmy.save.1'),
+      localStorage.getItem('ministr.fourArmy.autosave'),
+    ]),
+  ).toEqual([null, original, null]);
+});

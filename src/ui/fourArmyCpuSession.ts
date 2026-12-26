@@ -1,3 +1,4 @@
+import type { ArmyPolicy } from '../game/armyPolicy';
 import type { CpuDecision } from './cpuDecision';
 import type { CombatSummary } from '../game/combatSummary';
 import { fourArmyParticipants } from '../game/smallBattle';
@@ -101,6 +102,16 @@ export class FourArmyCpuSession {
     this.pause();
     this.current = structuredClone(state);
     this.history = [];
+  }
+  /** Delegation only proposes a human order. The screen commits it via submit
+   * after the player and session are checked a second time. */
+  async planDelegated(policy: ArmyPolicy): Promise<FourArmyCommand | undefined> {
+    const state = this.current;
+    const actor = state.round.order[state.round.index]!;
+    if (this.stopped || this.running || state.paused || state.outcome.type !== 'ongoing' || this.controllers[actor] !== 'human') return;
+    const revision = ++this.revision;
+    const command = await this.planner.plan(state, { policy, difficulty: 'normal' }, this.cpuVersion);
+    if (revision === this.revision && this.current === state && command?.actor === actor) return command;
   }
   /** Human commands share the authoritative history; private failures never try another command. */
   submit(command: FourArmyCommand): boolean {

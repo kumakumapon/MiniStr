@@ -1,0 +1,52 @@
+import { expect } from '@playwright/test';
+import { test } from './helpers/engineTest';
+
+test('play three tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  const launch = page.locator('#open-tactical-puzzles');
+  await expect(launch).toBeVisible();
+  const saves = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(([k]) => k.startsWith('ministr.save') || k.includes('campaign') || k.includes('records'))
+        .sort(),
+    );
+  const before = await saves();
+  await launch.click();
+  const dialog = page.locator('#tactical-puzzles');
+  const tap = async (...cells: string[]) => {
+    for (const cell of cells) await dialog.locator(`[data-puzzle-cell="${cell}"]`).click();
+  };
+  const action = (id: string) => dialog.locator(`[data-action="${id}"]`);
+  await expect(dialog).toContainText('Orders left 2 / 2');
+  await tap('0,0');
+  await page.screenshot({ path: info.outputPath('systems-puzzles-desktop.png') });
+  await tap('3,0');
+  await action('undo').click();
+  await tap('0,0', '3,0', '3,1', '4,1');
+  await expect(dialog.getByRole('status')).toHaveText('Objective complete!');
+  await action('next').click();
+  await page.setViewportSize({ width: 360, height: 720 });
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await tap('4,2');
+  await page.screenshot({ path: info.outputPath('systems-puzzles-mobile.png') });
+  await tap('4,1', '0,1', '4,1', '5,1');
+  await expect(dialog.getByRole('status')).toHaveText('Objective complete!');
+  await action('next').click();
+  await tap('2,3', '3,1', '1,1', '4,1');
+  await action('capture').click();
+  await action('turn').click();
+  await tap('4,1');
+  await action('capture').click();
+  await expect(dialog).toContainText('Solved 3 / 3');
+  await action('next').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(launch).toBeFocused();
+  await launch.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(launch).toBeFocused();
+  expect(await saves()).toEqual(before);
+});

@@ -9,6 +9,7 @@ export interface TurnReportItem {
   text: string;
   important: boolean;
   position?: Position;
+  marker?: 'damage' | 'ownership';
 }
 export interface TurnReport {
   round: number;
@@ -102,9 +103,9 @@ const siteNames: Record<PropertyTerrainKind, [string, string]> = {
 function finish(viewer: string, interval: Interval, prior: Observation, round: number, en: boolean): TurnReport {
   const { start, last: view, captures, sightings, partial } = interval;
   const names = en ? englishUnitNames : japaneseUnitNames;
-  const items: (TurnReportItem & { priority: number })[] = [];
-  function add(priority: number, text: string, position?: Position, important = priority <= 2) {
-    items.push({ priority, text, important, ...(position ? { position } : {}) });
+  const items: { priority: number; item: TurnReportItem }[] = [];
+  function add(priority: number, text: string, position?: Position, important = priority <= 2, marker?: TurnReportItem['marker']) {
+    items.push({ priority, item: { text, important, ...(marker ? { marker } : {}), ...(position ? { position } : {}) } });
   }
   const goals = new Set(view.goals.map(positionKey));
   const enemies = [...view.contacts.values()];
@@ -116,12 +117,12 @@ function finish(viewer: string, interval: Interval, prior: Observation, round: n
     const name = siteNames[kind][en ? 1 : 0];
     const capture = captures.get(key);
     if (old?.owner === viewer && owner !== viewer) {
-      add(critical ? 0 : 1, en ? `${name} lost` : `${name}を喪失`, position);
+      add(critical ? 0 : 1, en ? `${name} lost` : `${name}を喪失`, position, true, 'ownership');
     } else if (capture && (owner === viewer || goals.has(key))) {
       const when = site.points === capture.points ? '' : en ? ` (seen R${capture.round})` : `（R${capture.round}に確認）`;
       add(critical ? 0 : 1, (en ? `${name} under capture · ${capture.points} left` : `${name}の占領進行 · 残り${capture.points}`) + when, position);
     } else if (old && owner !== old.owner) {
-      add(critical ? 0 : 3, en ? `${name} changed hands` : `${name}の所属が変化`, position);
+      add(critical ? 0 : 3, en ? `${name} changed hands` : `${name}の所属が変化`, position, critical, 'ownership');
     } else if (kind === 'capital' && owner === viewer && threatened(position)) {
       add(0, en ? 'Enemy near HQ' : '司令部に敵が接近', position);
     } else continue;
@@ -135,12 +136,12 @@ function finish(viewer: string, interval: Interval, prior: Observation, round: n
     const name = names[original.kind];
     const priority = start.escorts.has(id) ? 0 : 2;
     if (!unit) {
-      add(priority, en ? `${name} lost` : `${name}を喪失`, before?.position ?? original.position);
+      add(priority, en ? `${name} lost` : `${name}を喪失`, before?.position ?? original.position, true, 'damage');
       continue;
     }
     const { kind, position, hp } = unit;
     const low = Math.min(hp, before?.hp ?? hp);
-    if (low < original.hp) add(priority, en ? `${name} damaged · HP −${original.hp - low}` : `${name}が損傷 · HP −${original.hp - low}`, position);
+    if (low < original.hp) add(priority, en ? `${name} damaged · HP −${original.hp - low}` : `${name}が損傷 · HP −${original.hp - low}`, position, true, 'damage');
     if (hp > low) add(5, en ? `${name} repaired · HP +${hp - low}` : `${name}を修理 · HP +${hp - low}`, position);
     const fuel = unit.fuel ?? unitStats[kind].fuel;
     if (fuel < unitStats[kind].fuel / 3) add(4, en ? `${name} low fuel · ${fuel}` : `${name}の燃料残り${fuel}`, position, fuel === 0);
@@ -161,7 +162,7 @@ function finish(viewer: string, interval: Interval, prior: Observation, round: n
     else if (!start.contacts.has(id)) add(3, en ? `Enemy spotted · ${name}` : `敵${name}を新たに確認`, contact.position);
   }
   if (view.income) add(5, en ? `Income +${view.income}` : `収入 +${view.income}`);
-  return { round, partial, items: items.sort((a, b) => a.priority - b.priority).map(({ text, important, position }) => ({ text, important, ...(position ? { position } : {}) })) };
+  return { round, partial, items: items.sort((a, b) => a.priority - b.priority).map(({ item }) => item) };
 }
 
 type Frame<A> = {

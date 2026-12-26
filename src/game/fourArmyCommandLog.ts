@@ -110,8 +110,8 @@ export function unpackFourArmyCommands(input: unknown): GameResult<FourArmyComma
   };
   const commands: FourArmyCommand[] = [];
   for (const row of v.rows) {
-    if (!Array.isArray(row) || !Number.isInteger(row[1]) || row[1] < 0 || row[1] > 3) return fail();
-    const requiredVersion = Number(row[0]) >= 19 ? 5 : Number(row[0]) >= 17 ? 4 : Number(row[0]) >= 15 ? 3 : Number(row[0]) >= 10 ? 2 : 1;
+    if (!Array.isArray(row) || !Number.isInteger(row[0]) || !Number.isInteger(row[1]) || row[1] < 0 || row[1] > 3) return fail();
+    const requiredVersion = row[0] >= 19 ? 5 : row[0] >= 17 ? 4 : row[0] >= 15 ? 3 : row[0] >= 10 ? 2 : 1;
     if (requiredVersion > Number(v.encoding.at(-1))) return fail();
     const actor = FOUR_ARMY_IDS[row[1]];
     let command: unknown;
