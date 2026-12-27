@@ -7,7 +7,7 @@ import { escapeHtml } from './escapeHtml';
 import { FieldNotes, VirtualMoves, type Pin, type PlanningSource, type PlanTool } from './fieldPlan';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
-class ArmyPlans extends FieldNotes {
+export class ArmyPlans extends FieldNotes {
   readonly march = new MarchPlan();
   readonly goals = new OperationGoals();
 }
@@ -45,7 +45,7 @@ function line(points: readonly Position[]) {
 /** Notes outlive the current panel and hotseat handoff, but not the match.
  * Hypothetical moves belong only to the open panel and one immutable state. */
 export class PlanEditor {
-  private readonly matches = new WeakMap<object, Map<string, ArmyPlans>>();
+  readonly matches = new WeakMap<object, Map<string, ArmyPlans>>();
   private source?: PlanningSource;
   private notes?: ArmyPlans;
   private march?: MarchView;
@@ -225,7 +225,7 @@ export class PlanEditor {
       : [...notes.ink.pins.map((p) => names[p.kind] + ' ' + coord(p.at)), ...notes.ink.routes.map((r) => r.map(coord).join(' → '))];
     const instructions = trial
       ? t('確認用。視界は変わりません。閉じると仮想移動を破棄します。', 'Known contacts only. Closing discards trial moves.')
-      : t('印と経路は自軍だけに表示。保存・再開の対象外です。', 'Private to this army. Notes are not saved.');
+      : t('印と経路は自軍だけに表示。対局と一緒に保存します。', 'Only your army sees these notes. They are saved with the match.');
     return `<section class="assist-detail plan-panel">
      <div class="plan-head"><strong>${trial ? t('仮想移動', 'Trial moves') : t('作戦計画', 'Plan')} · ${t('命令なし', 'No orders')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
      ${trial ? '' : `<div class="plan-tools">${toolsMarkup}${button('goals', t('作戦目標', 'Objectives') + (this.progress ? ' ' + this.progress : ''))}${button('march', t('目的地予約', 'Destinations') + (this.reservations ? ' ' + this.reservations : ''))}${allies ? button('allies', allies.sent() ? t('同盟CPUに要請中', 'Request sent') : t('同盟CPUに要請', 'Request ally')) : ''}</div>`}

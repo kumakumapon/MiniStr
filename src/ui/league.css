@@ -140,3 +140,50 @@
   display: block;
   color: #9adbb8;
 }
+#league-history:not([hidden]) {
+  margin-bottom: 10px;
+}
+#league-history summary {
+  color: #ffdf82;
+  cursor: pointer;
+  font-weight: bold;
+  line-height: 44px;
+}
+#league-storage:not(:empty) {
+  padding: 8px;
+  border: 1px solid #da9a56;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+  color: #ffcf9c;
+}
+#league-storage button {
+  margin: 5px 0 0 5px;
+}
+#cpu-league .league-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px;
+  margin-bottom: 5px;
+  background: #192f29;
+  border-radius: 6px;
+  border-left: 3px solid #628575;
+}
+#league-pending .league-entry {
+  border-left-color: #edcc78;
+}
+#cpu-league .league-entry div {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+#cpu-league .league-entry span {
+  display: block;
+  font-size: 0.79rem;
+  color: #cee0d5;
+}
+#cpu-league .league-entry button {
+  font-size: 0.81rem;
+  padding-inline: 10px;
+}

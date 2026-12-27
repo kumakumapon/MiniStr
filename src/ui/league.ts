@@ -1,13 +1,31 @@
 import type { FourArmyCpuOptions } from '../ai/fourArmyCpu';
 
-export const leagueMaps = {
-  duel: ['outpost-assault', 'marsh-causeway', 'canyon-passes'],
-  multi: ['skirmish', 'outpost'],
-} as const;
-export type LeagueCount = 2 | 3 | 4;
-export type LeagueMap = (typeof leagueMaps)[keyof typeof leagueMaps][number];
-export const leagueProfiles = ['easy', 'normal', 'hard', 'offense', 'defense'] as const;
-type Profile = (typeof leagueProfiles)[number];
+import {
+  LEAGUE_KEY,
+  LEAGUE_HISTORY_LIMIT,
+  parseLeagueArchive,
+  schedule,
+  type Fixture,
+  type LeagueMatch,
+  type LeagueSeries,
+  type LeagueArchive,
+  type Profile,
+} from '../game/leagueArchive';
+import type { createBrowserStorage } from './storage';
+
+export {
+  leagueMaps,
+  leagueProfiles,
+  schedule,
+  validLeagueResult,
+  LEAGUE_HISTORY_LIMIT,
+  type Fixture,
+  type LeagueCount,
+  type LeagueMap,
+  type LeagueSeries,
+  type LeagueMatch,
+  type LeagueResult,
+} from '../game/leagueArchive';
 export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
   easy: { difficulty: 'easy', policy: 'balanced' },
   normal: { difficulty: 'normal', policy: 'balanced' },
@@ -15,26 +33,6 @@ export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
   offense: { difficulty: 'hard', policy: 'offensive' },
   defense: { difficulty: 'hard', policy: 'defensive' },
 };
-export interface Fixture {
-  seats: Profile[];
-  map: LeagueMap;
-  seed: number;
-}
-export interface LeagueResult {
-  winner: Profile | null;
-  rounds: number;
-}
-export type LeagueMatch = Fixture & LeagueResult;
-
-/** A home-and-away series or a full rotation of the opening positions. */
-export function schedule(count: LeagueCount, map: LeagueMap, seed: number, byPolicy: boolean): Fixture[] {
-  if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) return [];
-  const options: readonly LeagueMap[] = count === 2 ? leagueMaps.duel : leagueMaps.multi;
-  if (!options.includes(map)) return [];
-  const entrants: Profile[] = count === 4 ? ['normal', 'hard', 'offense', 'defense'] : byPolicy ? ['hard', 'offense', 'defense'] : ['easy', 'normal', 'hard'];
-  if (count === 2) return entrants.flatMap((a) => entrants.filter((b) => a !== b).map((b) => ({ map, seed, seats: [a, b] })));
-  return entrants.map((_, i) => ({ map, seed, seats: [...entrants.slice(i), ...entrants.slice(0, i)] }));
-}
 
 export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
   const players = new Set(fixtures.flatMap((f) => f.seats));
@@ -47,4 +45,62 @@ export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
     })
     .sort((a, b) => b.points - a.points || b.wins - a.wins);
   return rows.map((row) => ({ ...row, rank: 1 + rows.findIndex((r) => r.points === row.points && r.wins === row.wins) }));
+}
+
+export function matchesFor(series: LeagueSeries) {
+  const fixtures = schedule(series.count, series.map, series.seed, series.byPolicy);
+  const results = series.results.map((result, i) => ({ ...fixtures[i]!, ...result }));
+  return { fixtures, results };
+}
+
+export type LeagueStorage = Pick<ReturnType<typeof createBrowserStorage>, 'getItem' | 'setItem' | 'checkForChanges' | 'persistent'>;
+
+/** Keep computed results in this dialog if a write fails. Destructive operations take effect only on successful persistence. */
+export class LeagueBook {
+  private original: string | null;
+  archive: LeagueArchive = { version: 1, pending: null, history: [] };
+  invalid = false;
+  dirty = false;
+  constructor(
+    private storage: LeagueStorage,
+    private writable: () => boolean,
+  ) {
+    this.original = storage.getItem(LEAGUE_KEY);
+    if (this.original === null) return;
+    const parsed = parseLeagueArchive(this.original);
+    if (parsed.ok) this.archive = parsed.value;
+    else this.invalid = true;
+  }
+  private save(next: LeagueArchive) {
+    if (this.storage.checkForChanges() || !this.storage.persistent || !this.writable() || this.storage.getItem(LEAGUE_KEY) !== this.original) return false;
+    const raw = JSON.stringify(next);
+    try {
+      this.storage.setItem(LEAGUE_KEY, raw);
+    } catch {
+      return false;
+    }
+    this.original = raw;
+    this.archive = next;
+    this.dirty = false;
+    this.invalid = false;
+    return true;
+  }
+  record(series: LeagueSeries) {
+    const { history } = this.archive;
+    const complete = series.results.length === schedule(series.count, series.map, series.seed, series.byPolicy).length;
+    this.archive = complete ? { version: 1, pending: null, history: [series, ...history].slice(0, LEAGUE_HISTORY_LIMIT) } : { version: 1, pending: series, history };
+    this.dirty = true;
+    this.retry();
+  }
+  retry() {
+    return !this.invalid && this.save(this.archive);
+  }
+  remove(series: LeagueSeries) {
+    const { pending, history } = this.archive;
+    if (this.dirty || this.invalid || (series !== pending && !history.includes(series))) return false;
+    return this.save({ version: 1, pending: series === pending ? null : pending, history: history.filter((s) => s !== series) });
+  }
+  resetInvalid() {
+    return this.invalid && this.save({ version: 1, pending: null, history: [] });
+  }
 }

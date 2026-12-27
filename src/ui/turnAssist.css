@@ -76,6 +76,11 @@
 .turn-assist strong {
   color: #ffe09c;
 }
+.turn-assist .assist-loss b {
+  color: #ffd2af;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .turn-assist small {
   display: block;
   color: #b4cec1;

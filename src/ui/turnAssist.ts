@@ -8,6 +8,7 @@ import type { MoveForecast, Opportunities } from './moveForecast';
 import type { TurnReport } from './turnReport';
 import { MiniMapView } from './miniMapView';
 import { multiMiniMap, type MiniMapSource } from './miniMap';
+import { MatchPlans } from './matchPlans';
 import { PlanEditor } from './fieldPlanView';
 import type { PlanningSource } from './fieldPlan';
 import { escapeHtml } from './escapeHtml';
@@ -20,6 +21,7 @@ export function opportunityText(counts: Opportunities, en: boolean): string {
 }
 
 interface AssistView {
+  plansChanged?: () => void;
   root: HTMLElement;
   board: HTMLElement;
   viewport: HTMLElement;
@@ -69,6 +71,7 @@ export class TurnAssist {
   private batch?: BatchWait;
   readonly organizer = new ArmyOrganizer();
   private readonly planner = new PlanEditor();
+  readonly plans = new MatchPlans(this.planner, this.organizer);
   private readonly overview = new MiniMapView();
   readonly multiMiniMap = multiMiniMap;
   private expanded = false;
@@ -240,7 +243,10 @@ export class TurnAssist {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (this.batch) this.batch.allTiles();
-      else this.planner.choose('undo');
+      else {
+        this.planner.choose('undo');
+        v.plansChanged?.();
+      }
       this.draw();
       return;
     }
@@ -266,7 +272,10 @@ export class TurnAssist {
   intercept(p: Position): boolean {
     if (this.isPlanning && this.view) {
       if (this.batch) this.batch.tap(p);
-      else this.planner.tap(p, this.view.en);
+      else {
+        this.planner.tap(p, this.view.en);
+        this.view.plansChanged?.();
+      }
       this.draw();
       this.showTile(p);
       return true;
@@ -430,6 +439,7 @@ export class TurnAssist {
       e.stopPropagation();
       const action = button.dataset.organize;
       const run = this.organizer.act(action, this.host, this.view?.selection);
+      this.view?.plansChanged?.();
       if (run) this.reset();
       this.draw();
       if (run) run();
@@ -446,6 +456,7 @@ export class TurnAssist {
       e.stopPropagation();
       const action = button.dataset.plan;
       this.planner.choose(action);
+      this.view?.plansChanged?.();
       this.draw();
       if (action === 'goal-new' || action.startsWith('goal-edit-')) {
         this.host.querySelector<HTMLInputElement>('[data-goal-title]')?.focus();
@@ -581,16 +592,18 @@ export class TurnAssist {
     const count = (n: number) =>
       en ? (n === 0 ? 'No visible threats' : n === 1 ? '1 threat' : `${n} threats`) : n === 0 ? '確認できる脅威なし' : n === 1 ? '1部隊' : `複数（${n}部隊）`;
     const target = f.aboard ? (en ? 'Transport' : '搭載先の輸送部隊') : en ? 'Destination' : '移動先';
+    const loss = (value: MoveForecast['damage']) => (value ? (value.min === value.max ? String(value.max) : `${value.min}–${value.max}`) : '—');
     const threats = f.enemies
       .map((enemy, i) =>
         interactive
-          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Range' : '射程'}</button>`
-          : `<div>${escapeHtml(enemy.text)}</div>`,
+          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Loss' : '被害'} ${loss(enemy.damage)} HP · ${en ? 'Range' : '射程'}</button>`
+          : `<div>${escapeHtml(enemy.text)} · ${loss(enemy.damage)} HP</div>`,
       )
       .join('');
     return `<strong>${en ? 'Current' : '現在地'} ${count(f.current)} → ${target} ${coord(p)} ${count(f.enemies.length)}</strong>
+      <div class="assist-loss">${en ? 'HP loss from strongest hit' : '予想被害（最大の一撃）'} <b>${loss(f.currentDamage)} → ${loss(f.damage)}${en ? '' : ' HP'}</b></div>
       <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
-      ${threats}<small>${en ? 'Visible enemies only, assuming full fuel and ammo.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。'}</small>`;
+      ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. Excludes attacks en route and follow-up hits.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。移動中の被害や連続攻撃は除外。'}</small>`;
   }
 
   private draw() {

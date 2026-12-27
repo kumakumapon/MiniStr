@@ -45,6 +45,59 @@ describe('movement preview on an observed board', () => {
     expect(moveUnit(state, mover.id, p(4))).toEqual(expected);
   });
 
+  it('compares road, forest and friendly defenses for the same incoming shot without reading enemy ammunition', () => {
+    const state = createGameState(createBoard(5, 1), 1307);
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const mover = unit('recon', 1);
+    const enemy = unit('tank', 3, 0, 'blue');
+    state.units = [mover, { ...enemy, hasActed: true, hasMoved: true, ammo: 0, fuel: 0, secondaryAmmo: 0 }];
+    state.board.terrain[0]![1] = { kind: 'road' };
+    state.board.terrain[0]![2] = { kind: 'forest' };
+    const before = structuredClone(state);
+    const forecast = classicForecast(state, 'red', mover.id, p(2), true)!;
+    // 75 damage on roads, 60 in forests, with the combat roll's ±10% bounds.
+    expect(forecast.currentDamage).toEqual({ min: 68, max: 83 });
+    expect(forecast.damage).toEqual({ min: 54, max: 66 });
+    expect(forecast.enemies[0]!.damage).toEqual(forecast.damage);
+    expect(classicForecast({ ...state, units: [mover, enemy], rngSeed: 87 }, 'red', mover.id, p(2), true)).toEqual(forecast);
+    const fortified = classicForecast({ ...state, fortifications: [{ position: p(2), owner: 'red' }] }, 'red', mover.id, p(2), true)!;
+    expect(fortified.damage).toEqual({ min: 48, max: 58 });
+    expect(state).toEqual(before);
+    const damaged = classicForecast({ ...state, units: [{ ...mover, hp: 15 }, enemy] }, 'red', mover.id, p(2), true)!;
+    expect(damaged.damage).toEqual({ min: 15, max: 15 });
+    expect(damaged.currentDamage).toEqual(damaged.damage);
+  });
+
+  it('keeps indirect fire stationary and forecasts the weaker mobile weapon when a move is needed', () => {
+    const state = createGameState(createBoard(7, 1, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const mover = unit('recon', 3);
+    state.units = [mover, unit('artillery', 5, 0, 'blue')];
+    const out = classicForecast(state, 'red', mover.id, p(1), true)!;
+    expect(out.currentDamage).toEqual({ min: 73, max: 89 });
+    expect(out.damage).toEqual({ min: 23, max: 28 });
+    expect(out.enemies[0]!.text).toContain('after moving');
+    const old = classicForecast({ ...state, ruleVersion: undefined }, 'red', mover.id, p(1), true)!;
+    expect(old.currentDamage).toEqual(out.currentDamage);
+    expect(old.damage).toBeUndefined();
+    expect(old.enemies).toHaveLength(0);
+  });
+
+  it('uses potential anti-submarine fire without consulting private sonar results', () => {
+    const state = createGameState(createBoard(7, 1, { kind: 'sea' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const tactics = initialTactics({ ...combinedTactics, weather: false }, 1);
+    state.tactics = tactics;
+    const mover = { ...unit('submarine', 3), submerged: true };
+    state.units = [mover, unit('destroyer', 0, 0, 'blue')];
+    const preview = classicForecast(state, 'red', mover.id, p(5), true)!;
+    // A 3% initiative bonus raises the depth charge's base damage from 91 to 94.
+    expect(preview.damage).toEqual({ min: 85, max: 100 });
+    expect(preview.enemies[0]!.text).toContain('after moving');
+    expect(tactics.revealed.blue).toEqual([]);
+    expect(classicForecast({ ...state, tactics: { ...tactics, revealed: { red: [], blue: [mover.id] } } }, 'red', mover.id, p(5), true)).toEqual(preview);
+  });
+
   it('matches each candidate to the combined overlay through a narrow vacated path', () => {
     const state = createGameState(createBoard(8, 1));
     const mover = unit('recon', 2);
@@ -139,6 +192,7 @@ describe('movement preview on an observed board', () => {
     expect(f).toMatchObject({ current: 1, aboard: true, actions: ['搭載'] });
     expect(f.enemies).toHaveLength(1);
     expect(f.enemies[0]!.text).toContain('潜水艦');
+    expect(f.damage).toEqual({ min: 81, max: 99 });
     const carrier = state.units[1]!;
     const loaded = { ...state, units: [carrier, { ...plane, position: undefined, embarkedIn: carrier.id }] };
     expect(classicForecast(loaded, 'red', carrier.id, p(2), true)!.actions).toContain('Launch');
@@ -185,6 +239,10 @@ describe('multiple armies', () => {
     const f = multiForecast(o, mover.id, p(2), false)!;
     expect(f.current).toBe(2);
     expect(f.enemies.map((e) => e.text)).toEqual([expect.stringContaining('第3軍'), expect.stringContaining('第4軍')]);
+    // Allied city cover benefits the mover. Overlapping enemy firing positions do not stack.
+    expect(f.currentDamage).toEqual({ min: 61, max: 75 });
+    expect(f.damage).toEqual({ min: 48, max: 58 });
+    expect(f.enemies.map((e) => e.damage)).toEqual([f.damage, { min: 35, max: 43 }]);
     expect(f.actions).toEqual(['攻撃', '待機']);
     expect(multiForecast(o, mover.id, p(2, 1), false)).toBeUndefined();
     expect(multiForecast(o, o.units[1]!.id, p(3, 1), false)).toBeUndefined();

@@ -10,7 +10,7 @@ const option = (i: number, label: string, selected = false) => `<option value="$
 const control = (action: string, label: string, disabled = false) => `<button type="button" data-organize="${action}" ${disabled ? 'disabled' : ''}>${escapeHtml(label)}</button>`;
 
 export class ArmyOrganizer {
-  private readonly matches = new WeakMap<object, Map<string, ArmyNotes>>();
+  readonly matches = new WeakMap<object, Map<string, ArmyNotes>>();
   private source?: OrganizerSource;
   private notes?: ArmyNotes;
   private site = 0;
@@ -158,7 +158,7 @@ export class ArmyOrganizer {
         <div class="army-inputs"><small data-group-status>${status.message}</small>${control('savegroup', this.t('保存', 'Save'), status.disabled)}${control('discardgroup', this.t('取消', 'Cancel'))}</div>`;
     }
     return `<div class="army-inputs">${control('newgroup', this.t('グループを作成', 'Create group'), !s.units.length)}</div>
-      <small>${this.t('名前を押すと順に選択。搭載中の部隊は輸送中の車両・艦船・ヘリを表示します。自軍専用で、再読込や再戦で消えます。', 'Tap a group to cycle through units. Cargo points to its transport. Private to this army until reload or restart.')}</small>
+      <small>${this.t('名前を押すと順に選択。搭載中の部隊は輸送中の車両・艦船・ヘリを表示します。部隊名とグループは自軍専用で、対局と一緒に保存します。', 'Tap a group to cycle through units. Cargo points to its transport. Names and groups are private to this army and saved with the match.')}</small>
       ${this.nameEditor(s, selected)}
       ${groups
         .map(

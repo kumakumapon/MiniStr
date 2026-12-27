@@ -1,4 +1,4 @@
-import { selectCombatWeapon } from '../game/combat';
+import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
 import { captureProperty, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
 import { canEvacuateUnit } from '../game/evacuation';
 import { visibleEnemies } from '../game/fog';
@@ -15,7 +15,10 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
 export interface MoveForecast {
   current: number;
-  enemies: { text: string; range: Position[] }[];
+  /** HP loss from the strongest single attack by a currently observed enemy. */
+  currentDamage?: DamageRange;
+  damage?: DamageRange;
+  enemies: { text: string; range: Position[]; damage: DamageRange }[];
   actions: string[];
   /** The passenger leaves the board. Destination threats refer to the transport. */
   aboard?: boolean;
@@ -92,6 +95,43 @@ function arrivalActions(state: GameState, own: ReadonlySet<string>, unit: Deploy
   return labels;
 }
 
+/**
+ * The combat forecast is deterministic. For incoming damage, firing squares
+ * at the same distance are equivalent once we separate moving and stationary
+ * fire. Enemy routes use their own coalition view, while cover belongs to the
+ * target in the viewer's projection. A submerged unit is assumed detectable
+ * to a weapon that can hit it, regardless of the opponent's private sonar log.
+ */
+function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUnit, origins: Position[]) {
+  const view = target.submerged && state.tactics ? { ...state, tactics: { ...state.tactics, revealed: { ...state.tactics.revealed, [enemy.owner]: [target.id] } } } : state;
+  let best: { damage: DamageRange; moved: boolean } | undefined;
+  const distances = new Set<number>();
+  const weapons = weaponsForUnit(enemy.kind, state);
+  for (const origin of [enemy.position, ...origins]) {
+    const moved = !samePosition(origin, enemy.position);
+    if (moved) {
+      const distance = manhattanDistance(origin, target.position);
+      if (distances.has(distance) || !weapons.some((w) => !w.indirect && distance >= w.range[0] && distance <= w.range[1])) continue;
+      distances.add(distance);
+    }
+    const shot = forecastCombat(view, { ...enemy, position: origin, hasMoved: moved }, target);
+    if (!shot.ok) continue;
+    const damage = shot.value.outgoing;
+    if (!best || damage.max > best.damage.max) best = { damage, moved };
+  }
+  if (!best) return;
+  const { min, max } = best.damage;
+  return { moved: best.moved, damage: { min: Math.min(target.hp, min), max: Math.min(target.hp, max) } };
+}
+
+function strongestLoss(enemies: MoveForecast['enemies']) {
+  let worst: DamageRange | undefined;
+  for (const { damage } of enemies) {
+    if (!worst || damage.max > worst.max || (damage.max === worst.max && damage.min > worst.min)) worst = damage;
+  }
+  return worst;
+}
+
 function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean): MoveForecast['enemies'] {
   const opponent = board.opponents(state);
   const threats: MoveForecast['enemies'] = [];
@@ -102,13 +142,15 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
     // Skip distant contacts without pathfinding. This is only an upper bound.
     if (!weaponsForUnit(enemy.kind, state).some((weapon) => distance <= weapon.range[1] + (weapon.indirect ? 0 : unitStats[enemy.kind].movement))) continue;
     const { view, army } = opponent(enemy);
-    const fire = (reachable: () => Position[]) => potentialThreat(view, enemy, reachable, target.kind, target.submerged).attack;
-    const attack = fire(() => reachablePositions(view, enemy.id));
+    let origins: Position[] = [];
+    const { attack } = potentialThreat(view, enemy, () => (origins = reachablePositions(view, enemy.id)), target.kind, target.submerged);
     if (!attack.has(key)) continue;
-    const stationary = fire(() => []).has(key);
+    const shot = strongestShot(state, enemy, target, origins);
+    if (!shot) continue;
     const name = (en ? englishUnitNames : japaneseUnitNames)[enemy.kind];
-    const method = en ? (stationary ? 'from here' : 'after moving') : stationary ? '現在位置から攻撃' : '移動後に攻撃';
+    const method = en ? (shot.moved ? 'after moving' : 'from here') : shot.moved ? '移動後に攻撃' : '現在位置から攻撃';
     threats.push({
+      damage: shot.damage,
       text: `${army} ${name} (${enemy.position.x + 1}, ${enemy.position.y + 1}) · ${method}`,
       range: [...attack].map((cell) => {
         const [x, y] = cell.split(',').map(Number);
@@ -121,14 +163,14 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
 
 /**
  * Memoize only the selected unit's candidates on this immutable observation.
- * The current threat count is shared across previews. Each candidate has its
+ * The threat count and loss at the origin are shared. Each candidate has its
  * own occupancy, so a vacated square can open a route for an enemy.
  */
 export function forecastCandidates(board: ForecastBoard, unitId: string, en: boolean) {
   const { state, own } = board;
   const selected = state.units.find((unit) => unit.id === unitId);
   const cache = new Map<string, MoveForecast>();
-  let current: number | undefined;
+  let current: Pick<MoveForecast, 'current' | 'currentDamage'> | undefined;
   return (destination: Position): MoveForecast | undefined => {
     if (!selected || !own.has(unitId) || !isDeployedUnit(selected) || isGameOver(state) || samePosition(selected.position, destination)) return;
     const key = positionKey(destination);
@@ -152,8 +194,12 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
     }
     const target = unitAt(after, destination);
     if (!target || !isDeployedUnit(target)) return;
-    current ??= threats(board, state, selected, en).length;
-    const forecast = { current, enemies: threats(board, after, target, en), actions, ...(transport ? { aboard: true } : {}) };
+    if (!current) {
+      const here = threats(board, state, selected, en);
+      current = { current: here.length, currentDamage: strongestLoss(here) };
+    }
+    const enemies = threats(board, after, target, en);
+    const forecast = { ...current, enemies, damage: strongestLoss(enemies), actions, ...(transport ? { aboard: true } : {}) };
     cache.set(key, forecast);
     return forecast;
   };

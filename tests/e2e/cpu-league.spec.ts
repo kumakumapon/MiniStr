@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
+import { LEAGUE_KEY } from '../../src/game/leagueArchive';
 
 test('a real league worker advances, stops, and leaves existing saves alone', async ({ page }, info) => {
+  page.on('dialog', (dialog) => dialog.accept());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const before = await page.evaluate(() => localStorage.getItem('ministr.save.auto'));
@@ -36,12 +38,13 @@ test('league standings survive interruption and ignore late worker messages', as
     localStorage.setItem('ministr.locale', 'en');
     // Drive only the fixture completion boundary; the other test uses a real worker.
     const base = window.Worker;
-    let started = 0;
+    let started = Number(sessionStorage.getItem('test-worker-count'));
     window.Worker = class extends base {
       constructor(url: string | URL, options?: WorkerOptions) {
         if (!String(url).includes('leagueWorker')) return new base(url, options);
         super(URL.createObjectURL(new Blob([''], { type: 'text/javascript' })));
         started++;
+        sessionStorage.setItem('test-worker-count', String(started));
       }
       postMessage(data: { seats: string[] }) {
         if (started === 1 && data.seats[0] !== 'hard') return;
@@ -56,12 +59,34 @@ test('league standings survive interruption and ignore late worker messages', as
   await page.locator('#open-cpu-league').click();
   await page.locator('#league-count').selectOption('3');
   await page.locator('#league-mode').selectOption('policies');
+  await page.locator('#league-map').selectOption('outpost');
+  await page.locator('#league-seed').fill('33');
   const run = page.locator('#league-run');
   await run.click();
   await expect(page.locator('#league-status')).toContainText('2 / 3');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#league-stop').click();
+  await expect(run).toBeDisabled();
+  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#league-stop').click();
   await expect(run).toHaveText('Resume league');
-  await page.evaluate(() => (window as Window & { late: () => void }).late());
+  await page.evaluate(() => (window as Window & { late?: () => void }).late!());
+  await expect(page.locator('#league-status')).toContainText('1 / 3');
+  await page.reload();
+  await page.locator('#open-cpu-league').click();
+  await expect(page.locator('#league-count')).toHaveValue('3');
+  await expect(page.locator('#league-map')).toHaveValue('outpost');
+  await expect(page.locator('#league-mode')).toHaveValue('policies');
+  await expect(page.locator('#league-seed')).toHaveValue('33');
+  await expect(page.locator('#league-status')).toHaveText('Completed 1 / 3');
+  await expect(page.locator('#cpu-league li strong').first()).toContainText('Hard won');
+  await page.locator('#league-seed').fill('99');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await run.click();
+  await expect(run).toBeEnabled();
+  await page.locator('[data-league-view=pending]').click();
+  await expect(page.locator('#league-seed')).toHaveValue('33');
+  await expect(run).toHaveText('Resume league');
   await run.click();
   await expect(page.locator('#league-status')).toContainText('Final · Winner');
   await expect(page.locator('#cpu-league tbody tr td:first-child')).toHaveText(['1', '1', '1']);
@@ -70,4 +95,60 @@ test('league standings survive interruption and ignore late worker messages', as
   await page.locator('#cpu-league').screenshot({ path: info.outputPath('systems-cpu-league.png') });
   await page.locator('#league-close').click();
   await expect(page.locator('#cpu-league')).toHaveCount(0);
+  await page.reload();
+  await page.locator('#open-cpu-league').click();
+  await page.locator('#league-history summary').click();
+  await expect(page.locator('#league-entries')).toContainText('Seed 33');
+  await page.locator('[data-league-view="0"]').click();
+  await expect(page.locator('#league-status')).toContainText('Final · Winner');
+  await expect(page.locator('#cpu-league tbody tr td:last-child')).toHaveText(['3', '3', '3']);
+  await page.locator('#league-history summary').click();
+  const remove = page.locator('[data-league-delete="0"]');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await remove.click();
+  await expect(remove).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await remove.click();
+  await expect(page.locator('#league-history')).toBeHidden();
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), LEAGUE_KEY)).toEqual({ version: 1, pending: null, history: [] });
+});
+
+test('failed writes retain the checkpoint until retry and leave the active league available', async ({ page }) => {
+  await page.addInitScript((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === key && !sessionStorage.getItem('retry')) throw new DOMException('Quota', 'QuotaExceededError');
+      write.call(this, k, v);
+    };
+    const base = window.Worker;
+    window.Worker = class extends base {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (!String(url).includes('leagueWorker')) return new base(url, options);
+        super(URL.createObjectURL(new Blob([''], { type: 'text/javascript' })));
+      }
+      postMessage(data: { seats: string[] }) {
+        if (data.seats[1] !== 'normal') return;
+        const result = { winner: data.seats[0], rounds: 12 };
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { result } })), 0);
+      }
+    };
+  }, LEAGUE_KEY);
+  await page.goto('/');
+  await page.locator('#open-cpu-league').click();
+  await page.locator('#league-run').click();
+  await expect(page.locator('#league-status')).toContainText('2 / 6');
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#league-stop').click();
+  await expect(page.locator('#league-storage')).toContainText('保存できません');
+  expect(await page.evaluate((key) => localStorage.getItem(key), LEAGUE_KEY)).toBeNull();
+  page.once('dialog', (d) => d.dismiss());
+  await page.locator('#league-close').click();
+  await expect(page.locator('#cpu-league')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('retry', 'yes'));
+  await page.locator('#league-retry').click();
+  await expect(page.locator('#league-retry')).toHaveCount(0);
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).pending.results, LEAGUE_KEY)).toEqual([{ winner: 'easy', rounds: 12 }]);
+  await page.reload();
+  await page.locator('#open-cpu-league').click();
+  await expect(page.locator('#league-status')).toContainText('1 / 6');
 });

@@ -176,7 +176,7 @@ for (const armies of [2, 3, 4] as const) {
         await opener.click();
         await menu.locator('#save').click();
       }
-      const viewports = [
+      const viewports: [number, number][] = [
         [320, 720],
         [360, 780],
         [390, 844],
@@ -284,6 +284,7 @@ for (const armies of [2, 3, 4]) {
       if (!touch) {
         await ready.first().hover();
         await expect(assist.locator('.assist-hint')).toContainText('On arrival');
+        await expect(assist.locator('.assist-hint .assist-loss')).toContainText('HP loss from strongest hit');
       }
       await action('preview').click();
       const stored = () => page.evaluate(() => [localStorage.getItem('ministr.save.auto'), localStorage.getItem('ministr.fourArmy.autosave')]);
@@ -293,6 +294,9 @@ for (const armies of [2, 3, 4]) {
         else await cell.click();
         await expect(cell).toHaveClass(/assist-focus/);
         await expect(assist.locator('.assist-list')).toContainText(touch ? '到着時' : 'On arrival');
+        const comparison = assist.locator('.assist-list .assist-loss');
+        await expect(comparison).toContainText(touch ? '予想被害' : 'HP loss from strongest hit');
+        await expect(comparison.locator('b')).toHaveText(/^(?:—|\d+(?:–\d+)?) → (?:—|\d+(?:–\d+)?)(?: HP)?$/);
       }
       await expect(board.locator('.tile.selected')).toHaveAttribute('aria-label', original!);
       await expect(action('commit')).toBeEnabled();
