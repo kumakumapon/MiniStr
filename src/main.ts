@@ -39,7 +39,6 @@ import { BoardView } from './ui/boardView';
 import { installAudioRecovery } from './ui/audioRecovery';
 import { retainControls } from './ui/retainControls';
 import { CpuPlanner } from './ui/cpuPlanner';
-import { previewSaveRecovery, restoreRecoveredSaves } from './game/saveRecovery';
 import { UndoHistory } from './ui/undoHistory';
 import { StateMemo } from './ui/stateMemo';
 import { updateBoardZoomView } from './ui/boardZoomView';
@@ -109,7 +108,7 @@ import { forkResearch, createResearchSave, parseResearch, loadResearch, saveRese
 import { parseBoundedJson } from './game/jsonBoundary';
 import { renderResearchFork, renderResearchStatus, renderResearchSaves } from './ui/research';
 import type { ArmyPolicy } from './game/armyPolicy';
-import { exportBackup, MAX_BACKUP_BYTES } from './game/backupExport';
+import { exportBackup } from './game/backupExport';
 import { downloadJson } from './ui/download';
 import { createBrowserStorage } from './ui/storage';
 import { createStorageWriter, renderStorageWriterNotice } from './ui/storageWriter';
@@ -2536,57 +2535,22 @@ function render(): void {
   app.querySelectorAll<HTMLButtonElement>('[data-save-file]').forEach(button => {
     button.addEventListener('click', () => app.querySelector<HTMLInputElement>(`#${button.dataset.saveFile}`)?.click());
   });
-  app.querySelector<HTMLInputElement>('#save-recovery-import')?.addEventListener('change', async event => {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0]; input.value = '';
-    if (!file) return;
-    const request = fileReadGate.begin();
-    const expectedRevision = screens.revision; const expectedGame = game;
-    const current = () => fileReadGate.isCurrent(request) && expectedRevision === screens.revision && expectedGame === game && !localStorage.conflicted;
-    const notify = (text: string) => { message = text; titleState.setNotice(text); render(); };
-    if (file.size > MAX_BACKUP_BYTES) { notify(translateText('バックアップが大きすぎます。')); return; }
-    let text: string;
-    try { text = await file.text(); } catch { if (current()) notify(getLocale() === 'en' ? 'Could not read recovery file.' : '救出ファイルを読み込めませんでした。'); return; }
-    if (!current()) return;
-    const preview = previewSaveRecovery(text);
-    if (!preview.ok) { notify(getLocale() === 'en' ? preview.error : '救出できる対局がありません。元のファイルを保持してください。'); return; }
-    const prompt = getLocale() === 'en' ? `Add ${preview.value.recovered} valid matches as new slots? ${preview.value.rejected} damaged matches skipped. Existing data will be retained.` : `正常な対局${preview.value.recovered}件を新しいスロットへ追加しますか？破損した対局${preview.value.rejected}件は除外します。既存データは保持します。`;
-    if (!window.confirm(prompt) || !current()) return;
-    const restored = restoreRecoveredSaves(localStorage, preview.value, () => `recovered-${crypto.randomUUID().slice(0, 20)}`);
-    notify(restored.ok ? (getLocale() === 'en' ? 'Recovered matches added. Original data retained.' : '対局を救出しました。元のデータは保持しています。') : (getLocale() === 'en' ? restored.error : '救出できませんでした。スロットの空き容量と保存領域を確認してください。'));
-  });
   app.querySelector('#backup-export')?.addEventListener('click', () => {
     const backup = exportBackup(localStorage);
     if (backup.ok) downloadJson('ministr-backup.json', backup.value); else { message = backup.error; titleState.setNotice(message); render(); }
   });
-  app.querySelector<HTMLInputElement>('#backup-import')?.addEventListener('change', async event => {
-    const input = event.currentTarget as HTMLInputElement;
+  app.querySelectorAll<HTMLInputElement>('#backup-import, #save-recovery-import').forEach(input => input.addEventListener('change', async () => {
     const file = input.files?.[0]; input.value = '';
     if (!file) return;
     const request = fileReadGate.begin();
     const expectedGame = game; const expectedRevision = screens.revision;
-    const isCurrent = () => fileReadGate.isCurrent(request) && screens.revision === expectedRevision && game === expectedGame;
-    if (file.size > MAX_BACKUP_BYTES) { message = 'バックアップが大きすぎます。'; titleState.setNotice(message); render(); return; }
-    let text: string;
-    try { text = await file.text(); } catch { if (!isCurrent()) return; message = 'バックアップファイルを読み込めませんでした。'; titleState.setNotice(message); render(); return; }
+    const isCurrent = () => fileReadGate.isCurrent(request) && screens.revision === expectedRevision && game === expectedGame && !localStorage.conflicted;
+    const notify = (text: string) => { message = text; titleState.setNotice(text); render(); };
+    const prompts = await import('./ui/restorePrompts').catch(() => undefined);
     if (!isCurrent()) return;
-    message = getLocale() === 'en' ? 'Verifying backup history…' : 'バックアップの履歴を検証しています…';
-    titleState.setNotice(message); render();
-    const backup = await import('./game/backupValidation').catch(() => undefined);
-    if (!isCurrent()) return;
-    if (!backup) { message = featureLoadError(); titleState.setNotice(message); render(); return; }
-    const preview = await backup.previewBackupAsync(localStorage, text, isCurrent);
-    if (!preview || !isCurrent()) return;
-    if (!preview.ok) { message = preview.error; titleState.setNotice(message); render(); return; }
-    if (preview.value.replacesAsync && !window.confirm(getLocale() === 'en'
-      ? 'This will replace or remove your asynchronous match, including unsent orders. Older backups cannot detect turns sent later. Continue?'
-      : '非同期対戦の専用枠と未送信の命令が上書きまたは削除されます。古いバックアップではその後に送った手番を検出できません。続けますか？')) return;
-    const details = `${preview.value.entryCount}件の項目、${preview.value.saveCount}件のセーブ`
-      + `${preview.value.hasScenarios ? '、カスタムシナリオあり' : ''}${preview.value.hasCampaign ? '、キャンペーン記録あり' : ''}${preview.value.hasDaily ? '、日替わりチャレンジ記録あり（旧版では復元できません）' : ''}`
-      + `。復元により現在のアプリ項目${preview.value.removedEntryCount}件が削除されます。内容を完全検証してから書き込みます。`;
-    if (!window.confirm(translateText(`バックアップ内容を確認してください。\n\n${translateGameText(details)}\n\n現在のデータを先にバックアップしてください。復元しますか？`))) return;
-    if (!isCurrent()) return;
-    const restored = backup.restorePreparedBackup(localStorage, preview.value);
+    if (!prompts) { notify(featureLoadError()); return; }
+    const restored = await prompts.restoreFile(localStorage, file, input.id === 'save-recovery-import', isCurrent, notify);
+    if (!restored || !isCurrent()) return;
     let localeLoaded = true;
     if (restored.ok) {
       loadCustomScenarios(localStorage);
@@ -2616,7 +2580,7 @@ function render(): void {
     message = restored.ok ? 'バックアップを復元しました。保存一覧から再開できます。' : restored.error;
     if (!localeLoaded) message = translateText(message) + ' ' + featureLoadError();
     titleState.setNotice(message); render();
-  });
+  }));
   app.querySelectorAll<HTMLSelectElement>('[data-locale]').forEach(select => select.addEventListener('change', async () => {
     const revision = screens.revision;
     const panel = titleState.panel;
