@@ -374,14 +374,14 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector<HTMLButtonElement>('#evacuate-unit')?.disabled).toBe(true);
   });
 
-  it('starts with unavailable storage and can play a practice operation', () => {
+  it('starts with unavailable storage and can play a practice operation', async () => {
     const document = launch({ denied: true });
     expect(document.body.textContent).toContain('保存領域を利用できません');
     click('#title-training');
     click('#begin-operation');
     expect((document.querySelector('#map') as HTMLSelectElement).value).toBe('training');
     expect(document.querySelector('.board')).not.toBeNull();
-    expect(document.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true);
+    await vi.waitFor(() => expect(document.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true));
     click('.tile[data-x="0"][data-y="1"]');
     click('.tile[data-x="0"][data-y="2"]');
     expect(document.querySelector('.status-message')?.textContent).toContain('移動');
@@ -417,7 +417,7 @@ describe('distributed application boundaries', () => {
     expect(document.querySelector('.resource-row.enemy')?.textContent).toContain('不明');
   });
 
-  it('opens the tactical exercise guide after saving and restarting the application', () => {
+  it('opens the tactical exercise guide after saving and restarting the application', async () => {
     const document = launch();
     click('.title-map-card[data-map-id="tactics-supply"]');
     click('#begin-operation');
@@ -429,7 +429,7 @@ describe('distributed application boundaries', () => {
     dom.window.close();
     const resumed = launch({ storage: { 'ministr.save.manual': raw } });
     click('#title-continue');
-    expect(resumed.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true);
+    await vi.waitFor(() => expect(resumed.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true));
     expect(resumed.querySelector('.learning-progress')?.textContent).toContain('1/6');
   });
 
