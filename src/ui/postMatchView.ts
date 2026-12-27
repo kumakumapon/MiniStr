@@ -1,4 +1,5 @@
 import type { PostMatch, StrengthSample } from '../game/postMatch';
+import type { CardContext } from './resultCard';
 import type { Position } from '../game/types';
 import { escapeHtml } from './escapeHtml';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
@@ -137,6 +138,7 @@ export function renderPostMatch<A extends string>(stats: PostMatch<A>, name: (ar
     .join('');
   return `<details class="post-match" data-user-content>
     <summary>${en ? 'Match report · Trends · Highlights · Awards' : '戦績レポート・戦力推移・ハイライト・表彰'}</summary>
+    <div class="post-card"><button type="button" class="save-action" aria-expanded="false">${en ? 'Create result card' : '結果の画像カードを作成'}</button><div hidden></div></div>
     <div class="post-score">${scores}</div>
     <small>${en ? 'Loss cost uses full unit prices. Income excludes starting funds.' : '損失額は失った部隊の定価の合計。収入は初期資金を除きます。'}</small>
     ${strengthChart(stats.trend, armyName, en)}
@@ -152,4 +154,37 @@ export function bindPostMatch(root: HTMLElement, play: (index: number, end: numb
     const end = Number(highlight);
     button.onclick = () => play(Math.max(0, end - 2), end, x !== undefined && y !== undefined ? { x: Number(x), y: Number(y) } : undefined);
   });
+}
+
+export function bindResultCard<A extends string>(root: HTMLElement, stats: PostMatch<A>, context: CardContext<A>) {
+  const button = root.querySelector<HTMLButtonElement>('.post-card > button')!;
+  const host = root.querySelector<HTMLElement>('.post-card > div')!;
+  const t = (ja: string, en: string) => (context.en ? en : ja);
+  const open = button.textContent;
+  button.onclick = async () => {
+    if (!host.hidden) {
+      host.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.textContent = open;
+      return;
+    }
+    button.disabled = true;
+    host.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    try {
+      if (!host.querySelector('canvas')) {
+        host.textContent = t('作成中…', 'Creating…');
+        const { cardData, prepareCard } = await import('./resultCard');
+        if (!host.isConnected) return;
+        await prepareCard(host, cardData(stats, context));
+      }
+      button.textContent = t('画像カードを閉じる', 'Close result card');
+    } catch {
+      host.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.textContent = t('作成できませんでした。再試行', 'Could not create image. Retry');
+    } finally {
+      button.disabled = false;
+    }
+  };
 }

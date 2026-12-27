@@ -143,7 +143,7 @@ import { FourArmyReplay } from './fourArmyReplay';
 import { LiveCommentary, liveHint } from './liveCommentary';
 import { fourArmyPostMatch } from './fourArmyPostMatch';
 import { finish, RematchComparison } from './rematchComparison';
-import { bindPostMatch, renderPostMatch } from './postMatchView';
+import { bindPostMatch, bindResultCard, renderPostMatch } from './postMatchView';
 import type { PostMatch } from '../game/postMatch';
 import { playClock } from './playClock';
 import { recordMultiVictory } from '../game/multiBattlefieldRecords';
@@ -1619,8 +1619,16 @@ export class FourArmyScreen {
   private paintReview(): void {
     const host = this.query('#four-review');
     if (!host || host.querySelector('.post-match')) return;
-    if (this.review) {
+    if (this.review && this.session) {
+      const state = this.session.state;
       host.innerHTML = renderPostMatch(this.review, armyName, getLocale() === 'en');
+      bindResultCard(host, this.review, {
+        title: this.mapTitle,
+        name: armyName,
+        en: getLocale() === 'en',
+        round: state.decision?.round ?? state.round.round,
+        winners: battleWinners(state),
+      });
       bindPostMatch(host, (index, end, position) => {
         if (this.root.contains(host)) void this.playHighlight(index, end, position);
       });

@@ -6,7 +6,7 @@ import { classicPostMatch } from '../game/postMatchClassic';
 import { REPLAY_SCHEMA_VERSION, type ReplayDifficulty, type ReplaySummary } from '../game/replay';
 import type { GameCommand } from '../game/session';
 import type { GameState, PlayerId, Position } from '../game/types';
-import { bindPostMatch, renderPostMatch } from './postMatchView';
+import { bindPostMatch, bindResultCard, renderPostMatch } from './postMatchView';
 import { createReplayRuntime, type ReplayRuntime } from './replayRuntime';
 import { classicReports } from './turnReportClassic';
 import { battlefieldReceipt } from './medals';
@@ -65,12 +65,14 @@ export class ClassicReview {
   record(...args: Parameters<typeof recordClassicVictory>) {
     this.receipt = { final: args[1].final, result: recordClassicVictory(...args) };
   }
-  show(host: HTMLElement, state: GameState, name: (army: PlayerId) => string, en: boolean, play: (index: number, end: number, position?: Position) => void) {
+  show(host: HTMLElement, state: GameState, name: (army: PlayerId) => string, en: boolean, play: (index: number, end: number, position?: Position) => void, title: string) {
     if (!this.stats) return;
     const result = this.receipt?.final === state ? this.receipt.result : undefined;
     const note = battlefieldReceipt(result, en);
-    host.innerHTML = (note ? `<small role="status">${note}</small>` : '') + renderPostMatch(this.stats.snapshot(), name, en);
+    const stats = this.stats.snapshot();
+    host.innerHTML = (note ? `<small role="status">${note}</small>` : '') + renderPostMatch(stats, name, en);
     bindPostMatch(host, play);
+    bindResultCard(host, stats, { title, name, en, round: state.turn, winners: state.winner ? [state.winner] : [] });
   }
   /** Ephemeral playback only. A research result must never become an exportable replay. */
   clip(
