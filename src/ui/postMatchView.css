@@ -266,3 +266,23 @@
   min-width: 3em;
   text-align: right;
 }
+.post-card {
+  margin: 0 0 12px;
+}
+.post-card canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  margin: 8px auto;
+  max-width: 560px;
+}
+.post-card > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.post-card .save-action {
+  min-height: 44px;
+  white-space: normal;
+}

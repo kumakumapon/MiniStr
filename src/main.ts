@@ -76,7 +76,8 @@ import './ui/liveCommentary.css';
 import type { CpuDecision } from './ui/cpuDecision';
 import type { ClassicTurnAssist } from './ui/classicTurnAssist';
 import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
-import { scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
+import { fieldTitle } from './game/fieldTitles';
+import { publicBattlefieldName, scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
 import { renderLearning } from './ui/learning';
 import { emptyLearningProgress } from './game/learningLog';
 import { isLearningOperation } from './ui/learningSteps';
@@ -279,7 +280,7 @@ function rematchConditions(opening = initialState) {
     side: matchMode === 'cpu' ? humanPlayer : undefined, redDifficulty: matchMode === 'spectate' ? redDifficulty : undefined };
 }
 function comparable() {
-  return !campaignRun && !dailyLocked() && !research && !replay && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID;
+  return !campaignRun && !fixedMatchLocked() && !research && !replay && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID;
 }
 function prepareAssist(): void {
   if (assistRequested) return;
@@ -640,28 +641,28 @@ function setEditorVictory(kind: VictoryCondition['type'], target: number): void 
 }
 
 interface MatchSettings { difficulty: CpuDifficulty; matchMode: MatchMode; finiteSupplies: boolean }
-/** The player's own settings, set aside while a daily match forces its fixed conditions. */
-let dailyUserSettings: MatchSettings | undefined;
-/** Daily-match settings parked while a replay of another match is shown. */
-let dailyParked: { user: MatchSettings; daily: MatchSettings } | undefined;
+/** The player's own settings, set aside while a mission or challenge forces fixed conditions. */
+let previousSettings: MatchSettings | undefined;
+/** Fixed match settings parked while a replay of another match is shown. */
+let parkedSettings: { user: MatchSettings; fixed: MatchSettings } | undefined;
 const currentSettings = (): MatchSettings => ({ difficulty, matchMode, finiteSupplies });
 function applySettings(settings: MatchSettings): void { ({ difficulty, matchMode, finiteSupplies } = settings); }
 function restoreUserSettings(): void {
-  dailyParked = undefined;
-  if (!dailyUserSettings) return;
-  applySettings(dailyUserSettings);
-  dailyUserSettings = undefined;
+  parkedSettings = undefined;
+  if (!previousSettings) return;
+  applySettings(previousSettings);
+  previousSettings = undefined;
 }
-/** A daily battlefield forces difficulty, match format and supplies; anything else gives the player's settings back. */
-function applyDailyStartPolicy(targetId: string): void {
-  if (!campaignRun && isDailyScenarioId(targetId)) {
-    dailyParked = undefined;
-    dailyUserSettings ??= currentSettings();
+/** A challenge or field mission forces difficulty, match format and supplies; anything else gives the player's settings back. */
+function applyStartPolicy(targetId: string, operation?: ScenarioDefinition): void {
+  if (!campaignRun && (isDailyScenarioId(targetId) || fieldTitle(operation))) {
+    parkedSettings = undefined;
+    previousSettings ??= currentSettings();
     applySettings({ difficulty: 'normal', matchMode: 'cpu', finiteSupplies: true });
   } else restoreUserSettings();
 }
-/** True while the fixed daily conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
-const dailyLocked = (): boolean => !replay && !research && !campaignRun && isDailyScenarioId(selectedMap.id);
+/** True while the fixed conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
+const fixedMatchLocked = (): boolean => !replay && !research && !campaignRun && (isDailyScenarioId(selectedMap.id) || !!fieldTitle(selectedMap));
 /** Rematches use the recorded board revision. Official daily matches use their canonical opening. */
 function restartDefinition(): ScenarioDefinition {
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
@@ -779,10 +780,10 @@ function setMatchZoom(zoom: MatchPresentation['zoom']): void {
 }
 
 function canChooseHumanPlayer(): boolean {
-  return !campaignRun && !research && supportsDuelSideChoice(selectedMap.id);
+  return !campaignRun && !research && !fieldTitle(selectedMap) && supportsDuelSideChoice(selectedMap.id);
 }
 function positionDeploymentPlayers(): readonly PlayerId[] { return matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue']; }
-function canPositionDeployment(): boolean { return !!deploymentBase && !campaignRun && !dailyLocked() && supportsDeploymentPositions(deploymentBase); }
+function canPositionDeployment(): boolean { return !!deploymentBase && !campaignRun && !fixedMatchLocked() && supportsDeploymentPositions(deploymentBase); }
 
 function planDeployment(): GameResult<ScenarioDefinition> {
   if (!deploymentBase || deploymentBase.id === 'training') return { ok: true, value: selectedMap };
@@ -824,7 +825,7 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   research = undefined;
   briefingPresentation = undefined;
   briefingEnding = undefined;
-  applyDailyStartPolicy(operation?.id ?? mapId);
+  applyStartPolicy(operation?.id ?? mapId, operation);
   weaponSelection = undefined;
   productionMenuOpen = false;
   productionNotice = '';
@@ -841,11 +842,11 @@ function resetGame(mapId: string, operation?: ScenarioDefinition, side: PlayerId
   if (recordedRules) {
     game = withTransportTrial({ ...game, ruleVersion: recordedRules.ruleVersion }, recordedRules.transportTrial);
     finiteSupplies = usesFiniteSupplyRules(game);
-  } else if (!campaignRun && !dailyLocked() && selectedMap.id !== 'training') {
+  } else if (!campaignRun && !fixedMatchLocked() && selectedMap.id !== 'training') {
     const freePlayLimit = maps.some(map => map.id === selectedMap.id) || /^generated-v[1-4]-/.test(selectedMap.id);
     game = { ...game, ruleVersion: standaloneSeaAirRules(freePlayLimit) };
   } else if (selectedMap.id === 'training' && !finiteSupplies) game = { ...game, ruleVersion: BRIDGE_RULE_VERSION };
-  deploymentBase = selectedMap;
+  deploymentBase = fieldTitle(selectedMap) ? undefined : selectedMap;
   deploymentChoices = { red: deploymentSlots(selectedMap, 'red').map(slot => slot.kind), blue: deploymentSlots(selectedMap, 'blue').map(slot => slot.kind) };
   deploymentPlacements = defaultDeploymentPlacements(selectedMap);
   deploymentOpen = false;
@@ -1022,7 +1023,7 @@ function savedMatch(): Omit<SavedGame, 'schemaVersion' | 'savedAt'> {
   return {
     mapId: selectedMap.id, difficulty, initialState, commands: commandHistory, gameState: game,
     campaignScenarioId: campaignRun?.scenarioId, campaignAttemptId: campaignRun?.attemptId, mode: matchMode,
-    ...((game.ruleVersion ?? 0) >= 12 ? { cpuPolicies: structuredClone(dailyLocked() ? defaultArmyPolicies() : cpuPolicies) } : {}),
+    ...((game.ruleVersion ?? 0) >= 12 ? { cpuPolicies: structuredClone(fixedMatchLocked() ? defaultArmyPolicies() : cpuPolicies) } : {}),
     ...(matchMode === 'spectate' ? { redDifficulty } : matchMode === 'cpu' && humanPlayer === 'blue' ? { humanPlayer } : {}),
   };
 }
@@ -1098,8 +1099,8 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
       campaignRun = { scenarioId: saved.campaignScenarioId };
     }
   }
-  // A resumed daily match keeps its saved settings; the player's own are kept aside and given back on leaving it.
-  if (!research && !campaignRun && isDailyScenarioId(map.id)) dailyUserSettings = settingsBeforeLoad;
+  // A resumed fixed match keeps its saved settings; the player's own are kept aside and given back on leaving it.
+  if (!research && !campaignRun && (isDailyScenarioId(map.id) || fieldTitle(map))) previousSettings = settingsBeforeLoad;
   const conditions = rematchConditions();
   prepareComparison(comparable() ? review => review.comparison.restore(conditions, ['red', 'blue'], saved.savedAt, saved.commands.length) : undefined);
   finishCampaignBattle();
@@ -1168,8 +1169,8 @@ function beginReplay(file: ReplayFile): void {
   cpuSkipRequested = false;
   skipCpuImmediately = undefined;
   pendingPresentationEffects = [];
-  // Watching another match is not a daily match: hand the player's settings back, and take the daily ones again on leaving.
-  if (dailyUserSettings && !isDailyScenarioId(file.mapId)) { dailyParked = { user: dailyUserSettings, daily: currentSettings() }; applySettings(dailyUserSettings); dailyUserSettings = undefined; }
+  // Restore the original settings temporarily during an unrelated replay.
+  if (previousSettings && !isDailyScenarioId(file.mapId)) { parkedSettings = { user: previousSettings, fixed: currentSettings() }; applySettings(previousSettings); previousSettings = undefined; }
   resetSpectatorCamera();
   researchPolicy = 'balanced';
   replay = createReplayRuntime(file);
@@ -1220,7 +1221,7 @@ function scheduleReplay(): void {
 }
 function leaveReplay(): void {
   commandScheduler.cancel(); dismissTacticalScene(false); pendingPresentationEffects = []; pendingHandoffActionScene = undefined; replay = undefined; selected = undefined;
-  if (dailyParked) { dailyUserSettings = dailyParked.user; applySettings(dailyParked.daily); dailyParked = undefined; }
+  if (parkedSettings) { previousSettings = parkedSettings.user; applySettings(parkedSettings.fixed); parkedSettings = undefined; }
   message = game.winner ? '対局結果に戻りました。' : '通常の対局に戻りました。';
   titleState.backToTitleIfOpenedThere();
   render();
@@ -1622,7 +1623,7 @@ function render(): void {
   if (!screens.titleOpen || fourArmyScreen?.active) pendingMultiplayerRecord = undefined;
   if (fourArmyScreen?.active) { assist?.clear(); inspected = undefined; unitActionMenu.close(); fourArmyScreen.refreshStorage(); return; }
   if (screens.briefingOpen && !finiteSupplies && !usesSeaAirRules(game) && (game.tactics || game.units.some(unit => unit.callsign !== undefined) || game.units.some(unit => unit.kind === 'transportHelicopter') || [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'))) {
-    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || dailyLocked() ? CURRENT_RULE_VERSION : standaloneSeaAirRules(usesFreePlayUnitLimit(game)) }; initialState = structuredClone(game);
+    finiteSupplies = true; game = { ...game, ruleVersion: campaignRun || fixedMatchLocked() ? CURRENT_RULE_VERSION : standaloneSeaAirRules(usesFreePlayUnitLimit(game)) }; initialState = structuredClone(game);
   }
 
   playClock.sync(screens.current === 'battle' && matchMode === 'cpu' && comparable() && !game.winner && !game.draw && !localStorage.conflicted ? initialState : undefined, commandHistory.length);
@@ -2039,7 +2040,7 @@ function render(): void {
     hasStoredSave,
   });
   const deployment = screens.briefingOpen ? plannedDeployment() : undefined;
-  const briefingVariant = !campaignRun && !dailyLocked() ? multiplayerVariant(renderedMap.id) : undefined;
+  const briefingVariant = !campaignRun && !fixedMatchLocked() ? multiplayerVariant(renderedMap.id) : undefined;
   const showBriefing = !screens.campaignMenuOpen && !screens.titleOpen && !replayMode && screens.briefingOpen;
   const briefingContent = app.querySelector<HTMLElement>('.briefing-content');
   const briefingScroll = briefingContent?.scrollTop ?? 0;
@@ -2058,15 +2059,15 @@ function render(): void {
     favorite: showBriefing && comparable() && [...maps, ...operationScenarios].some(map => map === selectedMap || (map.id === selectedMap.id && tacticalScenario(map) === selectedMap)),
     finiteSupplies,
     seaAirSupplies: usesSeaAirRules(game),
-    ...(usesSeaAirRules(game) && !campaignRun && !dailyLocked() && selectedMap.id !== SEA_AIR_TRAINING_ID && selectedMap.id !== 'training' ? { transportTrial: game.transportTrial } : {}),
-    deploymentTrial: !campaignRun && !dailyLocked() && usesFreePlayUnitLimit(game) ? usesDeploymentTrial(game) : undefined,
+    ...(usesSeaAirRules(game) && !campaignRun && !fixedMatchLocked() && selectedMap.id !== SEA_AIR_TRAINING_ID && selectedMap.id !== 'training' ? { transportTrial: game.transportTrial } : {}),
+    deploymentTrial: !campaignRun && !fixedMatchLocked() && usesFreePlayUnitLimit(game) ? usesDeploymentTrial(game) : undefined,
     requiresStrategy: !usesSeaAirRules(game) && game.units.some(unit => unit.callsign !== undefined),
     requiresTactics: !!game.tactics,
     requiresAirlift: !usesSeaAirRules(game) && [...deploymentChoices.red, ...deploymentChoices.blue].includes('transportHelicopter'),
-    fixedConditions: dailyLocked(),
+    fixedConditions: fixedMatchLocked(),
     mapName: scenarioDisplayName(renderedMap),
-    deployment: ((game.ruleVersion ?? 0) >= 12 && !dailyLocked() && matchMode !== 'hotseat' ? renderArmyPolicies(cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '') + (deploymentBase && deploymentBase.id !== 'training' && screens.briefingOpen ? renderDeployment(deploymentBase, deploymentChoices, matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue'], deploymentOpen, deploymentNotice, { catalog: presetCatalog, notice: presetNotice, draftNames: presetDraftNames }, canPositionDeployment() ? { placements: deploymentPlacements } : undefined, game.ruleVersion) + renderOperationChallenges(renderedMap.id) : ''),
-    dailyNote: (dailyLocked() && screens.briefingOpen ? renderDailyBriefingNote({ conditions: dailyBriefingConditions(), standard: !!deployment?.ok && isStandardDailyDefinition(deployment.value), goal: dailyGoalSummary(localStorage) }) : ''),
+    deployment: ((game.ruleVersion ?? 0) >= 12 && !fixedMatchLocked() && matchMode !== 'hotseat' ? renderArmyPolicies(cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '') + (deploymentBase && deploymentBase.id !== 'training' && screens.briefingOpen ? renderDeployment(deploymentBase, deploymentChoices, matchMode === 'cpu' ? [humanPlayer] : ['red', 'blue'], deploymentOpen, deploymentNotice, { catalog: presetCatalog, notice: presetNotice, draftNames: presetDraftNames }, canPositionDeployment() ? { placements: deploymentPlacements } : undefined, game.ruleVersion) + renderOperationChallenges(renderedMap.id) : ''),
+    dailyNote: (fixedMatchLocked() && isDailyScenarioId(selectedMap.id) && screens.briefingOpen ? renderDailyBriefingNote({ conditions: dailyBriefingConditions(), standard: !!deployment?.ok && isStandardDailyDefinition(deployment.value), goal: dailyGoalSummary(localStorage) }) : ''),
     beginDisabled: deployment !== undefined && !deployment.ok,
     briefing: scenarioDisplayBriefing(renderedMap),
     victoryConditions: [...(briefingSide === 'red' ? renderedMap.victoryConditions : renderedMap.defeatConditions).map(condition => scenarioConditionDescription(renderedMap, condition, briefingSide)), ...(renderedDecisionRound === undefined ? [] : [uiText.decisionRule(renderedDecisionRound)])],
@@ -2088,12 +2089,12 @@ function render(): void {
     } : undefined,
   });
   const titleButton = `<button id="open-title" class="save-action" ${replayMode ? 'disabled' : ''}>${uiText.titleOpen}</button>`;
-  const matchOptions = `<label class="map-picker">戦域<select id="map" aria-label="戦域マップを選択" ${replayMode || campaignRun ? 'disabled' : ''}>${!availableScenarios().some(map => map.id === renderedMap.id) ? `<option data-user-content value="${escapeHtml(renderedMap.id)}" selected>${escapeHtml(scenarioDisplayName(renderedMap))}</option>` : ''}<optgroup label="組み込み">${[...maps, ...operationScenarios].map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).length ? `<optgroup label="カスタム">${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>` : ''}</select></label>${renderedRedDifficulty ? `<label class="map-picker">${uiText.spectateRedDifficulty}<select id="red-difficulty" aria-label="赤軍CPUの難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedRedDifficulty)}</select></label>` : ''}<label class="map-picker">${spectateDifficulties ? uiText.spectateBlueDifficulty : '難易度'}<select id="difficulty" aria-label="${spectateDifficulties ? '青軍CPU' : 'CPU'}の難易度を選択" ${replayMode || dailyLocked() ? 'disabled' : ''}>${difficultyOptions(renderedDifficulty)}</select></label>${compactSpectating ? '' : renderCpuSpeedControl(cpuSpeed, 'cpu-speed', replayMode)}<div class="save-controls">${titleButton}<button id="open-editor" class="save-action" ${replayMode ? 'disabled' : ''}>マップ編集</button><button id="open-campaign" class="save-action" ${replayMode ? 'disabled' : ''}>キャンペーン</button><button id="continue" class="save-action" ${replayMode || !hasSave() ? 'disabled' : ''}>続きから</button><button id="save" class="save-action" ${replayMode ? 'disabled' : ''}>${research ? (getLocale() === 'en' ? 'Save research' : '研究を手動保存') : manualSaveTarget(matchMode) === 'slot' ? uiText.spectateSaveToSlot : '手動セーブ'}</button><button id="delete-save" class="save-action" ${matchSaveDeletionAllowed(matchMode) ? '' : `title="${escapeHtml(uiText.spectateNoSaveDeletion)}"`} ${research || replayMode || !hasStoredSave() || !matchSaveDeletionAllowed(matchMode) ? 'disabled' : ''}>対局セーブ削除</button><button id="undo" class="save-action" ${canAct && undoAllowed(matchMode) && undoStack.length > 0 ? '' : 'disabled'}>1手戻す</button><button id="import-replay" class="save-action" ${replayMode ? 'disabled' : ''}>JSON取込</button><input id="replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="リプレイ・研究JSONファイルを選択"></div>`;
+  const matchOptions = `<label class="map-picker">戦域<select id="map" aria-label="戦域マップを選択" ${replayMode || campaignRun ? 'disabled' : ''}>${!availableScenarios().some(map => map.id === renderedMap.id) ? `<option data-user-content value="${escapeHtml(renderedMap.id)}" selected>${escapeHtml(scenarioDisplayName(renderedMap))}</option>` : ''}<optgroup label="組み込み">${[...maps, ...operationScenarios].map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).length ? `<optgroup label="カスタム">${availableScenarios().filter(map => ![...maps, ...operationScenarios].some(builtIn => builtIn.id === map.id)).map(map => `<option data-user-content value="${escapeHtml(map.id)}" ${map.id === renderedMap.id ? 'selected' : ''}>${escapeHtml(scenarioDisplayName(map))}</option>`).join('')}</optgroup>` : ''}</select></label>${renderedRedDifficulty ? `<label class="map-picker">${uiText.spectateRedDifficulty}<select id="red-difficulty" aria-label="赤軍CPUの難易度を選択" ${replayMode || fixedMatchLocked() ? 'disabled' : ''}>${difficultyOptions(renderedRedDifficulty)}</select></label>` : ''}<label class="map-picker">${spectateDifficulties ? uiText.spectateBlueDifficulty : '難易度'}<select id="difficulty" aria-label="${spectateDifficulties ? '青軍CPU' : 'CPU'}の難易度を選択" ${replayMode || fixedMatchLocked() ? 'disabled' : ''}>${difficultyOptions(renderedDifficulty)}</select></label>${compactSpectating ? '' : renderCpuSpeedControl(cpuSpeed, 'cpu-speed', replayMode)}<div class="save-controls">${titleButton}<button id="open-editor" class="save-action" ${replayMode ? 'disabled' : ''}>マップ編集</button><button id="open-campaign" class="save-action" ${replayMode ? 'disabled' : ''}>キャンペーン</button><button id="continue" class="save-action" ${replayMode || !hasSave() ? 'disabled' : ''}>続きから</button><button id="save" class="save-action" ${replayMode ? 'disabled' : ''}>${research ? (getLocale() === 'en' ? 'Save research' : '研究を手動保存') : manualSaveTarget(matchMode) === 'slot' ? uiText.spectateSaveToSlot : '手動セーブ'}</button><button id="delete-save" class="save-action" ${matchSaveDeletionAllowed(matchMode) ? '' : `title="${escapeHtml(uiText.spectateNoSaveDeletion)}"`} ${research || replayMode || !hasStoredSave() || !matchSaveDeletionAllowed(matchMode) ? 'disabled' : ''}>対局セーブ削除</button><button id="undo" class="save-action" ${canAct && undoAllowed(matchMode) && undoStack.length > 0 ? '' : 'disabled'}>1手戻す</button><button id="import-replay" class="save-action" ${replayMode ? 'disabled' : ''}>JSON取込</button><input id="replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="リプレイ・研究JSONファイルを選択"></div>`;
   const soundControls = `<section class="sound-controls" aria-label="音量設定"><label><input id="sound-muted" type="checkbox" ${!soundSettings.muted ? 'checked' : ''}> 効果音</label><label>音量 <input id="sound-volume" type="range" min="0" max="100" value="${Math.round(soundSettings.volume * 100)}" aria-label="効果音の音量"></label>${renderMusicControls(musicPreferences.current)}${renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy)}${renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy)}</section>`;
   const reconControl = !replayMode ? renderReconControl(renderedGame, me, canAct, reconTargeting) : '';
   const battlefieldTools = `${renderFrontlineControls(renderedGame, me, selected, canAct && !replayMode, showSupplyRange, fortifyPending)}${renderBridgeControls(renderedGame, me, selected, canAct && !replayMode, bridgePending)}${renderTacticalControls(renderedGame, me, selected, canAct && !replayMode)}`;
   const armyPolicySummary = !replayMode && (renderedGame.ruleVersion ?? 0) >= 12 && matchMode !== 'hotseat'
-    ? renderArmyPolicySummary(dailyLocked() ? defaultArmyPolicies() : cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '';
+    ? renderArmyPolicySummary(fixedMatchLocked() ? defaultArmyPolicies() : cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '';
 
   const hudState = readContextPanel(app, boardCovered);
   const cargoSheet = !boardCovered && readCargoSheet(app) || undefined;
@@ -2181,7 +2182,7 @@ function render(): void {
       app.querySelector('#board-viewport')?.scrollIntoView?.({ block: 'center' });
       if (position) centerBoardOnPosition(app, position);
       scheduleReplay();
-    });
+    }, publicBattlefieldName(renderedMap));
     if (comparable() && assist.review.comparison.active) {
       review.insertAdjacentHTML('afterbegin', assist.review.comparison.render(assist.review.finish(game, commandHistory.length), army => sideName('hotseat', army), getLocale() === 'en'));
     }
@@ -2390,6 +2391,21 @@ function render(): void {
     learningOpen = next;
     focusSelector = '#learning-panel > summary';
     render();
+  });
+  app.querySelector('#open-field-menu')?.addEventListener('click', async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    try {
+      const { openFieldMenu } = await import('./ui/fieldMenu');
+      if (!button.isConnected || !screens.titleOpen || fourArmyScreen?.active || document.getElementById('field-menu')) return;
+      openFieldMenu(button, getLocale() === 'en', confirmReplaceMatch, map => {
+        titleState.leaveTitle(); campaignRun = undefined; campaignOutcome = undefined;
+        resetGame(map.id, map, 'red', { ruleVersion: SEA_AIR_RULE_VERSION });
+        message = '作戦ブリーフィングを確認してください。';
+        render();
+      });
+    } catch {
+      if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
+    }
   });
   app.querySelector('#open-cpu-league')?.addEventListener('click', async event => {
     const button = event.currentTarget as HTMLButtonElement;
@@ -2759,11 +2775,11 @@ function render(): void {
       render();
     };
   };
-  const menuOpen = () => menuAllowed(matchContext()) && !dailyLocked();
+  const menuOpen = () => menuAllowed(matchContext()) && !fixedMatchLocked();
   bindDifficulty('#difficulty', level => { difficulty = level; }, menuOpen);
   bindDifficulty('#red-difficulty', level => { redDifficulty = level; }, menuOpen);
-  bindDifficulty('#briefing-red-difficulty', level => { redDifficulty = level; }, () => screens.briefingOpen && !dailyLocked());
-  bindDifficulty('#briefing-blue-difficulty', level => { difficulty = level; }, () => screens.briefingOpen && !dailyLocked());
+  bindDifficulty('#briefing-red-difficulty', level => { redDifficulty = level; }, () => screens.briefingOpen && !fixedMatchLocked());
+  bindDifficulty('#briefing-blue-difficulty', level => { difficulty = level; }, () => screens.briefingOpen && !fixedMatchLocked());
   for (const selector of ['#cpu-speed', '#title-cpu-speed']) {
     app.querySelector<HTMLSelectElement>(selector)?.addEventListener('change', event => {
       if (replayMode || (selector === '#title-cpu-speed' && !screens.titleOpen)) return;
@@ -2843,7 +2859,7 @@ function render(): void {
   const briefingZoom = app.querySelector<HTMLButtonElement>('[data-briefing-zoom]');
   briefingZoom?.addEventListener('click', () => toggleBriefingPreview(briefingZoom));
   app.querySelectorAll<HTMLInputElement>('input[name="briefing-match-variants"]').forEach(input => input.addEventListener('change', () => {
-    if (!screens.briefingOpen || campaignRun || dailyLocked()) return;
+    if (!screens.briefingOpen || campaignRun || fixedMatchLocked()) return;
     const map = multiplayerVariant(selectedMap.id);
     const count = map && armyCountOptions(map).find(value => String(value) === input.value);
     if (!map || !count) return;
@@ -3095,7 +3111,7 @@ function render(): void {
           }
           render();
         }) : undefined,
-      commander: canAct && !readOnly && !locked && !campaignRun && !research && !dailyLocked() && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID
+      commander: canAct && !readOnly && !locked && !campaignRun && !research && !fixedMatchLocked() && selectedMap.id !== 'training' && selectedMap.id !== SEA_AIR_TRAINING_ID
         ? () => assist?.commander(initialState, me, en, sideName('hotseat', me), app, cpuPlanner,
           () => screens.current === 'battle' && canCommand() && !localStorage.conflicted ? game : undefined,
           command => {
@@ -3357,7 +3373,7 @@ function render(): void {
 
   app.querySelectorAll<HTMLInputElement>('input[name="match-mode"]').forEach(input => input.addEventListener('change', () => {
     // The format can only change on the briefing, before any command is played.
-    if (screens.briefingOpen && commandHistory.length === 0 && !campaignRun && !dailyLocked()) matchMode = parseMatchMode(input.value);
+    if (screens.briefingOpen && commandHistory.length === 0 && !campaignRun && !fixedMatchLocked()) matchMode = parseMatchMode(input.value);
     render();
   }));
   app.querySelectorAll<HTMLButtonElement>('.campaign-veteran-rename').forEach(button => button.addEventListener('click', () => {
@@ -3374,13 +3390,13 @@ function render(): void {
   }));
   app.querySelectorAll<HTMLSelectElement>('[data-army-policy]').forEach(control => control.addEventListener('change', () => {
     const side = control.dataset.armyPolicy;
-    if (!screens.briefingOpen || commandHistory.length || dailyLocked() || (game.ruleVersion ?? 0) < 12 || (side !== 'red' && side !== 'blue') || !isArmyPolicy(control.value)) return;
+    if (!screens.briefingOpen || commandHistory.length || fixedMatchLocked() || (game.ruleVersion ?? 0) < 12 || (side !== 'red' && side !== 'blue') || !isArmyPolicy(control.value)) return;
     cpuPolicies = { ...cpuPolicies, [side]: control.value };
     render();
   }));
   app.querySelector<HTMLSelectElement>('#briefing-supply-mode')?.addEventListener('change', event => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (!screens.briefingOpen || commandHistory.length > 0 || campaignRun || dailyLocked() || game.tactics || (value !== 'finite' && value !== 'unlimited')) return;
+    if (!screens.briefingOpen || commandHistory.length > 0 || campaignRun || fixedMatchLocked() || game.tactics || (value !== 'finite' && value !== 'unlimited')) return;
     finiteSupplies = value === 'finite';
     game = {
       ...game,
@@ -3393,7 +3409,7 @@ function render(): void {
     render();
   });
   app.querySelector<HTMLSelectElement>('#briefing-transport-trial')?.addEventListener('change', event => {
-    if (!screens.briefingOpen || commandHistory.length || campaignRun || dailyLocked() || !usesSeaAirRules(game)) return;
+    if (!screens.briefingOpen || commandHistory.length || campaignRun || fixedMatchLocked() || !usesSeaAirRules(game)) return;
     const trial = (event.currentTarget as HTMLSelectElement).value;
     if (trial && !isTransportTrial(trial)) return;
     const fresh = { ...game, board: createScenarioInitialState(selectedMap).board };
@@ -3404,7 +3420,7 @@ function render(): void {
     render();
   });
   app.querySelector<HTMLInputElement>('#briefing-deployment-trial')?.addEventListener('change', event => {
-    if (!screens.briefingOpen || commandHistory.length || campaignRun || dailyLocked() || !usesFreePlayUnitLimit(game)) return;
+    if (!screens.briefingOpen || commandHistory.length || campaignRun || fixedMatchLocked() || !usesFreePlayUnitLimit(game)) return;
     game = { ...game, ruleVersion: standaloneSeaAirRules(true, (event.currentTarget as HTMLInputElement).checked) };
     initialState = structuredClone(game);
     focusSelector = '#briefing-deployment-trial';
@@ -3875,7 +3891,7 @@ function runCpu(initialDelayMs = 0): void {
     const expectedGame = game; const revision = screens.revision;
     let decision: CpuDecision | undefined;
     const explain = matchMode === 'spectate' && spectateWholeBoard && assist?.review.live?.explain;
-    const action = await cpuPlanner.plan({ state: game, difficulty: cpuDifficultyFor(matchMode, side, { red: redDifficulty, blue: difficulty }), side, policy: dailyLocked() ? 'balanced' : cpuPolicies[side] }, explain ? value => { decision = value; } : undefined);
+    const action = await cpuPlanner.plan({ state: game, difficulty: cpuDifficultyFor(matchMode, side, { red: redDifficulty, blue: difficulty }), side, policy: fixedMatchLocked() ? 'balanced' : cpuPolicies[side] }, explain ? value => { decision = value; } : undefined);
     if (!action || runGeneration !== cpuRunGeneration || game !== expectedGame || screens.revision !== revision || !cpuInProgress || replay || spectatePaused && matchMode === 'spectate') return false;
     if (localStorage.checkForChanges()) { pauseForStorageConflict(); return false; }
     if (action.type === 'endTurn') { dispatch(action, false, decision); finishCpuTurn(side); return false; }

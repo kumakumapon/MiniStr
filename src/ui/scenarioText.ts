@@ -1,3 +1,4 @@
+import { fieldTitle } from '../game/fieldTitles';
 import { northCorridorChapters, northCorridorSeaAirConvoy } from '../game/northCorridorMaps';
 import { seaAirTraining } from '../game/training';
 import { revisedClassicBriefing } from '../game/revisedClassicMaps';
@@ -133,4 +134,16 @@ export function conditionDescription(condition: VictoryCondition, fromOpponent =
         ? `The enemy earns points for owned objectives at the end of each round and reaches ${condition.target} points`
         : `Earn points for owned objectives at the end of each round and reach ${condition.target} points`;
   }
+}
+
+/** Use publisher titles only. Author text and generator seeds stay off the exported image. */
+export function publicBattlefieldName(scenario: ScenarioDefinition): string {
+  const title = scenario.name.replace(/ \/ Tactical v[12]$/, '');
+  if (
+    builtIns.some((m) => m.id === scenario.id && m.name === title) ||
+    chapterCopy.some((m) => m.data.id === scenario.id && m.data.name === title) ||
+    isNaturalDailyTitle(scenario.id, title)
+  )
+    return scenarioDisplayName(scenario);
+  return fieldTitle(scenario) ?? (getLocale() === 'en' ? 'Two-army match' : '2軍対局');
 }

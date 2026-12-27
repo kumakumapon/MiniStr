@@ -1,0 +1,86 @@
+#field-menu {
+  padding: 0 16px 18px;
+  background: #10221e;
+  color: #edf3e8;
+  border: 1px solid #90ae9d;
+  width: min(94vw, 830px);
+  max-width: 96vw;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  font:
+    0.9rem/1.45 system-ui,
+    sans-serif;
+}
+#field-menu::backdrop {
+  background: #030e0bd6;
+}
+#field-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #10221e;
+  padding: 8px 0;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid #506b5d;
+}
+#field-menu h2 {
+  font-size: 1.1rem;
+  margin: 0;
+  color: #ffdf82;
+}
+#field-menu header button {
+  min-height: 44px;
+  flex: none;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.field-grid button {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  align-items: center;
+  padding: 12px;
+  gap: 12px;
+  background: #1c342c;
+  color: inherit;
+  border: 1px solid #64816f;
+  border-radius: 8px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  scroll-margin-block-start: 72px;
+}
+.field-grid button:hover,
+.field-grid button:focus-visible {
+  background: #263f34;
+  outline: 2px solid #ffda82;
+}
+.field-terrain .map-preview {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 4px;
+}
+.field-copy {
+  display: grid;
+  gap: 4px;
+}
+.field-copy strong {
+  font-size: 1.09rem;
+}
+.field-copy small {
+  color: #ffe198;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.field-limit {
+  color: #bed2c8;
+  font-size: 0.8rem;
+}
