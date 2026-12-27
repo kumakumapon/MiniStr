@@ -77,9 +77,8 @@ import type { ClassicTurnAssist } from './ui/classicTurnAssist';
 import { getLocale, setLocale, prepareLocale, featureLoadError, localizeControls, renderLocalePicker, localized, translateText, translateGameText } from './ui/locale';
 import { fieldTitle } from './game/fieldTitles';
 import { publicBattlefieldName, scenarioDisplayName, scenarioDisplayBriefing } from './ui/scenarioText';
-import { renderLearning } from './ui/learning';
 import { emptyLearningProgress } from './game/learningLog';
-import { isLearningOperation } from './ui/learningSteps';
+import { isLearningOperation } from './ui/learningOperation';
 import { ResultCache } from './ui/resultCache';
 import { buildInfo, diagnosticReport } from './ui/buildInfo';
 const resultCache = new ResultCache();
@@ -259,6 +258,10 @@ function closeProductionMenu(): void {
   render();
 }
 let initialState = structuredClone(game);
+const deferredPlans = new WeakMap<GameState, NonNullable<SavedGame['plans']>>();
+function currentPlans() {
+  return assist?.plans.save(initialState, game) ?? deferredPlans.get(initialState) ?? [];
+}
 let commandHistory: GameCommand[] = [];
 let loadingConfirmation: { state: GameState; order: TransportLoadingOrder; passengerId: string } | undefined;
 let unloadingTarget: { state: GameState; transportId: string; passengerId: string } | undefined;
@@ -287,6 +290,8 @@ function prepareAssist(): void {
   assistRequested = true;
   void import('./ui/classicTurnAssist').then(({ ClassicTurnAssist }) => {
     assist = new ClassicTurnAssist();
+    assist.plans.restore(initialState, deferredPlans.get(initialState));
+    deferredPlans.delete(initialState);
     pendingComparison?.(assist.review);
     if (pendingComparison && !screens.briefingOpen) assist.review.comparison.check(rematchConditions());
     pendingComparison = undefined;
@@ -803,7 +808,7 @@ function plannedDeployment(): GameResult<ScenarioDefinition> {
 }
 
 function confirmReplaceMatch(): boolean {
-  return (game.winner !== undefined || game.draw) || commandHistory.length === 0 || window.confirm(translateText('進行中の対局を置き換えますか？未保存の操作は失われます。'));
+  return (game.winner !== undefined || game.draw) || (commandHistory.length === 0 && !currentPlans().length) || window.confirm(translateText('進行中の対局を置き換えますか？未保存の操作は失われます。'));
 }
 function deleteCustomMapWithConfirmation(id: string): GameResult<void> | undefined {
   if (!id) return;
@@ -921,7 +926,7 @@ function finishCampaignBattle(): void {
   campaignNotice = saved.ok ? `${graded.value.grade}評価を記録しました。` : saved.error;
 }
 function commitOrders(commands: GameCommand[]): boolean {
-  const error = asyncBattle?.commit(commands);
+  const error = asyncBattle?.commit(commands, currentPlans());
   if (!error) return true;
   message = error;
   return false;
@@ -1030,7 +1035,9 @@ function recordVisibleCpuAction(before: GameState, command: GameCommand): void {
 }
 /** What a save records about the match; `redDifficulty` exists only for spectating. */
 function savedMatch(): Omit<SavedGame, 'schemaVersion' | 'savedAt'> {
+  const plans = currentPlans();
   return {
+    ...(plans.length ? { plans } : {}),
     mapId: selectedMap.id, difficulty, initialState, commands: commandHistory, gameState: game,
     campaignScenarioId: campaignRun?.scenarioId, campaignAttemptId: campaignRun?.attemptId, mode: matchMode,
     ...((game.ruleVersion ?? 0) >= 12 ? { cpuPolicies: structuredClone(fixedMatchLocked() ? defaultArmyPolicies() : cpuPolicies) } : {}),
@@ -1098,6 +1105,8 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   cpuActivity = [];
   turnStartNotice = '';
   initialState = { ...structuredClone(saved.initialState), scenarioId: map.id };
+  if (assist) assist.plans.restore(initialState, saved.plans);
+  else if (saved.plans) deferredPlans.set(initialState, saved.plans);
   commandHistory = [...saved.commands];
   reportPending = false;
   game = { ...structuredClone(saved.gameState), scenarioId: map.id };
@@ -2152,7 +2161,7 @@ function render(): void {
       objectives: `${objectivePanel}${renderControlObjective(renderedGame, renderedMap)}${armyPolicySummary}`,
       units: `${unitQueuePanel}${renderLogisticsRoster(renderedGame, me, canAct && !replayMode, selected)}${reconControl}${battlefieldTools}`,
       production: `<div class="board-production-controls">${productionLauncher}</div>${renderProductionCard(productionTargetLine, productionSummary, production)}`,
-      info: `${turnStatus}<div class="map-legend" aria-label="マップ凡例"><span><i class="legend-dot reachable-dot" aria-hidden="true">移</i>移動可能</span><span><i class="legend-dot danger-dot" aria-hidden="true">危</i>敵の攻撃危険域</span><span><i class="legend-dot enemy-move-dot" aria-hidden="true">敵移</i>選択敵の移動範囲</span>${wholeBoardShown ? '' : '<span><i class="legend-dot fog-dot" aria-hidden="true">?</i>未索敵</span>'}<span><i class="legend-unit ${me}-dot" aria-hidden="true">自</i>自軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, me)}）`}</span><span><i class="legend-unit ${foe}-dot" aria-hidden="true">敵</i>敵軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, foe)}）`}</span><span><i class="legend-facility" aria-hidden="true">拠</i>拠点（市・工・空・港・司・補）</span><span><i class="legend-dot facility-ready-dot" aria-hidden="true">産</i>生産可能</span></div>${renderTerrainLegend(renderedMap.theme, terrainLegendOpen)}${reconPanel}${analysisPanel}${cpuActivityPanel}<section class="intel-card"><p class="card-kicker">RESOURCES</p><div class="resource-row"><span>自軍資金</span><strong>${Number(renderedGame.players[me].gold)}<small>G</small></strong></div><div class="resource-row enemy"><span>敵軍資金</span><strong>${wholeBoardShown ? Number(renderedGame.players[foe].gold) : '不明'}<small>G</small></strong></div></section><section class="intel-card"><p class="card-kicker">RECON</p><div class="recon-count"><strong>${renderedGame.units.filter(unit => unit.owner === foe && isDeployedUnit(unit) && visible.has(key(unit.position)) && (wholeBoardShown || detectedContact(renderedGame, me, unit))).length}</strong><span>確認済み敵部隊</span></div></section><section class="commander-card ${escapeHtml(renderedGame.activePlayer)}"><img src="${commander.image}" alt="${commander.alt}" width="512" height="768" loading="lazy" decoding="async"><div><p>COMMANDER</p><h2>${commander.title}</h2><span>${commander.label}</span></div></section>${renderLearning(renderedGame, me, learning?.ok ? learning.value : emptyLearningProgress(), learningOpen)}<p class="command-tip">歩兵は中立・敵軍の都市、工場、空港、港湾、司令部で<strong>${getLocale() === 'en' ? 'capture' : '占領'}</strong>できます。生産先は盤面の空き「産」マスを選び、工場・空港・港湾から対応する部隊を生産します。輸送艦は歩兵を1部隊搭載し、別の島へ上陸させられます。</p>`,
+      info: `${turnStatus}<div class="map-legend" aria-label="マップ凡例"><span><i class="legend-dot reachable-dot" aria-hidden="true">移</i>移動可能</span><span><i class="legend-dot danger-dot" aria-hidden="true">危</i>敵の攻撃危険域</span><span><i class="legend-dot enemy-move-dot" aria-hidden="true">敵移</i>選択敵の移動範囲</span>${wholeBoardShown ? '' : '<span><i class="legend-dot fog-dot" aria-hidden="true">?</i>未索敵</span>'}<span><i class="legend-unit ${me}-dot" aria-hidden="true">自</i>自軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, me)}）`}</span><span><i class="legend-unit ${foe}-dot" aria-hidden="true">敵</i>敵軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, foe)}）`}</span><span><i class="legend-facility" aria-hidden="true">拠</i>拠点（市・工・空・港・司・補）</span><span><i class="legend-dot facility-ready-dot" aria-hidden="true">産</i>生産可能</span></div>${renderTerrainLegend(renderedMap.theme, terrainLegendOpen)}${reconPanel}${analysisPanel}${cpuActivityPanel}<section class="intel-card"><p class="card-kicker">RESOURCES</p><div class="resource-row"><span>自軍資金</span><strong>${Number(renderedGame.players[me].gold)}<small>G</small></strong></div><div class="resource-row enemy"><span>敵軍資金</span><strong>${wholeBoardShown ? Number(renderedGame.players[foe].gold) : '不明'}<small>G</small></strong></div></section><section class="intel-card"><p class="card-kicker">RECON</p><div class="recon-count"><strong>${renderedGame.units.filter(unit => unit.owner === foe && isDeployedUnit(unit) && visible.has(key(unit.position)) && (wholeBoardShown || detectedContact(renderedGame, me, unit))).length}</strong><span>確認済み敵部隊</span></div></section><section class="commander-card ${escapeHtml(renderedGame.activePlayer)}"><img src="${commander.image}" alt="${commander.alt}" width="512" height="768" loading="lazy" decoding="async"><div><p>COMMANDER</p><h2>${commander.title}</h2><span>${commander.label}</span></div></section>${assist?.learning(renderedGame, me, learning?.ok ? learning.value : emptyLearningProgress(), learningOpen) ?? ''}<p class="command-tip">歩兵は中立・敵軍の都市、工場、空港、港湾、司令部で<strong>${getLocale() === 'en' ? 'capture' : '占領'}</strong>できます。生産先は盤面の空き「産」マスを選び、工場・空港・港湾から対応する部隊を生産します。輸送艦は歩兵を1部隊搭載し、別の島へ上陸させられます。</p>`,
       menu: asyncBattle ? soundControls : `<div class="build-info">${renderLocalePicker()}v${escapeHtml(buildInfo.version)} · ${escapeHtml(buildInfo.sha.slice(0, 12))} <button id="diagnostics-export">診断情報を保存</button></div><section id="match-options" class="match-options command-bar" aria-label="${getLocale() === 'en' ? 'Match settings and saves' : '対局設定と保存'}" tabindex="-1">${matchOptions}</section>${soundControls}${turnSetting}${saveSlotManager}`,
     }, { transport: seaAirCargo, selection: selectedUnit && isDeployedUnit(selectedUnit) && (selectedUnit.owner === me || visible.has(key(selectedUnit.position)) && detectedContact(renderedGame, me, selectedUnit))
       ? `${unitNames[selectedUnit.kind]} · HP ${selectedUnit.hp}` : undefined });
@@ -2465,7 +2474,7 @@ function render(): void {
     const button = event.currentTarget as HTMLButtonElement;
     try {
       const { openLeague } = await import('./ui/leagueView');
-      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active && !document.getElementById('cpu-league')) openLeague();
+      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active && !document.getElementById('cpu-league')) openLeague(localStorage, () => storageWriter.writable);
     } catch {
       if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
     }
@@ -3146,6 +3155,10 @@ function render(): void {
             return true;
           }, () => !!activeTacticalScene)
         : undefined,
+      plansChanged: asyncBattle ? () => {
+        const error = asyncBattle?.savePlans(currentPlans());
+        if (error) window.alert(error);
+      } : undefined,
       planning: !readOnly && canAct && !locked ? assist.planning(initialState, renderedGame, me) : undefined,
       auto: canAct && reportPending, locked, key: renderedGame, selection: id, readonly: readOnly,
       zoom: { get value() { return boardZoomIndex; }, restore: zoom => {

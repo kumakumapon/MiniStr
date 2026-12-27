@@ -31,6 +31,11 @@ export class MarchPlan {
     return true;
   }
 
+  restore(entries: [string, Position][]) {
+    this.goals.clear();
+    for (const [id, p] of entries) this.goals.set(id, { ...p });
+  }
+
   cancel(id: string) {
     this.goals.delete(id);
   }

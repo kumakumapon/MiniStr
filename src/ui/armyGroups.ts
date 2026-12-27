@@ -1,3 +1,4 @@
+import { validCallsign } from '../game/veteranIdentity';
 import type { RosterUnit } from './armyOrganizer';
 
 export const groupNameLength = 24;
@@ -21,7 +22,7 @@ export class ArmyGroups {
   }
 
   validate(index: number, name: string, size: number) {
-    if (!name.trim() || name.length > groupNameLength) return 'name';
+    if (!validCallsign(name) || name.length > groupNameLength) return 'name';
     if (this.list.some((g, i) => i !== index && g.name.toLowerCase() === name.trim().toLowerCase())) return 'duplicate';
     if (!size) return 'empty';
   }

@@ -54,6 +54,7 @@ function matchFields(saved: SavedGame): ResearchMatch {
     commands: saved.commands,
     gameState: saved.gameState,
     savedAt: saved.savedAt,
+    ...(saved.plans ? { plans: saved.plans } : {}),
     ...(saved.cpuPolicies ? { cpuPolicies: saved.cpuPolicies } : {}),
   };
 }
@@ -70,6 +71,7 @@ export function createResearchSave(origin: ResearchOrigin, input: Omit<SavedGame
     initialState: input.initialState,
     commands: input.commands,
     gameState: input.gameState,
+    ...(input.plans ? { plans: input.plans } : {}),
     mode: 'cpu',
     ...(input.cpuPolicies ? { cpuPolicies: input.cpuPolicies } : {}),
   });
@@ -89,7 +91,7 @@ export function parseResearch(text: string): GameResult<ResearchFile> {
     value.schemaVersion !== 1 ||
     !validOrigin(value.origin) ||
     !record(value.match) ||
-    !keys(value.match, ['mapId', 'difficulty', 'initialState', 'commands', 'gameState', 'savedAt'], ['cpuPolicies'])
+    !keys(value.match, ['mapId', 'difficulty', 'initialState', 'commands', 'gameState', 'savedAt'], ['cpuPolicies', 'plans'])
   )
     return failure('未対応または不正な研究対局ファイルです。');
   const saved = parseSavedGame(JSON.stringify({ ...value.match, schemaVersion: SAVE_SCHEMA_VERSION, mode: 'cpu' }));
@@ -137,7 +139,7 @@ export function retryResearch(origin: ResearchOrigin, input: Omit<SavedGame, 'sc
   const commands = input.commands.slice(0, origin.branchIndex);
   const state = replayCommands(input.initialState, commands);
   if (!state.ok || !isResearchBranchPoint(commands, origin.branchIndex, state.value)) return failure('研究対局の分岐位置が不正です。');
-  return createResearchSave(origin, { ...input, commands, gameState: state.value });
+  return createResearchSave(origin, { ...input, plans: undefined, commands, gameState: state.value });
 }
 
 // At most two last written strings per storage; foreign/corrupt values are revalidated before replacing.

@@ -11,9 +11,11 @@ const mount = () => {
     q = { x: 1, y: 0 };
   const inspect = vi.fn(() => ({
     current: 1,
+    currentDamage: { min: 12, max: 14 },
+    damage: { min: 20, max: 24 },
     enemies: [
-      { text: '<shot>', range: [p, q] },
-      { text: 'bar', range: [p] },
+      { text: '<shot>', range: [p, q], damage: { min: 20, max: 24 } },
+      { text: 'bar', range: [p], damage: { min: 7, max: 7 } },
     ],
     actions: ['Wait'],
   }));
@@ -72,6 +74,9 @@ it('reuses candidate estimates, highlights one enemy, changes view safely and bl
   expect(assist.intercept(p)).toBe(true);
   expect(root.textContent).toContain('複数（2部隊）');
   expect(root.querySelector('shot')).toBeNull();
+  expect(root.querySelector('.assist-loss')?.textContent).toContain('12–14 → 20–24 HP');
+  expect(action('range-0').textContent).toContain('被害 20–24 HP');
+  expect(action('range-1').textContent).toContain('被害 7 HP');
   action('range-0').click();
   expect(board.querySelectorAll('.assist-range')).toHaveLength(2);
   const stale = action('commit');
@@ -85,6 +90,8 @@ it('reuses candidate estimates, highlights one enemy, changes view safely and bl
   expect(action('commit')).toBeNull();
   expect(root.textContent).toContain('Read only');
   expect(root.textContent).toContain('2 threats');
+  expect(root.querySelector('.assist-loss')?.textContent).toContain('HP loss from strongest hit');
+  expect(action('range-1').textContent).toContain('Loss 7 HP');
   stale.click();
   expect(view.preview.commit).not.toHaveBeenCalled();
   assist.clear();

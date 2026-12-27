@@ -76,7 +76,7 @@
   grid-template-rows: auto 1fr auto;
   align-items: center;
 }
-#async-lobby :is(button, input:not([type='checkbox'])) {
+#async-lobby :is(button, select, input:not([type='checkbox'])) {
   font: inherit;
   min-height: 44px;
   padding: 8px;
@@ -85,6 +85,24 @@
   border: 1px solid #70907e;
   border-radius: 6px;
 }
+#async-lobby #async-slot,
+#async-lobby #async-map {
+  margin: 4px 0 12px;
+}
+#async-lobby .async-manage {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #506b5d;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+#async-lobby #async-delete {
+  background: transparent;
+  color: #ffbc9e;
+}
+#async-lobby select,
 #async-lobby input:not([type='checkbox']) {
   background: #0b1916;
   font-size: 16px;

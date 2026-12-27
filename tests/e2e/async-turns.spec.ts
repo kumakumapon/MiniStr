@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { ASYNC_KEY, advanceAsyncMatch, createAsyncMatch, exportTurn, parseAsyncMatch, receiveTurn, serializeAsyncMatch } from '../../src/game/asyncTurns';
+import { ASYNC_KEY, ASYNC_KEYS, advanceAsyncMatch, createAsyncMatch, exportTurn, parseAsyncMatch, receiveTurn, serializeAsyncMatch } from '../../src/game/asyncTurns';
 import { valueOf } from '../../src/game/operations.fixture';
 import type { GameCommand } from '../../src/game/session';
 import { test as base } from './helpers/engineTest';
@@ -214,4 +214,39 @@ test('a late read cannot restore a superseded turn after the selected file is re
   await expect(page.locator('#async-status')).toHaveAttribute('data-error', 'invalid');
   await expect(page.locator('#async-accept')).toHaveCount(0);
   expect(await slot(page)).toBe(joined);
+});
+
+test('the same canyon match can use different slots on each device', async ({ page: red, blue }, info) => {
+  await openMatch(red, blue);
+  await red.locator('#async-slot').selectOption(ASYNC_KEYS[1]);
+  await blue.locator('#async-slot').selectOption(ASYNC_KEYS[2]);
+  for (const page of [red, blue]) {
+    await page.locator('#async-map').selectOption('canyon');
+    await page.locator('#async-consent').check();
+  }
+  await red.locator('#async-create').click();
+  const id = await red.locator('#async-id').inputValue();
+  await blue.locator('#async-join-id').fill(id);
+  await blue.locator('#async-join').click();
+  await expectWaiting(blue);
+  await red.locator('#async-resume').click();
+  await expect(red.locator('.board .tile')).toHaveCount(320);
+  red.once('dialog', (dialog) => dialog.accept());
+  await red.locator('#end').click();
+  await expectWaiting(red);
+  await expect(red.locator('#async-slot')).toHaveValue(ASYNC_KEYS[1]);
+  const first = await download(red);
+  expect(JSON.parse(first.buffer.toString())).toMatchObject({ mapId: 'canyon', matchId: id });
+  await blue.locator('#async-file').setInputFiles(first);
+  await expect(blue.locator('#async-preview')).toContainText(id);
+  await blue.locator('#async-slot').selectOption(ASYNC_KEY);
+  await expect(blue.locator('#async-accept')).toHaveCount(0);
+  await blue.locator('#async-slot').selectOption(ASYNC_KEYS[2]);
+  await expectWaiting(blue);
+  await blue.locator('#async-lobby').screenshot({ path: info.outputPath('systems-async-slots-phone.png') });
+  await blue.locator('#async-file').setInputFiles(first);
+  await blue.locator('#async-accept').click();
+  await expect(blue.locator('.board .tile')).toHaveCount(320);
+  expect(await slot(blue)).toBe('');
+  expect(await slot(red)).toBe('');
 });

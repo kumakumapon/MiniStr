@@ -1,7 +1,7 @@
-import { operationScenarios, scenarioForState, TACTICAL_RULE_VERSION, type GameState, type PlayerId } from '../game/classic';
+import { TACTICAL_RULE_VERSION, type GameState, type PlayerId } from '../game/classic';
 import type { LearningProgress } from '../game/learningLog';
-import { operationRevision } from '../game/operationRecords';
-import { tacticalScenario } from '../game/tacticalMaps';
+import { isLearningOperation } from './learningOperation';
+export { isLearningOperation } from './learningOperation';
 import { getLocale } from './locale';
 const localized = (ja: string, en: string): string => (getLocale() === 'en' ? en : ja);
 
@@ -15,13 +15,6 @@ const step = (title: string, englishTitle: string, text: string, englishText: st
   text: localized(text, englishText),
   done,
 });
-
-export function isLearningOperation(state: GameState): boolean {
-  if (state.scenarioId !== 'tactics-logistics' && state.scenarioId !== 'tactics-supply' && state.scenarioId !== 'tactics-crossing') return false;
-  const actual = scenarioForState(state),
-    canonical = operationScenarios.find((map) => map.id === state.scenarioId);
-  return !!actual && !!canonical && [canonical, tacticalScenario(canonical)].some((map) => operationRevision(map) === operationRevision(actual));
-}
 
 /** Instructions describe the known exercise; progress comes only from the viewer's legal history. */
 export function learningSteps(state: GameState, viewer: PlayerId, p: LearningProgress): LearningStep[] | undefined {

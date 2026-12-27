@@ -560,8 +560,20 @@ export class FourArmyScreen {
   private get count(): number {
     return this.prefix.length + (this.session?.commandCount ?? 0);
   }
+  private matchPlans() {
+    return this.session && this.map ? this.assist.plans.save(this.map, this.session.state) : [];
+  }
   private signature(): string {
-    return [this.recordRevision, this.count, this.name, JSON.stringify(this.settings), JSON.stringify(this.controllers), this.highlight?.view ?? this.view, this.speed].join('|');
+    return [
+      this.recordRevision,
+      this.count,
+      this.name,
+      JSON.stringify(this.matchPlans()),
+      JSON.stringify(this.settings),
+      JSON.stringify(this.controllers),
+      this.highlight?.view ?? this.view,
+      this.speed,
+    ].join('|');
   }
   private get dirty(): boolean {
     return !!this.session && this.signature() !== this.savedSignature;
@@ -1401,9 +1413,11 @@ export class FourArmyScreen {
     if (!this.session || !this.map) throw Error('No four-army match');
     const state = this.session.state;
     const engine = state.engineVersion;
+    const plans = this.matchPlans();
     const recordsControlHistory = engine >= 6 || isFourArmyCpuCompatible(this.cpuVersion, 2) || this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
+      ...(plans.length ? { plans } : {}),
       controllers: structuredClone(this.controllers),
       schemaVersion: engine >= 6 ? engine + 1 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
       ...(recordsControlHistory ? { controlHistory: structuredClone(this.controlHistory) } : {}),
@@ -1905,6 +1919,7 @@ export class FourArmyScreen {
           ? saved.controlHistory
           : undefined,
     });
+    if (this.map) this.assist.plans.restore(this.map, saved.plans);
     this.view = saved.view;
     this.prepareHandoff();
     this.setupMode = 'custom';

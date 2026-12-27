@@ -120,7 +120,7 @@ export class MarchView {
       <div class="plan-tools"><button data-plan="march-save" type="button" ${!this.origin || !this.target ? 'disabled' : ''}>${saved ? t('予約を変更', 'Update') : t('予約する', 'Reserve')}</button>
       ${saved ? `<button data-plan="march-cancel" type="button">${t('予約解除', 'Cancel destination')}</button>` : ''}
       <button data-plan="back" type="button">${t('作戦計画へ', 'Back to plan')}</button></div>
-      <small>${t('◆は予約中の部隊。毎手番、既知の地形と部隊から候補を水色で示します。移動は画面を閉じて確認してください。再読込で予約は消えます。', '◆ marks a reservation. Cyan shows a suggested step based on known terrain and units each turn. Close to review and move. Reloading clears reservations.')}</small>
+      <small>${t('◆は予約中の部隊。毎手番、既知の地形と部隊から候補を水色で示します。移動は画面を閉じて確認してください。予約は対局と一緒に保存します。', '◆ marks a reservation. Cyan shows a suggested step based on known terrain and units each turn. Close to review and move. Reservations are saved with the match.')}</small>
     </section>`;
   }
 }

@@ -59,6 +59,15 @@ describe('isolated research matches', () => {
     expect(file.commands).toHaveLength(5);
   });
 
+  it('keeps private notes on resume and clears them on a fresh attempt at the branch', async () => {
+    const file = valueOf(await forkResearch(researchReplayFixture(), 3));
+    const plans = [{ army: 'red', hidden: false, pins: [], routes: [[{ x: 0, y: 0 }]], names: [], groups: [], destinations: [] }];
+    const saved = valueOf(createResearchSave(file.origin, { ...researchSavedMatch(file), plans }));
+    const restored = researchSavedMatch(valueOf(parseResearch(JSON.stringify(saved))));
+    expect(restored.plans).toEqual(plans);
+    expect(valueOf(retryResearch(file.origin, restored)).match.plans).toBeUndefined();
+  });
+
   it('allows turn one but rejects blue turns, mid-turn, terminal and invalid positions', async () => {
     const file = researchReplayFixture();
     expect((await forkResearch(file, 0)).ok).toBe(true);

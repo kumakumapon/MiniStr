@@ -1,5 +1,8 @@
 import {
   ASYNC_KEY,
+  ASYNC_KEYS,
+  type AsyncKey,
+  asyncSlotLabel,
   ASYNC_MAX_BYTES,
   ASYNC_REVISION,
   senderFor,
@@ -11,6 +14,8 @@ import {
   serializeAsyncMatch,
   type AsyncMatch,
 } from '../game/asyncTurns';
+import { asyncMaps } from '../game/asyncMap';
+import { scenarioDisplayBriefing, scenarioDisplayName } from './scenarioText';
 import type { PlayerId } from '../game/types';
 import { AsyncRequestGate } from './asyncRequest';
 import { downloadJson } from './download';
@@ -21,31 +26,76 @@ import './asyncLobby.css';
 interface LobbyOptions {
   storage: ReturnType<typeof createBrowserStorage>;
   writable: () => boolean;
-  start: (match: AsyncMatch) => void;
+  start: (match: AsyncMatch, key: AsyncKey) => void;
   back: () => void;
   en: boolean;
 }
 
-/** One dedicated slot. Never apply a received position until the player accepts and the write succeeds. */
+// Remember only the in-tab selection so returning from the board reopens its exact slot.
+const selection = new WeakMap<LobbyOptions['storage'], AsyncKey>();
+
+/** Never apply a received position until the player accepts and the write succeeds. */
 export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOptions) {
   if (document.getElementById('async-lobby')) return;
   const t = (ja: string, english: string) => (en ? english : ja);
   const army = (side: PlayerId) => (side === 'red' ? t('赤軍', 'Red') : t('青軍', 'Blue'));
-  const field = t('緑の国境', 'Green Border');
+  const name = (mapId: string) => scenarioDisplayName(asyncMaps.find((map) => map.id === mapId)!);
   const gate = new AsyncRequestGate();
-  let saved = storage.getItem(ASYNC_KEY);
-  const parsed = saved === null ? undefined : parseAsyncMatch(saved);
+  let key = selection.get(storage) ?? ASYNC_KEY;
+  let saved = storage.getItem(key);
+  let parsed = saved === null ? undefined : parseAsyncMatch(saved);
   let match = parsed?.ok ? parsed.value : undefined;
   const dialog = document.createElement('dialog');
   dialog.id = 'async-lobby';
   dialog.setAttribute('aria-labelledby', 'async-heading');
   dialog.innerHTML = `<header><h2 id="async-heading">${t('非同期対戦', 'Asynchronous match')}</h2>
     <button id="async-close" autofocus>${t('閉じる', 'Close')}</button></header>
-    <div class="async-body"><p>${field} · ${t('通常2軍・赤先手・固定配置・補給有限', 'Two armies · Red first · Fixed deployment · Finite supplies')}</p>
+    <div class="async-body">
+    <label for="async-slot">${t('非同期対戦の保存枠', 'Asynchronous match slot')}</label>
+    <select id="async-slot"></select>
+    <p>${t('通常2軍・赤先手・固定配置・補給有限', 'Two armies · Red first · Fixed deployment · Finite supplies')}</p>
     <div id="async-panel"></div></div><div id="async-status" role="status"></div>`;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#async-' + id)!;
   const panel = get('panel');
   const status = get('status');
+  const slots = get<HTMLSelectElement>('slot');
+  function slotName(slot: AsyncKey) {
+    return t('保存枠', 'Slot') + ' ' + (ASYNC_KEYS.indexOf(slot) + 1);
+  }
+  function describe(slot: AsyncKey) {
+    const raw = storage.getItem(slot);
+    const label = slotName(slot);
+    if (raw === null) return label + t(' · 空き', ' · Empty');
+    const info = asyncSlotLabel(raw);
+    if (!info) return label + t(' · 要確認', ' · Check file');
+    return [label, name(info.mapId), army(info.side), info.matchId.slice(0, 8)].join(' · ');
+  }
+  function selectSlot(slot: AsyncKey) {
+    key = slot;
+    selection.set(storage, slot);
+    saved = storage.getItem(slot);
+    parsed = saved === null ? undefined : parseAsyncMatch(saved);
+    match = parsed?.ok ? parsed.value : undefined;
+    show();
+    dialog.querySelector('.async-body')!.scrollTop = 0;
+  }
+  slots.onchange = () => {
+    const slot = ASYNC_KEYS[slots.selectedIndex];
+    if (slot && key !== slot) selectSlot(slot);
+  };
+  function removeSlot(event: MouseEvent) {
+    if (event.currentTarget !== get('delete') || saved === null || !available()) return;
+    const label = describe(key);
+    const prompt = t(label + ' を削除しますか？ この対局の手番を再出力できなくなります。', 'Delete ' + label + '? You will lose this match and cannot re-export its turn.');
+    if (!window.confirm(prompt) || !available()) return;
+    try {
+      storage.removeItem(key);
+    } catch {
+      fail(storage.conflicted ? 'conflict' : 'save');
+      return;
+    }
+    selectSlot(key);
+  }
   function notice(text = '', error = '') {
     status.textContent = text;
     status.dataset.error = error;
@@ -53,12 +103,14 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   function fail(code: string) {
     const next = (match?.turns.length ?? 0) + 1;
     const { schemaVersion, mapRevision, ruleVersion } = ASYNC_REVISION;
+    const field = match ? name(match.mapId) : t('対応戦域', 'a supported map');
     const errors: Record<string, string> = {
       id: t('相手から届いた対局IDを確認してください。', 'Check the match ID from your opponent.'),
       version: t(
         `形式${schemaVersion}・${field} 第${mapRevision}版・ルール${ruleVersion}のファイルが必要です。`,
         `Requires format ${schemaVersion}, ${field} revision ${mapRevision}, rules ${ruleVersion}.`,
       ),
+      'wrong-map': t('対局の戦域が一致しません。担当と保存枠を確認してください。', 'The battlefield does not match. Check your army and slot.'),
       'wrong-match': t('対局IDが一致しません。', 'The match ID does not match.'),
       sender: t('相手の軍が確定したファイルを選んでください。', 'Choose a turn from your opponent.'),
       duplicate: t('この手番は受取済みです。', 'Turn already received.'),
@@ -76,7 +128,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   }
   function available() {
     if (!dialog.open) return false;
-    if (storage.checkForChanges() || storage.getItem(ASYNC_KEY) !== saved) fail('conflict');
+    if (storage.checkForChanges() || storage.getItem(key) !== saved) fail('conflict');
     else if (!storage.persistent || !writable()) fail('unavailable');
     else return true;
     return false;
@@ -85,7 +137,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     if (!available()) return false;
     try {
       const raw = serializeAsyncMatch(next);
-      storage.setItem(ASYNC_KEY, raw);
+      storage.setItem(key, raw);
       saved = raw;
       match = next;
       return true;
@@ -98,7 +150,9 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   function setup() {
     gate.invalidate();
     notice();
-    panel.innerHTML = `<p>${t('2人で手番ごとにJSONファイルを渡し合います。専用の保存枠はこのブラウザーに1つです。', 'Exchange a JSON file after each turn. This browser has one dedicated slot.')}</p>
+    panel.innerHTML = `<p>${t('2人で同じ戦域を選び、手番ごとにJSONファイルを渡し合います。', 'Choose the same battlefield on both devices and exchange a JSON file after each turn.')}</p>
+      <label for="async-map">${t('戦域', 'Battlefield')}</label>
+      <select id="async-map"></select><p id="async-brief"></p>
       <label class="async-safety"><input type="checkbox" id="async-consent">
         ${t('信頼できる相手と遊びます。画面では自軍の視界に限りますが、ファイルから両軍の配置・資金・命令を復元できます。送信者の本人確認や新しい手番の合法な差し替えの検出はできません。', 'I trust my opponent. The screen shows only my view, but the file reveals both armies, funds and orders. The game cannot verify who sent it or detect a new turn replaced with different legal orders.')}</label>
       <div class="async-setup">
@@ -110,25 +164,39 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
           <button id="async-join" disabled>${t('青軍で参加', 'Join as Blue')}</button></section>
       </div>
       ${saved !== null ? `<button id="async-return">${t('元の対局に戻る', 'Back to current match')}</button>` : ''}`;
+    const mapChoice = get<HTMLSelectElement>('map');
     const consent = get<HTMLInputElement>('consent');
     const create = get<HTMLButtonElement>('create');
     const join = get<HTMLButtonElement>('join');
     consent.onchange = () => {
       create.disabled = join.disabled = !consent.checked || !available();
     };
+    for (const map of asyncMaps) mapChoice.add(new Option(`${name(map.id)} · ${map.board.width} × ${map.board.height}`, map.id));
+    const updateMap = () => {
+      const map = asyncMaps[mapChoice.selectedIndex];
+      get('brief').textContent = map ? scenarioDisplayBriefing(map) : '';
+      consent.checked = false;
+      create.disabled = join.disabled = true;
+    };
+    mapChoice.onchange = updateMap;
+    updateMap();
     function begin(side: PlayerId) {
-      if (!consent.checked || !available()) return;
+      if (!mapChoice.isConnected || !consent.checked || !available()) return;
       const id = side === 'red' ? globalThis.crypto?.randomUUID?.() : get<HTMLInputElement>('join-id').value.trim();
       if (!id) return fail(side === 'red' ? 'unavailable' : 'id');
-      if (id === match?.matchId) return fail('duplicate');
-      const result = createAsyncMatch(id, side);
+      const existing = ASYNC_KEYS.find((slot) => asyncSlotLabel(storage.getItem(slot))?.matchId === id);
+      if (existing) {
+        const label = slotName(existing);
+        return notice(t(`この対局IDは${label}で使用中です。`, `This match ID is in use in ${label}.`), 'duplicate');
+      }
+      const result = createAsyncMatch(id, side, mapChoice.value);
       if (!result.ok) return fail(result.error);
       if (
         saved !== null &&
         !window.confirm(
           t(
-            '専用枠の記録を上書きします。以前の手番は再出力できなくなります。続けますか？',
-            'Replace the dedicated save? You will lose the previous match and cannot re-export its turn.',
+            describe(key) + ' を上書きします。以前の手番は再出力できなくなります。続けますか？',
+            'Replace ' + describe(key) + '? You will lose the previous match and cannot re-export its turn.',
           ),
         )
       )
@@ -145,7 +213,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     if (current !== match || phase(current) !== 'play' || !available()) return;
     dialog.close();
     cleanup();
-    start(current);
+    start(current, key);
   }
 
   function bindReceive(current: AsyncMatch) {
@@ -190,13 +258,19 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
       }
       const sequence = result.value.turns.length;
       const sender = army(senderFor(sequence));
-      notice();
+      const warning = result.droppedPlans
+        ? t(
+            '保存容量の上限に達します。受け取ると、この対局の自軍の作戦メモが消えます。',
+            'This slot is at its limit. Accepting will erase your private annotations for this match.',
+          )
+        : '';
+      notice(warning);
       preview.innerHTML = `<section><h3>${t('受け取り内容', 'Incoming turn')}</h3>
-        <p>${field} · ${sender} · ${t(`第${sequence}手番`, `Turn ${sequence}`)}</p>
+        <p>${escapeHtml(name(current.mapId))} · ${sender} · ${t(`第${sequence}手番`, `Turn ${sequence}`)}</p>
         <p>${t('対局ID', 'Match ID')} <code>${escapeHtml(current.matchId)}</code></p>
         <button id="async-accept" class="async-primary">${t('受け取る', 'Accept turn')}</button></section>`;
       get('accept').onclick = () => {
-        if (!active() || !commit(result.value)) return;
+        if (!active() || (warning && !window.confirm(warning)) || !commit(result.value)) return;
         if (phase(result.value) === 'play') resume(result.value);
         else show();
       };
@@ -207,15 +281,20 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   function show() {
     gate.invalidate();
     notice();
+    slots.replaceChildren(...ASYNC_KEYS.map((slot) => new Option(describe(slot), slot, false, key === slot)));
+    slots.value = key;
     const current = match;
+    const actions = `<div class="async-manage"><button id="async-new">${t('別の対局を始める', 'Start another match')}</button>
+      <button id="async-delete">${t('この枠を削除', 'Delete this slot')}</button></div>`;
     if (!current) {
       if (saved === null) return setup();
       panel.innerHTML = `<p>${t('専用枠を読み込めません。元データを保存し、対局前のバックアップがあれば「記録・その他」から復元してください。', 'The slot cannot be opened. Save the original data, then restore a backup from Records if available.')}</p>
         <button id="async-raw">${t('元データを保存', 'Save original data')}</button>
-        <button id="async-new">${t('別の対局を始める', 'Start another match')}</button>`;
+        ${actions}`;
       if (parsed && !parsed.ok) fail(parsed.error);
       get('raw').onclick = () => downloadJson('ministr-async-raw.json', saved!);
       get('new').onclick = setup;
+      get('delete').onclick = removeSlot;
       return;
     }
     const n = current.turns.length;
@@ -226,6 +305,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     const mine = n > 0 && local === senderFor(n);
     const stage = mode === 'finished' ? outcome : mode === 'play' ? t('あなたの手番', 'Your turn') : t('相手の手番を待っています', 'Waiting for opponent');
     panel.innerHTML = `<section id="async-phase" data-phase="${mode}" ${mode === 'finished' ? `data-winner="${winner ?? 'draw'}"` : ''}>
+        <strong>${escapeHtml(name(current.mapId))}</strong>
         <small>${t('担当', 'Playing as')} ${army(local)} · ${mode === 'finished' ? t(`第${n}手番で終局`, `Finished on turn ${n}`) : t(`第${n + 1}手番`, `Turn ${n + 1}`)}</small>
         <h3>${stage}</h3>
         ${
@@ -237,7 +317,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
       </section>
       <label for="async-id">${t('対局ID', 'Match ID')}</label><div class="async-id-row">
         <input id="async-id" readonly value="${escapeHtml(current.matchId)}"><button id="async-copy">${t('コピー', 'Copy')}</button></div>
-      ${n === 0 && local === 'red' ? `<p>${t('このIDを青軍の相手に伝えてください。', 'Send this ID to the Blue player.')}</p>` : ''}
+      ${n === 0 && local === 'red' ? `<p>${t('対局IDと戦域名を青軍の相手に伝えてください。', 'Send the match ID and battlefield name to Blue.')}</p>` : ''}
       ${
         mine
           ? `<button id="async-export" class="async-primary">${t('手番ファイルを保存', 'Save turn file')}</button>
@@ -252,12 +332,12 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         <button id="async-cancel" hidden>${t('取消', 'Cancel')}</button>`
           : ''
       }
-      <button id="async-new">${t('別の対局を始める', 'Start another match')}</button>`;
+      ${actions}`;
     if (mode === 'play') get('resume').onclick = () => resume(current);
     if (mode === 'wait') bindReceive(current);
     if (mine)
       get('export').onclick = () => {
-        if (!available()) return;
+        if (current !== match || !available()) return;
         const result = exportTurn(current);
         if (!result.ok) return fail(result.error);
         downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
@@ -274,6 +354,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
       }
     };
     get('new').onclick = setup;
+    get('delete').onclick = removeSlot;
     available();
   }
 

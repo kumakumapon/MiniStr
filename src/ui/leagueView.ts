@@ -2,11 +2,27 @@ import { scenarioById } from '../game/maps';
 import { multiplayerName } from './matchVariants';
 import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
-import { leagueMaps, schedule, standings, type Fixture, type LeagueCount, type LeagueMap, type LeagueMatch, type LeagueResult } from './league';
+import {
+  leagueMaps,
+  schedule,
+  standings,
+  matchesFor,
+  LeagueBook,
+  LEAGUE_HISTORY_LIMIT,
+  validLeagueResult,
+  type LeagueSeries,
+  type LeagueStorage,
+  type Fixture,
+  type LeagueCount,
+  type LeagueMap,
+  type LeagueMatch,
+  type LeagueResult,
+} from './league';
 import { getLocale } from './locale';
 import './league.css';
 
-export function openLeague() {
+export function openLeague(storage: LeagueStorage, writable: () => boolean) {
+  const book = new LeagueBook(storage, writable);
   const en = getLocale() === 'en';
   const t = (ja: string, eng: string) => (en ? eng : ja);
   const labels = {
@@ -21,6 +37,9 @@ export function openLeague() {
   dialog.setAttribute('aria-labelledby', 'league-heading');
   dialog.innerHTML = `<header><h2 id="league-heading">${t('CPUリーグ戦', 'CPU league')}</h2><button type="button" id="league-close" autofocus>${t('閉じる', 'Close')}</button></header>
   <div class="league-body">
+    <div id="league-storage" role="status"></div>
+    <div id="league-pending"></div>
+    <details id="league-history"><summary></summary><div id="league-entries"></div></details>
     <fieldset>
       <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
@@ -34,7 +53,7 @@ export function openLeague() {
     <table aria-label="${t('順位表', 'Standings')}"><thead><tr>${(en ? ['#', 'CPU', 'P', 'W', 'D', 'L', 'Pts'] : ['順位', 'CPU', '戦', '勝', '分', '敗', '勝点']).map((title) => '<th scope="col">' + title + '</th>').join('')}</tr></thead><tbody></tbody></table>
     <p>${t('勝ち3点・引き分け1点・負け0点。同点なら勝利数で比較し、同数なら同順位です。', '3 points for a win, 1 for a draw. Wins break ties, then ranks are shared.')}</p>
     <h3>${t('対戦一覧', 'Fixtures')}</h3><ol></ol>
-    <small>${t('閉じると計算を終了し、結果を消去します。対局セーブやプレイヤー統計には影響しません。', 'Closing stops the league and clears its results. Saves and player stats are unaffected.')}</small>
+    <small>${t(`試合ごとに進行中の1件と完了した直近${LEAGUE_HISTORY_LIMIT}件を専用保存します。未完の試合は初めから再計算します。通常のセーブや戦績には反映しません。`, `Each match saves your current league and the latest ${LEAGUE_HISTORY_LIMIT} completed leagues separately. Unfinished matches restart. Saves and player stats are unaffected.`)}</small>
   </div>`;
   const get = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   const count = get<HTMLSelectElement>('#league-count'),
@@ -46,26 +65,106 @@ export function openLeague() {
     status = get('#league-status'),
     bar = get<HTMLProgressElement>('progress');
   const armyCount = () => Number(count.value) as LeagueCount;
+  const mapName = (id: LeagueMap) => (id === 'skirmish' || id === 'outpost' ? multiplayerName(id === 'skirmish' ? 'compact' : id) : scenarioDisplayName(scenarioById(id)!));
+  const history = get<HTMLDetailsElement>('#league-history');
+  const storageNotice = get('#league-storage');
+  const saveFailed = t('保存できませんでした。空き容量と他のタブを確認してください。', 'Could not save. Check free space and other tabs.');
   function maps() {
     const n = armyCount();
     mode.disabled = n === 4;
     mode.parentElement!.hidden = n === 4;
-    map.innerHTML = leagueMaps[n === 2 ? 'duel' : 'multi']
-      .map(
-        (id) =>
-          `<option value="${id}">${escapeHtml(id === 'skirmish' || id === 'outpost' ? multiplayerName(id === 'skirmish' ? 'compact' : id) : scenarioDisplayName(scenarioById(id)!))}</option>`,
-      )
-      .join('');
+    map.innerHTML = leagueMaps[n === 2 ? 'duel' : 'multi'].map((id) => `<option value="${id}">${escapeHtml(mapName(id))}</option>`).join('');
   }
   let fixtures: Fixture[] = [];
-  const results: LeagueMatch[] = [];
+  let results: LeagueMatch[] = [];
+  let selected: LeagueSeries | undefined;
   let active: Worker | undefined;
+  function selectSeries(series: LeagueSeries) {
+    if (active) return;
+    selected = series;
+    count.value = String(series.count);
+    maps();
+    map.value = series.map;
+    seed.value = String(series.seed);
+    mode.value = series.byPolicy ? 'policies' : 'levels';
+    ({ fixtures, results } = matchesFor(series));
+    history.open = false;
+    draw();
+    run.focus();
+  }
+  function archivedRow(series: LeagueSeries, index?: number) {
+    const pending = index === undefined;
+    const { fixtures: games, results: scores } = matchesFor(series);
+    const summary = pending
+      ? t('中断中 ', 'Paused ') + scores.length + ' / ' + games.length
+      : t('優勝 ', 'Winner ') +
+        standings(games, scores)
+          .filter((r) => r.rank === 1)
+          .map((r) => labels[r.id])
+          .join(' / ');
+    const date = new Date(series.updatedAt).toLocaleString(en ? 'en-US' : 'ja-JP', { dateStyle: 'short', timeStyle: 'short' });
+    const lineup = series.count === 4 ? '' : series.byPolicy ? t('方針別 · ', 'Policy · ') : t('難易度別 · ', 'Difficulty · ');
+    const row = document.createElement('div');
+    row.className = 'league-entry';
+    row.innerHTML = `<div><strong>${summary}</strong>
+    <span>${escapeHtml(mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed}</span><span>${date}</span></div>
+    <button type="button" data-league-view="${index ?? 'pending'}">${pending ? t('読込', 'Load') : t('詳細', 'View')}</button>
+    <button type="button" data-league-delete="${index ?? 'pending'}">${t('削除', 'Delete')}</button>`;
+    const view = row.querySelector<HTMLButtonElement>('[data-league-view]')!;
+    const remove = row.querySelector<HTMLButtonElement>('[data-league-delete]')!;
+    view.disabled = !!active;
+    if (series === selected) view.textContent = t('順位へ', 'Standings');
+    view.onclick = () => selectSeries(series);
+    remove.disabled = !!active || book.dirty;
+    remove.onclick = () => {
+      if (active || !window.confirm(pending ? t('中断中のリーグを削除しますか？', 'Delete the paused league?') : t('このリーグ結果を削除しますか？', 'Delete this league result?')))
+        return;
+      if (!book.remove(series)) {
+        storageNotice.textContent = saveFailed;
+        return;
+      }
+      if (series === selected) prepare();
+      else drawArchive();
+    };
+    return row;
+  }
+  function drawArchive() {
+    const { history: entries, pending } = book.archive;
+    storageNotice.replaceChildren();
+    if (book.invalid || book.dirty) {
+      storageNotice.textContent = book.invalid
+        ? t(
+            'リーグ記録を読み込めません。元の記録は保持しています。バックアップを保存してから初期化してください。',
+            'Cannot load league records. The original data is intact. Back it up before resetting.',
+          )
+        : saveFailed + t(' 閉じると未保存分は失われます。', ' Unsaved results will be lost when you close.');
+      const retry = document.createElement('button');
+      retry.id = 'league-retry';
+      retry.textContent = book.invalid ? t('リーグを初期化', 'Reset league data') : t('保存を再試行', 'Retry save');
+      retry.onclick = () => {
+        if (book.invalid) {
+          if (!window.confirm(t('読み込めないリーグ記録をすべて削除しますか？', 'Delete all unreadable league records?'))) return;
+          if (!book.resetInvalid()) {
+            status.textContent = saveFailed;
+            return;
+          }
+        } else book.retry();
+        draw();
+      };
+      storageNotice.append(retry);
+    }
+    get('#league-pending').replaceChildren(...(pending && !active ? [archivedRow(pending)] : []));
+    history.hidden = !entries.length;
+    get('#league-history summary').textContent = t('結果履歴', 'Results history') + ' (' + entries.length + ')';
+    get('#league-entries').replaceChildren(...entries.map(archivedRow));
+  }
   function draw() {
+    drawArchive();
     const n = armyCount();
     const done = fixtures.length > 0 && fixtures.length === results.length;
     get<HTMLFieldSetElement>('fieldset').disabled = !!active;
-    run.disabled = !!active || !fixtures.length;
-    run.textContent = done ? t('もう一度', 'Run again') : results.length ? t('次の試合から再開', 'Resume league') : t('リーグ開始', 'Start league');
+    run.disabled = !!active || !fixtures.length || book.invalid;
+    run.textContent = done ? t('もう一度', 'Run again') : selected ? t('次の試合から再開', 'Resume league') : t('リーグ開始', 'Start league');
     stop.hidden = !active;
     bar.max = fixtures.length || 1;
     bar.value = results.length;
@@ -96,7 +195,8 @@ export function openLeague() {
   }
   function prepare() {
     if (active) return;
-    results.length = 0;
+    selected = undefined;
+    results = [];
     fixtures = schedule(armyCount(), map.value as LeagueMap, seed.valueAsNumber, mode.value === 'policies');
     draw();
     if (!fixtures.length) status.textContent = t('乱数種は0〜4294967295の整数です。', 'Seed must be an integer from 0 to 4294967295.');
@@ -109,28 +209,39 @@ export function openLeague() {
     if (note) status.textContent = note + ' · ' + status.textContent;
   }
   function start() {
-    if (active || !fixtures.length) return;
-    if (results.length === fixtures.length) results.length = 0;
+    if (!dialog.open || active || !fixtures.length || book.invalid) return;
+    const { pending } = book.archive;
+    const resume = selected === pending;
+    if (pending && !resume && !window.confirm(t('新しいリーグを開始して中断中の記録を上書きしますか？', 'Start a new league and replace the paused league?'))) return;
     const failed = () => halt(t('計算を中断しました。再試行してください。', 'Calculation stopped. Try again.'));
     try {
       const worker = new Worker(new URL('./leagueWorker.ts', import.meta.url), { type: 'module' });
       active = worker;
+      history.open = false;
+      if (!resume) {
+        results = [];
+        const count = armyCount();
+        selected = { count, map: fixtures[0]!.map, seed: fixtures[0]!.seed, byPolicy: count !== 4 && mode.value === 'policies', updatedAt: Date.now(), results: [] };
+        book.record(selected);
+      }
       function running(round: number) {
         status.textContent = t('対戦中 ', 'Playing ') + (results.length + 1) + ' / ' + fixtures.length + ' · R' + round;
       }
       function next() {
-        draw();
         if (results.length === fixtures.length) return halt();
+        draw();
         running(1);
         worker.postMessage(fixtures[results.length]);
       }
       worker.onmessage = ({ data }: MessageEvent<{ round: number } | { result: LeagueResult }>) => {
         if (active !== worker || !dialog.open) return;
-        if ('round' in data) return running(data.round);
-        const fixture = fixtures[results.length]!;
-        if (!data.result || (data.result.winner !== null && !fixture.seats.includes(data.result.winner)) || !Number.isSafeInteger(data.result.rounds) || data.result.rounds < 1)
-          return failed();
+        if (!data || typeof data !== 'object') return failed();
+        if ('round' in data) return Number.isSafeInteger(data.round) && data.round > 0 ? running(data.round) : failed();
+        const fixture = fixtures[results.length];
+        if (!fixture || !selected || !validLeagueResult(data.result, fixture)) return failed();
         results.push({ ...fixture, ...data.result });
+        selected = { ...selected, results: [...selected.results, data.result], updatedAt: Date.now() };
+        book.record(selected);
         next();
       };
       worker.onerror = worker.onmessageerror = () => {
@@ -148,11 +259,20 @@ export function openLeague() {
   };
   mode.onchange = map.onchange = seed.oninput = prepare;
   run.onclick = start;
+  const confirmStop = () =>
+    !active || window.confirm(t('計算を中断しますか？再開時は未完の試合を初めから計算します。', 'Stop calculating? The unfinished match will restart when you resume.'));
   stop.onclick = () => {
+    if (!confirmStop()) return;
     halt(t('中断しました。未完の試合は初めから再計算します。', 'Stopped. The unfinished match will restart.'));
     run.focus({ preventScroll: true });
   };
-  get('#league-close').onclick = () => dialog.close();
+  const canLeave = () => confirmStop() && (!book.dirty || window.confirm(t('未保存の結果が失われます。閉じますか？', 'Unsaved results will be lost. Close?')));
+  get('#league-close').onclick = () => {
+    if (canLeave()) dialog.close();
+  };
+  dialog.oncancel = (event) => {
+    if (!canLeave()) event.preventDefault();
+  };
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
   const leave = () => dialog.close();
   window.addEventListener('pagehide', leave, { once: true });
@@ -162,8 +282,11 @@ export function openLeague() {
     dialog.remove();
     document.getElementById('open-cpu-league')?.focus({ preventScroll: true });
   };
-  maps();
-  prepare();
+  if (book.archive.pending) selectSeries(book.archive.pending);
+  else {
+    maps();
+    prepare();
+  }
   document.body.append(dialog);
   dialog.showModal();
 }

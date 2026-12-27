@@ -1,3 +1,4 @@
+import { validPlans, type ArmyPlanRecord } from './planRecord';
 import { supportsDuelSideChoice } from './duelSide';
 import { setLogisticsOrder, setRepairReserve, usesLogisticsOrders, validLogisticsOrder, validRepairReserve, type LogisticsOrder } from './logisticsOrders';
 import { prepareAmbush, toggleDive } from './tacticalActions';
@@ -66,6 +67,7 @@ export const isCampaignAttemptId = (id: unknown): id is string =>
   typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 
 export interface SavedGame {
+  plans?: ArmyPlanRecord[];
   cpuPolicies?: ArmyPolicies;
   schemaVersion: typeof SAVE_SCHEMA_VERSION;
   mapId: string;
@@ -433,6 +435,7 @@ function validateSavedGameShape(value: unknown): value is SavedGame {
     // turn-one gold, board, or forces. Custom IDs resolve through the loaded,
     // persisted custom catalog rather than trusting the save payload.
     && matchesScenarioInitialState(value.initialState, scenario)
+    && (value.plans === undefined || validPlans(value.plans, value.gameState, value.mode === 'hotseat' ? ['red', 'blue'] : value.mode === 'spectate' ? [] : [value.humanPlayer === 'blue' ? 'blue' : 'red']))
     && (value.cpuPolicies === undefined || ((value.initialState.ruleVersion ?? 0) >= 12 && validArmyPolicies(value.cpuPolicies)))
     && (value.campaignScenarioId === undefined || (value.campaignScenarioId === value.mapId && value.initialState.transportTrial === undefined))
     && (value.campaignAttemptId === undefined || (isCampaignAttemptId(value.campaignAttemptId) && value.campaignScenarioId === value.mapId))

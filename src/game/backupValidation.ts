@@ -1,4 +1,5 @@
-import { ASYNC_KEY, parseAsyncMatch } from './asyncTurns';
+import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
+import { ASYNC_KEYS, isAsyncKey, parseAsyncMatch } from './asyncTurns';
 import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
 import { PLAYER_STATS_KEY, parsePlayerStats } from './playerStats';
 import { BATTLEFIELD_RECORDS_KEY, parseBattlefieldRecords } from './battlefieldRecords';
@@ -66,13 +67,19 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
   try {
     const catalog = loadCustomScenarios(candidate);
     if (!catalog.ok) return catalog;
+    const asyncMatches = new Set<string>();
     for (const [key, raw] of entries) {
       if (key === CUSTOM_SCENARIOS_KEY) continue;
       if (key === MANUAL_SAVE_KEY || key === AUTO_SAVE_KEY || key.startsWith(SAVE_SLOT_PREFIX)) {
         const saved = parseSavedGame(raw);
         if (!saved.ok) return { ok: false, error: `${key}: ${saved.error}` };
-      } else if (key === ASYNC_KEY) {
-        if (!parseAsyncMatch(raw).ok) return { ok: false, error: '非同期対戦の保存データが不正です。' };
+      } else if (key === LEAGUE_KEY) {
+        const archive = parseLeagueArchive(raw);
+        if (!archive.ok) return archive;
+      } else if (isAsyncKey(key)) {
+        const match = parseAsyncMatch(raw);
+        if (!match.ok || asyncMatches.has(match.value.matchId)) return { ok: false, error: '非同期対戦の保存データが不正または重複しています。' };
+        asyncMatches.add(match.value.matchId);
       } else if (isResearchKey(key)) {
         const study = parseResearch(raw);
         if (!study.ok) return { ok: false, error: `${key}: ${study.error}` };
@@ -157,13 +164,16 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
   try {
     const { entries, createdAt } = candidate,
       keys = new Set(entries.keys());
-    const previousAsync = storage.getItem(ASYNC_KEY);
+    const replacesAsync = ASYNC_KEYS.some((key) => {
+      const previous = storage.getItem(key);
+      return previous !== null && previous !== entries.get(key);
+    });
     const preview: BackupPreview = {
-      ...(previousAsync !== null && previousAsync !== entries.get(ASYNC_KEY) ? { replacesAsync: true } : {}),
+      ...(replacesAsync ? { replacesAsync: true } : {}),
       ...(createdAt === undefined ? {} : { createdAt }),
       entryCount: keys.size,
       saveCount: [...keys].filter(
-        (k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isMultiplayerRecord(k) || k === ASYNC_KEY,
+        (k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isMultiplayerRecord(k) || isAsyncKey(k),
       ).length,
       hasScenarios: keys.has(CUSTOM_SCENARIOS_KEY),
       hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY) || keys.has(NORTH_CORRIDOR_PROGRESS_KEY),

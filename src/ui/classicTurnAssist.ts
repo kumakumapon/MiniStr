@@ -1,3 +1,4 @@
+import { renderLearning } from './learning';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { transportLoadingOrders, type TransportLoadingOrder } from '../game/transportOrders';
@@ -20,6 +21,7 @@ import { productionSites, type OrganizerSource } from './armyOrganizer';
 import { ClassicReview } from './classicReview';
 
 export class ClassicTurnAssist extends TurnAssist {
+  readonly learning = renderLearning;
   readonly miniMap = classicMiniMap;
   readonly review = new ClassicReview();
   readonly reports = this.review.reports;

@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { ASYNC_MAX_BYTES, advanceAsyncMatch, createAsyncMatch, exportTurn, parseAsyncMatch, phase, receiveTurn, serializeAsyncMatch, type AsyncMatch } from './asyncTurns';
+import {
+  ASYNC_KEY,
+  ASYNC_KEYS,
+  ASYNC_MAX_BYTES,
+  advanceAsyncMatch,
+  asyncSlotLabel,
+  isAsyncKey,
+  createAsyncMatch,
+  exportTurn,
+  parseAsyncMatch,
+  phase,
+  receiveTurn,
+  saveAsyncPlans,
+  serializeAsyncMatch,
+  type AsyncMatch,
+} from './asyncTurns';
+import { asyncMaps } from './asyncMap';
 import { visibleEnemies } from './fog';
 import { createScenarioInitialState, scenarioById } from './maps';
 import { valueOf } from './operations.fixture';
+import type { ArmyPlanRecord } from './planRecord';
 import { replayCommands, type GameCommand } from './session';
 import type { PlayerId } from './types';
 
@@ -27,11 +44,64 @@ const move = { type: 'move', unitId: 'r1', destination: { x: 0, y: 2 } } as cons
 const produce = { type: 'produce', factory: { x: 16, y: 13 }, kind: 'infantry' } as const;
 const opening = { ...createScenarioInitialState(scenarioById('skirmish')!), ruleVersion: 17 } as const;
 
+const planFor = (army: PlayerId, unitId: string): ArmyPlanRecord => ({
+  army,
+  pins: [{ at: { x: 2, y: 1 }, kind: 'attack' }],
+  routes: [
+    [
+      { x: 0, y: 1 },
+      { x: 0, y: 2 },
+    ],
+  ],
+  hidden: false,
+  names: [[unitId, '先遣隊']],
+  destinations: [[unitId, { x: 0, y: 2 }]],
+  groups: [{ name: '増援', members: [unitId] }],
+});
+
 function expectReplay(m: AsyncMatch) {
   const commands = [...m.turns.flat(), ...m.draft];
   expect(m.state).toEqual(valueOf(replayCommands(opening, commands)));
   expect(valueOf(parseAsyncMatch(serializeAsyncMatch(m)))).toEqual(m);
 }
+
+describe('asynchronous map revisions', () => {
+  it('keeps the legacy key and derives slot labels without trusting unsupported or oversized input', () => {
+    expect(ASYNC_KEYS[0]).toBe(ASYNC_KEY);
+    expect(ASYNC_KEYS.every(isAsyncKey)).toBe(true);
+    expect(isAsyncKey(ASYNC_KEY + '.4')).toBe(false);
+    const raw = save('red');
+    expect(asyncSlotLabel(raw)).toEqual({ matchId: id, mapId: 'skirmish', side: 'red' });
+    for (const bad of [null, '{bad', raw.replace('skirmish', 'training'), raw.replace(id, 'invalid'), raw.padEnd(ASYNC_MAX_BYTES + 1)]) {
+      expect(asyncSlotLabel(bad)).toBeUndefined();
+    }
+  });
+
+  it('restores a draft and exchanges two turns on all eleven fixed battlefields', () => {
+    expect(asyncMaps).toHaveLength(11);
+    for (const map of asyncMaps) {
+      const red = valueOf(createAsyncMatch(id, 'red', map.id));
+      const blue = valueOf(createAsyncMatch(id, 'blue', map.id));
+      expect(red.state).toEqual({ ...createScenarioInitialState(scenarioById(map.id)!), ruleVersion: 17 });
+      const last = red.state.units.filter((unit) => unit.owner === 'red').at(-1)!;
+      const draft = advance(red, { type: 'wait', unitId: last.id });
+      expect(valueOf(parseAsyncMatch(serializeAsyncMatch(draft)))).toEqual(draft);
+      const passed = advance(draft, end);
+      expect(JSON.parse(wire(passed))).toMatchObject({ mapId: map.id, mapRevision: 1 });
+      const received = valueOf(receiveTurn(blue, wire(passed)));
+      expect(received.state).toEqual(passed.state);
+      const reply = advance(received, end);
+      expect(valueOf(receiveTurn(passed, wire(reply))).state).toEqual(reply.state);
+    }
+  });
+
+  it('rejects unsupported maps and transfers with a different map under the same match ID', () => {
+    expect(createAsyncMatch(id, 'red', 'training')).toEqual({ ok: false, error: 'version' });
+    const canyon = valueOf(createAsyncMatch(id, 'red', 'canyon'));
+    expect(receiveTurn(start('blue'), wire(advance(canyon, end)))).toEqual({ ok: false, error: 'wrong-map' });
+    expect(receiveTurn(start('blue'), JSON.stringify({ ...first, mapId: 'training' }))).toEqual({ ok: false, error: 'version' });
+  });
+});
 
 describe('fixed skirmish correspondence turns', () => {
   it('creates independent red and blue seats on the pinned map and accepts a pass', () => {
@@ -89,6 +159,38 @@ describe('fixed skirmish correspondence turns', () => {
     expectReplay(received);
   });
 
+  it('persists private plans locally without altering either player’s exported turn', () => {
+    const plan = planFor('red', 'r1');
+    const noted = valueOf(saveAsyncPlans(start('red'), [plan]));
+    plan.groups[0]!.members.length = 0;
+    expect(noted.plans).toEqual([planFor('red', 'r1')]);
+    expectReplay(noted);
+    expect(valueOf(saveAsyncPlans(noted, []))).toEqual(start('red'));
+    const moved = advance(noted, move);
+    expect(moved.plans?.[0]?.destinations).toEqual([]);
+    expectReplay(moved);
+    const passed = advance(moved, end);
+    expect(wire(passed)).toBe(wire(advance(start('red'), move, end)));
+    expect(saveAsyncPlans(passed, [])).toEqual({ ok: false, error: 'phase' });
+    const received = valueOf(receiveTurn(start('blue'), wire(passed)));
+    expect(received.plans).toBeUndefined();
+    const reply = valueOf(advanceAsyncMatch(received, [end], [planFor('blue', 'b1')]));
+    expect(wire(reply)).toBe(wire(advance(received, end)));
+    const resumed = valueOf(receiveTurn(passed, wire(reply)));
+    expect(resumed.plans).toEqual(moved.plans);
+    expectReplay(resumed);
+  });
+
+  it('rejects foreign or malformed private records and every attempt to exchange them', () => {
+    const plan = planFor('red', 'r1');
+    for (const plans of [null, [plan, plan], [planFor('blue', 'b1')], [planFor('red', 'b1')], [{ ...plan, names: [['r1', '']] }]]) {
+      expect(parseAsyncMatch(JSON.stringify({ ...JSON.parse(save('red')), plans }))).toEqual({ ok: false, error: 'invalid' });
+    }
+    for (const plans of [[], [plan]]) {
+      expect(receiveTurn(start('blue'), JSON.stringify({ ...first, plans }))).toEqual({ ok: false, error: 'invalid' });
+    }
+  });
+
   it('preserves a move order into fog while stopping the scout before an unknown enemy', () => {
     const turns: GameCommand[][] = [];
     for (const [x, y] of [
@@ -101,11 +203,23 @@ describe('fixed skirmish correspondence turns', () => {
     const red = valueOf(parseAsyncMatch(save('red', turns)));
     expect(visibleEnemies(red.state, 'red')).toHaveLength(0);
     const contact = { type: 'move', unitId: 'r3', destination: { x: 17, y: 12 } } as const;
-    const sealed = advance(red, contact, end);
+    const sealed = advance(valueOf(saveAsyncPlans(red, [planFor('red', 'r3')])), contact, end);
     const received = valueOf(receiveTurn(valueOf(parseAsyncMatch(save('blue', turns))), wire(sealed)));
     expect(received.turns.at(-1)).toEqual([contact, end]);
     expect(received.state.units.find((u) => u.id === 'r3')?.position).toEqual({ x: 17, y: 11 });
     expectReplay(received);
+    const reply = advance(
+      received,
+      { type: 'move', unitId: 'b2', destination: { x: 16, y: 11 } },
+      { type: 'attack', unitId: 'b2', targetId: 'r3' },
+      { type: 'attack', unitId: 'b1', targetId: 'r3' },
+      { type: 'move', unitId: 'b3', destination: { x: 17, y: 10 } },
+      { type: 'attack', unitId: 'b3', targetId: 'r3' },
+      end,
+    );
+    const afterLoss = valueOf(receiveTurn(sealed, wire(reply)));
+    expect(afterLoss.plans).toEqual([{ ...planFor('red', 'r3'), names: [], groups: [], destinations: [] }]);
+    expectReplay(afterLoss);
   });
 
   it('seals HQ capture immediately, transfers the result and forbids post-game commands', () => {
@@ -259,6 +373,12 @@ describe('bounded, closed-format correspondence data', () => {
     const sealed = advance(borderline, end);
     expect(wire(sealed)).toHaveLength(ASYNC_MAX_BYTES);
     expect(receiveTurn(start('blue'), wire(sealed)).ok).toBe(true);
+    expect(saveAsyncPlans(borderline, [planFor('red', 'r1')])).toEqual({ ok: false, error: 'limit' });
+    const waiting = { ...start('blue'), plans: [planFor('blue', 'b1')] };
+    const preview = receiveTurn(waiting, wire(sealed));
+    expect(preview.droppedPlans).toBe(true);
+    expect(valueOf(preview).plans).toBeUndefined();
+    expect(waiting.plans).toHaveLength(1);
     expect(advanceAsyncMatch(draft, [reserve(100)])).toEqual({ ok: false, error: 'limit' });
     const tooLargeToSeal = save('red', [], [...orders, reserve(100)]);
     expect(tooLargeToSeal.length).toBeLessThan(ASYNC_MAX_BYTES);

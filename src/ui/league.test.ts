@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { leagueMaps, schedule, standings, type LeagueMatch } from './league';
+import { LeagueBook, LEAGUE_HISTORY_LIMIT, matchesFor, type LeagueSeries, leagueMaps, schedule, standings, type LeagueMatch } from './league';
 import { playFixture } from './leagueMatch';
 
 it('swaps colors in every pairing with identical seeds, and rotates each profile through each multiplayer seat', () => {
@@ -53,4 +53,84 @@ it('advances real duel and multiplayer fixtures using their respective engines',
     ).toThrow('first round complete');
     expect(visits).toEqual([2]);
   }
+});
+
+function storage(initial: string | null = null) {
+  let raw = initial;
+  return {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value;
+    },
+    checkForChanges: () => false,
+    persistent: true,
+  };
+}
+
+const progress: LeagueSeries = { count: 3, map: 'outpost', byPolicy: true, seed: 0, updatedAt: 1, results: [{ winner: 'offense', rounds: 12 }] };
+const complete: LeagueSeries = { ...progress, results: [...progress.results, { winner: null, rounds: 15 }, { winner: 'defense', rounds: 14 }] };
+
+it('restores the original rotation and derives standings from completed results only', () => {
+  const target = storage();
+  const open = () => new LeagueBook(target, () => true);
+  open().record(progress);
+  const book = open();
+  const { fixtures, results } = matchesFor(book.archive.pending!);
+  expect(fixtures[results.length]).toEqual({ map: 'outpost', seats: ['offense', 'defense', 'hard'], seed: 0 });
+  expect(standings(fixtures, results)[0]).toMatchObject({ id: 'offense', games: 1, points: 3 });
+  book.record(complete);
+  expect(open().archive).toEqual({ version: 1, pending: null, history: [complete] });
+  for (let i = 1; i <= LEAGUE_HISTORY_LIMIT; i++) book.record({ ...complete, seed: i });
+  expect(open().archive.history).toHaveLength(LEAGUE_HISTORY_LIMIT);
+  expect(open().archive.history.at(-1)?.seed).toBe(1);
+  expect(book.remove(book.archive.history[0]!)).toBe(true);
+  book.record(progress);
+  expect(book.remove(progress)).toBe(true);
+  expect(open().archive.pending).toBeNull();
+  expect(open().archive.history).toHaveLength(LEAGUE_HISTORY_LIMIT - 1);
+});
+
+it('retains an earlier checkpoint on quota, lock or conflict errors and allows a clean retry', () => {
+  const target = storage();
+  let writable = true;
+  const book = new LeagueBook(target, () => writable);
+  book.record(progress);
+  const saved = target.getItem();
+  const write = target.setItem;
+  target.setItem = () => {
+    throw Error('quota');
+  };
+  book.record(complete);
+  expect(book.dirty).toBe(true);
+  expect(book.archive.history).toEqual([complete]);
+  expect(target.getItem()).toBe(saved);
+  expect(book.remove(complete)).toBe(false);
+  target.setItem = write;
+  writable = false;
+  expect(book.retry()).toBe(false);
+  writable = true;
+  target.persistent = false;
+  expect(book.retry()).toBe(false);
+  target.persistent = true;
+  expect(book.retry()).toBe(true);
+  expect(book.dirty).toBe(false);
+  target.checkForChanges = () => true;
+  expect(book.remove(complete)).toBe(false);
+  target.checkForChanges = () => false;
+  write('', 'newer');
+  expect(book.remove(complete)).toBe(false);
+  expect(book.archive.history).toEqual([complete]);
+  expect(target.getItem()).toBe('newer');
+});
+
+it('does not replace an unreadable archive without explicit reset', () => {
+  const target = storage('broken');
+  const book = new LeagueBook(target, () => true);
+  expect(book.invalid).toBe(true);
+  expect(book.retry()).toBe(false);
+  expect(target.getItem()).toBe('broken');
+  expect(book.resetInvalid()).toBe(true);
+  expect(book.invalid).toBe(false);
+  expect(book.resetInvalid()).toBe(false);
+  expect(JSON.parse(target.getItem()!)).toEqual({ version: 1, pending: null, history: [] });
 });

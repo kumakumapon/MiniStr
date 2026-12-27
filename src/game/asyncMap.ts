@@ -1,3 +1,4 @@
+import { asyncMapData } from './asyncMapData';
 import { loadScenarioDefinitions, type ScenarioData } from './maps';
 
 /** Revision 1 of the exchange protocol. Keep this snapshot when the public skirmish map changes. */
@@ -96,6 +97,7 @@ const revisionOne: ScenarioData = {
   theme: 'temperate',
   productionRules: 'facility-v2',
 };
-const catalog = loadScenarioDefinitions([revisionOne]);
+const catalog = loadScenarioDefinitions([revisionOne, ...asyncMapData]);
 if (!catalog.ok) throw Error(catalog.error);
-export const asyncMap = catalog.value[0]!;
+export const asyncMaps = catalog.value;
+export const asyncMap = asyncMaps[0]!;

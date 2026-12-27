@@ -1,4 +1,5 @@
-import { ASYNC_KEY, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
+import { LEAGUE_KEY } from './leagueArchive';
+import { ASYNC_KEY, ASYNC_KEYS, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
 import { valueOf } from './operations.fixture';
 import { loadMusicSettings, MUSIC_SETTINGS_KEY, defaultMusicSettings, loadFourArmyMusic, FOUR_ARMY_MUSIC_KEY, saveFourArmyMusic } from './musicSettings';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -30,6 +31,27 @@ class Store implements StorageLike {
 }
 const pack = (entries: unknown) => JSON.stringify({ schemaVersion: 1, entries });
 describe('complete local backup', () => {
+  it('restores all asynchronous slots, warns for replacement in any slot and rejects duplicate match IDs', async () => {
+    const store = new Store();
+    const entries = ASYNC_KEYS.map((key, i) => [
+      key,
+      serializeAsyncMatch(valueOf(createAsyncMatch('b862427e-92cb-4ee7-891d-2e57bd800c2' + i, 'blue', i === 0 ? 'skirmish' : 'canyon'))),
+    ]);
+    const backup = pack(entries);
+    const preview = await previewBackupAsync(store, backup);
+    if (!preview?.ok) throw Error('slots');
+    expect(preview.value.saveCount).toBe(3);
+    expect(restoreBackup(store, preview.value).ok).toBe(true);
+    expect([...store.data]).toEqual(entries);
+    expect(valueOf(previewBackup(store, backup)).replacesAsync).toBeUndefined();
+    for (const [index, key] of ASYNC_KEYS.entries()) {
+      expect(valueOf(previewBackup(store, pack(entries.filter((_, i) => i !== index)))).replacesAsync).toBe(true);
+      for (const value of ['{broken', entries[(index + 1) % 3]![1]]) {
+        expect(restoreBackup(store, pack(entries.map((e, i) => (i === index ? [key, value] : e)))).ok).toBe(false);
+        expect([...store.data]).toEqual(entries);
+      }
+    }
+  });
   it('validates both the complete async history and the local draft before replacing a slot', async () => {
     const store = new Store();
     const match = valueOf(createAsyncMatch('b862427e-92cb-4ee7-891d-2e57bd800c2e', 'red'));
@@ -59,8 +81,9 @@ describe('complete local backup', () => {
     expect(restoreBackup(store, preview.value).ok).toBe(true);
     expect(store.getItem(ASYNC_KEY)).toBe(original);
   });
-  it('validates favorite setups and player totals before either restore path writes to storage', async () => {
+  it('validates league results, favorite setups and player totals before either restore path writes to storage', async () => {
     const source = new Store();
+    source.setItem(LEAGUE_KEY, JSON.stringify({ version: 1, pending: null, history: [] }));
     source.setItem(MATCH_PRESETS_KEY, JSON.stringify({ version: 1, presets: [] }));
     expect(recordPlayerResult(source, {}, 4, 'wins', new Set(['infantry']), 123).ok).toBe(true);
     const target = new Store();
@@ -70,7 +93,7 @@ describe('complete local backup', () => {
     if (!prepared?.ok) throw Error('Backup rejected');
     expect(restoreBackup(target, prepared.value).ok).toBe(true);
     expect(target.data).toEqual(source.data);
-    for (const key of [MATCH_PRESETS_KEY, PLAYER_STATS_KEY]) {
+    for (const key of [LEAGUE_KEY, MATCH_PRESETS_KEY, PLAYER_STATS_KEY]) {
       const corrupt = pack([[key, '{}']]);
       expect(restoreBackup(target, corrupt).ok).toBe(false);
       expect((await previewBackupAsync(target, corrupt))?.ok).toBe(false);
