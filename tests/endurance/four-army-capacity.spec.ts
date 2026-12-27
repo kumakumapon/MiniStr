@@ -110,6 +110,10 @@ if (directory) {
         await expect(page.locator(endSelector)).toBeInViewport();
         await page.screenshot({ path: info.outputPath(`systems-high-capacity-${source}-${width}.png`), animations: 'disabled' });
 
+        // Start timing with the command that commits the turn, excluding the wait for user confirmation.
+        const needsConfirmation = mobile && (await page.locator('#four-mobile-next').isEnabled()) && (await page.locator('#four-confirm-end').isChecked());
+        if (needsConfirmation) await page.locator(endSelector).click();
+        const commitSelector = needsConfirmation ? '#mobile-end-confirmation [value=end]' : endSelector;
         await page.evaluate((selector) => {
           const root = document.querySelector<HTMLElement>('#four-army-screen')!;
           const timing: TurnTiming = {};
@@ -134,9 +138,9 @@ if (directory) {
             observer.observe(root, { attributes: true, attributeFilter: ['data-record-count'] });
           };
           root.addEventListener('click', startTurn, true);
-        }, endSelector);
+        }, commitSelector);
 
-        await page.locator(endSelector).click();
+        await page.locator(commitSelector).click();
         const timing = await page
           .waitForFunction(() => {
             const data = (window as unknown as { capacityTurn: TurnTiming }).capacityTurn;

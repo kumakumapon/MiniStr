@@ -399,14 +399,33 @@ for (const { width, locale } of [
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath(`systems-v161-controls-${width}.png`), animations: 'disabled' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+    const confirmations: string[] = [];
+    page.on('dialog', (dialog) => confirmations.push(dialog.message()));
     if (width === 390) {
       const end = page.locator('#four-mobile-host [data-quick-action="endTurn"]');
       await expect(end).toHaveCSS('background-color', 'rgb(201, 68, 55)');
+      const ready = await page.locator('#four-mobile-next strong').innerText();
+      const prompt = page.getByRole('dialog', { name: 'ターン終了' });
+      await end.click();
+      await expect(prompt).toContainText(`未行動の自軍ユニットが ${ready} 部隊`);
+      await expect(prompt).toContainText(/占領 \d+・攻撃 \d+・自動補給 \d+・生産可能施設 \d+/);
+      await expect(prompt.locator('[value=cancel]')).toBeFocused();
+      await prompt.screenshot({ path: info.outputPath('systems-multi-end-confirmation.png') });
+      await prompt.locator('[value=cancel]').click();
+      await expect(end).toBeFocused();
+      await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
       await freezeSceneClock(page);
       await end.click();
+      await prompt.locator('[value=end]').click();
       await expect(page.locator('#four-mobile-toggle')).toHaveClass(/mobile-action-primary/);
       await expect(end).toHaveCount(0);
       await expect(page.locator('#four-mobile-host .mobile-action-primary')).toHaveCount(1);
+      expect(confirmations).toEqual([]);
+    } else {
+      await page.locator('#four-hud-end').click();
+      expect(confirmations).toHaveLength(1);
+      expect(confirmations[0]).toContain('Ready units remaining');
+      await expect(page.locator('#mobile-end-confirmation')).toHaveCount(0);
     }
     await page.reload();
     await page.locator('.title-map-card[data-map-id="skirmish"]').click();

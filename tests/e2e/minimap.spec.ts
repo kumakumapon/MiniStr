@@ -72,8 +72,16 @@ for (const multi of [false, true]) {
       expect(await save()).toBe(initial);
       if (multi) {
         await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
-        page.on('dialog', (dialog) => dialog.accept());
-        await page.locator('.hud-status [data-human-action=endTurn]').click();
+        await expect(page.locator('#four-hud-end')).toBeHidden();
+        const end = page.locator('#four-mobile-host [data-quick-action=endTurn]');
+        await end.tap();
+        await expect(page.locator('#mobile-end-confirmation')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(end).toBeFocused();
+        await expect(map).toBeVisible();
+        await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');
+        await end.tap();
+        await page.locator('#mobile-end-confirmation [value=end]').tap();
         await expect(page.locator('#four-handoff-start')).toBeVisible();
         await expect(map).toHaveCount(0);
         await page.locator('#four-handoff-start').click();

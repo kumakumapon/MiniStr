@@ -1,3 +1,4 @@
+import { ASYNC_KEY, parseAsyncMatch } from './asyncTurns';
 import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
 import { PLAYER_STATS_KEY, parsePlayerStats } from './playerStats';
 import { BATTLEFIELD_RECORDS_KEY, parseBattlefieldRecords } from './battlefieldRecords';
@@ -25,6 +26,7 @@ export interface BackupPreview {
   /** Present only when the backup carries daily challenge records, which versions before #230 reject. */
   hasDaily?: boolean;
   removedEntryCount: number;
+  replacesAsync?: boolean;
 }
 const isMultiplayerRecord = (key: string) => isFourArmySaveKey(key) || key === FOUR_RESEARCH_KEY;
 const validatedBackups = new WeakMap<BackupPreview, Map<string, string>>();
@@ -69,6 +71,8 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
       if (key === MANUAL_SAVE_KEY || key === AUTO_SAVE_KEY || key.startsWith(SAVE_SLOT_PREFIX)) {
         const saved = parseSavedGame(raw);
         if (!saved.ok) return { ok: false, error: `${key}: ${saved.error}` };
+      } else if (key === ASYNC_KEY) {
+        if (!parseAsyncMatch(raw).ok) return { ok: false, error: '非同期対戦の保存データが不正です。' };
       } else if (isResearchKey(key)) {
         const study = parseResearch(raw);
         if (!study.ok) return { ok: false, error: `${key}: ${study.error}` };
@@ -153,11 +157,14 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
   try {
     const { entries, createdAt } = candidate,
       keys = new Set(entries.keys());
+    const previousAsync = storage.getItem(ASYNC_KEY);
     const preview: BackupPreview = {
+      ...(previousAsync !== null && previousAsync !== entries.get(ASYNC_KEY) ? { replacesAsync: true } : {}),
       ...(createdAt === undefined ? {} : { createdAt }),
       entryCount: keys.size,
-      saveCount: [...keys].filter((k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isMultiplayerRecord(k))
-        .length,
+      saveCount: [...keys].filter(
+        (k) => ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) || isMultiplayerRecord(k) || k === ASYNC_KEY,
+      ).length,
       hasScenarios: keys.has(CUSTOM_SCENARIOS_KEY),
       hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY) || keys.has(NORTH_CORRIDOR_PROGRESS_KEY),
       ...(keys.has(DAILY_RECORDS_KEY) ? { hasDaily: true } : {}),

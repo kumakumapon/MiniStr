@@ -1,0 +1,217 @@
+import { readFile } from 'node:fs/promises';
+import { expect, type Page } from '@playwright/test';
+import { ASYNC_KEY, advanceAsyncMatch, createAsyncMatch, exportTurn, parseAsyncMatch, receiveTurn, serializeAsyncMatch } from '../../src/game/asyncTurns';
+import { valueOf } from '../../src/game/operations.fixture';
+import type { GameCommand } from '../../src/game/session';
+import { test as base } from './helpers/engineTest';
+import { normalResearchTestEntries } from './helpers/researchFixtures';
+import { openTitlePanel } from './helpers/titleNavigation';
+
+const test = base.extend<{ blue: Page }>({
+  blue: async ({ browser, baseURL }, use) => {
+    const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      const page = await phone.newPage();
+      await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+      await use(page);
+    } finally {
+      await phone.close();
+    }
+  },
+});
+
+async function lobby(page: Page) {
+  await openTitlePanel(page, 'records');
+  await page.locator('#open-async').click();
+  await expect(page.locator('#async-lobby')).toBeVisible();
+}
+
+async function openMatch(red: Page, blue: Page) {
+  await Promise.all([red.goto('/'), blue.goto('/')]);
+  await expect(red.locator('html')).toHaveAttribute('lang', 'ja');
+  await expect(blue.locator('html')).toHaveAttribute('lang', 'en');
+  await Promise.all([lobby(red), lobby(blue)]);
+}
+
+const slot = (page: Page) => page.evaluate((key) => localStorage.getItem(key) ?? '', ASYNC_KEY);
+const tile = (page: Page, x: number, y: number) => page.locator(`.board .tile[data-x="${x}"][data-y="${y}"]`);
+
+async function expectWaiting(page: Page) {
+  await expect(page.locator('#async-phase')).toHaveAttribute('data-phase', 'wait');
+  await expect(page.locator('#async-resume, .board .tile, .board .unit')).toHaveCount(0);
+}
+
+async function download(page: Page) {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#async-export').click()]);
+  return { name: file.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await file.path()) };
+}
+
+test('two players exchange a saved draft and a reply without exposing the other side', async ({ page: red, blue }, info) => {
+  await openMatch(red, blue);
+  await expect(red.locator('#async-create')).toBeDisabled();
+  await red.locator('#async-consent').check();
+  await red.locator('#async-create').click();
+  const id = await red.locator('#async-id').inputValue();
+  await blue.locator('#async-join-id').fill(id);
+  await expect(blue.locator('#async-join')).toBeDisabled();
+  await blue.locator('#async-consent').check();
+  await blue.locator('#async-join').click();
+  await expectWaiting(blue);
+  const joined = await slot(blue);
+
+  await red.locator('#async-resume').click();
+  await expect(red.locator('.board .unit.blue')).toHaveCount(0);
+  await tile(red, 0, 1).click();
+  await tile(red, 0, 4).click();
+  await expect(tile(red, 0, 4).locator('.unit.red')).toBeVisible();
+  const move = { type: 'move', unitId: 'r1', destination: { x: 0, y: 4 } };
+  expect(valueOf(parseAsyncMatch(await slot(red)))).toMatchObject({ side: 'red', turns: [], draft: [move] });
+  await red.locator('#async-leave').click();
+  await expect(red.locator('#async-phase')).toHaveAttribute('data-phase', 'play');
+  await expect(red.locator('#async-export')).toHaveCount(0);
+  await red.reload();
+  await lobby(red);
+  await red.locator('#async-resume').click();
+  await expect(tile(red, 0, 4).locator('.unit.red')).toBeVisible();
+  red.once('dialog', (dialog) => dialog.accept());
+  await red.locator('#end').click();
+  await expectWaiting(red);
+  await red.locator('#async-lobby').screenshot({ path: info.outputPath('systems-async-waiting-desktop.png') });
+  const first = await download(red);
+  expect(JSON.parse(first.buffer.toString())).toMatchObject({ format: 'ministr-turn', matchId: id, sender: 'red', sequence: 1, turns: [[move, { type: 'endTurn' }]] });
+  await red.reload();
+  await lobby(red);
+  await expectWaiting(red);
+  expect(await download(red)).toEqual(first);
+
+  await blue.locator('#async-file').setInputFiles(first);
+  await expect(blue.locator('#async-preview')).toContainText('Green Border · Red · Turn 1');
+  await expect(blue.locator('#async-preview')).toContainText(id);
+  expect(await slot(blue)).toBe(joined);
+  await blue.locator('#async-lobby').screenshot({ path: info.outputPath('systems-async-preview-phone.png') });
+  await blue.locator('#async-cancel').click();
+  await expect(blue.locator('#async-accept')).toHaveCount(0);
+  expect(await slot(blue)).toBe(joined);
+  await blue.locator('#async-file').setInputFiles(first);
+  await blue.locator('#async-accept').click();
+  await expect(tile(blue, 17, 12).locator('.unit.blue')).toBeVisible();
+  await expect(blue.locator('.board .unit.red')).toHaveCount(0);
+  await blue.locator('#mobile-end').tap();
+  await blue.locator('#mobile-end-confirmation [value=end]').tap();
+  await expectWaiting(blue);
+  const replied = await slot(blue);
+  await blue.locator('#async-file').setInputFiles(first);
+  await expect(blue.locator('#async-status')).toHaveAttribute('data-error', 'duplicate');
+  await expect(blue.locator('#async-accept')).toHaveCount(0);
+  expect(await slot(blue)).toBe(replied);
+
+  const reply = await download(blue);
+  await red.locator('#async-file').setInputFiles(reply);
+  await expect(red.locator('#async-preview')).toContainText('緑の国境 · 青軍 · 第2手番');
+  await red.locator('#async-accept').click();
+  await expect(tile(red, 0, 4).locator('.unit.red')).toBeVisible();
+  const next = valueOf(parseAsyncMatch(await slot(red)));
+  expect(next.turns).toEqual([[move, { type: 'endTurn' }], [{ type: 'endTurn' }]]);
+  expect(next.state).toEqual(valueOf(parseAsyncMatch(replied)).state);
+});
+
+// Reach the second capture without playing eleven uneventful rounds through the UI.
+// Both slots are built from legal orders and validated handovers, never a patched board.
+function beforeCapture() {
+  const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
+  let red = valueOf(createAsyncMatch(id, 'red'));
+  let blue = valueOf(createAsyncMatch(id, 'blue'));
+  const route = [
+    [0, 4],
+    [2, 5],
+    [5, 5],
+    [8, 5],
+    [11, 5],
+    [13, 6],
+    [13, 9],
+    [13, 12],
+    [13, 13],
+    [16, 13],
+    [17, 13],
+  ] as const;
+  for (const [x, y] of route) {
+    const orders: GameCommand[] = [{ type: 'move', unitId: 'r1', destination: { x, y } }];
+    if (x === 17) orders.push({ type: 'capture', unitId: 'r1' });
+    red = valueOf(advanceAsyncMatch(red, [...orders, { type: 'endTurn' }]));
+    blue = valueOf(receiveTurn(blue, valueOf(exportTurn(red))));
+    blue = valueOf(advanceAsyncMatch(blue, [{ type: 'endTurn' }]));
+    red = valueOf(receiveTurn(red, valueOf(exportTurn(blue))));
+  }
+  return { red, blue };
+}
+
+test('the decisive capture reaches both players without an extra turn or changing ordinary results', async ({ page: red, blue }) => {
+  const initial = beforeCapture();
+  const protectedEntries = normalResearchTestEntries();
+  for (const [page, match] of [
+    [red, initial.red],
+    [blue, initial.blue],
+  ] as const) {
+    await page.addInitScript(
+      (entries) => {
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      },
+      { ...protectedEntries, [ASYNC_KEY]: serializeAsyncMatch(match), 'ministr.actionScene.settings': JSON.stringify({ twoArmy: false, multiArmy: false }) },
+    );
+  }
+  await openMatch(red, blue);
+  await expectWaiting(blue);
+  await red.locator('#async-resume').click();
+  await tile(red, 17, 13).click();
+  await red.locator('#capture').click();
+  await expect(red.locator('#async-phase')).toHaveAttribute('data-winner', 'red');
+  const final = await download(red);
+  const result = valueOf(parseAsyncMatch(await slot(red)));
+  expect(result.turns.at(-1)).toEqual([{ type: 'capture', unitId: 'r1' }]);
+  expect(result.state.winner).toBe('red');
+  await blue.locator('#async-file').setInputFiles(final);
+  await blue.locator('#async-accept').click();
+  await expect(blue.locator('#async-phase')).toHaveAttribute('data-winner', 'red');
+  await expect(blue.locator('#async-export')).toHaveCount(0);
+  expect(valueOf(parseAsyncMatch(await slot(blue))).state).toEqual(result.state);
+  for (const page of [red, blue]) {
+    await expect(page.locator('#async-phase')).toHaveAttribute('data-phase', 'finished');
+    await expect(page.locator('#async-resume, #async-file, .board .tile')).toHaveCount(0);
+    const expected = { ...protectedEntries, 'ministr.player.stats': null, 'ministr.battlefields.records': null };
+    const actual = await page.evaluate((keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])), Object.keys(expected));
+    expect(actual).toEqual(expected);
+  }
+});
+
+test('a late read cannot restore a superseded turn after the selected file is rejected', async ({ page }) => {
+  const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
+  const joined = serializeAsyncMatch(valueOf(createAsyncMatch(id, 'blue')));
+  const red = valueOf(advanceAsyncMatch(valueOf(createAsyncMatch(id, 'red')), [{ type: 'endTurn' }]));
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key: ASYNC_KEY, raw: joined });
+  await page.goto('/');
+  await lobby(page);
+  await expectWaiting(page);
+
+  // Pause only the first real file read, then let the second complete before releasing it.
+  const delayed = await page.evaluateHandle(() => {
+    const gate: { release?: () => void } = {};
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      File.prototype.text = read;
+      const text = await read.call(this);
+      return new Promise<string>((resolve) => {
+        gate.release = () => resolve(text);
+      });
+    };
+    return gate;
+  });
+  const input = page.locator('#async-file');
+  await input.setInputFiles({ name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(valueOf(exportTurn(red))) });
+  await expect.poll(() => delayed.evaluate((gate) => Boolean(gate.release))).toBe(true);
+  await input.setInputFiles({ name: 'second.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.locator('#async-status')).toHaveAttribute('data-error', 'invalid');
+  await delayed.evaluate((gate) => gate.release!());
+  await expect(page.locator('#async-status')).toHaveAttribute('data-error', 'invalid');
+  await expect(page.locator('#async-accept')).toHaveCount(0);
+  expect(await slot(page)).toBe(joined);
+});

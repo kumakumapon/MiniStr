@@ -1,3 +1,5 @@
+import { ASYNC_KEY, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
+import { valueOf } from './operations.fixture';
 import { loadMusicSettings, MUSIC_SETTINGS_KEY, defaultMusicSettings, loadFourArmyMusic, FOUR_ARMY_MUSIC_KEY, saveFourArmyMusic } from './musicSettings';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,6 +30,35 @@ class Store implements StorageLike {
 }
 const pack = (entries: unknown) => JSON.stringify({ schemaVersion: 1, entries });
 describe('complete local backup', () => {
+  it('validates both the complete async history and the local draft before replacing a slot', async () => {
+    const store = new Store();
+    const match = valueOf(createAsyncMatch('b862427e-92cb-4ee7-891d-2e57bd800c2e', 'red'));
+    const pass = valueOf(advanceAsyncMatch(match, [{ type: 'endTurn' }]));
+    const draft = valueOf(advanceAsyncMatch(match, [{ type: 'wait', unitId: 'r1' }]));
+    const original = serializeAsyncMatch(draft);
+    store.setItem(ASYNC_KEY, original);
+    const backup = valueOf(exportBackup(store));
+    expect(valueOf(previewBackup(store, backup))).toEqual(expect.objectContaining({ saveCount: 1, removedEntryCount: 0 }));
+    expect(valueOf(previewBackup(store, backup)).replacesAsync).toBeUndefined();
+    expect(valueOf(previewBackup(store, pack([]))).replacesAsync).toBe(true);
+    for (const raw of [
+      valueOf(exportTurn(pass)),
+      serializeAsyncMatch({ ...pass, draft: draft.draft }),
+      serializeAsyncMatch({ ...draft, turns: [draft.draft] }),
+      serializeAsyncMatch({ ...draft, draft: [...draft.draft, ...draft.draft] }),
+    ]) {
+      const invalid = pack([[ASYNC_KEY, raw]]);
+      expect((await previewBackupAsync(store, invalid))?.ok).toBe(false);
+      expect(restoreBackup(store, invalid).ok).toBe(false);
+      expect(store.getItem(ASYNC_KEY)).toBe(original);
+    }
+    store.setItem(ASYNC_KEY, serializeAsyncMatch(pass));
+    const preview = await previewBackupAsync(store, backup);
+    if (!preview?.ok) throw Error('valid draft rejected');
+    expect(preview.value.replacesAsync).toBe(true);
+    expect(restoreBackup(store, preview.value).ok).toBe(true);
+    expect(store.getItem(ASYNC_KEY)).toBe(original);
+  });
   it('validates favorite setups and player totals before either restore path writes to storage', async () => {
     const source = new Store();
     source.setItem(MATCH_PRESETS_KEY, JSON.stringify({ version: 1, presets: [] }));

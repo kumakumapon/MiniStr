@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { openTitlePanel } from './helpers/titleNavigation';
 
 const optionalScript =
-  /\/(?:fourArmyScreen|fourArmySpectatorSave|fourArmyFileCodec|fourArmyEngine|fourArmyCpu|startingSites|expandedBattleMap|multiplayerPreview|englishDisplay|backupValidation)-[^/]+\.js$/;
+  /\/(?:fourArmyScreen|fourArmySpectatorSave|fourArmyFileCodec|fourArmyEngine|fourArmyCpu|startingSites|expandedBattleMap|multiplayerPreview|englishDisplay|backupValidation|restorePrompts|asyncTurns|asyncBattle)-[^/]+\.js$/;
 
 test('Japanese title and ordinary two-army play only request their own code', async ({ page }) => {
   const scripts = new Set<string>();
