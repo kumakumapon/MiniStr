@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,17 @@ function launch(options: { storage?: Record<string, string>; denied?: boolean; l
     });
   dom.window.eval(source);
   return dom.window.document;
+}
+// JSDOM runs our built modules but does not fetch the assist panel's lazy CSS.
+// Only signal load for styles actually emitted by the production build.
+async function waitForLearningGuide(document: Document) {
+  const assets = readdirSync('dist/assets');
+  document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((link) => {
+    const file = new URL(link.href).pathname.split('/').pop();
+    expect(assets).toContain(file);
+    link.dispatchEvent(new dom.window.Event('load'));
+  });
+  await vi.waitFor(() => expect(document.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true));
 }
 function click(selector: string) {
   const element = dom.window.document.querySelector(selector);
@@ -381,7 +393,7 @@ describe('distributed application boundaries', () => {
     click('#begin-operation');
     expect((document.querySelector('#map') as HTMLSelectElement).value).toBe('training');
     expect(document.querySelector('.board')).not.toBeNull();
-    await vi.waitFor(() => expect(document.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true));
+    await waitForLearningGuide(document);
     click('.tile[data-x="0"][data-y="1"]');
     click('.tile[data-x="0"][data-y="2"]');
     expect(document.querySelector('.status-message')?.textContent).toContain('移動');
@@ -421,6 +433,7 @@ describe('distributed application boundaries', () => {
     const document = launch();
     click('.title-map-card[data-map-id="tactics-supply"]');
     click('#begin-operation');
+    await waitForLearningGuide(document);
     click('.tile[data-x="2"][data-y="3"]');
     click('.tile[data-x="4"][data-y="3"]');
     expect(document.querySelector('.learning-progress')?.textContent).toContain('1/6');
@@ -429,7 +442,7 @@ describe('distributed application boundaries', () => {
     dom.window.close();
     const resumed = launch({ storage: { 'ministr.save.manual': raw } });
     click('#title-continue');
-    await vi.waitFor(() => expect(resumed.querySelector('#learning-panel')?.hasAttribute('open')).toBe(true));
+    await waitForLearningGuide(resumed);
     expect(resumed.querySelector('.learning-progress')?.textContent).toContain('1/6');
   });
 
