@@ -184,6 +184,7 @@ let campaignRun: { scenarioId: string; attemptId?: string } | undefined;
 let tacticalPreset = DEFAULT_TACTICAL_PRESET;
 let selectedMap = maps[0]!;
 let game = start(selectedMap.id);
+let asyncBattle: import('./ui/asyncBattle').AsyncBattle | undefined;
 let deploymentBase: ScenarioDefinition | undefined = selectedMap;
 let deploymentChoices: Record<PlayerId, UnitKind[]> = { red: deploymentSlots(selectedMap, 'red').map(slot => slot.kind), blue: deploymentSlots(selectedMap, 'blue').map(slot => slot.kind) };
 let deploymentPlacements = defaultDeploymentPlacements(selectedMap);
@@ -662,7 +663,7 @@ function applyStartPolicy(targetId: string, operation?: ScenarioDefinition): voi
   } else restoreUserSettings();
 }
 /** True while the fixed conditions must not be changed (also enforced by the handlers, not only by disabled controls). */
-const fixedMatchLocked = (): boolean => !replay && !research && !campaignRun && (isDailyScenarioId(selectedMap.id) || !!fieldTitle(selectedMap));
+const fixedMatchLocked = (): boolean => !!asyncBattle || !replay && !research && !campaignRun && (isDailyScenarioId(selectedMap.id) || !!fieldTitle(selectedMap));
 /** Rematches use the recorded board revision. Official daily matches use their canonical opening. */
 function restartDefinition(): ScenarioDefinition {
   const daily = campaignRun ? undefined : dailyConditionsForScenario(selectedMap.id);
@@ -704,7 +705,7 @@ function shownPositions(state: GameState): Position[] {
   return renderMemo.get(state, `visibility:${player}:${whole}`, () => displayedPositions(state, player, whole));
 }
 function canCommand(): boolean {
-  return commandAllowed(matchContext());
+  return (!asyncBattle || asyncBattle.available && asyncBattle.playing) && commandAllowed(matchContext());
 }
 
 function fuelTurnsRemaining(unit: DeployedUnit): number | undefined {
@@ -920,17 +921,25 @@ function finishCampaignBattle(): void {
     veteranCount: campaignProgress.veteransByScenario?.[stage.scenarioId]?.length ?? 0 };
   campaignNotice = saved.ok ? `${graded.value.grade}評価を記録しました。` : saved.error;
 }
+function commitOrders(commands: GameCommand[]): boolean {
+  const error = asyncBattle?.commit(commands);
+  if (!error) return true;
+  message = error;
+  return false;
+}
+
 function dispatch(command: GameCommand, undoable = false, decision?: CpuDecision): boolean {
   if (replay) return false;
   const result = applyGameCommand(game, command);
   if (!result.ok) { message = commandErrorMessage(result.error); return false; }
+  if (asyncBattle && !commitOrders([command])) return false;
   if (undoable) checkpointUndo();
   publishCommand(command, result.value, decision);
   return true;
 }
 
 function checkpointUndo(): void {
-  if (undoAllowed(matchMode) && game.activePlayer === viewer()) undoStack.push({ state: game, commandCount: commandHistory.length });
+  if (!asyncBattle && undoAllowed(matchMode) && game.activePlayer === viewer()) undoStack.push({ state: game, commandCount: commandHistory.length });
 }
 
 function publishCommand(command: GameCommand, next: GameState, decision?: CpuDecision): void {
@@ -943,6 +952,8 @@ function publishCommand(command: GameCommand, next: GameState, decision?: CpuDec
     if (spectateFollow && spectateLastAction && !cpuSkipRequested) centerSpectatorOn(spectateLastAction);
   }
   commandHistory.push(command);
+  // Sealed turns go directly to file exchange, without switching viewers or recording a result.
+  if (asyncBattle && !asyncBattle.playing) return;
   if (command.type === 'produce') assist?.organizer.produced(initialState, before.activePlayer, before.turn, commandHistory.length, command.factory, command.kind);
   if ((game.winner || game.draw) && !before.winner && !before.draw) {
     const result = { play: comparable() ? playClock.finish(initialState) : undefined, initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
@@ -1028,6 +1039,7 @@ function savedMatch(): Omit<SavedGame, 'schemaVersion' | 'savedAt'> {
   };
 }
 function persist(key: string): boolean {
+  if (asyncBattle) return false;
   if (key === AUTO_SAVE_KEY && !autosaveAllowed(matchMode)) return false;
   if (key === MANUAL_SAVE_KEY && manualSaveTarget(matchMode) !== 'manual') return false;
   const result = research ? saveResearch(localStorage, key === AUTO_SAVE_KEY ? RESEARCH_AUTO_KEY : RESEARCH_MANUAL_KEY, research, savedMatch()) : saveGame(localStorage, key, savedMatch());
@@ -1079,7 +1091,7 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   selectedMap = map;
   deploymentBase = undefined;
   difficulty = saved.difficulty;
-  cpuPolicies = structuredClone(saved.cpuPolicies ?? defaultArmyPolicies());
+  if (!asyncBattle) cpuPolicies = structuredClone(saved.cpuPolicies ?? defaultArmyPolicies());
   matchMode = saved.mode ?? 'cpu';
   humanPlayer = saved.humanPlayer ?? 'red';
   // Only a spectated save sets red's CPU; other formats keep the viewer's last choice.
@@ -1100,7 +1112,8 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
     }
   }
   // A resumed fixed match keeps its saved settings; the player's own are kept aside and given back on leaving it.
-  if (!research && !campaignRun && (isDailyScenarioId(map.id) || fieldTitle(map))) previousSettings = settingsBeforeLoad;
+  if (asyncBattle || !research && !campaignRun && (isDailyScenarioId(map.id) || fieldTitle(map))) previousSettings = settingsBeforeLoad;
+  if (asyncBattle) finiteSupplies = true;
   const conditions = rematchConditions();
   prepareComparison(comparable() ? review => review.comparison.restore(conditions, ['red', 'blue'], saved.savedAt, saved.commands.length) : undefined);
   finishCampaignBattle();
@@ -1120,6 +1133,41 @@ function restoreMatch(saved: SavedGame, origin?: ResearchOrigin, confirmed = fal
   return true;
 }
 
+
+async function openExchange(): Promise<void> {
+  const button = app.querySelector<HTMLButtonElement>('#open-async');
+  if (!button || !screens.titleOpen) return;
+  try {
+    const { exchange } = await import('./ui/asyncBattle');
+    if (!button.isConnected || !screens.titleOpen || fourArmyScreen?.active || document.querySelector('dialog[open]')) return;
+    titleEventDeps.cancelRecordRead?.();
+    exchange(localStorage, () => storageWriter.writable, getLocale() === 'en', battle => {
+      if (!screens.titleOpen || fourArmyScreen?.active || localStorage.checkForChanges() || !battle.available) return;
+      if (titleState.resumable && !confirmReplaceMatch()) { void openExchange(); return; }
+      asyncBattle = battle;
+      if (restoreMatch(battle.position(), undefined, true)) {
+        titleState.leaveTitle();
+        message = getLocale() === 'en' ? 'Your turn. Orders are saved automatically.' : '自軍の手番です。命令ごとに自動保存します。';
+      } else {
+        asyncBattle = undefined;
+        titleState.setNotice(message);
+      }
+      render();
+    }, () => app.querySelector<HTMLElement>('#open-async')?.focus());
+  } catch {
+    if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
+  }
+}
+
+function leaveExchangeBoard(): void {
+  if (!asyncBattle) return;
+  asyncBattle = undefined;
+  resetGame(maps[0]!.id);
+  titleState.openFromBriefing();
+  titleState.panel = 'records';
+  render();
+  void openExchange();
+}
 
 function openCampaignMenu(): void {
   campaignReturnToBriefing = screens.briefingOpen;
@@ -1616,6 +1664,7 @@ function clearShareHash(): void {
 }
 function render(): void {
   if (localeStarting) return;
+  if (asyncBattle && !asyncBattle.playing) { leaveExchangeBoard(); return; }
   if (titleRecordRevision !== undefined && titleRecordRevision !== screens.revision) {
     titleRecordCodec?.cancel();
     titleRecordRevision = undefined;
@@ -1784,7 +1833,7 @@ function render(): void {
       const ammoEmpty = unit && !hidden && unit.owner === me && unitStats[unit.kind].ammo > 0 && !hasUsableWeapon(renderedGame, unit, false);
       const ammoWarning = ammoEmpty ? `、${uiText.ammoEmpty}` : '';
       const rank = unit ? experienceRank(unit.experience) : 0;
-      const unitLabel = escapeHtml(translateGameText(unit && !hidden ? `${sideName(matchMode, unit.owner, displayedHuman)}の${unitNames[unit.kind]}${rank ? `（${rankNames[rank]}）` : ''}、耐久 ${Number(unit.hp)}${cargo ? `、搭載 ${unitNames[cargo.kind]}` : ''}${fuelWarning}${ammoWarning}` : ''));
+      const unitLabel = escapeHtml(translateGameText(unit && !hidden ? `${sideName(asyncBattle ? 'hotseat' : matchMode, unit.owner, displayedHuman)}の${unitNames[unit.kind]}${rank ? `（${rankNames[rank]}）` : ''}、耐久 ${Number(unit.hp)}${cargo ? `、搭載 ${unitNames[cargo.kind]}` : ''}${fuelWarning}${ammoWarning}` : ''));
       const label = unit && !hidden
         ? `<span class="unit ${escapeHtml(unit.owner)} unit-${escapeHtml(unit.kind)}${unit.submerged ? ' unit-submerged' : ''}" aria-hidden="true"><span class="unit-art"></span><small>${Number(unit.hp)}</small><em>${escapeHtml(unitNames[unit.kind])}${cargo ? `・${escapeHtml(unitNames[cargo.kind])}搭載` : ''}</em><i class="unit-owner-marker">${unit.owner === me ? '自' : '敵'}</i>${cargo ? '<i class="cargo-marker">積</i>' : ''}${rank ? `<i class="rank-marker">${rankStars(rank)}</i>` : ''}${fuelWarning ? `<i class="fuel-warning">燃${fuelTurns}</i>` : ''}${ammoEmpty ? `<i class="ammo-warning">${uiText.ammo}0</i>` : ''}</span>`
         : contact ? renderReconMarker(contact) : '';
@@ -1839,7 +1888,7 @@ function render(): void {
     facilities: idleFacilities, target: targetFacility?.position, funds: renderedGame.players[me].gold,
     summary: productionSummary, units: production, notice: productionNotice,
   }) : '';
-  const activeLabel = sideName(matchMode, renderedGame.activePlayer, displayedHuman);
+  const activeLabel = sideName(asyncBattle ? 'hotseat' : matchMode, renderedGame.activePlayer, displayedHuman);
   const selectedTerrain = selectedUnit && isDeployedUnit(selectedUnit) ? renderedGame.board.terrain[selectedUnit.position.y]?.[selectedUnit.position.x] : undefined;
   const canCapture = selectedUnit?.owner === renderedGame.activePlayer && isDeployedUnit(selectedUnit)
     && !selectedUnit.hasActed && unitStats[selectedUnit.kind].capturePower > 0 && selectedTerrain
@@ -1940,8 +1989,8 @@ function render(): void {
       { id: 'mobile-end', label: 'ターン終了', icon: '→', enabled: canAct, primary: true },
     ]) : '';
   const turnSetting = !replayMode ? `<section class="turn-setting"><label><input id="confirm-end-turn" type="checkbox" ${confirmEndTurnWithUnacted ? 'checked' : ''}> 未行動部隊がいる時にターン終了を確認する</label></section>` : '';
-  const saveSlotManager = !replayMode && !research && !screens.titleOpen ? renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), true, matchMode === 'spectate') : '';
-  const cpuActivityPanel = !replayMode && matchMode === 'cpu' ? `<section class="intel-card" aria-labelledby="cpu-activity-title"><p class="card-kicker">ENEMY ACTIVITY</p><h2 id="cpu-activity-title">直前のCPU行動</h2>${cpuActivity.length ? `<ol>${cpuActivity.map(entry => `<li>${escapeHtml(translateGameText(entry))}</li>`).join('')}</ol>` : '<p>視認できる敵行動はありません。</p>'}</section>` : '';
+  const saveSlotManager = !asyncBattle && !replayMode && !research && !screens.titleOpen ? renderSaveSlotManager(listSaveSlots(localStorage), getStorageUsage(localStorage), true, matchMode === 'spectate') : '';
+  const cpuActivityPanel = !asyncBattle && !replayMode && matchMode === 'cpu' ? `<section class="intel-card" aria-labelledby="cpu-activity-title"><p class="card-kicker">ENEMY ACTIVITY</p><h2 id="cpu-activity-title">直前のCPU行動</h2>${cpuActivity.length ? `<ol>${cpuActivity.map(entry => `<li>${escapeHtml(translateGameText(entry))}</li>`).join('')}</ol>` : '<p>視認できる敵行動はありません。</p>'}</section>` : '';
   const english = getLocale() === 'en';
   const campaignCards = screens.campaignMenuOpen ? northCorridorStages.map((stage, index) => {
     const map = northCorridorScenarioById(stage.scenarioId)!;
@@ -2093,7 +2142,7 @@ function render(): void {
   const soundControls = `<section class="sound-controls" aria-label="音量設定"><label><input id="sound-muted" type="checkbox" ${!soundSettings.muted ? 'checked' : ''}> 効果音</label><label>音量 <input id="sound-volume" type="range" min="0" max="100" value="${Math.round(soundSettings.volume * 100)}" aria-label="効果音の音量"></label>${renderMusicControls(musicPreferences.current)}${renderBattleSceneSetting('twoArmy', battleSceneSettings.twoArmy)}${renderActionSceneSetting('twoArmy', actionSceneSettings.twoArmy)}</section>`;
   const reconControl = !replayMode ? renderReconControl(renderedGame, me, canAct, reconTargeting) : '';
   const battlefieldTools = `${renderFrontlineControls(renderedGame, me, selected, canAct && !replayMode, showSupplyRange, fortifyPending)}${renderBridgeControls(renderedGame, me, selected, canAct && !replayMode, bridgePending)}${renderTacticalControls(renderedGame, me, selected, canAct && !replayMode)}`;
-  const armyPolicySummary = !replayMode && (renderedGame.ruleVersion ?? 0) >= 12 && matchMode !== 'hotseat'
+  const armyPolicySummary = !asyncBattle && !replayMode && (renderedGame.ruleVersion ?? 0) >= 12 && matchMode !== 'hotseat'
     ? renderArmyPolicySummary(fixedMatchLocked() ? defaultArmyPolicies() : cpuPolicies, matchMode === 'spectate', otherPlayer(humanPlayer)) : '';
 
   const hudState = readContextPanel(app, boardCovered);
@@ -2105,7 +2154,7 @@ function render(): void {
       units: `${unitQueuePanel}${renderLogisticsRoster(renderedGame, me, canAct && !replayMode, selected)}${reconControl}${battlefieldTools}`,
       production: `<div class="board-production-controls">${productionLauncher}</div>${renderProductionCard(productionTargetLine, productionSummary, production)}`,
       info: `${turnStatus}<div class="map-legend" aria-label="マップ凡例"><span><i class="legend-dot reachable-dot" aria-hidden="true">移</i>移動可能</span><span><i class="legend-dot danger-dot" aria-hidden="true">危</i>敵の攻撃危険域</span><span><i class="legend-dot enemy-move-dot" aria-hidden="true">敵移</i>選択敵の移動範囲</span>${wholeBoardShown ? '' : '<span><i class="legend-dot fog-dot" aria-hidden="true">?</i>未索敵</span>'}<span><i class="legend-unit ${me}-dot" aria-hidden="true">自</i>自軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, me)}）`}</span><span><i class="legend-unit ${foe}-dot" aria-hidden="true">敵</i>敵軍${matchMode === 'cpu' ? '' : `（${sideName(matchMode, foe)}）`}</span><span><i class="legend-facility" aria-hidden="true">拠</i>拠点（市・工・空・港・司・補）</span><span><i class="legend-dot facility-ready-dot" aria-hidden="true">産</i>生産可能</span></div>${renderTerrainLegend(renderedMap.theme, terrainLegendOpen)}${reconPanel}${analysisPanel}${cpuActivityPanel}<section class="intel-card"><p class="card-kicker">RESOURCES</p><div class="resource-row"><span>自軍資金</span><strong>${Number(renderedGame.players[me].gold)}<small>G</small></strong></div><div class="resource-row enemy"><span>敵軍資金</span><strong>${wholeBoardShown ? Number(renderedGame.players[foe].gold) : '不明'}<small>G</small></strong></div></section><section class="intel-card"><p class="card-kicker">RECON</p><div class="recon-count"><strong>${renderedGame.units.filter(unit => unit.owner === foe && isDeployedUnit(unit) && visible.has(key(unit.position)) && (wholeBoardShown || detectedContact(renderedGame, me, unit))).length}</strong><span>確認済み敵部隊</span></div></section><section class="commander-card ${escapeHtml(renderedGame.activePlayer)}"><img src="${commander.image}" alt="${commander.alt}" width="512" height="768" loading="lazy" decoding="async"><div><p>COMMANDER</p><h2>${commander.title}</h2><span>${commander.label}</span></div></section>${renderLearning(renderedGame, me, learning?.ok ? learning.value : emptyLearningProgress(), learningOpen)}<p class="command-tip">歩兵は中立・敵軍の都市、工場、空港、港湾、司令部で<strong>${getLocale() === 'en' ? 'capture' : '占領'}</strong>できます。生産先は盤面の空き「産」マスを選び、工場・空港・港湾から対応する部隊を生産します。輸送艦は歩兵を1部隊搭載し、別の島へ上陸させられます。</p>`,
-      menu: `<div class="build-info">${renderLocalePicker()}v${escapeHtml(buildInfo.version)} · ${escapeHtml(buildInfo.sha.slice(0, 12))} <button id="diagnostics-export">診断情報を保存</button></div><section id="match-options" class="match-options command-bar" aria-label="${getLocale() === 'en' ? 'Match settings and saves' : '対局設定と保存'}" tabindex="-1">${matchOptions}</section>${soundControls}${turnSetting}${saveSlotManager}`,
+      menu: asyncBattle ? soundControls : `<div class="build-info">${renderLocalePicker()}v${escapeHtml(buildInfo.version)} · ${escapeHtml(buildInfo.sha.slice(0, 12))} <button id="diagnostics-export">診断情報を保存</button></div><section id="match-options" class="match-options command-bar" aria-label="${getLocale() === 'en' ? 'Match settings and saves' : '対局設定と保存'}" tabindex="-1">${matchOptions}</section>${soundControls}${turnSetting}${saveSlotManager}`,
     }, { transport: seaAirCargo, selection: selectedUnit && isDeployedUnit(selectedUnit) && (selectedUnit.owner === me || visible.has(key(selectedUnit.position)) && detectedContact(renderedGame, me, selectedUnit))
       ? `${unitNames[selectedUnit.kind]} · HP ${selectedUnit.hp}` : undefined });
   const restoreSpectatorControls = retainControls(app, ['#spectate-toggle', '#spectate-follow', '#spectate-whole-board']);
@@ -2114,6 +2163,7 @@ function render(): void {
     ${!localStorage.persistent ? '<p class="storage-warning" role="alert">ブラウザーの保存領域を利用できません。このタブを閉じるとデータが失われます。バックアップをダウンロードしてください。</p>' : ''}
     <header class="command-bar match-command-bar hud-status">
     <div class="turn-indicator ${escapeHtml(renderedGame.activePlayer)}"><span>${replayMode ? 'REPLAY' : cpuInProgress ? 'CPU THINKING' : campaignRun ? 'CAMPAIGN' : matchMode === 'spectate' ? 'SPECTATE' : (getLocale() === 'en' ? 'Round' : 'ラウンド')} ${Number(renderedGame.turn)}</span><strong>${cpuInProgress ? (matchMode === 'spectate' ? `${activeLabel} CPU 行動中` : 'CPU 行動中') : concealed ? `${activeLabel}の番` : activeLabel}</strong></div>${concealed ? '' : `<span class="hud-funds">${Number(renderedGame.players[me].gold)}G</span>${compactSpectating ? '' : `<span class="hud-deadline">${deadline}</span>`}`}<button id="match-options-link" class="save-action" data-hud-menu aria-controls="classic-hud-menu">${getLocale() === 'en' ? 'Menu' : 'メニュー'}</button>${cpuInProgress ? `<button id="skip-cpu" class="save-action" ${cpuSkipAllowed(matchContext()) ? '' : 'disabled'} title="${matchMode === 'spectate' ? 'CPU観戦中はスキップできません。CPU速度を変更できます。' : 'CPUの残りの行動を高速に進める'}">CPU をスキップ</button>` : ''}${spectateControl}${compactSpectating ? renderCpuSpeedControl(cpuSpeed, 'cpu-speed') : ''}${compactSpectating ? '' : wholeBoardControl}<button id="end" class="end-turn" title="現在のターンを終了" aria-label="ターンを終了する" ${!canAct ? 'disabled' : ''}>ターン終了 <span aria-hidden="true">→</span></button></header>
+    ${asyncBattle?.banner() ?? ''}
     ${scenarioLoadError ? `<p class="scenario-warning">組み込みシナリオの読み込みに失敗したため、緊急スカーミッシュで起動しています。${escapeHtml(scenarioLoadError)}</p>` : ''}
     ${!hasSave() && hasStoredSave() ? `<p class="scenario-warning" role="status">${matchSaveDeletionAllowed(matchMode) ? uiText.invalidSaveWarning : uiText.invalidSaveWarningSpectating}</p>` : ''}
     ${research && !replayMode && !screens.titleOpen && !game.winner && !game.draw ? renderResearchStatus(research, false, menuAllowed(matchContext())) + renderResearchSaves(localStorage) : ''}
@@ -2148,6 +2198,9 @@ function render(): void {
       (dialog?.querySelector(':scope > section, :scope > div') ?? dialog ?? app).insertAdjacentHTML('afterbegin', notice);
     }
   }
+  if (asyncBattle) app.querySelectorAll('#storage-session-export, [data-storage-write-export]').forEach(button => {
+    button.textContent = getLocale() === 'en' ? 'Full backup for your own use' : 'ゲーム全体のバックアップを保存（自分用）';
+  });
   app.querySelector('[data-storage-write-retry]')?.addEventListener('click', () => storageWriter.acquire(storageWriterChanged));
   app.querySelector('[data-storage-write-export]')?.addEventListener('click', exportCurrentMatch);
   app.querySelector('[data-storage-write-reload]')?.addEventListener('click', () => {
@@ -2407,6 +2460,8 @@ function render(): void {
       if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
     }
   });
+  app.querySelector('#open-async')?.addEventListener('click', openExchange);
+  app.querySelector('#async-leave')?.addEventListener('click', leaveExchangeBoard);
   app.querySelector('#open-cpu-league')?.addEventListener('click', async event => {
     const button = event.currentTarget as HTMLButtonElement;
     try {
@@ -2523,6 +2578,9 @@ function render(): void {
     const preview = await backup.previewBackupAsync(localStorage, text, isCurrent);
     if (!preview || !isCurrent()) return;
     if (!preview.ok) { message = preview.error; titleState.setNotice(message); render(); return; }
+    if (preview.value.replacesAsync && !window.confirm(getLocale() === 'en'
+      ? 'This will replace or remove your asynchronous match, including unsent orders. Older backups cannot detect turns sent later. Continue?'
+      : '非同期対戦の専用枠と未送信の命令が上書きまたは削除されます。古いバックアップではその後に送った手番を検出できません。続けますか？')) return;
     const details = `${preview.value.entryCount}件の項目、${preview.value.saveCount}件のセーブ`
       + `${preview.value.hasScenarios ? '、カスタムシナリオあり' : ''}${preview.value.hasCampaign ? '、キャンペーン記録あり' : ''}${preview.value.hasDaily ? '、日替わりチャレンジ記録あり（旧版では復元できません）' : ''}`
       + `。復元により現在のアプリ項目${preview.value.removedEntryCount}件が削除されます。内容を完全検証してから書き込みます。`;
@@ -2827,7 +2885,7 @@ function render(): void {
     render();
   }));
   app.querySelector<HTMLButtonElement>('#undo')?.addEventListener('click', guardCommand(() => {
-    if (!undoAllowed(matchMode)) return; const checkpoint = undoStack.pop(); if (checkpoint) { game = checkpoint.state; commandHistory.length = checkpoint.commandCount; selected = undefined; message = '1手戻しました。'; } render(); }));
+    if (asyncBattle || !undoAllowed(matchMode)) return; const checkpoint = undoStack.pop(); if (checkpoint) { game = checkpoint.state; commandHistory.length = checkpoint.commandCount; selected = undefined; message = '1手戻しました。'; } render(); }));
   document.querySelector<HTMLButtonElement>('#open-editor')?.addEventListener('click', guardMenu(openEditorView));
   document.querySelector<HTMLButtonElement>('#editor-close')?.addEventListener('click', () => { screens.editorOpen = false; titleState.backToTitleIfOpenedThere(); render(); });
   document.querySelector<HTMLButtonElement>('#open-title')?.addEventListener('click', guardMenu(() => {
@@ -3147,6 +3205,7 @@ function render(): void {
           state = result.value;
           steps.push({ command, state });
         }
+        if (asyncBattle && !commitOrders(steps.map(step => step.command))) { render(); return; }
         checkpointUndo();
         for (const step of steps) publishCommand(step.command, step.state);
         selected = selectedFacility = undefined;
@@ -3579,8 +3638,8 @@ function selectNextUnactedUnit(): void {
 
 function endPlayerTurn(mobile = false): void {
   const remaining = unactedOwnUnits(game, viewer());
-  if (confirmEndTurnWithUnacted && remaining.length > 0) {
-    const summary = assist?.summary(game, viewer(), getLocale() === 'en') ?? '';
+  if (asyncBattle || confirmEndTurnWithUnacted && remaining.length > 0) {
+    const summary = [assist?.summary(game, viewer(), getLocale() === 'en'), asyncBattle && (getLocale() === 'en' ? 'You cannot change a confirmed turn.' : '確定した手番は変更できません。')].filter(Boolean).join(' ');
     if (mobile) {
       const turnState = game;
       confirmMobileEndTurn(app, remaining.length, () => { if (game === turnState && canCommand()) finishPlayerTurn(); }, summary);
@@ -3600,7 +3659,7 @@ function finishPlayerTurn(): void {
       // Hide the previous side's view before anything else is drawn.
       handoffPending = true;
       message = '';
-    } else if (cpuShouldRun(matchContext())) runCpu();
+    } else if (!asyncBattle && cpuShouldRun(matchContext())) runCpu();
   }
   render();
 }
@@ -3706,6 +3765,7 @@ function confirmClassicLoading(order: TransportLoadingOrder): void {
   const before = game.units;
   const result = resolveTransportLoading(game, order);
   if (!result.ok) { message = commandErrorMessage(result.error); render(); return; }
+  if (asyncBattle && !commitOrders(result.value.steps.map(step => step.command))) { render(); return; }
   checkpointUndo();
   for (const { command, after } of result.value.steps) publishCommand(command, after);
   if (result.value.loaded) finishClassicCargo(order.command.transportId, cargoResultMessage(order.command, before, game.units));
@@ -3863,6 +3923,7 @@ function resumeSpectate(): void {
 
 /** Advance one CPU command per scheduler step so the board remains observable. */
 function runCpu(initialDelayMs = 0): void {
+  if (asyncBattle) return;
   if (cpuInProgress || screens.current !== 'battle' || localStorage.conflicted || !cpuShouldRun(matchContext())) return;
   const side = game.activePlayer;
   const runRevision = screens.revision;
@@ -4002,6 +4063,12 @@ if (localeStarting) {
 
 
 function exportCurrentMatch(): void {
+  if (asyncBattle) {
+    const backup = exportBackup(localStorage);
+    if (backup.ok) downloadJson('ministr-backup.json', backup.value);
+    else { message = backup.error; render(); }
+    return;
+  }
   if (research) { exportResearchMatch(); return; }
   const target = { getItem: () => null, removeItem: () => {}, setItem: (_key: string, value: string) => downloadJson('ministr-current-match.json', value) };
   const result = saveGame(target, 'export', savedMatch());

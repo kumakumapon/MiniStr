@@ -1,6 +1,6 @@
 # 手番ファイルで遊ぶ非同期対戦の初版仕様
 
-[提案 #470](https://github.com/kumakumapon/MiniStr/issues/470) の設計。今回は仕様の確定までとし、以下の画面・ファイル形式は未実装です。
+[提案 #470](https://github.com/kumakumapon/MiniStr/issues/470) に基づく初版です。[手番の検証](../src/game/asyncTurns.ts)と[受け渡し画面](../src/ui/asyncLobby.ts)を使います。
 
 ## 遊び方と対象
 
@@ -35,7 +35,7 @@
 ```
 
 - `matchId` は作成時に発行する小文字のUUID v4。ほかの識別子、氏名、部隊の別名、メモ、端末設定、セーブデータは含めません。
-- `mapRevision=1` は現行の18×14の[戦域定義](../src/game/revisedClassicMaps.ts)を固定し、[createScenarioInitialState](../src/game/maps.ts) で初期化します。戦闘乱数種は1、ルールは17に固定。赤の初回収入を重ねて加算しません。第60ラウンドの青終了時から[期限判定](../src/game/victory.ts)を行い、完全同点なら延長します。
+- `mapRevision=1` は現行の18×14の[戦域定義](../src/game/asyncMap.ts)を固定し、[createScenarioInitialState](../src/game/maps.ts) で初期化します。戦闘乱数種は1、ルールは17に固定。赤の初回収入を重ねて加算しません。第60ラウンドの青終了時から[期限判定](../src/game/victory.ts)を行い、完全同点なら延長します。
 - `turns` は第1手番から確定済みの全手番を並べた配列です。各手番は1件以上の [GameCommand](../src/game/session.ts) を含む配列です。`sequence` は配列長と等しい正の整数です。奇数は赤、偶数は青が送ります。例えば青の初回返信は、受け取った赤の命令列をそのまま残し、青の命令列を追加した第2手番です。ラウンド番号は青の終了時だけ進むので重複判定に使いません。
 - 形式、戦域改訂、ゲーム規則は独立に固定します。旧版の組み合わせは対応する定義・処理でのみ再現します。未対応なら必要な版を示して停止し、現行戦域への置換や通常セーブとしての再解釈を行いません。
 

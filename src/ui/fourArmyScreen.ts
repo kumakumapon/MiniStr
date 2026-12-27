@@ -41,7 +41,7 @@ import {
 } from '../game/fourArmySetup';
 import { battlefieldTheme, renderStartingSites } from './startingSites';
 import { renderFourArmyHandicap } from './fourArmyHandicap';
-import { renderMatchActionBar, renderTurnProgress } from './matchHud';
+import { confirmMobileEndTurn, renderMatchActionBar, renderTurnProgress } from './matchHud';
 import { closeContextSheet, compactHudViewport, openContextSheet, readContextPanel } from './contextPanel';
 import { arrangeFourArmyHud } from './fourArmyHud';
 import type { FourArmyFileResult } from '../game/fourArmySpectatorProtocol';
@@ -2220,7 +2220,7 @@ export class FourArmyScreen {
     }
     if (button.dataset.quickAction) {
       const choice = this.humanChoices.find((c) => c.action === button.dataset.quickAction);
-      if (choice) await this.applyHuman(choice);
+      if (choice) await this.applyHuman(choice, undefined, true);
       return;
     }
     if (id === 'four-unit-actions') {
@@ -4364,19 +4364,34 @@ export class FourArmyScreen {
       this.root,
     );
   }
-  private async applyHuman(choice: FourArmyHumanChoice, cargoForm?: HTMLFormElement): Promise<void> {
-    if (this.assist.isPlanning) return;
-    if (!choice || !this.session || !this.humanTurn || this.busy || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.deps.conflicted()) return;
-    if (choice.command.type === 'endTurn' && this.confirmEndTurn) {
-      const { observation } = this.boardIntel(this.session.state);
+  private async applyHuman(choice: FourArmyHumanChoice, cargoForm?: HTMLFormElement, mobile = false): Promise<void> {
+    const session = this.session;
+    if (!choice || !session || this.assist.isPlanning || !this.humanTurn || this.busy || this.count >= FOUR_ARMY_COMMAND_LIMIT || this.deps.conflicted()) return;
+    const command = choice.command;
+    if (command.type === 'endTurn' && this.confirmEndTurn) {
+      const { observation } = this.boardIntel(session.state);
       const ready = fourArmyReadyUnits(observation).length;
       if (ready) {
         const opportunities = opportunityText(multiOpportunities(observation), getLocale() === 'en');
+        if (mobile) {
+          const generation = this.generation;
+          const position = this.count;
+          confirmMobileEndTurn(
+            this.root,
+            ready,
+            () => {
+              if (!this.active || this.phase !== 'watch' || this.session !== session || this.generation !== generation || this.count !== position) return;
+              if (!this.humanTurn || this.humanArmy !== command.actor || this.busy || this.assist.isPlanning || this.deps.conflicted()) return;
+              void this.commitHumanOrder(command);
+            },
+            opportunities,
+          );
+          return;
+        }
         const message = text(`未行動部隊が${ready}部隊残っています。`, `Ready units remaining: ${ready}`);
         if (!window.confirm([message, opportunities, text('ターンを終了しますか？', 'End your turn?')].filter(Boolean).join('\n'))) return;
       }
     }
-    const command = choice.command;
     if (command.type === 'fortify' && !window.confirm(text('500Gで陣地を設営し、この部隊の行動を終了しますか？', 'Spend 500 gold to fortify and finish this unit’s action?')))
       return;
     await this.commitHumanOrder(command, cargoForm);

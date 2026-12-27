@@ -38,11 +38,13 @@ export function confirmMobileEndTurn(root: HTMLElement, readyUnits: number, conf
     <form method="dialog"><button class="save-action" value="cancel" autofocus>${getLocale() === 'en' ? 'Cancel' : '取消'}</button>
     <button class="end-turn" value="end">${escapeHtml(translateText('ターン終了'))}</button></form>`;
   root.append(dialog);
+  // Escape dismisses the dialog. Board shortcuts must not change the selection behind it.
+  dialog.addEventListener('keydown', (event) => event.stopPropagation());
   dialog.addEventListener('close', () => {
     if (!dialog.isConnected) return;
     dialog.remove();
     if (dialog.returnValue === 'end') confirm();
-    else root.querySelector<HTMLElement>('#mobile-end')?.focus({ preventScroll: true });
+    else root.querySelector<HTMLElement>('#mobile-end, [data-quick-action="endTurn"]')?.focus({ preventScroll: true });
   });
   dialog.showModal();
 }

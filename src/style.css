@@ -327,6 +327,8 @@ button, select, .tile { touch-action: manipulation; }
 #mobile-end-confirmation p { margin: 10px 0 16px; color: #cfdfd2; font-size: .9rem; }
 #mobile-end-confirmation form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #mobile-end-confirmation button { width: 100%; min-height: 44px; font-size: .85rem; }
+#mobile-end-confirmation .end-turn { background: #c94437; color: #fff6e9; border: 0; }
+#mobile-end-confirmation .end-turn:hover { background: #e05243; }
 
 @media (max-width: 900px) {
   .game-shell .mobile-action-bar { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(80px, 1.45fr); padding-block: 4px max(4px, env(safe-area-inset-bottom)); }
@@ -340,7 +342,8 @@ button, select, .tile { touch-action: manipulation; }
   .game-shell .turn-setting input { margin: 0; }
 }
 @media (max-width: 900px) and (pointer: coarse) {
-  .game-shell:has(#mobile-end) .hud-status #end { display: none; }
+  .game-shell:has(#mobile-end) .hud-status #end,
+  .four-screen:has([data-quick-action="endTurn"]) .hud-status #four-hud-end { display: none; }
   .game-shell:has(#mobile-end) .hud-status { min-height: 0; padding-block: 3px; }
   .game-shell:not(.game-spectator):has(#mobile-end) .hud-status:not(:has(#skip-cpu)) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px 8px; }
   .game-shell:has(#mobile-end) .hud-deadline { font-size: .72rem; line-height: 1.2; }
