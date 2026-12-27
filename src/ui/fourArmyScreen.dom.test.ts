@@ -762,7 +762,7 @@ describe('four-army spectator controller', () => {
     click('#four-assist [data-assist="report"]');
     expect(query('#four-assist').textContent).not.toContain('partial history');
   });
-  it('offers read-only army previews only while paused and clears candidates across view, playback and replay changes', () => {
+  it('offers read-only army previews only while paused and clears candidates across view and playback changes', () => {
     start();
     expect(query('#four-assist').childElementCount).toBe(0);
     change('#four-view', 'army2');
@@ -779,6 +779,11 @@ describe('four-army spectator controller', () => {
     click('#four-toggle');
     expect(query('#four-assist').childElementCount).toBe(0);
     click('#four-toggle');
+    expect(screen.root.dataset.recordCount).toBe('0');
+  });
+  it('keeps replay previews read-only and clears the selected destination on return to live play', () => {
+    start();
+    change('#four-view', 'army1');
     click('#four-replay');
     click('#four-board [data-x="4"][data-y="4"]');
     click('#four-board .reachable');
