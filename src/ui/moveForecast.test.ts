@@ -295,3 +295,32 @@ describe('multiple armies', () => {
     expect(multiOpportunities(o)).toEqual({ attack: 1, capture: 1, supply: 0, produce: 1 });
   });
 });
+
+it('reserves a narrow firing tile only once and reports potential unseen ambushes separately', () => {
+  const state = createGameState(createBoard(8, 1));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const mover = unit('tank', 1);
+  state.units = [mover, unit('tank', 4, 0, 'blue'), unit('tank', 5, 0, 'blue'), unit('infantry', 6)];
+  const f = classicForecast(state, 'red', mover.id, p(2), false)!;
+  expect(f.enemies.length).toBeGreaterThan(0);
+  expect(f.sequence).toEqual(f.damage);
+  const empty = createGameState(createBoard(8, 1));
+  empty.ruleVersion = SEA_AIR_RULE_VERSION;
+  empty.tactics = initialTactics({ ...combinedTactics, weather: false }, 1);
+  empty.units = [mover];
+  const route = classicForecast(empty, 'red', mover.id, p(6), false)!;
+  expect(route.routeRisk?.blind).toBeGreaterThan(0);
+  expect(route.routeRisk?.example).toBeGreaterThan(0);
+  expect(route.sequence).toBeUndefined();
+});
+
+it('counts two attackers but only one shot through a shared opening', () => {
+  const state = createGameState(createBoard(5, 3));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const mover = unit('infantry', 1, 1);
+  state.units = [mover, unit('infantry', 2), unit('infantry', 2, 2), unit('tank', 3, 2, 'blue'), unit('tank', 3, 0, 'blue')];
+  const forecast = classicForecast(state, 'red', mover.id, p(2, 1), false)!;
+  expect(forecast.enemies).toHaveLength(2);
+  expect(forecast.blocked).toBe(1);
+  expect(forecast.sequence).toEqual(forecast.damage);
+});

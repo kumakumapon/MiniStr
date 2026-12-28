@@ -7,7 +7,7 @@
   max-height: 92dvh;
   overflow: auto;
 }
-#relay button:not(.tile),
+#relay button:not(.tile):not(.turn-assist button),
 #relay input,
 #relay select {
   background: #213b32;
@@ -29,8 +29,7 @@
 #relay [role='status'] {
   color: #ffe292;
 }
-.relay-board {
-  display: grid;
+.relay-viewport {
   max-height: 52dvh;
   overflow: auto;
   margin: 8px 0;
@@ -83,4 +82,26 @@
 .relay-orders {
   max-height: 23dvh;
   overflow: auto;
+}
+
+#relay .relay-board {
+  position: relative;
+  width: max-content;
+}
+.relay-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  background: #10221e;
+  padding: 6px 0;
+  z-index: 6;
+  justify-content: space-between;
+}
+#relay .relay-bar button:last-child {
+  background: #b33828;
+  color: white;
+  font-weight: bold;
+}
+#relay .turn-assist {
+  margin: 8px 0;
 }

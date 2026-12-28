@@ -1,3 +1,6 @@
+import { smallBattlePositionRank } from '../game/smallBattle';
+import { homePositionRank } from '../game/homePositionRank';
+import { positionKey } from '../game/terrain';
 import { isObservedFourArmyCommand } from '../ai/fourArmyCpu';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { idleProductionFacilities } from '../game/facilities';
@@ -32,10 +35,15 @@ export function multiForecast(observation: FourArmyObservation, unitId: string, 
     const owners = new Map(observation.units.map((unit) => [unit.id, unit.owner]));
     const state = fourArmyPlanningView(observation);
     const own = ownUnits(observation);
+    const home = observation.capitals[observation.viewer];
+    const rank = (p: Position) =>
+      observation.match ? smallBattlePositionRank(observation.board, home, p, observation.match.participants.length === 3) : homePositionRank(home, p);
     const preview = forecastCandidates(
       {
         state,
         own,
+        visible: new Set(observation.visible.map(positionKey)),
+        compare: (a, b) => rank(a) - rank(b),
         upkeep: upkeepView(observation, state, own),
         opponents: (state) => {
           const view = fourArmyEnemyViews(observation, state);

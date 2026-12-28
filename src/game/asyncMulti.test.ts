@@ -38,3 +38,18 @@ it('rejects changes to local turns, injected actions and partial transfers', () 
   expect(readRelay('{"packet":null,"side":"army4"}')).toBeUndefined();
   expect(createRelay(id, 3, false, 'army4')).toBeUndefined();
 });
+it('recomputes trailing CPU turns and keeps private notes local', () => {
+  const first = createRelay(id, 4, false, 'army1', 'outpost', 2)!;
+  const second = createRelay(id, 4, false, 'army2', 'outpost', 2)!;
+  const start = playRelay(first, { actor: 'army1', type: 'endTurn' })!;
+  const received = readRelay(relayFile(start)!, second)!;
+  received.plans = [{ army: 'army2', pins: [{ kind: 'attack', at: { x: 1, y: 1 } }], routes: [], hidden: false, names: [], groups: [], destinations: [] }];
+  const ended = playRelay(received, { actor: 'army2', type: 'endTurn' })!;
+  expect(ended.packet.commands.length).toBeGreaterThan(3);
+  expect(readRelay(relaySave(ended))?.plans).toEqual(received.plans);
+  expect(relayFile(ended)).not.toContain('plans');
+  const fake = structuredClone(ended.packet);
+  fake.commands[2] = { actor: 'army3', type: 'endTurn' };
+  expect(readRelay(JSON.stringify(fake), start)).toBeUndefined();
+  expect(createRelay(id, 4, false, 'army3', 'outpost', 2)).toBeUndefined();
+});

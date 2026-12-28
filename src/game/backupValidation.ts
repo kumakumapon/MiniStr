@@ -1,4 +1,4 @@
-import { relayKey, readRelay } from './asyncMulti';
+import { relayKeys, readRelay } from './asyncMulti';
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
 import { ASYNC_KEYS, isAsyncKey, parseAsyncMatch } from './asyncTurns';
 import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
@@ -74,8 +74,10 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
       if (key === MANUAL_SAVE_KEY || key === AUTO_SAVE_KEY || key.startsWith(SAVE_SLOT_PREFIX)) {
         const saved = parseSavedGame(raw);
         if (!saved.ok) return { ok: false, error: `${key}: ${saved.error}` };
-      } else if (key === relayKey) {
-        if (!readRelay(raw)) return { ok: false, error: '複数軍の手番記録が不正です。' };
+      } else if (relayKeys.includes(key)) {
+        const relay = readRelay(raw);
+        if (!relay || asyncMatches.has(relay.packet.id)) return { ok: false, error: '複数軍の手番記録が不正です。' };
+        asyncMatches.add(relay.packet.id);
       } else if (key === LEAGUE_KEY) {
         const archive = parseLeagueArchive(raw);
         if (!archive.ok) return archive;
@@ -167,7 +169,7 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
   try {
     const { entries, createdAt } = candidate,
       keys = new Set(entries.keys());
-    const replacesAsync = [...ASYNC_KEYS, relayKey].some((key) => {
+    const replacesAsync = [...ASYNC_KEYS, ...relayKeys].some((key) => {
       const previous = storage.getItem(key);
       return previous !== null && previous !== entries.get(key);
     });
@@ -180,7 +182,7 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
           ((k === MANUAL_SAVE_KEY || k === AUTO_SAVE_KEY || k.startsWith(SAVE_SLOT_PREFIX)) && k !== SAVE_SLOT_INDEX_KEY) ||
           isMultiplayerRecord(k) ||
           isAsyncKey(k) ||
-          k === relayKey,
+          relayKeys.includes(k),
       ).length,
       hasScenarios: keys.has(CUSTOM_SCENARIOS_KEY),
       hasCampaign: keys.has(CAMPAIGN_STORAGE_KEY) || keys.has(NORTH_CORRIDOR_PROGRESS_KEY),

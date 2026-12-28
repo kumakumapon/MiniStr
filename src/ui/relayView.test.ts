@@ -28,7 +28,7 @@ it('plays, stores and exchanges an all-human turn while protecting a waiting arm
       .click();
   const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
   openRelay(storage, () => writable, true);
-  const [size, , seat] = document.querySelectorAll<HTMLSelectElement>('#relay select');
+  const [size, , , , seat] = document.querySelectorAll<HTMLSelectElement>('#relay select');
   size!.dispatchEvent(new Event('change'));
   seat!.selectedIndex = 1;
   (get('input') as HTMLInputElement).value = id;

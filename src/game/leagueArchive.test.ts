@@ -59,3 +59,13 @@ it('resumes a multi-seed league beyond its first rotation and rejects overflow',
   for (const runs of [0, 6, 2.5, '2']) expect(parseLeagueArchive(pending({ ...series, runs })).ok).toBe(false);
   expect(parseLeagueArchive(pending({ ...series, seed: 4294967295 })).ok).toBe(false);
 });
+
+it('fits ten maximum batches and one resumable prefix with validated ending reasons', () => {
+  const results = schedule(2, 'outpost-assault', 2, false, 5, true).map((f) => ({ winner: f.seats[0], ending: 'deadline', rounds: 24 }));
+  expect(results).toHaveLength(90);
+  const series = { ...league, map: 'outpost-assault', runs: 5, all: true, seed: 2, results };
+  const raw = JSON.stringify({ version: 1, history: Array(10).fill(series), pending: { ...series, results: results.slice(0, 89) } });
+  expect(parseLeagueArchive(raw).ok).toBe(true);
+  expect(parseLeagueArchive(raw.replace('deadline', 'draw')).ok).toBe(false);
+  expect(parseLeagueArchive(raw.replace('"all":true', '"all":false')).ok).toBe(false);
+});

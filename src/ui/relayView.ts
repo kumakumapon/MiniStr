@@ -1,4 +1,10 @@
-import { active, createRelay, playRelay, readRelay, relayBytes, relayFile, relayKey, relaySave, type Relay } from '../game/asyncMulti';
+import { TurnAssist } from './turnAssist';
+import { multiPlanning } from './multiPlanning';
+import { multiForecast } from './moveForecastMulti';
+import { productionSites } from './armyOrganizer';
+import { fourArmyUnitLimit } from '../game/smallBattle';
+import { fourArmyRuleVersion } from '../game/fourArmyRules';
+import { active, createRelay, playRelay, readRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
 import { observeFourArmy } from '../game/fourArmyEngine';
 import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
 import type { Position } from '../game/types';
@@ -45,41 +51,54 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     return b;
   };
   button(d, t('閉じる', 'Close'), () => d.close());
-  node(d, 'h2', t('緑の国境 · 手番交換', 'Green Border · Turn exchange'));
+  node(d, 'h2', t('3・4軍 · 手番交換', '3–4 armies · Turn exchange'));
   const status = node(d, 'p');
   status.role = 'status';
+  const slots = node(d, 'nav');
+  let relayKey = relayKeys[0]!;
   const panel = node(d, 'section');
   document.body.append(d);
-  d.onclose = () => d.remove();
+  const assist = new TurnAssist('four');
+  d.onclose = () => {
+    assist.clear();
+    d.remove();
+  };
   d.onkeydown = (e) => e.stopPropagation();
   d.showModal();
   let raw = storage.getItem(relayKey);
   const invalid = t('条件・手番・命令を確認してください。記録は変更していません。', 'Check the setup, turn and orders. Record unchanged.');
-  function save(next?: Relay, remove = false) {
+  function save(next?: Relay, remove = false, notes = false) {
     if (!next && !remove) {
       status.textContent = invalid;
       return;
     }
     try {
       if (!storage.persistent || storage.checkForChanges() || !writable() || storage.conflicted || storage.getItem(relayKey) !== raw) throw Error();
+      if (next && raw === null && relayKeys.some((k) => k !== relayKey && readRelay(storage.getItem(k) ?? '')?.packet.id === next.packet.id)) {
+        status.textContent = t('同じ対局が別の枠にあります。', 'This match is in another slot.');
+        return;
+      }
       const value = next ? relaySave(next) : null;
+      if (value && new TextEncoder().encode(value).length > relayBytes - 256) throw Error();
       if (value === null) storage.removeItem(relayKey);
       else storage.setItem(relayKey, value);
+      const created = raw === null;
       raw = value;
+      if (created && next) scroll = undefined;
     } catch {
       status.textContent = t('保存失敗。別タブと容量を確認してください。', 'Save failed. Check other tabs and free space.');
       return;
     }
     status.textContent = '';
-    render(next);
+    if (!notes) render(next);
   }
   function setup() {
     node(
       panel,
       'p',
       t(
-        '人間専用・短期戦・専用1枠。第1軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
-        'Human players only. One short match slot. Army 1 creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
+        '短期戦・専用3枠。CPUは末尾の軍を担当。第1軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
+        'Three short match slots. CPUs take the last seats. Army 1 creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
       ),
     );
     const size = node(panel, 'select');
@@ -87,23 +106,57 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     const mode = node(panel, 'select');
     node(mode, 'option', t('全軍敵対', 'Free for all'));
     node(mode, 'option', t('固定チーム（3軍 1対23 / 4軍 13対24）', 'Teams (1 vs 23 / 13 vs 24)'));
+    const field = node(panel, 'select');
+    field.id = 'relay-map';
+    node(field, 'option', t('緑の国境', 'Green Border'));
+    node(field, 'option', t('前哨基地強襲', 'Outpost Assault'));
+    const cpu = node(panel, 'select');
+    cpu.id = 'relay-cpu';
     const seat = node(panel, 'select');
     const seats = () => {
       seat.replaceChildren();
-      for (const a of FOUR_ARMY_IDS.slice(0, Number(size.value))) node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
+      for (const a of FOUR_ARMY_IDS.slice(0, Number(size.value) - Number(cpu.value))) node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
     };
-    seats();
-    size.onchange = seats;
+    const roster = () => {
+      cpu.replaceChildren();
+      for (let n = 0; n <= Number(size.value) - 2; n++) node(cpu, 'option', n ? 'CPU × ' + n : t('全軍人間', 'All human')).value = String(n);
+      seats();
+    };
+    cpu.onchange = seats;
+    roster();
+    size.onchange = roster;
     const id = node(panel, 'input');
     id.placeholder = t('対局ID（第1軍は空欄）', 'Match ID (blank for army 1)');
     button(panel, t('作成 / 参加', 'Create / Join'), () =>
-      save(createRelay(seat.selectedIndex === 0 ? crypto.randomUUID() : id.value.trim(), size.value === '3' ? 3 : 4, mode.selectedIndex === 1, FOUR_ARMY_IDS[seat.selectedIndex]!)),
+      save(
+        createRelay(
+          seat.selectedIndex === 0 ? crypto.randomUUID() : id.value.trim(),
+          size.value === '3' ? 3 : 4,
+          mode.selectedIndex === 1,
+          FOUR_ARMY_IDS[seat.selectedIndex]!,
+          field.selectedIndex ? 'outpost' : 'skirmish',
+          Number(cpu.value),
+        ),
+      ),
     );
   }
   let scroll: Position | undefined;
   function render(m?: Relay) {
+    assist.clear();
     panel.replaceChildren();
-    if (!m && !raw) return setup();
+    slots.replaceChildren();
+    relayKeys.forEach((key, i) => {
+      const b = button(slots, t('枠', 'Slot ') + (i + 1) + (storage.getItem(key) !== null ? ' ●' : ''), () => {
+        request++;
+        scroll = undefined;
+        status.textContent = '';
+        relayKey = key;
+        raw = storage.getItem(key);
+        render(raw ? readRelay(raw) : undefined);
+      });
+      b.disabled = relayKey === key;
+    });
+    if (!m && raw === null) return setup();
     button(panel, t('専用枠を削除', 'Delete slot'), () => {
       if (confirm(t('この複数軍対局を削除しますか？', 'Remove this match?'))) save(undefined, true);
     });
@@ -119,7 +172,11 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     node(
       panel,
       'p',
-      packet.count +
+      (packet.field ? t('前哨基地強襲', 'Outpost Assault') : t('緑の国境', 'Green Border')) +
+        ' · CPU × ' +
+        (packet.cpu ?? 0) +
+        ' · ' +
+        packet.count +
         t('軍', ' armies') +
         (packet.teams ? t(' 固定チーム', ' Teams') : t(' 全軍敵対', ' Free for all')) +
         ' · ' +
@@ -174,14 +231,76 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     node(panel, 'p', o.player.gold + ' G · ' + t('マスを選んで命令を指定。座標は左上から横・縦。', 'Select a tile then an order. Coordinates from top left.'));
     const controls = node(panel, 'div');
     controls.className = 'relay-orders';
-    const board = node(panel, 'div');
+    const viewport = node(panel, 'div');
+    viewport.className = 'relay-viewport';
+    const board = node(viewport, 'div');
     const previous = scroll;
-    board.className = 'relay-board';
+    board.className = 'relay-board board';
+    node(panel, 'div').id = 'four-assist';
     board.style.gridTemplateColumns = 'repeat(' + o.board.width + ', 48px)';
     const key = (p: Position) => p.x + 1 + ',' + (p.y + 1);
 
     const cells = new Map<string, HTMLButtonElement>();
-    const select = (p: Position) => {
+    assist.plans.restore(m, m.plans);
+    const own = o.units.filter((u) => u.owner === side);
+    const ready = own.flatMap((u) =>
+      u.position && !u.hasActed ? [{ id: u.id, position: u.position, kind: u.kind, label: unitNames[u.kind] + ' ' + key(u.position) + ' · HP ' + u.hp }] : [],
+    );
+    const version = fourArmyRuleVersion(o.rules);
+    const visit = (id: string) => {
+      const u = own.find((u) => u.id === id);
+      if (u?.position) {
+        select(u.position);
+        cells.get(key(u.position))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    const bind = (p?: Position) => {
+      const u = own.find((u) => p && u.position && key(u.position) === key(p));
+      const moves = p && u ? fourArmyHumanChoices(o, p).flatMap((c) => (c.action === 'move' && c.target ? [c.target] : [])) : [];
+      assist.update({
+        root: panel,
+        board,
+        viewport,
+        storage,
+        en,
+        key: o,
+        label: who(side),
+        selection: u?.id,
+        report: { items: [], partial: true, round: o.round.round },
+        planning: multiPlanning(m, o),
+        plansChanged: () => {
+          m.plans = assist.plans.save(m, state);
+          save(m, false, true);
+        },
+        nav: {
+          units: ready,
+          select: visit,
+          next: () => {
+            const next = ready[(ready.findIndex((v) => v.id === u?.id) + 1) % ready.length];
+            if (next) visit(next.id);
+          },
+        },
+        preview:
+          u && moves.length
+            ? { moves, inspect: (dest) => multiForecast(o, u.id, dest, en), commit: (destination) => save(playRelay(m, { type: 'move', actor: side, unitId: u.id, destination })) }
+            : undefined,
+        organizer: {
+          match: m,
+          army: side,
+          round: o.round.round,
+          count: packet.commands.length,
+          units: own,
+          funds: o.player.gold,
+          version,
+          full: own.length >= fourArmyUnitLimit(o.match, o.unitLimitPerArmy ?? 16, side, o.setupVersion),
+          sites: () => productionSites(o.board.terrain, o.units, side, 'facility-v2', version, !!o.rules?.tactics),
+          visit: (unit) => visit(unit.id),
+          produce: ({ factory, kind }) => select(factory, kind),
+        },
+      });
+    };
+    const select = (p: Position, production?: string) => {
+      bind(p);
       controls.replaceChildren();
       const choices = fourArmyHumanChoices(o, p);
       for (const [k, b] of cells) {
@@ -194,9 +313,22 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       node(controls, 'strong', cells.get(key(p))!.title + ' ');
       for (const c of choices) {
         const cmd = c.command;
-        if (cmd.type === 'endTurn') continue;
+        if (cmd.type === 'endTurn' || (production && (cmd.type !== 'produce' || cmd.kind !== production))) continue;
         const title = cmd.type === 'produce' ? t('生産 ', 'Build ') + unitNames[cmd.kind] : en ? c.action : (orders[c.action] ?? c.action);
-        button(controls, title + (c.target ? ' ' + key(c.target) : '') + (c.damage ? ' ' + c.damage.min + '–' + c.damage.max + ' HP' : ''), () => save(playRelay(m, cmd)));
+        button(controls, title + (c.target ? ' ' + key(c.target) : '') + (c.damage ? ' ' + c.damage.min + '–' + c.damage.max + ' HP' : ''), () => {
+          if (cmd.type === 'move' && 'unitId' in cmd) {
+            const f = multiForecast(o, cmd.unitId, cmd.destination, en);
+            if (f && !confirm(title + ' · ' + t('予想被害', 'HP loss') + ' ' + (f.sequence ? f.sequence.min + '–' + f.sequence.max : '—') + ' HP · ' + f.actions.join(' / ')))
+              return;
+          }
+          const next = playRelay(m, cmd);
+          if (next && cmd.type === 'produce' && next.plans)
+            for (const plan of next.plans) {
+              const i = plan.queue?.findIndex((q) => key(q.factory) === key(cmd.factory) && q.kind === cmd.kind && q.due <= o.round.round);
+              if (i !== undefined && i >= 0) plan.queue = plan.queue?.filter((_, j) => i !== j);
+            }
+          save(next);
+        });
       }
     };
     const focus = o.units.find((u) => u.owner === side && u.position)?.position ?? o.capitals[side];
@@ -207,15 +339,28 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       b.tabIndex = 0;
       b.title = b.getAttribute('aria-label') ?? k;
       node(b, 'span', k).className = 'relay-coordinate';
-      b.onclick = () => select(p);
+      b.onclick = () => {
+        if (!assist.intercept(p)) select(p);
+      };
       cells.set(k, b);
     });
-    board.scrollLeft = previous?.x ?? focus.x * 48 - board.clientWidth / 2;
-    board.scrollTop = previous?.y ?? focus.y * 48 - board.clientHeight / 2;
-    board.onscroll = () => {
-      scroll = { x: board.scrollLeft, y: board.scrollTop };
+    bind();
+    viewport.scrollLeft = previous?.x ?? focus.x * 48 - viewport.clientWidth / 2;
+    viewport.scrollTop = previous?.y ?? focus.y * 48 - viewport.clientHeight / 2;
+    viewport.onscroll = () => {
+      scroll = { x: viewport.scrollLeft, y: viewport.scrollTop };
     };
-    button(panel, t('ターン終了', 'End turn'), () => {
+    const bar = node(panel, 'div');
+    bar.className = 'relay-bar';
+    button(bar, t('未行動 ', 'Ready ') + ready.length, () => {
+      if (ready[0]) visit(ready[0].id);
+    });
+    button(bar, t('選択解除', 'Clear'), () => {
+      controls.replaceChildren();
+      bind();
+      for (const b of cells.values()) b.classList.remove('chosen', 'target');
+    });
+    button(bar, t('ターン終了', 'End turn'), () => {
       if (confirm(t('手番を確定しますか？', 'Seal this turn?'))) save(playRelay(m, { actor: side, type: 'endTurn' }));
     });
   }

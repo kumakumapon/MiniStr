@@ -11,6 +11,9 @@ test('a real league worker advances, stops, and leaves existing saves alone', as
   await open.click();
   const dialog = page.locator('#cpu-league');
   await expect(dialog.locator('li')).toHaveCount(6);
+  await page.locator('#league-map').selectOption('all');
+  await expect(dialog.locator('li')).toHaveCount(18);
+  await page.locator('#league-map').selectOption('outpost-assault');
   await page.locator('#league-seed').fill('-1');
   const run = page.locator('#league-run');
   await expect(run).toBeDisabled();
@@ -21,7 +24,7 @@ test('a real league worker advances, stops, and leaves existing saves alone', as
   await page.locator('#league-stop').click();
   await expect(page.locator('#league-status')).toContainText('中断しました');
   await page.locator('#league-count').selectOption('4');
-  await expect(dialog.locator('#league-map option')).toHaveText(['緑の平原', '中央都市の争奪']);
+  await expect(dialog.locator('#league-map option')).toHaveText(['緑の平原', '中央都市の争奪', '全対象戦域を一括開催']);
   await expect(dialog.locator('tbody tr')).toHaveCount(4);
   await expect(dialog.locator('li')).toHaveCount(4);
   expect(await dialog.locator('.league-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -95,6 +98,9 @@ test('league standings survive interruption and ignore late worker messages', as
   await expect(page.locator('#cpu-league tbody tr td:first-child')).toHaveText(['1', '1', '1']);
   await expect(page.locator('#cpu-league tbody tr td:last-child')).toHaveText(['3', '3', '3']);
   await expect(page.locator('#cpu-league li strong')).toHaveText([/Hard won/, /Offensive won/, /Defensive won/]);
+  await page.locator('#league-comparison summary').click();
+  await expect(page.locator('#league-summary')).toContainText('Natural —');
+  await expect(page.locator('#league-summary')).toContainText('#1 100%');
   await page.locator('#cpu-league').screenshot({ path: info.outputPath('systems-cpu-league.png') });
   await page.locator('#league-close').click();
   await expect(page.locator('#cpu-league')).toHaveCount(0);

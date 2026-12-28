@@ -4,6 +4,7 @@ import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
 import {
   leagueStats,
+  seatStats,
   leagueCsv,
   leagueMaps,
   schedule,
@@ -43,6 +44,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <div id="league-pending"></div>
     <details id="league-history"><summary></summary><div id="league-entries"></div></details>
     <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><div id="league-stats"></div></details>
+    <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
       <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
@@ -87,6 +89,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     mode.disabled = n === 4;
     mode.parentElement!.hidden = n === 4;
     map.innerHTML = leagueMaps[n === 2 ? 'duel' : 'multi'].map((id) => `<option value="${id}">${escapeHtml(mapName(id))}</option>`).join('');
+    map.add(new Option(t('全対象戦域を一括開催', 'All eligible battlefields'), 'all'));
   }
   let fixtures: Fixture[] = [];
   let results: LeagueMatch[] = [];
@@ -97,7 +100,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     selected = series;
     count.value = String(series.count);
     maps();
-    map.value = series.map;
+    map.value = series.all ? 'all' : series.map;
     seed.value = String(series.seed);
     runs.value = String(series.runs ?? 1);
     mode.value = series.byPolicy ? 'policies' : 'levels';
@@ -121,7 +124,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     const row = document.createElement('div');
     row.className = 'league-entry';
     row.innerHTML = `<div><strong>${summary}</strong>
-    <span>${escapeHtml(mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
+    <span>${escapeHtml(series.all ? t('全対象戦域', 'All fields') : mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
     <button type="button" data-league-view="${index ?? 'pending'}">${pending ? t('読込', 'Load') : t('詳細', 'View')}</button>
     <button type="button" data-league-delete="${index ?? 'pending'}">${t('削除', 'Delete')}</button>`;
     const view = row.querySelector<HTMLButtonElement>('[data-league-view]')!;
@@ -190,6 +193,35 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         return line;
       }),
     );
+    const summary = get('#league-summary');
+    summary.replaceChildren();
+    const pct = (n: number, d: number) => (d ? Math.round((n * 1000) / d) / 10 + '%' : '—');
+    const compare = (title: string, series: LeagueSeries[]) => {
+      const rows = seatStats(series);
+      if (!rows.length) return;
+      const heading = document.createElement('strong');
+      heading.textContent = title;
+      summary.append(heading);
+      for (const row of rows) {
+        const line = document.createElement('p');
+        const seats = row.wins.map((wins, i) => (row.count === 2 ? (i === 0 ? t('赤', 'Red') : t('青', 'Blue')) : '#' + (i + 1)) + ' ' + pct(wins, row.games));
+        line.textContent = [
+          mapName(row.map),
+          row.count + t('軍', ' armies'),
+          row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          row.games + t('試合', ' games'),
+          t('平均', 'Mean ') + row.mean + ' R',
+          t('自然決着 ', 'Natural ') + pct(row.natural, row.classified) + ' (' + row.natural + '/' + row.classified + ')',
+          ...seats,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        summary.append(line);
+      }
+    };
+    if (selected) compare(t('表示中のリーグ', 'Selected league'), [selected]);
+    compare(t('完了したリーグ', 'Completed leagues'), book.archive.history);
+    if (!summary.childElementCount) summary.textContent = t('試合終了後に表示します。', 'Available after one match.');
     const n = armyCount();
     const done = fixtures.length > 0 && fixtures.length === results.length;
     get<HTMLFieldSetElement>('fieldset').disabled = !!active;
@@ -211,10 +243,10 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       )
       .join('');
     get('ol').innerHTML = fixtures
-      .map(({ seats, seed: fixtureSeed }, i) => {
+      .map(({ seats, seed: fixtureSeed, map: field }, i) => {
         const result = results[i];
         const score = result ? (result.winner ? t(labels[result.winner] + ' 勝利', labels[result.winner] + ' won') : t('引き分け', 'Draw')) + ' · R' + result.rounds : '';
-        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
+        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${map.value === 'all' ? escapeHtml(mapName(field)) + ' · ' : ''}${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
       })
       .join('');
     const leaders = rows
@@ -227,7 +259,14 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     if (active) return;
     selected = undefined;
     results = [];
-    fixtures = schedule(armyCount(), map.value as LeagueMap, seed.valueAsNumber, mode.value === 'policies', Number(runs.value));
+    fixtures = schedule(
+      armyCount(),
+      map.value === 'all' ? leagueMaps[armyCount() === 2 ? 'duel' : 'multi'][0] : (map.value as LeagueMap),
+      seed.valueAsNumber,
+      mode.value === 'policies',
+      Number(runs.value),
+      map.value === 'all',
+    );
     draw();
     if (!fixtures.length) status.textContent = t('乱数種は0〜4294967295の整数です。', 'Seed must be an integer from 0 to 4294967295.');
   }
@@ -253,6 +292,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         const count = armyCount();
         selected = {
           count,
+          ...(map.value === 'all' ? { all: true as const } : {}),
           ...(runs.value === '1' ? {} : { runs: Number(runs.value) }),
           map: fixtures[0]!.map,
           seed: fixtures[0]!.seed,
