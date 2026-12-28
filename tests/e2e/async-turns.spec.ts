@@ -276,3 +276,29 @@ test('three-army file reaches only the next player and the board survives reload
   await expect(second.locator('.relay-board')).toBeVisible();
   await second.screenshot({ path: info.outputPath('systems-relay-phone.png') });
 });
+
+test('relay plans remain private and slots remember their own map and CPU lineup', async ({ page }) => {
+  await page.goto('/');
+  await lobby(page);
+  await page.locator('#async-multi').click();
+  const d = page.locator('#relay');
+  await d.locator('nav button').nth(1).click();
+  await d.locator('#relay-map').selectOption({ index: 1 });
+  await d.locator('#relay-cpu').selectOption('1');
+  await d.getByText('作成 / 参加').click();
+  await d.locator('[data-assist=plan]').click();
+  await d.locator('[data-plan=defend]').click();
+  await d.locator('.relay-board .tile').first().click();
+  await expect(d.locator('.plan-pin')).toHaveCount(1);
+  await page.reload();
+  await lobby(page);
+  await page.locator('#async-multi').click();
+  await expect(d.locator('#relay-map')).toBeVisible();
+  await d.locator('nav button').nth(1).click();
+  await expect(d.locator('.plan-pin')).toHaveCount(1);
+  await expect(d).toContainText('前哨基地強襲 · CPU × 1');
+  page.once('dialog', (dialog) => dialog.accept());
+  await d.getByText('ターン終了').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), d.getByText('次の軍へ書き出す').click()]);
+  expect(JSON.parse(await readFile(await file.path(), 'utf8'))).not.toHaveProperty('plans');
+});

@@ -153,3 +153,24 @@ it('rotates consecutive seeds and reports win rates per battlefield with one CSV
   expect(leagueStats([series, series])[0]).toMatchObject({ rate: 33.3, games: 18 });
   expect(leagueCsv(matchesFor(series).results).split('\r\n')).toHaveLength(10);
 });
+
+it('uses actual seats and excludes legacy results from the finish rate only', async () => {
+  const { seatStats, leagueCsv, matchesFor } = await import('./league');
+  const series = {
+    ...progress,
+    map: 'skirmish' as const,
+    all: true as const,
+    results: [
+      { winner: 'hard' as const, rounds: 4, ending: 'natural' as const },
+      { winner: 'hard' as const, rounds: 8, ending: 'deadline' as const },
+      { winner: null, rounds: 12 },
+      { winner: 'offense' as const, rounds: 10, ending: 'natural' as const },
+    ],
+  };
+  const rows = seatStats([series]);
+  expect(rows).toMatchObject([
+    { map: 'skirmish', mean: 8, classified: 2, natural: 1, wins: [1, 0, 1] },
+    { map: 'outpost', mean: 10, wins: [0, 1, 0] },
+  ]);
+  expect(leagueCsv(matchesFor(series).results)).toContain('deadline,3');
+});

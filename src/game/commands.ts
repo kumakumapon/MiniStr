@@ -127,7 +127,7 @@ export function movementCosts(state: GameState, unitId: string): Map<string, num
  * Reconstructs one lowest-cost route from the Dijkstra result.  The route is
  * stable so replaying an encounter always stops at the same tile.
  */
-function pathFromMovementCosts(
+export function pathFromMovementCosts(
   state: GameState,
   unit: Unit & { position: Position },
   destination: Position,

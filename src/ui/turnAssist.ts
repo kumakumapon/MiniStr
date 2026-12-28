@@ -604,7 +604,9 @@ export class TurnAssist {
       <div class="assist-loss">${en ? 'HP loss from strongest hit' : '予想被害（最大の一撃）'} <b>${loss(f.currentDamage)} → ${loss(f.damage)}${en ? '' : ' HP'}</b></div>
       ${f.current > 1 || f.enemies.length > 1 ? '<div>' + (en ? 'Consecutive hits' : '連続被弾') + ' ' + loss(f.currentSequence) + ' → ' + loss(f.sequence) + ' HP</div>' : ''}
       <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
-      ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. One hit each in list order. Return fire per duel. Excludes route damage and blocked firing positions.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。連続被弾は一覧順に各1回、反撃は単独戦の予測。移動中の被害・射点の競合は除外。'}</small>`;
+      ${f.blocked || f.currentBlocked ? '<div>' + (en ? 'Excluded due to shared firing tiles ' : '射点重複で除外 ') + (f.currentBlocked ?? 0) + ' → ' + (f.blocked ?? 0) + '</div>' : ''}
+      ${f.routeRisk ? '<div>' + (en ? 'Unseen route tiles ' : '未索敵の経路 ') + f.routeRisk.blind + (f.routeRisk.example ? (en ? ' · Hypothetical full-HP tank ambush, up to ' : ' · 無傷の戦車が待伏せした場合の例、最大') + f.routeRisk.example + ' HP' : '') + (en ? ' (separate from arrival)' : '（到着時とは別計算）') + '</div>' : ''}
+      ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. Separate firing tiles. Strongest first and reverse order. Counter per duel.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。射点を分け、強い順と逆順で各1回。反撃は単独戦の予測。'}</small>`;
   }
 
   private draw() {

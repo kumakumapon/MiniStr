@@ -1,11 +1,12 @@
 import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
-import { captureProperty, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
+import { captureProperty, movementCosts, pathFromMovementCosts, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
 import { canEvacuateUnit } from '../game/evacuation';
-import { visibleEnemies } from '../game/fog';
+import { tacticalEnabled } from '../game/tactics';
+import { visibleEnemies, visiblePositions } from '../game/fog';
 import { fixedSupplyAvailable, isGroundUnit, resupplyAvailable } from '../game/logistics';
 import { stockCanSupply, supplyStock, SUPPLY_CAPACITY } from '../game/supplyStock';
 import { unitAt } from '../game/state';
-import { manhattanDistance, positionKey, samePosition } from '../game/terrain';
+import { manhattanDistance, unitMovementCost, positionKey, samePosition } from '../game/terrain';
 import { potentialThreat } from '../game/threat';
 import { transportLoadingOrders, transportUnloadingOrders } from '../game/transportOrders';
 import { isDeployedUnit, isGameOver, usesFiniteSupplyRules, type DeployedUnit, type GameState, type Position } from '../game/types';
@@ -15,6 +16,9 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
 export interface MoveForecast {
   current: number;
+  routeRisk?: { blind: number; example?: number };
+  blocked?: number;
+  currentBlocked?: number;
   /** HP loss from the strongest single attack by a currently observed enemy. */
   currentSequence?: DamageRange;
   sequence?: DamageRange;
@@ -38,6 +42,8 @@ interface ForecastBoard {
   state: GameState;
   own: ReadonlySet<string>;
   upkeep?: GameState;
+  visible?: Set<string>;
+  compare?: (a: Position, b: Position) => number;
   opponents: (state: GameState) => (enemy: DeployedUnit) => { view: GameState; army: string };
 }
 
@@ -104,12 +110,13 @@ function arrivalActions(state: GameState, own: ReadonlySet<string>, unit: Deploy
  * target in the viewer's projection. A submerged unit is assumed detectable
  * to a weapon that can hit it, regardless of the opponent's private sonar log.
  */
-function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUnit, origins: Position[]) {
+function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUnit, origins: Position[], reserved?: Set<string>) {
   const view = target.submerged && state.tactics ? { ...state, tactics: { ...state.tactics, revealed: { ...state.tactics.revealed, [enemy.owner]: [target.id] } } } : state;
   let best: { damage: DamageRange; moved: boolean; attacker: DeployedUnit; counter: DamageRange } | undefined;
   const distances = new Set<number>();
   const weapons = weaponsForUnit(enemy.kind, state);
   for (const origin of [enemy.position, ...origins]) {
+    if (reserved?.has(positionKey(origin))) continue;
     const moved = !samePosition(origin, enemy.position);
     if (moved) {
       const distance = manhattanDistance(origin, target.position);
@@ -126,6 +133,7 @@ function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUn
   const { min, max } = best.damage;
   const { attacker, counter } = best;
   return {
+    origin: positionKey(attacker.position),
     hit: (hp: number, bound: 'min' | 'max') => {
       if (hp <= 0) return 0;
       const result = forecastCombat(view, attacker, { ...target, hp });
@@ -146,7 +154,7 @@ function strongestLoss(enemies: MoveForecast['enemies']) {
 }
 
 function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean) {
-  const sequence = { min: 0, max: 0 };
+  const shots: { enemy: DeployedUnit; origins: Position[]; shot: NonNullable<ReturnType<typeof strongestShot>> }[] = [];
   const opponent = board.opponents(state);
   const threats: MoveForecast['enemies'] = [];
   const key = positionKey(target.position);
@@ -163,10 +171,7 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
     if (!shot) continue;
     const name = (en ? englishUnitNames : japaneseUnitNames)[enemy.kind];
     const method = en ? (shot.moved ? 'after moving' : 'from here') : shot.moved ? '移動後に攻撃' : '現在位置から攻撃';
-    for (const bound of ['min', 'max'] as const) {
-      const hp = target.hp - sequence[bound];
-      sequence[bound] += Math.min(hp, shot.hit(hp, bound));
-    }
+    shots.push({ enemy, origins, shot });
     threats.push({
       counter: shot.counter,
       damage: shot.damage,
@@ -177,7 +182,46 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
       }),
     });
   }
-  return { enemies: threats, sequence: threats.length ? sequence : undefined };
+  // Allocate each firing tile once. Try another origin when competing for the same tile.
+  const used = new Set<string>();
+  const volley: (typeof shots)[number]['shot'][] = [];
+  shots.sort((a, b) => b.shot.damage.max - a.shot.damage.max || a.enemy.id.localeCompare(b.enemy.id));
+  for (const { shot, enemy, origins } of shots) {
+    const chosen = used.has(shot.origin) ? strongestShot(state, enemy, target, origins, used) : shot;
+    if (!chosen) continue;
+    used.add(chosen.origin);
+    volley.push(chosen);
+  }
+  const total = (order: typeof volley, bound: 'min' | 'max') => {
+    let remaining = target.hp;
+    for (const shot of order) remaining = Math.max(0, remaining - shot.hit(remaining, bound));
+    return target.hp - remaining;
+  };
+  const reverse = [...volley].reverse();
+  const sequence =
+    volley.length > 1 ? { min: Math.min(total(volley, 'min'), total(reverse, 'min')), max: Math.max(total(volley, 'max'), total(reverse, 'max')) } : volley[0]?.damage;
+  return { enemies: threats, sequence, blocked: shots.length - volley.length };
+}
+
+// Only an unseen collision can trigger a reaction. Model a hypothetical tank,
+// never the actual unit or its reserved weapon. A collision stops the move.
+function routeExposure(board: ForecastBoard, unit: DeployedUnit, destination: Position) {
+  const { state } = board;
+  if (!tacticalEnabled(state, 'ambush')) return;
+  const seen = board.visible ?? new Set(visiblePositions(state, unit.owner).map(positionKey));
+  const route = pathFromMovementCosts(state, unit, destination, movementCosts(state, unit.id), board.compare);
+  if (!route) return;
+  let blind = 0,
+    example = 0;
+  for (const [i, position] of route.entries()) {
+    if (!i || seen.has(positionKey(position))) continue;
+    blind++;
+    if (!Number.isFinite(unitMovementCost(state, position, 'tank'))) continue;
+    const attacker: DeployedUnit = { kind: 'tank', owner: unit.owner === 'red' ? 'blue' : 'red', position, id: 'preview-contact', hp: 100, hasActed: false, hasMoved: false };
+    const shot = forecastCombat(state, attacker, { ...unit, position: route[i - 1]! }, undefined, true);
+    if (shot.ok) example = Math.max(example, Math.min(unit.hp, shot.value.outgoing.max));
+  }
+  return blind ? { blind, example: example || undefined } : undefined;
 }
 
 /**
@@ -189,7 +233,7 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
   const { state, own } = board;
   const selected = state.units.find((unit) => unit.id === unitId);
   const cache = new Map<string, MoveForecast>();
-  let current: Pick<MoveForecast, 'current' | 'currentDamage' | 'currentSequence'> | undefined;
+  let current: Pick<MoveForecast, 'current' | 'currentDamage' | 'currentSequence' | 'currentBlocked'> | undefined;
   return (destination: Position): MoveForecast | undefined => {
     if (!selected || !own.has(unitId) || !isDeployedUnit(selected) || isGameOver(state) || samePosition(selected.position, destination)) return;
     const key = positionKey(destination);
@@ -204,7 +248,7 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
       after = { ...state, units: state.units.filter((unit) => unit.id !== unitId) };
       actions = [en ? 'Embark' : '搭載'];
     } else {
-      const moved = moveUnit(state, unitId, destination);
+      const moved = moveUnit(state, unitId, destination, board.compare);
       if (!moved.ok) return;
       after = moved.value;
       const arrived = after.units.find((unit) => unit.id === unitId);
@@ -215,10 +259,19 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
     if (!target || !isDeployedUnit(target)) return;
     if (!current) {
       const here = threats(board, state, selected, en);
-      current = { current: here.enemies.length, currentSequence: here.sequence, currentDamage: strongestLoss(here.enemies) };
+      current = { current: here.enemies.length, currentBlocked: here.blocked, currentSequence: here.sequence, currentDamage: strongestLoss(here.enemies) };
     }
-    const { enemies, sequence } = threats(board, after, target, en);
-    const forecast = { ...current, enemies, sequence, damage: strongestLoss(enemies), actions, ...(transport ? { aboard: true } : {}) };
+    const { enemies, sequence, blocked } = threats(board, after, target, en);
+    const forecast = {
+      ...current,
+      enemies,
+      sequence,
+      blocked,
+      routeRisk: transport ? undefined : routeExposure(board, selected, destination),
+      damage: strongestLoss(enemies),
+      actions,
+      ...(transport ? { aboard: true } : {}),
+    };
     cache.set(key, forecast);
     return forecast;
   };

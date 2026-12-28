@@ -1,3 +1,4 @@
+import { victoryReason } from '../game/victory';
 import { chooseCpuAction } from '../ai/rules';
 import { alternateProduction, chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../ai/fourArmyCpu';
 import { LEAGUE_RULES, LEAGUE_COMMAND_LIMIT } from '../game/leagueArchive';
@@ -33,7 +34,12 @@ export function playFixture({ map, seats, seed }: Fixture, progress: (round: num
       const next = checked(applied);
       if (next.turn !== state.turn) progress(next.turn);
       state = next;
-      if (state.winner || state.draw) return { winner: state.winner ? seats[state.winner === 'red' ? 0 : 1]! : null, rounds: state.turn };
+      if (state.winner || state.draw)
+        return {
+          ending: state.draw ? 'draw' : victoryReason(state, scenario) === 'decision' ? 'deadline' : 'natural',
+          winner: state.winner ? seats[state.winner === 'red' ? 0 : 1]! : null,
+          rounds: state.turn,
+        };
     }
     throw Error('Match exceeded command limit');
   }
@@ -67,7 +73,11 @@ export function playFixture({ map, seats, seed }: Fixture, progress: (round: num
     if (next.round.round !== state.round.round) progress(next.round.round);
     state = next;
     if (state.outcome.type !== 'ongoing')
-      return { winner: state.outcome.type === 'victory' ? seats[participants.indexOf(state.outcome.winner)]! : null, rounds: state.round.round };
+      return {
+        ending: state.outcome.type === 'draw' ? 'draw' : state.decision ? 'deadline' : 'natural',
+        winner: state.outcome.type === 'victory' ? seats[participants.indexOf(state.outcome.winner)]! : null,
+        rounds: state.round.round,
+      };
   }
   throw Error('Match exceeded command limit');
 }
