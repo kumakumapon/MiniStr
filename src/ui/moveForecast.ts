@@ -16,6 +16,7 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
 export interface MoveForecast {
   current: number;
+  cover?: { shooter: Position; enemy: Position; ownShot: boolean; counter: number; remaining: number; loss?: DamageRange }[];
   routeRisk?: { blind: number; example?: number };
   blocked?: number;
   currentBlocked?: number;
@@ -194,13 +195,43 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
   }
   const total = (order: typeof volley, bound: 'min' | 'max') => {
     let remaining = target.hp;
-    for (const shot of order) remaining = Math.max(0, remaining - shot.hit(remaining, bound));
+    for (const shot of order) {
+      if (!remaining) break;
+      remaining = Math.max(0, remaining - shot.hit(remaining, bound));
+    }
     return target.hp - remaining;
   };
   const reverse = [...volley].reverse();
   const sequence =
     volley.length > 1 ? { min: Math.min(total(volley, 'min'), total(reverse, 'min')), max: Math.max(total(volley, 'max'), total(reverse, 'max')) } : volley[0]?.damage;
-  return { enemies: threats, sequence, blocked: shots.length - volley.length };
+  return { enemies: threats, contacts: new Set(shots.map((s) => s.enemy.id)), sequence, blocked: shots.length - volley.length };
+}
+
+// One optional attack per scenario, using our actual magazines. Always
+// reopen the vacated tile for enemy pathfinding. No hidden contacts, RNG
+// or automatic allied fire. The shooter may itself take a counterattack.
+function coveringShots(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean, contacts: Set<string>) {
+  const options: NonNullable<MoveForecast['cover']> = [];
+  const shooters = state.units
+    .filter(isDeployedUnit)
+    .filter((u) => board.own.has(u.id) && !u.hasActed && hasUsableWeapon(state, u))
+    .sort((a, b) => Number(b.id === target.id) - Number(a.id === target.id));
+  for (const enemy of visibleEnemies(state, target.owner).filter(isDeployedUnit)) {
+    if (!contacts.has(enemy.id)) continue;
+    for (const shooter of shooters) {
+      const shot = forecastCombat(state, shooter, enemy);
+      if (!shot.ok || shot.value.outgoing.min < enemy.hp) continue;
+      const counter = Math.min(shooter.hp, shot.value.incoming.max);
+      if (counter >= shooter.hp) continue;
+      const ownShot = shooter.id === target.id;
+      const survivor = { ...shooter, hp: shooter.hp - counter };
+      const projected = { ...state, units: state.units.filter((u) => u.id !== enemy.id).map((u) => (u.id === shooter.id ? survivor : u)) };
+      const follow = threats(board, projected, ownShot ? survivor : target, en);
+      options.push({ shooter: shooter.position, enemy: enemy.position, ownShot, counter, remaining: follow.enemies.length, loss: follow.sequence });
+      break;
+    }
+  }
+  return options;
 }
 
 // Only an unseen collision can trigger a reaction. Model a hypothetical tank,
@@ -261,12 +292,13 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
       const here = threats(board, state, selected, en);
       current = { current: here.enemies.length, currentBlocked: here.blocked, currentSequence: here.sequence, currentDamage: strongestLoss(here.enemies) };
     }
-    const { enemies, sequence, blocked } = threats(board, after, target, en);
+    const { enemies, sequence, blocked, contacts } = threats(board, after, target, en);
     const forecast = {
       ...current,
       enemies,
       sequence,
       blocked,
+      cover: !transport && enemies.length ? coveringShots(board, after, target, en, contacts) : undefined,
       routeRisk: transport ? undefined : routeExposure(board, selected, destination),
       damage: strongestLoss(enemies),
       actions,

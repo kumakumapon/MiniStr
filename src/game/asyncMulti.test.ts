@@ -53,3 +53,27 @@ it('recomputes trailing CPU turns and keeps private notes local', () => {
   expect(readRelay(JSON.stringify(fake), start)).toBeUndefined();
   expect(createRelay(id, 4, false, 'army3', 'outpost', 2)).toBeUndefined();
 });
+it('starts with a CPU and exchanges between nonadjacent humans', () => {
+  const start = createRelay(id, 4, true, 'army2', 'skirmish', ['army1', 'army3'])!;
+  expect(start.packet.commands.length).toBeGreaterThan(0);
+  const sent = playRelay(start, { type: 'endTurn', actor: 'army2' })!;
+  const other = createRelay(id, 4, true, 'army4', 'skirmish', ['army1', 'army3'])!;
+  expect(readRelay(relayFile(sent)!, other)?.state).toEqual(sent.state);
+  expect(readRelay(relaySave(sent))?.state).toEqual(sent.state);
+  expect(createRelay(id, 4, false, 'army1', 'skirmish', ['army1'])).toBeUndefined();
+  expect(createRelay(id, 4, false, 'army2', 'skirmish', ['army3', 'army3'])).toBeUndefined();
+  expect(createRelay(id, 3, false, 'army2', 'skirmish', ['army1', 'army3'])).toBeUndefined();
+});
+for (const field of ['canyon', 'marsh', 'strait'] as const)
+  for (const count of [3, 4] as const)
+    it('exchanges on ' + field + ' ' + count, () => {
+      for (const teams of [false, true]) {
+        const first = createRelay(id, count, teams, 'army1', field)!;
+        expect(first).toBeDefined();
+        const sent = playRelay(first, { actor: 'army1', type: 'endTurn' })!;
+        const other = createRelay(id, count, teams, 'army2', field)!;
+        expect(readRelay(relayFile(sent)!, other)?.state).toEqual(sent.state);
+        expect(readRelay(relaySave(sent))?.state).toEqual(sent.state);
+        expect(readRelay(relayFile(sent)!, createRelay(id, count, teams, 'army2'))).toBeUndefined();
+      }
+    });

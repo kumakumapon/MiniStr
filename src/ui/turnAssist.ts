@@ -606,6 +606,7 @@ export class TurnAssist {
       <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
       ${f.blocked || f.currentBlocked ? '<div>' + (en ? 'Excluded due to shared firing tiles ' : '射点重複で除外 ') + (f.currentBlocked ?? 0) + ' → ' + (f.blocked ?? 0) + '</div>' : ''}
       ${f.routeRisk ? '<div>' + (en ? 'Unseen route tiles ' : '未索敵の経路 ') + f.routeRisk.blind + (f.routeRisk.example ? (en ? ' · Hypothetical full-HP tank ambush, up to ' : ' · 無傷の戦車が待伏せした場合の例、最大') + f.routeRisk.example + ' HP' : '') + (en ? ' (separate from arrival)' : '（到着時とは別計算）') + '</div>' : ''}
+      ${f.cover?.map((c) => '<div>' + (c.ownShot ? (en ? 'Attack on arrival ' : '到着後に攻撃 ') : (en ? 'Covering attack from ' : '援護攻撃 ') + coord(c.shooter) + ' → ') + coord(c.enemy) + (en ? ' · KO, shooter counter loss ≤ ' : ' 撃破時 · 攻撃側の反撃被害 最大') + c.counter + ' HP · ' + (en ? 'Then ' : 'その後 ') + count(c.remaining) + ' ' + loss(c.loss) + ' HP</div>').join('') ?? ''}
       ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. Separate firing tiles. Strongest first and reverse order. Counter per duel.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。射点を分け、強い順と逆順で各1回。反撃は単独戦の予測。'}</small>`;
   }
 

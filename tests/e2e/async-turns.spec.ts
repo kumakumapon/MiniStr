@@ -302,3 +302,24 @@ test('relay plans remain private and slots remember their own map and CPU lineup
   const [file] = await Promise.all([page.waitForEvent('download'), d.getByText('次の軍へ書き出す').click()]);
   expect(JSON.parse(await readFile(await file.path(), 'utf8'))).not.toHaveProperty('plans');
 });
+
+test('relay worker verifies an intervening CPU on the canyon map', async ({ page, blue }) => {
+  for (const p of [page, blue]) {
+    await p.goto('/');
+    await lobby(p);
+    await p.locator('#async-multi').click();
+    await p.locator('#relay-map').selectOption('canyon');
+    await p.locator('#relay-cpu').selectOption('army2');
+  }
+  const red = page.locator('#relay'),
+    third = blue.locator('#relay');
+  await red.getByText('作成 / 参加').click();
+  await third.locator('select').last().selectOption('army3');
+  await third.locator('input').fill(await red.locator('input[readonly]').inputValue());
+  await third.getByText('Create / Join').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await red.getByText('ターン終了').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), red.getByText('次の軍へ書き出す').click()]);
+  await third.locator('input[type=file]').setInputFiles({ name: 'cpu.json', mimeType: 'application/json', buffer: await readFile(await file.path()) });
+  await expect(third.locator('.relay-board')).toBeVisible({ timeout: 15000 });
+});

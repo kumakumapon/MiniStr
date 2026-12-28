@@ -187,3 +187,39 @@
   font-size: 0.81rem;
   padding-inline: 10px;
 }
+#league-stats p {
+  padding: 10px;
+  border: 1px solid #506b5d;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.league-rate {
+  display: block;
+  height: 8px;
+  margin: 6px 0;
+  background: #304e44;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.league-rate span {
+  display: block;
+  height: 100%;
+  background: #68dbb8;
+}
+.league-trend {
+  display: flex;
+  gap: 4px;
+  align-items: end;
+  height: 48px;
+  margin: 8px 0 4px;
+  border-block: 1px solid #506b5d;
+  background: linear-gradient(transparent 49%, #304e44 49% 51%, transparent 51%);
+}
+.league-trend span {
+  width: min(8%, 26px);
+  min-height: 1px;
+  background: #9cb9aa;
+}
+.league-trend span:last-child {
+  background: #ffdf82;
+}

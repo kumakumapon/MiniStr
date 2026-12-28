@@ -174,3 +174,14 @@ it('uses actual seats and excludes legacy results from the finish rate only', as
   ]);
   expect(leagueCsv(matchesFor(series).results)).toContain('deadline,3');
 });
+
+it('compares matching league rates in time order across unrelated history', async () => {
+  const { leagueTrends } = await import('./league');
+  const previous = { ...progress, map: 'skirmish' as const, results: [{ winner: null, rounds: 5 }] };
+  const latest = { ...previous, results: [{ winner: 'hard' as const, rounds: 4 }] };
+  const rows = leagueTrends([latest, { ...previous, map: 'outpost' }, previous]);
+  const hard = rows.find((r) => r.id === 'hard' && r.map === 'skirmish')!;
+  expect(hard.samples.map((s) => s.rate)).toEqual([0, 100]);
+  expect(hard.change).toBe(100);
+  expect(rows.find((r) => r.map === 'outpost')?.change).toBeUndefined();
+});
