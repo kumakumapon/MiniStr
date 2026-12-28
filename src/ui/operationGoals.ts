@@ -12,7 +12,7 @@ const coords = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
 /** One army's private checklist. Completion is the player's call. A linked
  * tile is just a coordinate, never a query about its contents or owner. */
 export class OperationGoals {
-  private readonly goals: Goal[] = [];
+  readonly goals: Goal[] = [];
   private draft?: Goal & { index: number };
   private selected?: Goal;
   private removing?: Goal;
@@ -104,7 +104,7 @@ export class OperationGoals {
       <div class="plan-status" role="status">${this.progress ? t('達成', 'Completed') + ' ' + this.progress : t('目標を登録するとここに表示されます。', 'Your objectives will appear here.')}</div>
       <div class="plan-tools">${button('new', t('目標を追加', 'Add objective'))}<button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
       ${rows}
-      <small>${t('達成は自分で記録します。自軍専用で、勝敗には影響しません。保存・再開の対象外です。', 'Mark goals complete yourself. Private to your army. Goals do not affect victory and are not saved.')}</small>
+      <small>${t('達成は自分で記録します。自軍専用で、勝敗には影響しません。対局と一緒に保存します。', 'Mark goals complete yourself. Private to your army. Goals are saved with the match and do not affect victory.')}</small>
     </section>`;
   }
 }

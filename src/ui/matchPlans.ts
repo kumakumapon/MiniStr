@@ -21,6 +21,9 @@ export class MatchPlans {
       const n = rosters?.get(army);
       return {
         army,
+        ...(p?.goals.goals.length ? { goals: p.goals.goals.map(({ title, done, at }) => ({ title, done, ...(at ? { at } : {}) })) } : {}),
+        ...(n?.favorites.size ? { favorites: [...n.favorites] } : {}),
+        ...(n?.queue.length ? { queue: n.queue } : {}),
         pins: p?.ink.pins ?? [],
         routes: p?.ink.routes ?? [],
         hidden: p?.hidden ?? false,
@@ -40,6 +43,9 @@ export class MatchPlans {
       const p = new ArmyPlans();
       const n = new ArmyNotes();
       p.ink = { pins: row.pins, routes: row.routes };
+      for (const goal of row.goals ?? []) p.goals.goals.push(goal);
+      for (const id of row.favorites ?? []) n.favorites.add(id);
+      for (const request of row.queue ?? []) n.queue.push(request);
       p.hidden = row.hidden;
       p.march.restore(row.destinations);
       for (const [id, name] of row.names) n.names.set(id, name);

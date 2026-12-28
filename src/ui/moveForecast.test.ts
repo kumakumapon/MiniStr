@@ -31,6 +31,9 @@ describe('movement preview on an observed board', () => {
     const expected = moveUnit(before, mover.id, p(4));
     const f = classicForecast(state, 'red', mover.id, p(4), false)!;
     expect(f.current).toBe(2);
+    expect(f.sequence!.max).toBeGreaterThanOrEqual(f.damage!.max);
+    expect(f.currentSequence!.max).toBeLessThanOrEqual(mover.hp);
+    expect(f.enemies[0]!.counter!.min).toBeGreaterThanOrEqual(0);
     expect(f.enemies).toHaveLength(2);
     expect(f.enemies[0]!.text).toMatch(/青軍 戦車.*移動後/);
     expect(f.enemies[1]!.text).toContain('現在位置から');

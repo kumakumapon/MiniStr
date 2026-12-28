@@ -12,6 +12,12 @@ it('round-trips separate armies, detaches mutable notes and never copies annotat
     pins: [],
     routes: [],
     names: [['u', 'Escort']],
+    favorites: ['u'],
+    queue: [{ factory: { x: 1, y: 1 }, kind: 'infantry', due: 2 }],
+    goals: [
+      { title: 'Bridge', done: true },
+      { title: 'Hill', done: false, at: { x: 0, y: 1 } },
+    ],
     hidden: false,
     groups: [{ name: 'Guard', members: ['u'] }],
     destinations: [['u', { x: 3, y: 0 }]],

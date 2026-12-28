@@ -134,3 +134,22 @@ it('does not replace an unreadable archive without explicit reset', () => {
   expect(book.resetInvalid()).toBe(false);
   expect(JSON.parse(target.getItem()!)).toEqual({ version: 1, pending: null, history: [] });
 });
+
+it('rotates consecutive seeds and reports win rates per battlefield with one CSV row per game', async () => {
+  const { schedule, leagueStats, leagueCsv, matchesFor } = await import('./league');
+  const fixtures = schedule(3, 'skirmish', 7, false, 3);
+  expect(fixtures.map((f) => f.seed)).toEqual([7, 7, 7, 8, 8, 8, 9, 9, 9]);
+  expect(schedule(3, 'skirmish', 4294967295, false, 2)).toEqual([]);
+  const series = {
+    seed: 7,
+    runs: 3,
+    count: 3 as const,
+    map: 'skirmish' as const,
+    updatedAt: 1,
+    byPolicy: false,
+    results: fixtures.map((f) => ({ winner: f.seats[0]!, rounds: 12 })),
+  };
+  expect(leagueStats([series, { ...series, map: 'outpost' }])).toHaveLength(6);
+  expect(leagueStats([series, series])[0]).toMatchObject({ rate: 33.3, games: 18 });
+  expect(leagueCsv(matchesFor(series).results).split('\r\n')).toHaveLength(10);
+});
