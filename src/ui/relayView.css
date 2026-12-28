@@ -1,0 +1,86 @@
+#relay {
+  background: #10221e;
+  color: #edf3e8;
+  border: 1px solid #90ae9d;
+  border-radius: 12px;
+  width: min(94vw, 780px);
+  max-height: 92dvh;
+  overflow: auto;
+}
+#relay button:not(.tile),
+#relay input,
+#relay select {
+  background: #213b32;
+  color: inherit;
+  border: 1px solid #729681;
+  padding: 7px;
+  min-height: 40px;
+  max-width: 100%;
+  border-radius: 5px;
+  margin: 2px;
+}
+#relay input {
+  width: 95%;
+}
+#relay > button {
+  float: right;
+}
+#relay strong,
+#relay [role='status'] {
+  color: #ffe292;
+}
+.relay-board {
+  display: grid;
+  max-height: 52dvh;
+  overflow: auto;
+  margin: 8px 0;
+}
+#relay .relay-board button {
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: pre-line;
+  padding: 0;
+  height: 46px;
+  margin: 1px;
+}
+#relay .army1 {
+  color: #e69f00;
+}
+#relay .army2 {
+  color: #56b4e9;
+}
+#relay .army3 {
+  color: #48c49f;
+}
+#relay .army4 {
+  color: #ed89cd;
+}
+#relay .four-unit-done {
+  opacity: 0.65;
+}
+#relay .unit,
+#relay .facility:not(.neutral) {
+  background: #10221e;
+  border-color: currentColor;
+}
+#relay .relay-coordinate {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  font: 9px monospace;
+  color: white;
+  background: #13221fcc;
+}
+#relay .target {
+  outline: 2px solid #71d9fc;
+  outline-offset: -2px;
+}
+#relay .chosen,
+#relay button:hover {
+  outline: 3px solid #ffe292;
+  outline-offset: -3px;
+}
+.relay-orders {
+  max-height: 23dvh;
+  overflow: auto;
+}

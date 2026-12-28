@@ -1,9 +1,13 @@
-import type { Position } from './types';
+import { unitKindSet } from './units';
+import type { Position, UnitKind } from './types';
 import { validCallsign } from './veteranIdentity';
 
 /** Per-army annotations. No game state, visibility, virtual moves or command history. */
 export interface ArmyPlanRecord {
   army: string;
+  goals?: { title: string; done: boolean; at?: Position }[];
+  queue?: { factory: Position; kind: UnitKind; due: number }[];
+  favorites?: string[];
   pins: { at: Position; kind: 'attack' | 'defend' | 'rally' }[];
   routes: Position[][];
   hidden: boolean;
@@ -37,9 +41,46 @@ export function validPlans(value: unknown, state: PlanBoard, armies: readonly st
     Array.isArray(value) &&
     value.length <= armies.length &&
     unique(value, (v) => {
-      if (!shape(v, 7) || typeof v.army !== 'string' || !armies.includes(v.army) || typeof v.hidden !== 'boolean') return;
+      if (
+        !shape(v, 7 + ['favorites', 'goals', 'queue'].filter((k) => !!v && Object.hasOwn(v, k)).length) ||
+        typeof v.army !== 'string' ||
+        !armies.includes(v.army) ||
+        typeof v.hidden !== 'boolean'
+      )
+        return;
       const own = new Set(state.units.filter((u) => u.owner === v.army).map((u) => u.id));
       const member = (id: unknown) => (typeof id === 'string' && own.has(id) ? id : undefined);
+      if (v.favorites !== undefined && !unique(v.favorites, member)) return;
+      if (
+        v.goals !== undefined &&
+        (!Array.isArray(v.goals) ||
+          !v.goals.every(
+            (g) =>
+              shape(g, g?.at === undefined ? 2 : 3) &&
+              typeof g.title === 'string' &&
+              g.title.trim() &&
+              g.title.length <= 60 &&
+              typeof g.done === 'boolean' &&
+              (g.at === undefined || point(g.at)),
+          ))
+      )
+        return;
+      if (
+        v.queue !== undefined &&
+        !unique(v.queue, (r) =>
+          shape(r, 3) &&
+          typeof r.kind === 'string' &&
+          unitKindSet.has(r.kind) &&
+          typeof r.due === 'number' &&
+          Number.isSafeInteger(r.due) &&
+          r.due > 0 &&
+          shape(r.factory, 2) &&
+          point(r.factory)
+            ? [r.factory.x, r.factory.y, r.due].join(',')
+            : undefined,
+        )
+      )
+        return;
       const pairs = (a: unknown, test: (v: unknown) => boolean) => unique(a, (p) => (Array.isArray(p) && p.length === 2 && test(p[1]) ? member(p[0]) : undefined));
       const groups = unique(v.groups, (g) =>
         shape(g, 2) && name(g.name) && g.name.length <= 24 && Array.isArray(g.members) && g.members.length > 0 && unique(g.members, member) ? g.name.toLowerCase() : undefined,
@@ -56,12 +97,15 @@ export function validPlans(value: unknown, state: PlanBoard, armies: readonly st
 export function prunePlans(plans: ArmyPlanRecord[], state: PlanBoard): ArmyPlanRecord[] {
   return plans.flatMap((p) => {
     const own = new Map(state.units.filter((u) => u.owner === p.army).map((u) => [u.id, u]));
+    const favorites = p.favorites?.filter((id) => own.has(id));
     const names = p.names.filter(([id]) => own.has(id));
     const groups = p.groups.map((g) => ({ name: g.name, members: g.members.filter((id) => own.has(id)) })).filter((g) => g.members.length);
     const destinations = p.destinations.filter(([id, pos]) => {
       const unit = own.get(id);
       return unit && (unit.position?.x !== pos.x || unit.position?.y !== pos.y);
     });
-    return names.length || groups.length || destinations.length || p.pins.length || p.routes.length ? [{ ...p, names, groups, destinations }] : [];
+    return favorites?.length || p.queue?.length || p.goals?.length || names.length || groups.length || destinations.length || p.pins.length || p.routes.length
+      ? [{ ...p, ...(favorites ? { favorites } : {}), names, groups, destinations }]
+      : [];
   });
 }

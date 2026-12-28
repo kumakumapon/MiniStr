@@ -211,7 +211,7 @@ export class ArmyOrganizer {
       <strong>★ ${this.t('お気に入り部隊', 'Favorite units')}</strong>
       ${options ? `<div class="army-inputs"><select data-roster="unit" data-user-content aria-label="${this.t('登録部隊', 'Choose unit')}">${options}</select>${control('add', this.t('★ 登録', '★ Add'))}</div>` : ''}
       ${fav}
-      <small>${this.t('予約と★はこの対局の自軍専用です。再読込や再戦で消えます。', 'Queue and favorites are private to this army. Reloading or restarting clears both.')}</small>`;
+      <small>${this.t('予約と★はこの対局の自軍専用です。対局と一緒に保存します。', 'Queue and favorites are private to this army. Both are saved with the match.')}</small>`;
   }
   change(input: HTMLSelectElement) {
     if (input.dataset.roster === 'naming') {

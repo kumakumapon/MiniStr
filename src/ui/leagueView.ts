@@ -3,6 +3,8 @@ import { multiplayerName } from './matchVariants';
 import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
 import {
+  leagueStats,
+  leagueCsv,
   leagueMaps,
   schedule,
   standings,
@@ -40,11 +42,13 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <div id="league-storage" role="status"></div>
     <div id="league-pending"></div>
     <details id="league-history"><summary></summary><div id="league-entries"></div></details>
+    <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><div id="league-stats"></div></details>
     <fieldset>
       <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
       <label>${t('参加CPU', 'CPU lineup')}<select id="league-mode"><option value="levels">${t('難易度別・均衡', 'Difficulty · Balanced')}</option><option value="policies">${t('方針別・難しい', 'Policy · Hard')}</option></select></label>
       <label>${t('乱数種', 'Seed')}<input type="number" id="league-seed" min="0" max="4294967295" step="1" required value="7919"></label>
+    <label>${t('連続する乱数種の数', 'Consecutive seeds')}<select id="league-runs"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
     </fieldset>
     <p id="league-format"></p>
     <div class="league-actions"><button id="league-run"></button><button id="league-stop">${t('中断', 'Stop')}</button></div>
@@ -52,7 +56,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <div id="league-status" role="status"></div>
     <table aria-label="${t('順位表', 'Standings')}"><thead><tr>${(en ? ['#', 'CPU', 'P', 'W', 'D', 'L', 'Pts'] : ['順位', 'CPU', '戦', '勝', '分', '敗', '勝点']).map((title) => '<th scope="col">' + title + '</th>').join('')}</tr></thead><tbody></tbody></table>
     <p>${t('勝ち3点・引き分け1点・負け0点。同点なら勝利数で比較し、同数なら同順位です。', '3 points for a win, 1 for a draw. Wins break ties, then ranks are shared.')}</p>
-    <h3>${t('対戦一覧', 'Fixtures')}</h3><ol></ol>
+    <button id="league-csv">${t('試合結果をCSV保存', 'Save results as CSV')}</button><h3>${t('対戦一覧', 'Fixtures')}</h3><ol></ol>
     <small>${t(`試合ごとに進行中の1件と完了した直近${LEAGUE_HISTORY_LIMIT}件を専用保存します。未完の試合は初めから再計算します。通常のセーブや戦績には反映しません。`, `Each match saves your current league and the latest ${LEAGUE_HISTORY_LIMIT} completed leagues separately. Unfinished matches restart. Saves and player stats are unaffected.`)}</small>
   </div>`;
   const get = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
@@ -60,6 +64,15 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     map = get<HTMLSelectElement>('#league-map'),
     mode = get<HTMLSelectElement>('#league-mode'),
     seed = get<HTMLInputElement>('#league-seed');
+  const runs = get<HTMLSelectElement>('#league-runs');
+  const csv = get<HTMLButtonElement>('#league-csv');
+  csv.onclick = () => {
+    const a = document.createElement('a');
+    a.download = 'MiniStr-league.csv';
+    a.href = URL.createObjectURL(new Blob([leagueCsv(results)], { type: 'text/csv;charset=utf-8' }));
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
   const run = get<HTMLButtonElement>('#league-run'),
     stop = get<HTMLButtonElement>('#league-stop'),
     status = get('#league-status'),
@@ -86,6 +99,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     maps();
     map.value = series.map;
     seed.value = String(series.seed);
+    runs.value = String(series.runs ?? 1);
     mode.value = series.byPolicy ? 'policies' : 'levels';
     ({ fixtures, results } = matchesFor(series));
     history.open = false;
@@ -107,7 +121,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     const row = document.createElement('div');
     row.className = 'league-entry';
     row.innerHTML = `<div><strong>${summary}</strong>
-    <span>${escapeHtml(mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed}</span><span>${date}</span></div>
+    <span>${escapeHtml(mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
     <button type="button" data-league-view="${index ?? 'pending'}">${pending ? t('読込', 'Load') : t('詳細', 'View')}</button>
     <button type="button" data-league-delete="${index ?? 'pending'}">${t('削除', 'Delete')}</button>`;
     const view = row.querySelector<HTMLButtonElement>('[data-league-view]')!;
@@ -160,6 +174,22 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
   }
   function draw() {
     drawArchive();
+    csv.disabled = !results.length;
+    get('#league-stats').replaceChildren(
+      ...leagueStats(book.archive.history).map((row) => {
+        const line = document.createElement('p');
+        line.textContent = [
+          mapName(row.map),
+          row.count + t('軍', ' armies'),
+          row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          labels[row.id],
+          row.wins + '/' + row.games + ' (' + row.rate + '%)',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return line;
+      }),
+    );
     const n = armyCount();
     const done = fixtures.length > 0 && fixtures.length === results.length;
     get<HTMLFieldSetElement>('fieldset').disabled = !!active;
@@ -181,10 +211,10 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       )
       .join('');
     get('ol').innerHTML = fixtures
-      .map(({ seats }, i) => {
+      .map(({ seats, seed: fixtureSeed }, i) => {
         const result = results[i];
         const score = result ? (result.winner ? t(labels[result.winner] + ' 勝利', labels[result.winner] + ' won') : t('引き分け', 'Draw')) + ' · R' + result.rounds : '';
-        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
+        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
       })
       .join('');
     const leaders = rows
@@ -197,7 +227,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     if (active) return;
     selected = undefined;
     results = [];
-    fixtures = schedule(armyCount(), map.value as LeagueMap, seed.valueAsNumber, mode.value === 'policies');
+    fixtures = schedule(armyCount(), map.value as LeagueMap, seed.valueAsNumber, mode.value === 'policies', Number(runs.value));
     draw();
     if (!fixtures.length) status.textContent = t('乱数種は0〜4294967295の整数です。', 'Seed must be an integer from 0 to 4294967295.');
   }
@@ -221,7 +251,15 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       if (!resume) {
         results = [];
         const count = armyCount();
-        selected = { count, map: fixtures[0]!.map, seed: fixtures[0]!.seed, byPolicy: count !== 4 && mode.value === 'policies', updatedAt: Date.now(), results: [] };
+        selected = {
+          count,
+          ...(runs.value === '1' ? {} : { runs: Number(runs.value) }),
+          map: fixtures[0]!.map,
+          seed: fixtures[0]!.seed,
+          byPolicy: count !== 4 && mode.value === 'policies',
+          updatedAt: Date.now(),
+          results: [],
+        };
         book.record(selected);
       }
       function running(round: number) {
@@ -257,7 +295,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     maps();
     prepare();
   };
-  mode.onchange = map.onchange = seed.oninput = prepare;
+  runs.onchange = mode.onchange = map.onchange = seed.oninput = prepare;
   run.onclick = start;
   const confirmStop = () =>
     !active || window.confirm(t('計算を中断しますか？再開時は未完の試合を初めから計算します。', 'Stop calculating? The unfinished match will restart when you resume.'));

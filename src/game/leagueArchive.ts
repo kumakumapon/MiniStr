@@ -21,7 +21,9 @@ export interface LeagueResult {
 export type LeagueMatch = Fixture & LeagueResult;
 
 /** A home-and-away series or a full rotation of the opening positions. */
-export function schedule(count: LeagueCount, map: LeagueMap, seed: number, byPolicy: boolean): Fixture[] {
+export function schedule(count: LeagueCount, map: LeagueMap, seed: number, byPolicy: boolean, runs = 1): Fixture[] {
+  if (!Number.isInteger(runs) || runs < 1 || runs > 5 || seed + runs - 1 > 0xffffffff) return [];
+  if (runs > 1) return Array.from({ length: runs }, (_, i) => schedule(count, map, seed + i, byPolicy)).flat();
   if (![2, 3, 4].includes(count) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) return [];
   const options: readonly LeagueMap[] = count === 2 ? leagueMaps.duel : leagueMaps.multi;
   if (!options.includes(map)) return [];
@@ -37,6 +39,7 @@ export const LEAGUE_KEY = 'ministr.league.v1';
 export const LEAGUE_HISTORY_LIMIT = 10;
 
 export interface LeagueSeries {
+  runs?: number;
   count: LeagueCount;
   map: LeagueMap;
   seed: number;
@@ -66,7 +69,7 @@ export function validLeagueResult(value: unknown, fixture: Fixture): value is Le
   );
 }
 function validSeries(value: unknown, completed: boolean): value is LeagueSeries {
-  if (!exact(value, ['count', 'map', 'seed', 'byPolicy', 'updatedAt', 'results'])) return false;
+  if (!exact(value, [...(value && typeof value === 'object' && 'runs' in value ? ['runs'] : []), 'count', 'map', 'seed', 'byPolicy', 'updatedAt', 'results'])) return false;
   const { count, map, seed, byPolicy, updatedAt, results } = value;
   if (
     (count !== 2 && count !== 3 && count !== 4) ||
@@ -80,7 +83,8 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
     !Array.isArray(results)
   )
     return false;
-  const fixtures = schedule(count, map as LeagueMap, seed, byPolicy);
+  if (value.runs !== undefined && typeof value.runs !== 'number') return false;
+  const fixtures = schedule(count, map as LeagueMap, seed, byPolicy, value.runs);
   return (
     fixtures.length > 0 &&
     (completed ? results.length === fixtures.length : results.length < fixtures.length) &&

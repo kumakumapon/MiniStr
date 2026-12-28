@@ -44,6 +44,13 @@ describe('army annotations in saves', () => {
     expect(parse([plan, plan], 'hotseat').ok).toBe(false);
     expect(parse([{ ...plan, names: [[other, 'x']] }]).ok).toBe(false);
   });
+  it('validates goals, queue and favorite ownership', () => {
+    const goals = [{ title: 'Hill', done: true, at }],
+      queue = [{ kind: 'infantry', factory: at, due: 2 }];
+    expect(parse([{ ...plan, goals, queue, favorites: [a] }]).ok).toBe(true);
+    for (const bad of [{ favorites: [other] }, { queue: [...queue, ...queue] }, { goals: [{ title: '', done: true }] }, { queue: [{ ...queue[0], kind: 'bad' }] }])
+      expect(parse([{ ...plan, ...bad }]).ok).toBe(false);
+  });
   it('rejects malformed geometry, enemy IDs, duplicate names and unrecognized fields', () => {
     const invalid = [
       { unknown: [] },

@@ -51,6 +51,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   dialog.innerHTML = `<header><h2 id="async-heading">${t('非同期対戦', 'Asynchronous match')}</h2>
     <button id="async-close" autofocus>${t('閉じる', 'Close')}</button></header>
     <div class="async-body">
+    <button id="async-multi">${t('3・4軍の手番交換', '3–4 army exchange')}</button>
     <label for="async-slot">${t('非同期対戦の保存枠', 'Asynchronous match slot')}</label>
     <select id="async-slot"></select>
     <p>${t('通常2軍・赤先手・固定配置・補給有限', 'Two armies · Red first · Fixed deployment · Finite supplies')}</p>
@@ -373,6 +374,10 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   function close() {
     dialog.close();
   }
+  get('multi').onclick = async () => {
+    const { openRelay } = await import('./relayView');
+    if (dialog.open) openRelay(storage, writable, en);
+  };
   get('close').onclick = close;
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
   window.addEventListener('pagehide', close, { once: true });

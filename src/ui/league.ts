@@ -48,7 +48,7 @@ export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
 }
 
 export function matchesFor(series: LeagueSeries) {
-  const fixtures = schedule(series.count, series.map, series.seed, series.byPolicy);
+  const fixtures = schedule(series.count, series.map, series.seed, series.byPolicy, series.runs);
   const results = series.results.map((result, i) => ({ ...fixtures[i]!, ...result }));
   return { fixtures, results };
 }
@@ -87,7 +87,7 @@ export class LeagueBook {
   }
   record(series: LeagueSeries) {
     const { history } = this.archive;
-    const complete = series.results.length === schedule(series.count, series.map, series.seed, series.byPolicy).length;
+    const complete = series.results.length === schedule(series.count, series.map, series.seed, series.byPolicy, series.runs).length;
     this.archive = complete ? { version: 1, pending: null, history: [series, ...history].slice(0, LEAGUE_HISTORY_LIMIT) } : { version: 1, pending: series, history };
     this.dirty = true;
     this.retry();
@@ -103,4 +103,29 @@ export class LeagueBook {
   resetInvalid() {
     return this.invalid && this.save({ version: 1, pending: null, history: [] });
   }
+}
+
+export function leagueStats(history: LeagueSeries[]) {
+  const groups = new Map<string, LeagueMatch[]>();
+  for (const series of history) {
+    const key = [series.count, series.map, series.byPolicy].join('/');
+    const group = groups.get(key) ?? [];
+    group.push(...matchesFor(series).results);
+    groups.set(key, group);
+  }
+  return [...groups.values()].flatMap((matches) =>
+    standings(matches, matches).map((row) => ({
+      ...row,
+      map: matches[0]!.map,
+      count: matches[0]!.seats.length,
+      policy: matches[0]!.seats.includes('offense'),
+      rate: Math.round((1000 * row.wins) / row.games) / 10,
+    })),
+  );
+}
+export function leagueCsv(matches: LeagueMatch[]) {
+  return [
+    'map,armies,seed,seat1,seat2,seat3,seat4,winner,rounds',
+    ...matches.map((m) => [m.map, m.seats.length, m.seed, ...Array.from({ length: 4 }, (_, i) => m.seats[i] ?? ''), m.winner ?? 'draw', m.rounds].join(',')),
+  ].join('\r\n');
 }

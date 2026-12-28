@@ -61,6 +61,9 @@ test('league standings survive interruption and ignore late worker messages', as
   await page.locator('#league-mode').selectOption('policies');
   await page.locator('#league-map').selectOption('outpost');
   await page.locator('#league-seed').fill('33');
+  await page.locator('#league-runs').selectOption('3');
+  await expect(page.locator('#cpu-league li')).toHaveCount(9);
+  await page.locator('#league-runs').selectOption('1');
   const run = page.locator('#league-run');
   await run.click();
   await expect(page.locator('#league-status')).toContainText('2 / 3');

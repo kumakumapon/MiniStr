@@ -596,14 +596,15 @@ export class TurnAssist {
     const threats = f.enemies
       .map((enemy, i) =>
         interactive
-          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Loss' : '被害'} ${loss(enemy.damage)} HP · ${en ? 'Range' : '射程'}</button>`
+          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Loss' : '被害'} ${loss(enemy.damage)} HP ${enemy.counter ? (en ? '· Counter ' : '· 反撃 ') + loss(enemy.counter) + ' HP' : ''} · ${en ? 'Range' : '射程'}</button>`
           : `<div>${escapeHtml(enemy.text)} · ${loss(enemy.damage)} HP</div>`,
       )
       .join('');
     return `<strong>${en ? 'Current' : '現在地'} ${count(f.current)} → ${target} ${coord(p)} ${count(f.enemies.length)}</strong>
       <div class="assist-loss">${en ? 'HP loss from strongest hit' : '予想被害（最大の一撃）'} <b>${loss(f.currentDamage)} → ${loss(f.damage)}${en ? '' : ' HP'}</b></div>
+      ${f.current > 1 || f.enemies.length > 1 ? '<div>' + (en ? 'Consecutive hits' : '連続被弾') + ' ' + loss(f.currentSequence) + ' → ' + loss(f.sequence) + ' HP</div>' : ''}
       <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
-      ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. Excludes attacks en route and follow-up hits.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。移動中の被害や連続攻撃は除外。'}</small>`;
+      ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. One hit each in list order. Return fire per duel. Excludes route damage and blocked firing positions.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。連続被弾は一覧順に各1回、反撃は単独戦の予測。移動中の被害・射点の競合は除外。'}</small>`;
   }
 
   private draw() {

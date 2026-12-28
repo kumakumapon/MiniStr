@@ -53,3 +53,9 @@ it('refuses unknown versions, impossible seats, injected scores and malformed or
   ])
     expect(parseLeagueArchive(pending({ ...league, ...patch })).ok).toBe(false);
 });
+it('resumes a multi-seed league beyond its first rotation and rejects overflow', () => {
+  const series = { ...league, runs: 2, results: Array(7).fill({ winner: null, rounds: 8 }) };
+  expect(parseLeagueArchive(pending(series)).ok).toBe(true);
+  for (const runs of [0, 6, 2.5, '2']) expect(parseLeagueArchive(pending({ ...series, runs })).ok).toBe(false);
+  expect(parseLeagueArchive(pending({ ...series, seed: 4294967295 })).ok).toBe(false);
+});

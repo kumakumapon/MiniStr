@@ -250,3 +250,29 @@ test('the same canyon match can use different slots on each device', async ({ pa
   expect(await slot(blue)).toBe('');
   expect(await slot(red)).toBe('');
 });
+
+test('three-army file reaches only the next player and the board survives reload', async ({ page, blue }, info) => {
+  for (const p of [page, blue]) {
+    await p.goto('/');
+    await lobby(p);
+    await p.locator('#async-multi').click();
+  }
+  const red = page.locator('#relay'),
+    second = blue.locator('#relay');
+  await red.getByText('作成 / 参加').click();
+  const id = await red.locator('input[readonly]').inputValue();
+  await second.locator('select').last().selectOption('army2');
+  await second.locator('input').fill(id);
+  await second.getByText('Create / Join').click();
+  await expect(second.locator('.relay-board')).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await red.getByText('ターン終了').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), red.getByText('次の軍へ書き出す').click()]);
+  await second.locator('input[type=file]').setInputFiles({ name: 'turn.json', mimeType: 'application/json', buffer: await readFile(await file.path()) });
+  await expect(second.locator('.relay-board')).toBeVisible();
+  await blue.reload();
+  await lobby(blue);
+  await blue.locator('#async-multi').click();
+  await expect(second.locator('.relay-board')).toBeVisible();
+  await second.screenshot({ path: info.outputPath('systems-relay-phone.png') });
+});
