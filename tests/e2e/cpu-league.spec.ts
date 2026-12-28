@@ -101,6 +101,13 @@ test('league standings survive interruption and ignore late worker messages', as
   await page.locator('#league-comparison summary').click();
   await expect(page.locator('#league-summary')).toContainText('Natural —');
   await expect(page.locator('#league-summary')).toContainText('#1 100%');
+  await page
+    .locator('details')
+    .filter({ has: page.locator('#league-stats') })
+    .locator('summary')
+    .click();
+  await expect(page.locator('#league-stats .league-rate')).toHaveCount(3);
+  await expect(page.locator('#league-stats .league-trend span').first()).toBeVisible();
   await page.locator('#cpu-league').screenshot({ path: info.outputPath('systems-cpu-league.png') });
   await page.locator('#league-close').click();
   await expect(page.locator('#cpu-league')).toHaveCount(0);

@@ -3,7 +3,7 @@ import { multiplayerName } from './matchVariants';
 import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
 import {
-  leagueStats,
+  leagueTrends,
   seatStats,
   leagueCsv,
   leagueMaps,
@@ -43,7 +43,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <div id="league-storage" role="status"></div>
     <div id="league-pending"></div>
     <details id="league-history"><summary></summary><div id="league-entries"></div></details>
-    <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><div id="league-stats"></div></details>
+    <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><small>${t('横棒は通算勝率。縦棒は同じ戦域・軍数・参加CPUで古い順。差は直近2回の勝率差です。', 'Overall win rate and matching leagues, oldest first. Change compares the latest two in percentage points.')}</small><div id="league-stats"></div></details>
     <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
       <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
@@ -179,7 +179,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     drawArchive();
     csv.disabled = !results.length;
     get('#league-stats').replaceChildren(
-      ...leagueStats(book.archive.history).map((row) => {
+      ...leagueTrends(book.archive.history).map((row) => {
         const line = document.createElement('p');
         line.textContent = [
           mapName(row.map),
@@ -190,6 +190,24 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         ]
           .filter(Boolean)
           .join(' · ');
+        const bar = document.createElement('span');
+        bar.className = 'league-rate';
+        const fill = document.createElement('span');
+        fill.style.width = row.rate + '%';
+        bar.append(fill);
+        line.append(bar);
+        const trend = document.createElement('span');
+        trend.className = 'league-trend';
+        for (const sample of row.samples) {
+          const point = document.createElement('span');
+          point.title = sample.wins + '/' + sample.games + ' · ' + sample.rate + '%';
+          point.style.height = sample.rate + '%';
+          trend.append(point);
+        }
+        trend.setAttribute('aria-hidden', 'true');
+        line.append(trend);
+        const delta = row.change === undefined ? '' : ' · ' + (row.change > 0 ? '+' : '') + row.change + t('ポイント', ' pp');
+        line.append(row.samples.map((r) => r.rate + '%').join(' → ') + delta);
         return line;
       }),
     );

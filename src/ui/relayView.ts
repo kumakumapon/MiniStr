@@ -4,9 +4,9 @@ import { multiForecast } from './moveForecastMulti';
 import { productionSites } from './armyOrganizer';
 import { fourArmyUnitLimit } from '../game/smallBattle';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { active, createRelay, playRelay, readRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
+import { active, relayFields, type RelayField, relayCpus, createRelay, playRelay, readRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
 import { observeFourArmy } from '../game/fourArmyEngine';
-import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
+import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
 import type { Position } from '../game/types';
 import { fourArmyHumanChoices } from './fourArmyHuman';
 import { fourArmyBoardCells } from './fourArmyBattleView';
@@ -37,6 +37,13 @@ const orders: Record<string, string> = {
 export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writable: () => boolean, en: boolean) {
   if (document.querySelector('#relay')) return;
   const t = (ja: string, eng: string) => (en ? eng : ja);
+  const names: Record<RelayField, string> = {
+    skirmish: t('緑の国境', 'Green Border'),
+    outpost: t('前哨基地強襲', 'Outpost Assault'),
+    canyon: t('峡谷の関門', 'Canyon Passes'),
+    marsh: t('湿地の突破', 'Marsh Causeway'),
+    strait: t('交差海峡', 'Crossing Straits'),
+  };
   const d = document.createElement('dialog');
   d.id = 'relay';
   const node = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, label = '') => {
@@ -59,7 +66,14 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
   const panel = node(d, 'section');
   document.body.append(d);
   const assist = new TurnAssist('four');
+  let worker: Worker | undefined;
+  const cancel = () => {
+    worker?.terminate();
+    worker = undefined;
+    request++;
+  };
   d.onclose = () => {
+    cancel();
     assist.clear();
     d.remove();
   };
@@ -90,15 +104,18 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     status.textContent = '';
-    if (!notes) render(next);
+    if (!notes) {
+      cancel();
+      render(next);
+    }
   }
   function setup() {
     node(
       panel,
       'p',
       t(
-        '短期戦・専用3枠。CPUは末尾の軍を担当。第1軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
-        'Three short match slots. CPUs take the last seats. Army 1 creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
+        '短期戦・専用3枠。人間は2人以上。最初の人間の軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
+        'Three short match slots. At least two humans. First human creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
       ),
     );
     const size = node(panel, 'select');
@@ -108,34 +125,42 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     node(mode, 'option', t('固定チーム（3軍 1対23 / 4軍 13対24）', 'Teams (1 vs 23 / 13 vs 24)'));
     const field = node(panel, 'select');
     field.id = 'relay-map';
-    node(field, 'option', t('緑の国境', 'Green Border'));
-    node(field, 'option', t('前哨基地強襲', 'Outpost Assault'));
+    for (const key of relayFields) node(field, 'option', names[key]).value = key;
     const cpu = node(panel, 'select');
     cpu.id = 'relay-cpu';
     const seat = node(panel, 'select');
+    const lineup = () => (cpu.value.startsWith('army') ? (cpu.value.split(',') as FourArmyId[]) : Number(cpu.value));
     const seats = () => {
       seat.replaceChildren();
-      for (const a of FOUR_ARMY_IDS.slice(0, Number(size.value) - Number(cpu.value))) node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
+      for (const a of FOUR_ARMY_IDS.slice(0, Number(size.value)).filter((a) => !relayCpus(Number(size.value), lineup()).includes(a)))
+        node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
     };
     const roster = () => {
       cpu.replaceChildren();
-      for (let n = 0; n <= Number(size.value) - 2; n++) node(cpu, 'option', n ? 'CPU × ' + n : t('全軍人間', 'All human')).value = String(n);
+      const count = Number(size.value);
+      node(cpu, 'option', t('全軍人間', 'All human')).value = '0';
+      for (let mask = 1; mask < 1 << count; mask++) {
+        const ids = FOUR_ARMY_IDS.slice(0, count).filter((_, i) => mask & (1 << i));
+        if (ids.length > count - 2) continue;
+        const option = node(cpu, 'option', 'CPU · ' + ids.map((a) => t('第', 'Army ') + a.slice(-1) + t('軍', '')).join(' + '));
+        option.value = relayCpus(count, ids.length).join() === ids.join() ? String(ids.length) : ids.join();
+      }
       seats();
     };
     cpu.onchange = seats;
     roster();
     size.onchange = roster;
     const id = node(panel, 'input');
-    id.placeholder = t('対局ID（第1軍は空欄）', 'Match ID (blank for army 1)');
+    id.placeholder = t('対局ID（最初の人間は空欄）', 'Match ID (blank for first human)');
     button(panel, t('作成 / 参加', 'Create / Join'), () =>
       save(
         createRelay(
           seat.selectedIndex === 0 ? crypto.randomUUID() : id.value.trim(),
           size.value === '3' ? 3 : 4,
           mode.selectedIndex === 1,
-          FOUR_ARMY_IDS[seat.selectedIndex]!,
-          field.selectedIndex ? 'outpost' : 'skirmish',
-          Number(cpu.value),
+          seat.value as FourArmyId,
+          field.value as RelayField,
+          lineup(),
         ),
       ),
     );
@@ -147,7 +172,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     slots.replaceChildren();
     relayKeys.forEach((key, i) => {
       const b = button(slots, t('枠', 'Slot ') + (i + 1) + (storage.getItem(key) !== null ? ' ●' : ''), () => {
-        request++;
+        cancel();
         scroll = undefined;
         status.textContent = '';
         relayKey = key;
@@ -172,9 +197,10 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     node(
       panel,
       'p',
-      (packet.field ? t('前哨基地強襲', 'Outpost Assault') : t('緑の国境', 'Green Border')) +
+      names[packet.field ?? 'skirmish'] +
         ' · CPU × ' +
-        (packet.cpu ?? 0) +
+        relayCpus(packet.count, packet.cpu).length +
+        (packet.cpu ? ' (' + relayCpus(packet.count, packet.cpu).map(who).join(', ') + ')' : '') +
         ' · ' +
         packet.count +
         t('軍', ' armies') +
@@ -214,10 +240,28 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         const f = input.files?.[0];
         input.value = '';
         if (!f) return;
-        const generation = ++request;
+        cancel();
+        const generation = request;
+        status.textContent = t('手番を検証中…', 'Checking orders…');
         try {
           const content = f.size <= relayBytes ? await f.text() : '';
-          if (d.open && input.isConnected && generation === request) save(readRelay(content, m));
+          const current = () => d.open && input.isConnected && generation === request;
+          if (!current()) return;
+          if (typeof Worker === 'undefined' || !packet.cpu) return save(readRelay(content, m));
+          worker = new Worker(new URL('./relayWorker.ts', import.meta.url), { type: 'module' });
+          worker.onmessage = ({ data }: MessageEvent<Relay | undefined>) => {
+            if (current()) {
+              cancel();
+              save(data);
+            }
+          };
+          worker.onerror = () => {
+            if (current()) {
+              cancel();
+              status.textContent = invalid;
+            }
+          };
+          worker.postMessage({ content, previous: m });
         } catch {
           if (generation === request) status.textContent = invalid;
         }

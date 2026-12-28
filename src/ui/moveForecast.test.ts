@@ -324,3 +324,17 @@ it('counts two attackers but only one shot through a shared opening', () => {
   expect(forecast.blocked).toBe(1);
   expect(forecast.sequence).toEqual(forecast.damage);
 });
+
+it('reprojects the board after a lethal covering shot and respects empty friendly magazines', () => {
+  const state = createGameState(createBoard(6, 3));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const mover = unit('infantry', 1, 1);
+  const guard = unit('tank', 4, 0);
+  state.units = [mover, guard, { ...unit('tank', 4, 1, 'blue'), hp: 1 }];
+  const before = structuredClone(state);
+  expect(classicForecast(state, 'red', mover.id, p(2, 1), false)?.cover).toMatchObject([{ ownShot: false, remaining: 0 }]);
+  expect(state).toEqual(before);
+  const empty = { ...state, units: state.units.map((u) => (u === guard ? { ...guard, ammo: 0, secondaryAmmo: 0 } : u)) };
+  expect(classicForecast(empty, 'red', mover.id, p(2, 1), false)?.cover).toEqual([]);
+  expect(classicForecast(state, 'red', mover.id, p(3, 1), false)?.cover?.[0]?.ownShot).toBe(true);
+});

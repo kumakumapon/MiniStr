@@ -160,3 +160,15 @@ export function leagueCsv(matches: LeagueMatch[]) {
     ),
   ].join('\r\n');
 }
+
+// Archive order is newest first. Compare only the same roster and battlefield,
+// even when a series was run across multiple fields.
+export function leagueTrends(history: LeagueSeries[]) {
+  const series = [...history].reverse().map((entry) => leagueStats([entry]));
+  return leagueStats(history).map((row) => {
+    const samples = series.flatMap((rows) => rows.filter((r) => r.map === row.map && r.count === row.count && r.policy === row.policy && r.id === row.id));
+    const last = samples.at(-1)!;
+    const previous = samples.at(-2);
+    return { ...row, samples, change: previous ? Math.round((last.wins / last.games - previous.wins / previous.games) * 1000) / 10 : undefined };
+  });
+}
