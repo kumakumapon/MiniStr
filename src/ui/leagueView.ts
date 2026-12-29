@@ -6,6 +6,7 @@ import {
   leagueTrends,
   leagueWinners,
   leagueBreakdown,
+  teamBalance,
   type LeagueBatch,
   leagueComparison,
   seatStats,
@@ -277,6 +278,35 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     };
     const breakdown = leagueBreakdown(results);
     if (!results.length) add(t('試合終了後に表示します。', 'Available after one match.'));
+    const balances = teamBalance(results);
+    if (balances.length) {
+      add(t('陣営別の勝数と決着', 'Alliance wins and finishes'), true);
+      add(
+        t(
+          '第1・3軍側が初手です。先手と地点の影響を含みます。12戦で全ペアの交替が完了します。',
+          'Seats 1+3 open first. Results reflect both position and turn order. A full rotation takes 12 games.',
+        ),
+      );
+      for (const row of balances) {
+        const label = mapName(row.map) + ' · #' + row.seed + ' · ' + row.games + '/12';
+        add(
+          label +
+            ' · 1+3 ' +
+            row.first +
+            ' – ' +
+            row.second +
+            ' 2+4 · ' +
+            t('引き分け ', 'Draws ') +
+            row.draws +
+            ' · ' +
+            t('自然決着 ', 'Natural ') +
+            row.natural +
+            ' · ' +
+            t('期限判定 ', 'Deadline ') +
+            row.deadline,
+        );
+      }
+    }
     if (breakdown.partners.length) {
       add(t('固定ペアの勝率', 'Partner win rates'), true);
       for (const row of breakdown.partners)

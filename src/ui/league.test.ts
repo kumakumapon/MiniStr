@@ -239,3 +239,21 @@ it('runs all three partnerships on every site, credits both winners, and keeps t
   open().record(series);
   expect(open().archive.history).toEqual([series]);
 });
+
+it('compares both alliances once per fixture, separating maps, seeds and unfinished rotations', async () => {
+  const { teamBalance } = await import('./league');
+  const fixtures = schedule(4, 'skirmish', 15, false, 2, 'expanded', true);
+  const games = fixtures
+    .slice(0, 25)
+    .map((f, i) => ({
+      ...f,
+      winner: i % 3 === 0 ? null : f.seats[i % 2]!,
+      rounds: 10,
+      ending: i % 3 === 0 ? ('draw' as const) : i % 2 ? ('deadline' as const) : ('natural' as const),
+    }));
+  const balances = teamBalance([...games, { ...games[0]!, teams: undefined }]);
+  expect(balances).toHaveLength(3);
+  expect(balances[0]).toEqual({ map: 'skirmish', seed: 15, games: 12, first: 4, second: 4, draws: 4, natural: 4, deadline: 4 });
+  expect(balances[1]).toMatchObject({ seed: 16, games: 12 });
+  expect(balances[2]).toMatchObject({ seed: 15, map: 'outpost', games: 1 });
+});

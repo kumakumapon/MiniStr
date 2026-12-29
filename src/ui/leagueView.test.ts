@@ -138,6 +138,7 @@ it('retains the team format, pairing results and expanded map on a repeated leag
   get('#league-run').click();
   expect(MatchWorker.current.fixture).toMatchObject({ teams: true, map: 'marsh' });
   for (let i = 0; i < 12; i++) MatchWorker.current.complete();
+  expect(get('#league-sites').textContent).toContain('12/12 · 1+3 12 – 0 2+4');
   expect(get('#league-sites').textContent).toContain('Partner win rates');
   expect(get('#league-sites').textContent).toContain('2/4 (50%)');
   expect(get('#league-history').textContent).toContain('Fixed teams');

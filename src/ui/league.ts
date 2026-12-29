@@ -256,3 +256,22 @@ export function leagueBreakdown(results: LeagueMatch[]) {
   }
   return { sites: [...sites.values()].sort((a, b) => a.map.localeCompare(b.map) || a.seat - b.seat || a.id.localeCompare(b.id)), partners: [...partners.values()] };
 }
+
+// One win per alliance. Comparing seats separately would double-count each win.
+// Keep seeds separate so an unfinished rotation cannot be mistaken for a full one.
+export function teamBalance(matches: LeagueMatch[]) {
+  const rows = new Map<string, { map: LeagueMatch['map']; seed: number; games: number; first: number; second: number; draws: number; natural: number; deadline: number }>();
+  for (const m of matches) {
+    if (m.teams !== true) continue;
+    const key = m.map + '/' + m.seed;
+    const row = rows.get(key) ?? { map: m.map, seed: m.seed, games: 0, first: 0, second: 0, draws: 0, natural: 0, deadline: 0 };
+    row.games++;
+    if (!m.winner) row.draws++;
+    else if (won(m, m.seats[0]!)) row.first++;
+    else row.second++;
+    if (m.ending === 'natural') row.natural++;
+    if (m.ending === 'deadline') row.deadline++;
+    rows.set(key, row);
+  }
+  return [...rows.values()];
+}
