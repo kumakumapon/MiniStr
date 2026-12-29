@@ -1,3 +1,4 @@
+import { focusFire, type FirePlan } from './focusFire';
 import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
 import { captureProperty, movementCosts, pathFromMovementCosts, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
 import { canEvacuateUnit } from '../game/evacuation';
@@ -16,6 +17,7 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
 export interface MoveForecast {
   current: number;
+  firePlans?: FirePlan[];
   cover?: { shooter: Position; enemy: Position; ownShot: boolean; counter: number; remaining: number; loss?: DamageRange }[];
   routeRisk?: { blind: number; example?: number };
   blocked?: number;
@@ -211,6 +213,7 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
 // reopen the vacated tile for enemy pathfinding. No hidden contacts, RNG
 // or automatic allied fire. The shooter may itself take a counterattack.
 function coveringShots(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean, contacts: Set<string>) {
+  const firePlans: FirePlan[] = [];
   const options: NonNullable<MoveForecast['cover']> = [];
   const shooters = state.units
     .filter(isDeployedUnit)
@@ -218,6 +221,7 @@ function coveringShots(board: ForecastBoard, state: GameState, target: DeployedU
     .sort((a, b) => Number(b.id === target.id) - Number(a.id === target.id));
   for (const enemy of visibleEnemies(state, target.owner).filter(isDeployedUnit)) {
     if (!contacts.has(enemy.id)) continue;
+    firePlans.push(...focusFire(state, shooters, enemy));
     for (const shooter of shooters) {
       const shot = forecastCombat(state, shooter, enemy);
       if (!shot.ok || shot.value.outgoing.min < enemy.hp) continue;
@@ -231,7 +235,7 @@ function coveringShots(board: ForecastBoard, state: GameState, target: DeployedU
       break;
     }
   }
-  return options;
+  return { cover: options, firePlans };
 }
 
 // Only an unseen collision can trigger a reaction. Model a hypothetical tank,
@@ -298,7 +302,7 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
       enemies,
       sequence,
       blocked,
-      cover: !transport && enemies.length ? coveringShots(board, after, target, en, contacts) : undefined,
+      ...(!transport && enemies.length ? coveringShots(board, after, target, en, contacts) : {}),
       routeRisk: transport ? undefined : routeExposure(board, selected, destination),
       damage: strongestLoss(enemies),
       actions,

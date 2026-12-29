@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { active, createRelay, playRelay, relaySave, relayFile, readRelay } from './asyncMulti';
+import { relayMapsFor, active, createRelay, playRelay, relaySave, relayFile, readRelay } from './asyncMulti';
 import { FOUR_ARMY_IDS } from './fourArmyFoundation';
 const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
 for (const count of [3, 4] as const)
@@ -64,8 +64,8 @@ it('starts with a CPU and exchanges between nonadjacent humans', () => {
   expect(createRelay(id, 4, false, 'army2', 'skirmish', ['army3', 'army3'])).toBeUndefined();
   expect(createRelay(id, 3, false, 'army2', 'skirmish', ['army1', 'army3'])).toBeUndefined();
 });
-for (const field of ['canyon', 'marsh', 'strait'] as const)
-  for (const count of [3, 4] as const)
+for (const count of [3, 4] as const)
+  for (const field of relayMapsFor(count).slice(2))
     it('exchanges on ' + field + ' ' + count, () => {
       for (const teams of [false, true]) {
         const first = createRelay(id, count, teams, 'army1', field)!;
@@ -77,3 +77,9 @@ for (const field of ['canyon', 'marsh', 'strait'] as const)
         expect(readRelay(relayFile(sent)!, createRelay(id, count, teams, 'army2'))).toBeUndefined();
       }
     });
+
+it('restricts wide and authored rosters to supported counts', () => {
+  expect(relayMapsFor(3)).toHaveLength(7);
+  expect(relayMapsFor(4)).toHaveLength(11);
+  expect(createRelay(id, 3, false, 'army1', 'wide')).toBeUndefined();
+});

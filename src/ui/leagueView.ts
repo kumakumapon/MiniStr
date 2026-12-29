@@ -4,6 +4,7 @@ import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
 import {
   leagueTrends,
+  leagueComparison,
   seatStats,
   leagueCsv,
   leagueMaps,
@@ -44,6 +45,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <div id="league-pending"></div>
     <details id="league-history"><summary></summary><div id="league-entries"></div></details>
     <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><small>${t('横棒は通算勝率。縦棒は同じ戦域・軍数・参加CPUで古い順。差は直近2回の勝率差です。', 'Overall win rate and matching leagues, oldest first. Change compares the latest two in percentage points.')}</small><div id="league-stats"></div></details>
+    <details id="league-conditions"><summary>${t('同一条件の比較・CPU相性', 'Matched conditions and CPU matchups')}</summary><div id="league-pairs"></div></details>
     <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
       <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
@@ -132,6 +134,18 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     view.disabled = !!active;
     if (series === selected) view.textContent = t('順位へ', 'Standings');
     view.onclick = () => selectSeries(series);
+    if (!pending) {
+      const repeat = document.createElement('button');
+      repeat.dataset.leagueRepeat = String(index);
+      repeat.textContent = t('同条件で再開催', 'Repeat settings');
+      repeat.disabled = !!active || book.dirty;
+      repeat.onclick = () => {
+        if (active) return;
+        selectSeries(series);
+        start();
+      };
+      view.after(repeat);
+    }
     remove.disabled = !!active || book.dirty;
     remove.onclick = () => {
       if (active || !window.confirm(pending ? t('中断中のリーグを削除しますか？', 'Delete the paused league?') : t('このリーグ結果を削除しますか？', 'Delete this league result?')))
@@ -141,7 +155,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         return;
       }
       if (series === selected) prepare();
-      else drawArchive();
+      else draw();
     };
     return row;
   }
@@ -240,6 +254,45 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     if (selected) compare(t('表示中のリーグ', 'Selected league'), [selected]);
     compare(t('完了したリーグ', 'Completed leagues'), book.archive.history);
     if (!summary.childElementCount) summary.textContent = t('試合終了後に表示します。', 'Available after one match.');
+    const panel = get('#league-pairs');
+    panel.replaceChildren();
+    const info = (message: string) => {
+      const line = document.createElement('p');
+      line.textContent = message;
+      panel.append(line);
+    };
+    const signed = (n: number) => (n > 0 ? '+' : '') + n;
+    const comparison = leagueComparison(results, book.archive.history, selected);
+    if (!results.length) info(t('試合終了後に表示します。', 'Available after one match.'));
+    else {
+      info(t('表示中の結果と戦域・軍の並び・乱数種が一致する直近の過去試合を比較。', 'Compared with the latest earlier match for each field, seat order and seed.'));
+      info(
+        comparison.matched
+          ? t('一致 ', 'Matched ') +
+              comparison.matched +
+              '/' +
+              results.length +
+              t('試合 · 勝者変化 ', ' · Winner changed ') +
+              comparison.changed +
+              t('件 · 平均ラウンド差 ', ' · Mean round change ') +
+              signed(comparison.roundDelta)
+          : t('一致する履歴なし', 'No matching history'),
+      );
+      for (const r of comparison.rates)
+        info(
+          labels[r.id] +
+            ' · ' +
+            r.wins +
+            '/' +
+            r.games +
+            ' (' +
+            pct(r.wins, r.games) +
+            ')' +
+            (r.matched ? t(' · 同条件の勝数差 ', ' · Matched win change ') + signed(r.delta) : ''),
+        );
+      if (comparison.pairs.length) info(t('直接対決（左の勝ち / 引き分け / 右の勝ち）', 'Head-to-head (left wins / draws / right wins)'));
+      for (const p of comparison.pairs) info(labels[p.left] + ' ' + p.wins + ' / ' + p.draws + ' / ' + p.losses + ' ' + labels[p.right]);
+    }
     const n = armyCount();
     const done = fixtures.length > 0 && fixtures.length === results.length;
     get<HTMLFieldSetElement>('fieldset').disabled = !!active;

@@ -323,3 +323,41 @@ test('relay worker verifies an intervening CPU on the canyon map', async ({ page
   await third.locator('input[type=file]').setInputFiles({ name: 'cpu.json', mimeType: 'application/json', buffer: await readFile(await file.path()) });
   await expect(third.locator('.relay-board')).toBeVisible({ timeout: 15000 });
 });
+
+test('opening CPU and restored CPU matches run off the UI thread', async ({ page }) => {
+  await page.goto('/');
+  await lobby(page);
+  await page.locator('#async-multi').click();
+  const d = page.locator('#relay');
+  await d.locator('#relay-cpu').selectOption('army1');
+  const created = page.waitForEvent('worker', (w) => w.url().includes('relayWorker'));
+  await d.getByText('作成 / 参加').click();
+  await created;
+  await expect(d.locator('.relay-board')).toBeVisible();
+  await page.reload();
+  await lobby(page);
+  const restored = page.waitForEvent('worker', (w) => w.url().includes('relayWorker'));
+  await page.locator('#async-multi').click();
+  await restored;
+  await expect(d.locator('.relay-board')).toBeVisible();
+  await d.locator('nav button').nth(1).click();
+  await expect(d.locator('#relay-map')).toBeVisible();
+});
+
+test('wide four-army exchange restores the far edge and restricts the roster', async ({ page }) => {
+  await page.goto('/');
+  await lobby(page);
+  await page.locator('#async-multi').click();
+  const d = page.locator('#relay');
+  await expect(d.locator('#relay-map option')).toHaveCount(7);
+  await d.locator('select').first().selectOption('4');
+  await expect(d.locator('#relay-map option')).toHaveCount(11);
+  await d.locator('#relay-map').selectOption('wide');
+  await d.getByText('作成 / 参加').click();
+  await expect(d.locator('.relay-board .tile')).toHaveCount(1024);
+  await d.locator('.relay-board .tile').last().click();
+  await page.reload();
+  await lobby(page);
+  await page.locator('#async-multi').click();
+  await expect(d.locator('.relay-board .tile')).toHaveCount(1024);
+});

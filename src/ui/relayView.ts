@@ -1,10 +1,12 @@
+import { runRelayJob, type RelayJob } from './relayJob';
+import { parseBoundedJson } from '../game/jsonBoundary';
 import { TurnAssist } from './turnAssist';
 import { multiPlanning } from './multiPlanning';
 import { multiForecast } from './moveForecastMulti';
 import { productionSites } from './armyOrganizer';
 import { fourArmyUnitLimit } from '../game/smallBattle';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { active, relayFields, type RelayField, relayCpus, createRelay, playRelay, readRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
+import { active, relayMapsFor, type RelayField, relayCpus, playRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
 import { observeFourArmy } from '../game/fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
 import type { Position } from '../game/types';
@@ -42,6 +44,12 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     outpost: t('前哨基地強襲', 'Outpost Assault'),
     canyon: t('峡谷の関門', 'Canyon Passes'),
     marsh: t('湿地の突破', 'Marsh Causeway'),
+    river: t('渡河作戦', 'River Crossing'),
+    frontier: t('新・四方の前線', 'New Four Fronts'),
+    wide: t('四方の前線', 'Four Fronts'),
+    'four-homelands': t('四つの国土', 'Four Homelands'),
+    'wide-homelands': t('広域・四つの国土', 'Four Homelands Wide'),
+    encirclement: t('覇権国と包囲同盟（自由編成）', 'Hegemon and Encircling Alliance (open)'),
     strait: t('交差海峡', 'Crossing Straits'),
   };
   const d = document.createElement('dialog');
@@ -71,6 +79,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     worker?.terminate();
     worker = undefined;
     request++;
+    panel.inert = false;
   };
   d.onclose = () => {
     cancel();
@@ -81,6 +90,38 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
   d.showModal();
   let raw = storage.getItem(relayKey);
   const invalid = t('条件・手番・命令を確認してください。記録は変更していません。', 'Check the setup, turn and orders. Record unchanged.');
+  function processJob(job: RelayJob, done: (next?: Relay) => void, background = true) {
+    const generation = ++request;
+    const finish = (next?: Relay) => {
+      if (!d.open || generation !== request) return;
+      request++;
+      panel.inert = false;
+      status.textContent = '';
+      done(next);
+    };
+    if (!background || typeof Worker === 'undefined') return finish(runRelayJob(job));
+    panel.inert = true;
+    status.textContent = job.kind === 'read' ? t('記録を検証中…', 'Checking record…') : t('CPU思考中…', 'CPU thinking…');
+    const failed = () => {
+      if (!d.open || generation !== request) return;
+      worker?.terminate();
+      worker = undefined;
+      finish(runRelayJob(job));
+    };
+    try {
+      worker ??= new Worker(new URL('./relayWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<Relay | undefined>) => finish(data);
+      worker.onerror = worker.onmessageerror = failed;
+      worker.postMessage(job);
+    } catch {
+      failed();
+    }
+  }
+  function restore() {
+    if (raw === null) return render();
+    render(undefined, true);
+    processJob({ kind: 'read', content: raw }, render);
+  }
   function save(next?: Relay, remove = false, notes = false) {
     if (!next && !remove) {
       status.textContent = invalid;
@@ -88,7 +129,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     }
     try {
       if (!storage.persistent || storage.checkForChanges() || !writable() || storage.conflicted || storage.getItem(relayKey) !== raw) throw Error();
-      if (next && raw === null && relayKeys.some((k) => k !== relayKey && readRelay(storage.getItem(k) ?? '')?.packet.id === next.packet.id)) {
+      if (next && raw === null && relayKeys.some((k) => k !== relayKey && sameId(storage.getItem(k), next.packet.id))) {
         status.textContent = t('同じ対局が別の枠にあります。', 'This match is in another slot.');
         return;
       }
@@ -105,9 +146,14 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     }
     status.textContent = '';
     if (!notes) {
-      cancel();
+      request++;
       render(next);
     }
+  }
+  function sameId(value: string | null, id: string) {
+    if (!value) return false;
+    const data = parseBoundedJson(value, relayBytes);
+    return data.ok && (data.value as { packet?: { id?: unknown } } | null)?.packet?.id === id;
   }
   function setup() {
     node(
@@ -125,7 +171,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     node(mode, 'option', t('固定チーム（3軍 1対23 / 4軍 13対24）', 'Teams (1 vs 23 / 13 vs 24)'));
     const field = node(panel, 'select');
     field.id = 'relay-map';
-    for (const key of relayFields) node(field, 'option', names[key]).value = key;
+
     const cpu = node(panel, 'select');
     cpu.id = 'relay-cpu';
     const seat = node(panel, 'select');
@@ -136,6 +182,10 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
     };
     const roster = () => {
+      const selected = field.value;
+      field.replaceChildren();
+      for (const key of relayMapsFor(size.value === '3' ? 3 : 4)) node(field, 'option', names[key]).value = key;
+      if ([...field.options].some((o) => o.value === selected)) field.value = selected;
       cpu.replaceChildren();
       const count = Number(size.value);
       node(cpu, 'option', t('全軍人間', 'All human')).value = '0';
@@ -153,20 +203,25 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     const id = node(panel, 'input');
     id.placeholder = t('対局ID（最初の人間は空欄）', 'Match ID (blank for first human)');
     button(panel, t('作成 / 参加', 'Create / Join'), () =>
-      save(
-        createRelay(
-          seat.selectedIndex === 0 ? crypto.randomUUID() : id.value.trim(),
-          size.value === '3' ? 3 : 4,
-          mode.selectedIndex === 1,
-          seat.value as FourArmyId,
-          field.value as RelayField,
-          lineup(),
-        ),
+      processJob(
+        {
+          kind: 'create',
+          args: [
+            seat.selectedIndex === 0 ? crypto.randomUUID() : id.value.trim(),
+            size.value === '3' ? 3 : 4,
+            mode.selectedIndex === 1,
+            seat.value as FourArmyId,
+            field.value as RelayField,
+            lineup(),
+          ],
+        },
+        save,
+        relayCpus(Number(size.value), lineup()).includes('army1'),
       ),
     );
   }
   let scroll: Position | undefined;
-  function render(m?: Relay) {
+  function render(m?: Relay, loading = false) {
     assist.clear();
     panel.replaceChildren();
     slots.replaceChildren();
@@ -177,10 +232,11 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         status.textContent = '';
         relayKey = key;
         raw = storage.getItem(key);
-        render(raw ? readRelay(raw) : undefined);
+        restore();
       });
       b.disabled = relayKey === key;
     });
+    if (loading) return;
     if (!m && raw === null) return setup();
     button(panel, t('専用枠を削除', 'Delete slot'), () => {
       if (confirm(t('この複数軍対局を削除しますか？', 'Remove this match?'))) save(undefined, true);
@@ -247,21 +303,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
           const content = f.size <= relayBytes ? await f.text() : '';
           const current = () => d.open && input.isConnected && generation === request;
           if (!current()) return;
-          if (typeof Worker === 'undefined' || !packet.cpu) return save(readRelay(content, m));
-          worker = new Worker(new URL('./relayWorker.ts', import.meta.url), { type: 'module' });
-          worker.onmessage = ({ data }: MessageEvent<Relay | undefined>) => {
-            if (current()) {
-              cancel();
-              save(data);
-            }
-          };
-          worker.onerror = () => {
-            if (current()) {
-              cancel();
-              status.textContent = invalid;
-            }
-          };
-          worker.postMessage({ content, previous: m });
+          processJob({ kind: 'read', content, previous: m }, save);
         } catch {
           if (generation === request) status.textContent = invalid;
         }
@@ -405,9 +447,9 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       for (const b of cells.values()) b.classList.remove('chosen', 'target');
     });
     button(bar, t('ターン終了', 'End turn'), () => {
-      if (confirm(t('手番を確定しますか？', 'Seal this turn?'))) save(playRelay(m, { actor: side, type: 'endTurn' }));
+      if (confirm(t('手番を確定しますか？', 'Seal this turn?'))) processJob({ kind: 'end', match: m }, save, !!packet.cpu);
     });
   }
   let request = 0;
-  render(raw ? readRelay(raw) : undefined);
+  restore();
 }

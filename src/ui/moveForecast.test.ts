@@ -338,3 +338,20 @@ it('reprojects the board after a lethal covering shot and respects empty friendl
   expect(classicForecast(empty, 'red', mover.id, p(2, 1), false)?.cover).toEqual([]);
   expect(classicForecast(state, 'red', mover.id, p(3, 1), false)?.cover?.[0]?.ownShot).toBe(true);
 });
+
+it('compares both orders without using private ammunition or consuming RNG', async () => {
+  const { knockoutChance } = await import('./focusFire');
+  expect(knockoutChance(50, 50)).toBeCloseTo(0.55);
+  expect(knockoutChance(50, 45)).toBe(1);
+  expect(knockoutChance(50, 56)).toBe(0);
+  const state = createGameState(createBoard(6, 3));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const mover = unit('tank', 1, 1);
+  state.units = [mover, unit('infantry', 4, 0), unit('tank', 4, 1, 'blue')];
+  const before = structuredClone(state);
+  const plans = classicForecast(state, 'red', mover.id, p(3, 1), false)?.firePlans ?? [];
+  expect(plans).toHaveLength(2);
+  expect(plans[0]!.order).toEqual([...plans[1]!.order].reverse());
+  expect(plans[0]!.chance).toBeGreaterThanOrEqual(plans[1]!.chance);
+  expect(state).toEqual(before);
+});

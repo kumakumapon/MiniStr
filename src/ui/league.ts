@@ -172,3 +172,44 @@ export function leagueTrends(history: LeagueSeries[]) {
     return { ...row, samples, change: previous ? Math.round((last.wins / last.games - previous.wins / previous.games) * 1000) / 10 : undefined };
   });
 }
+
+// Compare exactly the same battlefield, ordered seats and seed. A multiplayer
+// result belongs to the entire fixture and is never treated as a duel.
+export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[], selected?: LeagueSeries) {
+  const key = (m: LeagueMatch) => [m.map, m.seed, ...m.seats].join('/');
+  const reference = new Map<string, LeagueMatch>();
+  const index = selected ? history.indexOf(selected) : -1;
+  for (const series of history.slice(index + 1)) {
+    for (const previous of matchesFor(series).results) {
+      if (!reference.has(key(previous))) reference.set(key(previous), previous);
+    }
+  }
+  const paired = results.flatMap((match) => {
+    const previous = reference.get(key(match));
+    return previous ? [{ match, previous }] : [];
+  });
+  const profiles = [...new Set(results.flatMap((r) => r.seats))];
+  const pairs = profiles.flatMap((left, i) =>
+    profiles.slice(i + 1).flatMap((right) => {
+      const duels = results.filter((r) => r.seats.length === 2 && r.seats.includes(left) && r.seats.includes(right));
+      if (!duels.length) return [];
+      const wins = duels.filter((r) => r.winner === left).length,
+        losses = duels.filter((r) => r.winner === right).length;
+      return [{ left, right, wins, losses, draws: duels.length - wins - losses }];
+    }),
+  );
+  const rates = profiles.map((id) => {
+    const played = results.filter((m) => m.seats.includes(id));
+    const wins = played.filter((m) => m.winner === id).length;
+    const same = paired.filter((p) => p.match.seats.includes(id));
+    const delta = same.reduce((d, p) => d + Number(p.match.winner === id) - Number(p.previous.winner === id), 0);
+    return { id, wins, games: played.length, matched: same.length, delta };
+  });
+  return {
+    rates,
+    pairs,
+    matched: paired.length,
+    changed: paired.filter((p) => p.match.winner !== p.previous.winner).length,
+    roundDelta: paired.length ? Math.round((10 * paired.reduce((d, p) => d + p.match.rounds - p.previous.rounds, 0)) / paired.length) / 10 : 0,
+  };
+}

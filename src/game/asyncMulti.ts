@@ -1,5 +1,6 @@
 import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../ai/fourArmyCpu';
 import { prunePlans, validPlans, type ArmyPlanRecord } from './planRecord';
+import type { ExpandedBattle } from './smallBattle';
 import { createExpandedBattleMap } from './expandedBattleMap';
 import { observeFourArmy, applyFourArmyCommand, createFourArmyState, isFourArmyCommand, type FourArmyCommand, type FourArmyState } from './fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
@@ -9,8 +10,23 @@ import { isCampaignAttemptId } from './session';
 export const relayKey = 'ministr.relay.v1';
 export const relayKeys = [relayKey, relayKey + '.2', relayKey + '.3'];
 export const relayBytes = 1_000_000;
-export const relayFields = ['skirmish', 'outpost', 'canyon', 'marsh', 'strait'] as const;
+export const relayFields = ['skirmish', 'outpost', 'canyon', 'marsh', 'strait', 'river', 'frontier', 'wide', 'four-homelands', 'wide-homelands', 'encirclement'] as const;
 export type RelayField = (typeof relayFields)[number];
+// Frozen exchange layouts, indexed by army count. Zero denotes an unsupported roster.
+const layouts: Record<RelayField, readonly [ExpandedBattle['layoutVersion'] | 0, ExpandedBattle['layoutVersion']]> = {
+  skirmish: [3, 2],
+  outpost: [3, 2],
+  canyon: [30, 31],
+  marsh: [30, 31],
+  strait: [21, 32],
+  river: [5, 5],
+  frontier: [21, 32],
+  wide: [0, 21],
+  'four-homelands': [0, 33],
+  'wide-homelands': [0, 20],
+  encirclement: [0, 7],
+};
+export const relayMapsFor = (count: 3 | 4) => relayFields.filter((f) => layouts[f][count - 3]);
 interface Packet {
   format: 'ministr-relay-1';
   id: string;
@@ -35,7 +51,7 @@ export function relayCpus(count: number, cpu: Packet['cpu'] = 0) {
 }
 export function createRelay(id: string, count: 3 | 4, teams: boolean, side: FourArmyId, field: RelayField = 'skirmish', cpu: number | FourArmyId[] = 0): Relay | undefined {
   if (count !== 3 && count !== 4) return;
-  if (!relayFields.includes(field)) return;
+  if (!relayMapsFor(count).includes(field)) return;
   const participants = FOUR_ARMY_IDS.slice(0, count);
   if (Array.isArray(cpu)) {
     if (!cpu.length || cpu.length > count - 2 || cpu.some((a, i) => !participants.includes(a) || (i > 0 && participants.indexOf(a) <= participants.indexOf(cpu[i - 1]!)))) return;
@@ -44,15 +60,15 @@ export function createRelay(id: string, count: 3 | 4, teams: boolean, side: Four
   if (!isCampaignAttemptId(id) || typeof teams !== 'boolean' || !participants.includes(side)) return;
   const map = createExpandedBattleMap({
     sourceMapId: field,
-    ...(teams && (field === 'canyon' || field === 'marsh') ? { allianceRules: 1 as const } : {}),
+    ...(field === 'wide' || field === 'encirclement' ? { variant: 'open' as const } : {}),
+    ...(teams && !['skirmish', 'outpost', 'strait'].includes(field) ? { allianceRules: 1 as const } : {}),
     participants,
     order: participants,
     seed: 7919,
     ending: 'short',
     rules: { version: 2, tactics: true },
     setupVersion: field === 'skirmish' ? 5 : 2,
-    // Keep opening layouts fixed across future terrain revisions.
-    layoutVersion: field === 'strait' ? (count === 3 ? 21 : 32) : field === 'canyon' || field === 'marsh' ? (count === 3 ? 30 : 31) : count === 3 ? 3 : 2,
+    layoutVersion: layouts[field][count - 3] as ExpandedBattle['layoutVersion'],
     ...(teams ? { teams: { army1: 'army1', army2: 'army2', army3: count === 3 ? 'army2' : 'army1', army4: 'army2' } } : {}),
   });
   if (!map.ok) return;
