@@ -1,3 +1,4 @@
+import { focusFire, teamFire } from './focusFire';
 import { simulateAttack } from './moveForecast';
 import { describe, expect, it } from 'vitest';
 import { moveUnit } from '../game/commands';
@@ -7,7 +8,7 @@ import { isExpandedBattle } from '../game/smallBattle';
 import { createBoard, createGameState } from '../game/state';
 import { initialTactics, combinedTactics } from '../game/tactics';
 import { visibleEnemyThreats } from '../game/threat';
-import { DEPLOYMENT_TRIAL_RULE_VERSION, SEA_AIR_RULE_VERSION, type GameResult, type Unit, type UnitKind } from '../game/types';
+import { DEPLOYMENT_TRIAL_RULE_VERSION, SEA_AIR_RULE_VERSION, type DeployedUnit, type GameResult, type Unit, type UnitKind } from '../game/types';
 import { classicForecast, classicOpportunities } from './moveForecastClassic';
 import { multiForecast, multiOpportunities } from './moveForecastMulti';
 
@@ -399,4 +400,93 @@ it('refuses shared approach tiles, empty magazines and allied shooters in a mult
     expect(plan.order).toEqual(expect.arrayContaining([p(1, 2), p(3, 2)]));
     expect(plan.origins).not.toContainEqual(p(3, 5));
   }
+});
+
+describe('counterfire and approach alternatives', () => {
+  const deployed = (kind: UnitKind, x: number, y: number, owner: Unit['owner'] = 'red'): DeployedUnit => ({ ...unit(kind, x, y, owner), position: p(x, y), embarkedIn: undefined });
+  it('uses a second route to leave the only low-fuel shot open', () => {
+    const state = createGameState(createBoard(6, 4, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    state.board.terrain[2]![2] = { kind: 'sea' };
+    const first = deployed('tank', 3, 0);
+    const second = { ...deployed('infantry', 2, 1), fuel: 1 };
+    const target = deployed('tank', 3, 2, 'blue');
+    state.units = [first, second, target];
+    const plans = teamFire(state, new Set([first.id, second.id]), target);
+    expect(plans).toHaveLength(2);
+    expect(plans.find((s) => s.origins[0] === first.position)).toMatchObject({ order: [p(4, 2), p(3, 1)], cost: 4 });
+    expect(plans.every((s) => s.order.length === 2)).toBe(true);
+  });
+  it('compares cover against standing still, but cannot relocate a unit that already moved', () => {
+    const state = createGameState(createBoard(5, 3, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    state.board.terrain[0]![3] = { kind: 'city', owner: 'red' };
+    const shooter = deployed('infantry', 2, 1);
+    const target = deployed('tank', 3, 1, 'blue');
+    const own = new Set([shooter.id]);
+    const [safer] = teamFire({ ...state, units: [shooter, target] }, own, target);
+    const [still] = teamFire({ ...state, units: [{ ...shooter, hasMoved: true }, target] }, own, target);
+    expect(safer).toMatchObject({ order: [p(3, 0)], cost: 2 });
+    expect(still).toMatchObject({ order: [p(2, 1)], cost: 0 });
+    expect(safer!.counter).toBeLessThan(still!.counter);
+  });
+  it('weights fatal and nonfatal replies separately when a kill promotes the defender', () => {
+    const state = createGameState(createBoard(5, 3, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const a = { ...deployed('tank', 1, 1), hp: 48 };
+    const b = { ...deployed('tank', 3, 1), hp: 88 };
+    const estimate = (experience: number) => {
+      const target = { ...deployed('tank', 2, 1, 'blue'), experience };
+      return focusFire({ ...state, units: [a, b, target] }, [a, b], target).find((x) => x.order[0] === a.position)!.chance;
+    };
+    // Counter damage can cross 48 HP. At 1 XP only a fatal reply reaches rank 1.
+    // Integrating the first hit (32–40 damage) gives a second base attack of
+    // 63 on a fatal reply, 66 otherwise. The branches have different weights.
+    expect(estimate(1)).toBeCloseTo(0.5596324, 7);
+    expect(estimate(0)).toBeGreaterThan(estimate(1));
+    expect(estimate(1)).toBeGreaterThan(estimate(2));
+    state.ruleVersion = undefined;
+    expect(estimate(0)).toBe(estimate(2));
+  });
+  it('includes a simultaneous last shot and applies an earned promotion to the covering unit', () => {
+    const state = createGameState(createBoard(5, 3, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const shooter = deployed('tank', 1, 1);
+    const weak = { ...deployed('tank', 3, 1, 'blue'), hp: 40 };
+    const other = deployed('tank', 2, 2, 'blue');
+    const estimate = (experience: number) => {
+      const board = { ...state, units: [{ ...shooter, experience }, weak, other] };
+      return classicForecast(board, 'red', shooter.id, p(2, 1), false)!.cover![0]!;
+    };
+    expect(estimate(0)).toMatchObject({ ownShot: true, counter: 0, loss: { max: 83 } });
+    expect(estimate(1)).toMatchObject({ ownShot: true, counter: 0, loss: { max: 78 } });
+    state.tactics = initialTactics({ ...combinedTactics, weather: false }, 1);
+    expect(estimate(1).counter).toBeGreaterThan(0);
+  });
+  it('spends one counter round then switches to the secondary weapon on a projected board', () => {
+    const state = createGameState(createBoard(5, 3, { kind: 'road' }));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const shooters = [deployed('infantry', 1, 1), deployed('infantry', 3, 1)];
+    const estimate = (ammo: number, secondaryAmmo: number) => {
+      const target = { ...deployed('tank', 2, 1, 'blue'), ammo, secondaryAmmo };
+      const before = structuredClone(target);
+      const [result] = focusFire({ ...state, units: [...shooters, target] }, shooters, target);
+      expect(target).toEqual(before);
+      return result!.counter;
+    };
+    expect(estimate(1, 0)).toBeLessThan(estimate(1, 1));
+    expect(estimate(1, 1)).toBeLessThan(estimate(2, 1));
+  });
+  it('keeps simulated routes, promotions and counter losses independent of enemy stores, unseen contacts and the real seed', () => {
+    const state = createGameState(createBoard(12, 3));
+    state.ruleVersion = SEA_AIR_RULE_VERSION;
+    const mover = unit('tank', 1, 1);
+    const target = { ...unit('tank', 4, 1, 'blue'), experience: 2 };
+    const own = [mover, unit('infantry', 4, 0)];
+    const forecast = (enemy: Unit, seed: number, extra: Unit[]) =>
+      simulateAttack(classicForecast({ ...state, rngSeed: seed, units: [...own, enemy, ...extra] }, 'red', mover.id, p(3, 1), false)!, 0);
+    const plans = forecast(target, 42, []);
+    expect(plans).toHaveLength(2);
+    expect(forecast({ ...target, ammo: 0, secondaryAmmo: 0 }, 7, [unit('tank', 11, 1, 'blue')])).toEqual(plans);
+  });
 });

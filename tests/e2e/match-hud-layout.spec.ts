@@ -426,8 +426,16 @@ test('previews a combined attack on a phone without committing the move', async 
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(assist).toContainText('反撃計 最大');
   await expect(assist).toContainText('撃破後の進軍');
+  await expect(assist).toContainText('移動コスト計');
+  const rows = assist.locator('.assist-salvo');
+  const plans = await rows.allTextContents();
+  expect(plans.length).toBeGreaterThan(0);
+  expect(plans.length).toBeLessThanOrEqual(6);
+  expect(plans.every((row) => row.includes('撃破率') && !row.includes('NaN'))).toBe(true);
   await page.screenshot({ path: info.outputPath('systems-team-fire-phone.png') });
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  await expect(rows).toHaveText(plans);
   expect(await stored()).toEqual(before);
 });

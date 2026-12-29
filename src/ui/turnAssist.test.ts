@@ -177,6 +177,8 @@ it('simulates a selected threat on demand without committing the selected move',
   action('salvo-0').click();
   expect(root.textContent).toContain('目標 (3, 1)');
   expect(root.textContent).toContain('最大3部隊');
+  expect(root.textContent).toContain('弾薬消費と昇進');
+  expect(root.textContent).toContain('移動コスト計0');
   action('salvo-0').click();
   expect(root.textContent).not.toContain('最大3部隊');
   expect(view.preview.commit).not.toHaveBeenCalled();

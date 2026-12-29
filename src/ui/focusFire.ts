@@ -1,10 +1,12 @@
-import { forecastCombat, type CombatForecast } from '../game/combat';
+import { damageRange, forecastCombat, type CombatForecast } from '../game/combat';
 import { captureProperty, moveUnit, movementCosts } from '../game/commands';
+import { experienceAfterCombat } from '../game/experience';
 import { visibleEnemies } from '../game/fog';
+import { revealContact } from '../game/tactics';
 import { manhattanDistance, samePosition } from '../game/terrain';
-import { isDeployedUnit, type GameState, type DeployedUnit, type Position } from '../game/types';
+import { isDeployedUnit, usesModernRules, type GameState, type DeployedUnit, type Position } from '../game/types';
 import { unitStats } from '../game/units';
-import { hasUsableWeapon, weaponsForUnit } from '../game/weapons';
+import { consumeWeaponAmmo, hasUsableWeapon, weaponsForUnit } from '../game/weapons';
 
 export interface FirePlan {
   enemy: Position;
@@ -21,46 +23,78 @@ export function knockoutChance(base: number, hp: number) {
   return Math.max(0, Math.min(1, (11 * base - 10 * hp + 5) / (2 * base)));
 }
 type Attack = { unit: DeployedUnit; forecast: CombatForecast };
+type Survivor = { defender: DeployedUnit; weight: number; loss: number };
+type Volley = { survivors: Survivor[]; chance: number; counter: number };
+const initial = (defender: DeployedUnit): Volley => ({ survivors: [{ defender, weight: 1, loss: 0 }], chance: 0, counter: 0 });
 
-// Merge branches with equal HP before the next shot. Zero HP is terminal.
-// Keep ranks and enemy ammunition at their observed projection throughout.
-function evaluate(state: GameState, enemy: DeployedUnit, attacks: Attack[]): FirePlan {
-  let survivors = new Map([[enemy.hp, 1]]);
-  let chance = 0,
-    counter = 0;
-  const order: Position[] = [];
-  for (const { unit, forecast } of attacks) {
-    if (!survivors.size) break;
-    order.push(unit.position);
-    const last = order.length === attacks.length;
-    const next = new Map<number, number>();
-    let maximum = 0;
-    let lethal = true;
-    for (const [hp, weight] of survivors) {
-      const result = hp === enemy.hp ? { ok: true as const, value: forecast } : forecastCombat(state, unit, { ...enemy, hp });
-      if (!result.ok) {
-        lethal = false;
-        continue;
-      }
-      if (result.value.outgoing.min < hp) lethal = false;
-      const { outgoing, damageToDefender, incoming } = result.value;
-      maximum = Math.max(maximum, incoming.max);
-      chance += weight * knockoutChance(damageToDefender, hp);
-      if (last) continue;
-      for (let damage = outgoing.min; damage <= Math.min(outgoing.max, hp - 1); damage++) {
-        const probability = knockoutChance(damageToDefender, damage) - knockoutChance(damageToDefender, damage + 1);
-        if (probability > 0) next.set(hp - damage, (next.get(hp - damage) ?? 0) + weight * probability);
-      }
+// A surviving defender spends the selected magazine. In sequential combat the
+// reply scales with post-roll HP. Simultaneous fire uses the starting HP.
+function reply(state: GameState, defender: DeployedUnit, unit: DeployedUnit, shot: CombatForecast) {
+  const slot = shot.counterWeapon;
+  if (slot === undefined) return { defender, base: 0 };
+  const counter = shot.simultaneous ? undefined : forecastCombat(state, { ...defender, hasMoved: false }, unit, slot);
+  if (counter && !counter.ok) return { defender, base: 0 };
+  const { ammo, secondaryAmmo } = consumeWeaponAmmo(defender, slot);
+  return {
+    defender: { ...defender, ammo, secondaryAmmo },
+    base: counter ? counter.value.damageToDefender : shot.damageToAttacker,
+  };
+}
+
+// Only the defender can fire again. Merge rolls with the same remaining HP,
+// experience and ammunition. Carry the worst attainable total loss for each
+// branch separately so a fatal counter cannot also earn a nonfatal promotion.
+function fire(state: GameState, volley: Volley, { unit }: Attack, last: boolean): Volley {
+  const next = new Map<string, Survivor>();
+  let { chance, counter } = volley;
+  let certain = true;
+  for (const { defender, weight, loss } of volley.survivors) {
+    const result = forecastCombat(state, unit, defender);
+    if (!result.ok) {
+      certain = false;
+      continue;
     }
-    counter += Math.min(unit.hp, maximum);
-    // Exact certainty should not display as >99.9% due to accumulation error.
-    if (lethal) {
-      chance = 1;
-      break;
+    const shot = result.value;
+    const { outgoing, damageToDefender, incoming } = shot;
+    counter = Math.max(counter, loss + Math.min(unit.hp, incoming.max));
+    if (outgoing.min >= defender.hp) {
+      chance += weight;
+      continue;
     }
-    survivors = next;
+    certain = false;
+    chance += weight * knockoutChance(damageToDefender, defender.hp);
+    if (last) continue;
+    for (let damage = outgoing.min; damage <= Math.min(outgoing.max, defender.hp - 1); damage++) {
+      const probability = weight * (knockoutChance(damageToDefender, damage) - knockoutChance(damageToDefender, damage + 1));
+      if (!probability) continue;
+      const { defender: survivor, base } = reply(state, { ...defender, hp: defender.hp - damage }, unit, shot);
+      const fatal = knockoutChance(base, unit.hp);
+      const save = (destroyed: boolean, chance: number, received: number) => {
+        if (!chance) return;
+        const experience = usesModernRules(state) ? experienceAfterCombat(survivor, base, destroyed) : survivor.experience;
+        const key = [survivor.hp, experience, survivor.ammo, survivor.secondaryAmmo].join('/');
+        const existing = next.get(key);
+        if (existing) {
+          existing.weight += probability * chance;
+          existing.loss = Math.max(existing.loss, loss + received);
+        } else next.set(key, { defender: { ...survivor, experience }, weight: probability * chance, loss: loss + received });
+      };
+      save(false, 1 - fatal, Math.min(unit.hp - 1, damageRange(base).max));
+      save(true, fatal, unit.hp);
+    }
   }
-  return { enemy: enemy.position, order, chance: Math.min(1, chance), counter };
+  return { survivors: [...next.values()], chance: certain ? 1 : Math.min(1, chance), counter };
+}
+
+function evaluate(state: GameState, enemy: DeployedUnit, attacks: Attack[]): FirePlan {
+  let volley = initial(enemy);
+  const order: Position[] = [];
+  for (const shot of attacks) {
+    order.push(shot.unit.position);
+    volley = fire(state, volley, shot, order.length === attacks.length);
+    if (!volley.survivors.length) break;
+  }
+  return { enemy: enemy.position, order, chance: volley.chance, counter: volley.counter };
 }
 const strongest = (a: Attack, b: Attack) => b.forecast.damageToDefender - a.forecast.damageToDefender || a.forecast.incoming.max - b.forecast.incoming.max;
 const safest = (a: FirePlan, b: FirePlan) => Math.round((b.chance - a.chance) * 1e9) || a.counter - b.counter || a.order.length - b.order.length;
@@ -79,34 +113,52 @@ export function focusFire(state: GameState, shooters: DeployedUnit[], enemy: Dep
 
 export interface TeamFirePlan extends FirePlan {
   origins: Position[];
+  cost: number;
   advance?: { from: Position; capture: boolean };
 }
 type ComparePath = Parameters<typeof moveUnit>[3];
-type Approach = Attack & { state: GameState; from: Position };
+type Approach = Attack & { state: GameState; from: Position; cost: number };
 
-// Prefer an existing firing position. Otherwise take the cheapest legal
-// approach, respecting other units' final positions, terrain, fuel and ZOC.
-function approach(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, compare: ComparePath): Approach | undefined {
+// Bound the search to two legal firing tiles per shooter and prefix. Keep
+// alternatives even if a shot from the current tile is already possible.
+function approaches(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, compare: ComparePath): Approach[] {
+  const options: Approach[] = [];
   const shot = forecastCombat(state, unit, enemy);
-  if (shot.ok && shot.value.outgoing.max > 0) return { unit, from: unit.position, forecast: shot.value, state };
-  if (unit.hasMoved || !hasUsableWeapon(state, unit, true)) return;
+  if (shot.ok && shot.value.outgoing.max > 0) options.push({ unit, from: unit.position, forecast: shot.value, state, cost: 0 });
+  if (unit.hasMoved || !hasUsableWeapon(state, unit, true)) return options;
   const direct = weaponsForUnit(unit.kind, state).filter((w) => !w.indirect);
   const distance = manhattanDistance(unit.position, enemy.position);
-  if (!direct.some((w) => w.range[1] + unitStats[unit.kind].movement >= distance)) return;
-  for (const [key, cost] of [...movementCosts(state, unit.id)].sort((a, b) => a[1] - b[1])) {
+  if (!direct.some((w) => w.range[1] + unitStats[unit.kind].movement >= distance)) return options;
+  // Rank prospective tiles before invoking the more expensive path and
+  // sight checks. Only verified moves ever enter the search tree.
+  for (const [key, cost] of movementCosts(state, unit.id)) {
     if (!cost) continue;
     const [x, y] = key.split(',').map(Number);
     const to = { x: x!, y: y! };
     const range = manhattanDistance(to, enemy.position);
     if (!direct.some((w) => w.range[0] <= range && w.range[1] >= range)) continue;
+    const surface = unit.submerged && state.board.terrain[to.y]![to.x]!.kind === 'port';
+    const projected = { ...unit, position: to, hasMoved: true, ...(surface ? { submerged: false } : {}) };
+    const trial = forecastCombat(state, projected, enemy);
+    if (trial.ok && trial.value.outgoing.max > 0) options.push({ unit: projected, from: unit.position, forecast: trial.value, state, cost });
+  }
+  const verified: Approach[] = [];
+  for (const option of options.sort((a, b) => strongest(a, b) || a.cost - b.cost)) {
+    if (verified.length === 2) break;
+    if (!option.cost) {
+      verified.push(option);
+      continue;
+    }
+    const to = option.unit.position;
     const moved = moveUnit(state, unit.id, to, compare);
     if (!moved.ok) continue;
     const arrived = moved.value.units.find((u) => u.id === unit.id);
     if (!arrived || !isDeployedUnit(arrived) || arrived.hasActed || !samePosition(to, arrived.position)) continue;
     const attack = forecastCombat(moved.value, arrived, enemy);
     if (attack.ok && attack.value.outgoing.max > 0 && visibleEnemies(moved.value, unit.owner).some((u) => u.id === enemy.id))
-      return { unit: arrived, from: unit.position, forecast: attack.value, state: moved.value };
+      verified.push({ ...option, unit: arrived, forecast: attack.value, state: moved.value });
   }
+  return verified;
 }
 
 function advanceAfter(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, shots: Attack[], compare: ComparePath) {
@@ -123,39 +175,51 @@ function advanceAfter(state: GameState, own: ReadonlySet<string>, enemy: Deploye
   return candidate;
 }
 
-// Called only for the selected threat on an observed projection. Enumerate
-// at most six orders and recompute approaches after each projected move.
+// Compare at most 6 orders × 2³ firing-tile choices on demand. The shared
+// prefixes reuse the same roll distribution and projected movement.
 export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, compare?: ComparePath): TeamFirePlan[] {
   if (!visibleEnemies(state, state.activePlayer).some((u) => u.id === enemy.id)) return [];
-  const candidates: Approach[] = [];
+  const candidates: { unit: DeployedUnit; options: Approach[] }[] = [];
   for (const unit of state.units) {
     if (!isDeployedUnit(unit) || !own.has(unit.id) || unit.owner !== state.activePlayer || unit.hasActed || !hasUsableWeapon(state, unit)) continue;
-    const step = approach(state, unit, enemy, compare);
-    if (step) candidates.push(step);
+    const options = approaches(state, unit, enemy, compare);
+    if (options.length) candidates.push({ unit, options });
   }
-  const plans: TeamFirePlan[] = [];
-  function explore(board: GameState, remaining: Approach[], steps: Approach[], hp: number) {
+  const best = new Map<string, { plan: FirePlan; steps: Approach[]; cost: number }>();
+  function explore(board: GameState, remaining: typeof candidates, steps: Approach[], volley: Volley) {
     let extended = false;
     for (const candidate of remaining) {
-      if (hp <= 0) break;
-      const original = state.units.find((u) => u.id === candidate.unit.id);
-      if (!original || !isDeployedUnit(original)) continue;
-      const step = board === state ? candidate : approach(board, original, enemy, compare);
-      if (!step) continue;
-      extended = true;
-      explore(
-        step.state,
-        remaining.filter((s) => s !== candidate),
-        [...steps, step],
-        hp - step.forecast.outgoing.min,
-      );
+      if (!volley.survivors.length) break;
+      const choices = board === state ? candidate.options : approaches(board, candidate.unit, enemy, compare);
+      for (const step of choices) {
+        extended = true;
+        explore(
+          revealContact(step.state, state.activePlayer, enemy.id),
+          remaining.filter((s) => s !== candidate),
+          [...steps, step],
+          fire(step.state, volley, step, remaining.length === 1),
+        );
+      }
     }
     if (extended || !steps.length) return;
-    const plan = evaluate(board, enemy, steps);
-    const used = steps.slice(0, plan.order.length);
-    const advance = plan.chance > 0 ? advanceAfter(used[used.length - 1]!.state, own, enemy, used, compare) : undefined;
-    plans.push({ ...plan, origins: used.map((s) => s.from), advance });
+    const key = JSON.stringify(steps.map((s) => s.unit.id));
+    const plan = { enemy: enemy.position, order: steps.map((s) => s.unit.position), chance: volley.chance, counter: volley.counter };
+    const cost = steps.reduce((sum, s) => sum + s.cost, 0);
+    const old = best.get(key);
+    if (!old || (safest(plan, old.plan) || cost - old.cost) < 0) best.set(key, { plan, steps, cost });
   }
-  explore(state, candidates.sort(strongest).slice(0, 3), [], enemy.hp);
-  return plans.sort(safest);
+  explore(state, candidates.sort((a, b) => strongest(a.options[0]!, b.options[0]!)).slice(0, 3), [], initial(enemy));
+  // A different route may let the next shooter fire. Discard a blocked prefix
+  // unless it already guarantees a KO, in which case stop at that prefix.
+  const paths = [...best.values()];
+  const prefix = (short: Approach[], long: Approach[]) => short.length < long.length && short.every((s, i) => s.unit.id === long[i]!.unit.id);
+  return paths
+    .filter(({ plan, steps }) => !paths.some((other) => (other.plan.chance === 1 && prefix(other.steps, steps)) || (plan.chance < 1 && prefix(steps, other.steps))))
+    .map(({ plan, steps, cost }) => ({
+      ...plan,
+      cost,
+      origins: steps.map((s) => s.from),
+      advance: plan.chance > 0 ? advanceAfter(steps[steps.length - 1]!.state, own, enemy, steps, compare) : undefined,
+    }))
+    .sort(safest);
 }

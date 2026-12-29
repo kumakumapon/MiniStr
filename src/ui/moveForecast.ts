@@ -1,6 +1,7 @@
 import { focusFire, teamFire, type TeamFirePlan, type FirePlan } from './focusFire';
 import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
 import { captureProperty, movementCosts, pathFromMovementCosts, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
+import { experienceAfterCombat } from '../game/experience';
 import { canEvacuateUnit } from '../game/evacuation';
 import { tacticalEnabled } from '../game/tactics';
 import { visibleEnemies, visiblePositions } from '../game/fog';
@@ -10,9 +11,9 @@ import { unitAt } from '../game/state';
 import { manhattanDistance, unitMovementCost, positionKey, samePosition } from '../game/terrain';
 import { potentialThreat } from '../game/threat';
 import { transportLoadingOrders, transportUnloadingOrders } from '../game/transportOrders';
-import { isDeployedUnit, isGameOver, usesFiniteSupplyRules, type DeployedUnit, type GameState, type Position } from '../game/types';
+import { isDeployedUnit, isGameOver, usesFiniteSupplyRules, usesModernRules, type DeployedUnit, type GameState, type Position } from '../game/types';
 import { isSupplyUnit, unitStats } from '../game/units';
-import { hasUsableWeapon, weaponsForUnit } from '../game/weapons';
+import { consumeWeaponAmmo, hasUsableWeapon, weaponsForUnit } from '../game/weapons';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
 export interface MoveForecast {
@@ -237,7 +238,14 @@ function coveringShots(board: ForecastBoard, state: GameState, target: DeployedU
       const counter = Math.min(shooter.hp, shot.value.incoming.max);
       if (counter >= shooter.hp) continue;
       const ownShot = shooter.id === target.id;
-      const survivor = { ...shooter, hp: shooter.hp - counter };
+      const { ammo, secondaryAmmo } = consumeWeaponAmmo(shooter, shot.value.attackWeapon);
+      const survivor = {
+        ...shooter,
+        ammo,
+        secondaryAmmo,
+        hp: shooter.hp - counter,
+        ...(usesModernRules(state) ? { experience: experienceAfterCombat(shooter, shot.value.outgoing.min, true) } : {}),
+      };
       const projected = { ...state, units: state.units.filter((u) => u.id !== enemy.id).map((u) => (u.id === shooter.id ? survivor : u)) };
       const follow = threats(board, projected, ownShot ? survivor : target, en);
       options.push({ shooter: shooter.position, enemy: enemy.position, ownShot, counter, remaining: follow.enemies.length, loss: follow.sequence });
