@@ -78,7 +78,8 @@ describe('asynchronous map revisions', () => {
   });
 
   it('restores a draft and exchanges two turns on all eleven fixed battlefields', () => {
-    expect(asyncMaps).toHaveLength(11);
+    expect(asyncMaps).toHaveLength(12);
+    expect(asyncMaps.find((m) => m.id === 'wide-front')?.board.width).toBe(32);
     for (const map of asyncMaps) {
       const red = valueOf(createAsyncMatch(id, 'red', map.id));
       const blue = valueOf(createAsyncMatch(id, 'blue', map.id));

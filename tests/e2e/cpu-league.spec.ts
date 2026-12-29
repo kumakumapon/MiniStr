@@ -119,6 +119,13 @@ test('league standings survive interruption and ignore late worker messages', as
   await expect(page.locator('#league-status')).toContainText('Final · Winner');
   await expect(page.locator('#cpu-league tbody tr td:last-child')).toHaveText(['3', '3', '3']);
   await page.locator('#league-history summary').click();
+  await page.locator('[data-league-repeat="0"]').click();
+  await expect(page.locator('#league-pairs')).toContainText('Matched 3/3');
+  await expect(page.locator('#league-seed')).toHaveValue('33');
+  await page.locator('#league-history summary').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('[data-league-delete="1"]').click();
+  await expect(page.locator('#league-pairs')).toContainText('No matching history');
   const remove = page.locator('[data-league-delete="0"]');
   page.once('dialog', (dialog) => dialog.dismiss());
   await remove.click();

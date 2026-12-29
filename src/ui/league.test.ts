@@ -185,3 +185,29 @@ it('compares matching league rates in time order across unrelated history', asyn
   expect(hard.change).toBe(100);
   expect(rows.find((r) => r.map === 'outpost')?.change).toBeUndefined();
 });
+
+it('compares only matching seeds and ordered seats, without counting multiplayer as duels', async () => {
+  const { leagueComparison, matchesFor } = await import('./league');
+  const series = {
+    ...progress,
+    count: 2 as const,
+    map: 'outpost-assault' as const,
+    byPolicy: true,
+    results: [
+      { winner: 'hard' as const, rounds: 8 },
+      { winner: null, rounds: 9 },
+    ],
+  };
+  const games = matchesFor(series).results;
+  const changed = [
+    { ...games[0]!, winner: null, rounds: 10 },
+    { ...games[1]!, seed: 9999 },
+  ];
+  const c = leagueComparison(changed, [series]);
+  expect(c).toMatchObject({ matched: 1, changed: 1, roundDelta: 2 });
+  expect(c.rates.find((r) => r.id === 'hard')?.delta).toBe(-1);
+  expect(c.pairs[0]).toMatchObject({ draws: 1 });
+  expect(leagueComparison(games, [series], series).matched).toBe(0);
+  expect(leagueComparison([{ ...games[0]!, seats: [...games[0]!.seats].reverse() }], [series]).matched).toBe(0);
+  expect(leagueComparison(matchesFor(progress).results, []).pairs).toEqual([]);
+});

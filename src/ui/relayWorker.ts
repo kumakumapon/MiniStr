@@ -1,5 +1,2 @@
-import { readRelay, type Relay } from '../game/asyncMulti';
-
-self.onmessage = ({ data }: MessageEvent<{ content: string; previous: Relay }>) => {
-  self.postMessage(readRelay(data.content, data.previous));
-};
+import { runRelayJob, type RelayJob } from './relayJob';
+self.onmessage = ({ data }: MessageEvent<RelayJob>) => self.postMessage(runRelayJob(data));
