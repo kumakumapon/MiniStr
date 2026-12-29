@@ -211,3 +211,31 @@ it('compares only matching seeds and ordered seats, without counting multiplayer
   expect(leagueComparison([{ ...games[0]!, seats: [...games[0]!.seats].reverse() }], [series]).matched).toBe(0);
   expect(leagueComparison(matchesFor(progress).results, []).pairs).toEqual([]);
 });
+
+it('runs all three partnerships on every site, credits both winners, and keeps team history distinct', async () => {
+  const { leagueBreakdown, leagueCsv, leagueComparison, leagueWinners, seatStats, leagueTrends } = await import('./league');
+  const fixtures = schedule(4, 'canyon', 7, false, 1, false, true);
+  expect(fixtures).toHaveLength(12);
+  const results = fixtures.map((f) => ({ winner: f.seats[0]!, rounds: 10 }));
+  const series = { ...progress, seed: 7, count: 4 as const, map: 'canyon' as const, byPolicy: false, teams: true as const, results };
+  const games = matchesFor(series).results;
+  const first = games[0]!;
+  expect(leagueWinners(first)).toEqual([first.seats[0], first.seats[2]]);
+  expect(leagueCsv(games)).toContain('normal+offense,10,unknown,1+3,2v2');
+  expect(standings(fixtures, games).every((r) => r.games === 12 && r.points === 18 && r.wins === 6)).toBe(true);
+  expect(seatStats([series])[0]?.wins).toEqual([12, 0, 12, 0]);
+  const { sites, partners } = leagueBreakdown(games);
+  expect(sites).toHaveLength(16);
+  expect(sites.every((s) => s.games === 3)).toBe(true);
+  expect(partners).toHaveLength(6);
+  expect(partners.every((s) => s.games === 4 && s.wins === 2)).toBe(true);
+  const other = { ...series, teams: undefined, results: results.slice(0, 4) };
+  expect(leagueComparison(games, [other]).matched).toBe(0);
+  expect(leagueTrends([series, other])).toHaveLength(8);
+  const store = storage();
+  const open = () => new LeagueBook(store, () => true);
+  open().record({ ...series, results: results.slice(0, 7) });
+  expect(open().archive.pending).toEqual({ ...series, results: results.slice(0, 7) });
+  open().record(series);
+  expect(open().archive.history).toEqual([series]);
+});

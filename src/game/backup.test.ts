@@ -1,3 +1,4 @@
+import { createRelay, relaySave, relayKey, relayBytes } from './asyncMulti';
 import { LEAGUE_KEY } from './leagueArchive';
 import { ASYNC_KEY, ASYNC_KEYS, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
 import { valueOf } from './operations.fixture';
@@ -375,4 +376,38 @@ it.each([
   expect(previewBackup(target, backup).ok).toBe(false);
   expect(restoreBackup(target, backup).ok).toBe(false);
   expect(target.data).toEqual(before);
+});
+
+it('restores relay backups above the old entry limit without relaxing other record bounds', async () => {
+  const storage = new Store();
+  const raw = relaySave(createRelay('b862427e-92cb-4ee7-891d-2e57bd800c2e', 4, true, 'army1', 'wide', 0, 'extended')!).padEnd(1_000_001);
+  const preview = await previewBackupAsync(storage, pack([[relayKey, raw]]));
+  if (!preview?.ok) throw Error('long relay');
+  expect(restoreBackup(storage, preview.value).ok).toBe(true);
+  expect(storage.getItem(relayKey)).toBe(raw);
+  expect(previewBackup(storage, pack([[relayKey, raw.padEnd(relayBytes + 1)]])).ok).toBe(false);
+  expect(previewBackup(storage, pack([[ASYNC_KEY, serializeAsyncMatch(valueOf(createAsyncMatch('b862427e-92cb-4ee7-891d-2e57bd800c2e', 'red'))).padEnd(1_000_001)]])).ok).toBe(
+    false,
+  );
+});
+
+it('cancels long relay preview and rejects a duplicate ID across exchange formats', async () => {
+  const store = new Store();
+  const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
+  const match = createRelay(id, 4, false, 'army1', 'frontier', 0, 'unlimited')!;
+  for (let round = 0; round < 12; round++) {
+    for (let i = 0; i < 4; i++) match.packet.commands.push({ actor: (['army1', 'army2', 'army3', 'army4'] as const)[(round + i) % 4]!, type: 'endTurn' });
+  }
+  const raw = relaySave(match);
+  const single = pack([[relayKey, raw]]);
+  expect((await previewBackupAsync(store, single))?.ok).toBe(true);
+  let reads = 0;
+  expect(await previewBackupAsync(store, single, () => ++reads < 3)).toBeUndefined();
+  const duplicate = pack([
+    [relayKey, raw],
+    [ASYNC_KEY, serializeAsyncMatch(valueOf(createAsyncMatch(id, 'red')))],
+  ]);
+  expect((await previewBackupAsync(store, duplicate))?.ok).toBe(false);
+  expect(previewBackup(store, duplicate).ok).toBe(false);
+  expect(store.getItem(relayKey)).toBeNull();
 });

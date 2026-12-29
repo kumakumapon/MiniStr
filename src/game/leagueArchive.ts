@@ -3,13 +3,15 @@ import type { GameResult } from './types';
 
 export const leagueMaps = {
   duel: ['outpost-assault', 'marsh-causeway', 'canyon-passes'],
-  multi: ['skirmish', 'outpost'],
+  multi: ['skirmish', 'outpost', 'canyon', 'marsh', 'strait'],
 } as const;
 export type LeagueCount = 2 | 3 | 4;
 export type LeagueMap = (typeof leagueMaps)[keyof typeof leagueMaps][number];
 export const leagueProfiles = ['easy', 'normal', 'hard', 'offense', 'defense'] as const;
 export type Profile = (typeof leagueProfiles)[number];
+export type LeagueBatch = true | 'expanded';
 export interface Fixture {
+  teams?: true;
   seats: Profile[];
   map: LeagueMap;
   seed: number;
@@ -22,31 +24,42 @@ export interface LeagueResult {
 export type LeagueMatch = Fixture & LeagueResult;
 
 /** A home-and-away series or a full rotation of the opening positions. */
-export function schedule(count: LeagueCount, map: LeagueMap, seed: number, byPolicy: boolean, runs = 1, all = false): Fixture[] {
+export function schedule(count: LeagueCount, map: LeagueMap, seed: number, byPolicy: boolean, runs = 1, all: LeagueBatch | false = false, teams = false): Fixture[] {
+  if (teams && count !== 4) return [];
   if (all) {
-    const fields = count === 2 ? leagueMaps.duel : leagueMaps.multi;
-    if (map !== fields[0]) return [];
-    return fields.flatMap((field) => schedule(count, field, seed, byPolicy, runs));
+    // Older all-field multiplayer schedules always contain just the original two fields.
+    const fields = count === 2 ? leagueMaps.duel : all === 'expanded' ? leagueMaps.multi : leagueMaps.multi.slice(0, 2);
+    if (map !== fields[0] || (all === 'expanded' && count === 2) || (teams && all === true)) return [];
+    return fields.flatMap((field) => schedule(count, field, seed, byPolicy, runs, false, teams));
   }
   if (!Number.isInteger(runs) || runs < 1 || runs > 5 || seed + runs - 1 > 0xffffffff) return [];
-  if (runs > 1) return Array.from({ length: runs }, (_, i) => schedule(count, map, seed + i, byPolicy)).flat();
+  if (runs > 1) return Array.from({ length: runs }, (_, i) => schedule(count, map, seed + i, byPolicy, 1, false, teams)).flat();
   if (![2, 3, 4].includes(count) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) return [];
   const options: readonly LeagueMap[] = count === 2 ? leagueMaps.duel : leagueMaps.multi;
   if (!options.includes(map)) return [];
   const entrants: Profile[] = count === 4 ? ['normal', 'hard', 'offense', 'defense'] : byPolicy ? ['hard', 'offense', 'defense'] : ['easy', 'normal', 'hard'];
   if (count === 2) return entrants.flatMap((a) => entrants.filter((b) => a !== b).map((b) => ({ map, seed, seats: [a, b] })));
-  return entrants.map((_, i) => ({ map, seed, seats: [...entrants.slice(i), ...entrants.slice(0, i)] }));
+  // Seats 1+3 face 2+4. Cycle all three possible partnerships through every site.
+  const lineups = teams
+    ? [
+        [0, 1, 2, 3],
+        [0, 2, 1, 3],
+        [0, 1, 3, 2],
+      ].map((order) => order.map((index) => entrants[index]!))
+    : [entrants];
+  return lineups.flatMap((lineup) => lineup.map((_, i) => ({ map, seed, seats: [...lineup.slice(i), ...lineup.slice(0, i)], ...(teams ? { teams: true as const } : {}) })));
 }
 
 /** Bump the archive version when changing league lineups, maps, scheduling or match rules. */
-export const LEAGUE_RULES = { classic: 17, cpu: 'four-army-cpu-v27', setup: { skirmish: 5, outpost: 2 }, layout: { three: 3, four: 2 } } as const;
+export const LEAGUE_RULES = { classic: 17, cpu: 'four-army-cpu-v27', layout: { skirmish: [3, 2], outpost: [3, 2], canyon: [30, 31], marsh: [30, 31], strait: [21, 32] } } as const;
 export const LEAGUE_COMMAND_LIMIT = 8_000;
 export const LEAGUE_KEY = 'ministr.league.v1';
 export const LEAGUE_HISTORY_LIMIT = 10;
 
 export interface LeagueSeries {
   runs?: number;
-  all?: true;
+  all?: LeagueBatch;
+  teams?: true;
   count: LeagueCount;
   map: LeagueMap;
   seed: number;
@@ -55,9 +68,15 @@ export interface LeagueSeries {
   results: LeagueResult[];
 }
 export interface LeagueArchive {
-  version: 1;
+  version: 1 | 2;
   pending: LeagueSeries | null;
   history: LeagueSeries[];
+}
+
+// Retain v1 for archives that still contain only the original fixture formats.
+export function leagueArchive(pending: LeagueSeries | null, history: LeagueSeries[]): LeagueArchive {
+  const expanded = (s: LeagueSeries) => s.teams || s.all === 'expanded' || (s.count !== 2 && s.map !== 'skirmish' && s.map !== 'outpost');
+  return { version: (pending && expanded(pending)) || history.some(expanded) ? 2 : 1, pending, history };
 }
 
 function exact(value: unknown, fields: string[]): value is Record<string, unknown> {
@@ -69,7 +88,8 @@ export function validLeagueResult(value: unknown, fixture: Fixture): value is Le
   return (
     exact(value, ['winner', 'rounds', ...(value && typeof value === 'object' && 'ending' in value ? ['ending'] : [])]) &&
     (value.ending === undefined || (value.winner === null ? value.ending === 'draw' : value.ending === 'natural' || value.ending === 'deadline')) &&
-    (value.winner === null || fixture.seats.some((id) => id === value.winner)) &&
+    // Team results store one canonical leader. Derive both winners from the fixed seats.
+    (value.winner === null || fixture.seats.some((id, i) => id === value.winner && (!fixture.teams || i < 2))) &&
     typeof value.rounds === 'number' &&
     Number.isSafeInteger(value.rounds) &&
     value.rounds > 0 &&
@@ -81,6 +101,7 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
     !exact(value, [
       ...(value && typeof value === 'object' && 'runs' in value ? ['runs'] : []),
       ...(value && typeof value === 'object' && 'all' in value ? ['all'] : []),
+      ...(value && typeof value === 'object' && 'teams' in value ? ['teams'] : []),
       'count',
       'map',
       'seed',
@@ -103,9 +124,10 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
     !Array.isArray(results)
   )
     return false;
-  if (value.all !== undefined && value.all !== true) return false;
+  if (value.all !== undefined && value.all !== true && value.all !== 'expanded') return false;
+  if (value.teams !== undefined && value.teams !== true) return false;
   if (value.runs !== undefined && typeof value.runs !== 'number') return false;
-  const fixtures = schedule(count, map as LeagueMap, seed, byPolicy, value.runs, value.all);
+  const fixtures = schedule(count, map as LeagueMap, seed, byPolicy, value.runs, value.all, value.teams);
   return (
     fixtures.length > 0 &&
     (completed ? results.length === fixtures.length : results.length < fixtures.length) &&
@@ -115,17 +137,18 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
 
 /** Only store the completed prefix. Seats, ranks and points are always derived from the original schedule. */
 export function parseLeagueArchive(raw: string): GameResult<LeagueArchive> {
-  const decoded = parseBoundedJson(raw, 96_000, 6000);
+  const decoded = parseBoundedJson(raw, 240_000, 16_000);
   if (!decoded.ok) return decoded;
   const v = decoded.value;
   if (
     !exact(v, ['version', 'pending', 'history']) ||
-    v.version !== 1 ||
+    (v.version !== 1 && v.version !== 2) ||
     !(v.pending === null || validSeries(v.pending, false)) ||
     !Array.isArray(v.history) ||
     v.history.length > LEAGUE_HISTORY_LIMIT ||
-    !v.history.every((entry): entry is LeagueSeries => validSeries(entry, true))
+    !v.history.every((entry): entry is LeagueSeries => validSeries(entry, true)) ||
+    v.version !== leagueArchive(v.pending, v.history).version
   )
     return { ok: false, error: 'CPUリーグ戦の保存データが不正です。' };
-  return { ok: true, value: { version: 1, pending: v.pending, history: v.history } };
+  return { ok: true, value: { version: v.version, pending: v.pending, history: v.history } };
 }

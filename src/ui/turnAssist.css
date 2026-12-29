@@ -516,3 +516,11 @@
   min-width: 0;
   min-height: 44px;
 }
+
+.turn-assist .assist-salvo {
+  padding: 6px 0;
+  margin-top: 4px;
+  border-top: 1px solid var(--assist-line);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}

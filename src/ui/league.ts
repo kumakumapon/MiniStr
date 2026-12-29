@@ -4,6 +4,7 @@ import {
   LEAGUE_KEY,
   LEAGUE_HISTORY_LIMIT,
   parseLeagueArchive,
+  leagueArchive,
   schedule,
   type Fixture,
   type LeagueMatch,
@@ -25,6 +26,7 @@ export {
   type LeagueSeries,
   type LeagueMatch,
   type LeagueResult,
+  type LeagueBatch,
 } from '../game/leagueArchive';
 export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
   easy: { difficulty: 'easy', policy: 'balanced' },
@@ -34,12 +36,19 @@ export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
   defense: { difficulty: 'hard', policy: 'defensive' },
 };
 
+export function leagueWinners(m: LeagueMatch): Profile[] {
+  if (m.winner === null) return [];
+  if (!m.teams) return [m.winner];
+  const seat = m.seats.indexOf(m.winner) % 2;
+  return [m.seats[seat]!, m.seats[seat + 2]!];
+}
+const won = (match: LeagueMatch, id: Profile) => leagueWinners(match).includes(id);
 export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
   const players = new Set(fixtures.flatMap((f) => f.seats));
   const rows = [...players]
     .map((id) => {
       const games = completed.filter((m) => m.seats.includes(id));
-      const wins = games.filter((m) => m.winner === id).length;
+      const wins = games.filter((m) => won(m, id)).length;
       const draws = games.filter((m) => m.winner === null).length;
       return { id, games: games.length, wins, draws, losses: games.length - wins - draws, points: 3 * wins + draws };
     })
@@ -48,7 +57,7 @@ export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
 }
 
 export function matchesFor(series: LeagueSeries) {
-  const fixtures = schedule(series.count, series.map, series.seed, series.byPolicy, series.runs, series.all);
+  const fixtures = schedule(series.count, series.map, series.seed, series.byPolicy, series.runs, series.all, series.teams);
   const results = series.results.map((result, i) => ({ ...fixtures[i]!, ...result }));
   return { fixtures, results };
 }
@@ -87,8 +96,8 @@ export class LeagueBook {
   }
   record(series: LeagueSeries) {
     const { history } = this.archive;
-    const complete = series.results.length === schedule(series.count, series.map, series.seed, series.byPolicy, series.runs, series.all).length;
-    this.archive = complete ? { version: 1, pending: null, history: [series, ...history].slice(0, LEAGUE_HISTORY_LIMIT) } : { version: 1, pending: series, history };
+    const complete = series.results.length === schedule(series.count, series.map, series.seed, series.byPolicy, series.runs, series.all, series.teams).length;
+    this.archive = complete ? leagueArchive(null, [series, ...history].slice(0, LEAGUE_HISTORY_LIMIT)) : leagueArchive(series, history);
     this.dirty = true;
     this.retry();
   }
@@ -98,7 +107,12 @@ export class LeagueBook {
   remove(series: LeagueSeries) {
     const { pending, history } = this.archive;
     if (this.dirty || this.invalid || (series !== pending && !history.includes(series))) return false;
-    return this.save({ version: 1, pending: series === pending ? null : pending, history: history.filter((s) => s !== series) });
+    return this.save(
+      leagueArchive(
+        series === pending ? null : pending,
+        history.filter((s) => s !== series),
+      ),
+    );
   }
   resetInvalid() {
     return this.invalid && this.save({ version: 1, pending: null, history: [] });
@@ -109,7 +123,7 @@ function grouped(history: LeagueSeries[]) {
   const groups = new Map<string, LeagueMatch[]>();
   for (const series of history)
     for (const match of matchesFor(series).results) {
-      const key = [series.count, match.map, series.byPolicy].join('/');
+      const key = [series.count, match.map, series.byPolicy, !!series.teams].join('/');
       const group = groups.get(key) ?? [];
       group.push(match);
       groups.set(key, group);
@@ -122,6 +136,7 @@ export function leagueStats(history: LeagueSeries[]) {
       ...row,
       map: matches[0]!.map,
       count: matches[0]!.seats.length,
+      teams: !!matches[0]!.teams,
       policy: matches.some((m) => m.seats.includes('offense')),
       rate: Math.round((1000 * row.wins) / row.games) / 10,
     })),
@@ -134,28 +149,32 @@ export function seatStats(history: LeagueSeries[]) {
     return {
       map: first.map,
       count: first.seats.length,
+      teams: !!matches[0]!.teams,
       policy: matches.some((m) => m.seats.includes('offense')),
       games: matches.length,
       mean: Math.round((matches.reduce((n, m) => n + m.rounds, 0) * 10) / matches.length) / 10,
       classified: classified.length,
       natural: classified.filter((m) => m.ending === 'natural').length,
-      wins: first.seats.map((_, i) => matches.filter((m) => m.winner === m.seats[i]).length),
+      wins: first.seats.map((_, i) => matches.filter((m) => won(m, m.seats[i]!)).length),
     };
   });
 }
 export function leagueCsv(matches: LeagueMatch[]) {
   return [
-    'map,armies,seed,seat1,seat2,seat3,seat4,winner,rounds,ending,winningSeat',
+    'map,armies,seed,seat1,seat2,seat3,seat4,winner,rounds,ending,winningSeat,format',
     ...matches.map((m) =>
       [
         m.map,
         m.seats.length,
         m.seed,
         ...Array.from({ length: 4 }, (_, i) => m.seats[i] ?? ''),
-        m.winner ?? 'draw',
+        leagueWinners(m).join('+') || 'draw',
         m.rounds,
         m.ending ?? 'unknown',
-        m.winner ? m.seats.indexOf(m.winner) + 1 : '',
+        leagueWinners(m)
+          .map((id) => m.seats.indexOf(id) + 1)
+          .join('+'),
+        m.teams ? '2v2' : m.seats.length === 2 ? 'duel' : 'ffa',
       ].join(','),
     ),
   ].join('\r\n');
@@ -166,7 +185,7 @@ export function leagueCsv(matches: LeagueMatch[]) {
 export function leagueTrends(history: LeagueSeries[]) {
   const series = [...history].reverse().map((entry) => leagueStats([entry]));
   return leagueStats(history).map((row) => {
-    const samples = series.flatMap((rows) => rows.filter((r) => r.map === row.map && r.count === row.count && r.policy === row.policy && r.id === row.id));
+    const samples = series.flatMap((rows) => rows.filter((r) => r.map === row.map && r.count === row.count && r.policy === row.policy && r.teams === row.teams && r.id === row.id));
     const last = samples.at(-1)!;
     const previous = samples.at(-2);
     return { ...row, samples, change: previous ? Math.round((last.wins / last.games - previous.wins / previous.games) * 1000) / 10 : undefined };
@@ -176,7 +195,7 @@ export function leagueTrends(history: LeagueSeries[]) {
 // Compare exactly the same battlefield, ordered seats and seed. A multiplayer
 // result belongs to the entire fixture and is never treated as a duel.
 export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[], selected?: LeagueSeries) {
-  const key = (m: LeagueMatch) => [m.map, m.seed, ...m.seats].join('/');
+  const key = (m: LeagueMatch) => [m.map, m.seed, !!m.teams, ...m.seats].join('/');
   const reference = new Map<string, LeagueMatch>();
   const index = selected ? history.indexOf(selected) : -1;
   for (const series of history.slice(index + 1)) {
@@ -200,9 +219,9 @@ export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[]
   );
   const rates = profiles.map((id) => {
     const played = results.filter((m) => m.seats.includes(id));
-    const wins = played.filter((m) => m.winner === id).length;
+    const wins = played.filter((m) => won(m, id)).length;
     const same = paired.filter((p) => p.match.seats.includes(id));
-    const delta = same.reduce((d, p) => d + Number(p.match.winner === id) - Number(p.previous.winner === id), 0);
+    const delta = same.reduce((d, p) => d + Number(won(p.match, id)) - Number(won(p.previous, id)), 0);
     return { id, wins, games: played.length, matched: same.length, delta };
   });
   return {
@@ -212,4 +231,28 @@ export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[]
     changed: paired.filter((p) => p.match.winner !== p.previous.winner).length,
     roundDelta: paired.length ? Math.round((10 * paired.reduce((d, p) => d + p.match.rounds - p.previous.rounds, 0)) / paired.length) / 10 : 0,
   };
+}
+
+// Outcomes by profile and starting site, and by partner pair for fixed teams.
+export function leagueBreakdown(results: LeagueMatch[]) {
+  const sites = new Map<string, { map: LeagueMatch['map']; seat: number; id: Profile; games: number; wins: number }>();
+  const partners = new Map<string, { map: LeagueMatch['map']; ids: Profile[]; games: number; wins: number; draws: number }>();
+  for (const match of results) {
+    match.seats.forEach((id, i) => {
+      const key = [match.map, i, id].join('/');
+      const row = sites.get(key) ?? { map: match.map, id, seat: i + 1, games: 0, wins: 0 };
+      row.games++;
+      if (won(match, id)) row.wins++;
+      sites.set(key, row);
+      if (!match.teams || i > 1) return;
+      const ids = [id, match.seats[i + 2]!].sort();
+      const pair = [match.map, ...ids].join('/');
+      const alliance = partners.get(pair) ?? { map: match.map, ids, games: 0, wins: 0, draws: 0 };
+      alliance.games++;
+      if (match.winner === null) alliance.draws++;
+      else if (won(match, id)) alliance.wins++;
+      partners.set(pair, alliance);
+    });
+  }
+  return { sites: [...sites.values()].sort((a, b) => a.map.localeCompare(b.map) || a.seat - b.seat || a.id.localeCompare(b.id)), partners: [...partners.values()] };
 }

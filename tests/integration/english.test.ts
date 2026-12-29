@@ -1,6 +1,6 @@
 import { openEditor, openTitlePanel } from './titleNavigation';
 import { distributedSource } from './distributedSource';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error jsdom does not require an optional declaration package in production.
 import { JSDOM } from 'jsdom';
 import { maps, operationScenarios } from '../../src/game/maps';
@@ -119,48 +119,53 @@ describe('English distributed UI', () => {
     for (const text of dialogs) expect(text).not.toMatch(japanese);
   });
 
-  it('keeps custom names, authored briefings and saved JSON unchanged across language changes', async () => {
-    const document = await launch();
-    openTitlePanel(dom.window.document, 'settings');
-    click('#title-tactical-preset'); // Preserve this original-layout regression fixture.
-    openTitlePanel(dom.window.document, 'records');
-    await openEditor(dom.window.document);
+  describe('authored map and named save', () => {
     const data = operationData({ id: 'custom-language', name: '占領', briefing: '利用者の作戦説明は翻訳しない' });
-    const editorJson = document.querySelector('#editor-json');
-    editorJson.value = JSON.stringify(data);
-    click('#editor-import');
-    expect(document.querySelector('#editor-name')?.value).toBe(data.name);
-    expect(document.querySelector('#editor-briefing')?.value).toBe(data.briefing);
-    click('#editor-start');
-    expect(document.querySelector('#briefing-title')?.textContent).toBe(data.name);
-    expect(document.querySelector('#briefing-copy')?.textContent).toBe(data.briefing);
-    click('#begin-operation');
-    click('#save');
-    click('#save-new-slot');
-    click('#open-title');
-    const before = new Map<string, string>();
-    for (let index = 0; index < dom.window.localStorage.length; index++) {
-      const key = dom.window.localStorage.key(index)!;
-      if (key !== 'ministr.locale') before.set(key, dom.window.localStorage.getItem(key)!);
-    }
-    openTitlePanel(dom.window.document, 'settings');
-    change('.title-menu [data-locale]', 'ja');
-    await vi.waitFor(() => expect(document.documentElement.lang).toBe('ja'));
-    openTitlePanel(dom.window.document, 'home');
-    expect(document.querySelector('#title-training')?.textContent).toBe('基本操作を練習');
-    openTitlePanel(dom.window.document, 'settings');
-    change('.title-menu [data-locale]', 'en');
-    await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
-    openTitlePanel(dom.window.document, 'home');
-    expect(document.querySelector('#title-training')?.textContent).toBe('Practice the basics');
-    expect(document.querySelector('.title-map-card[data-map-id="custom-language"] .title-map-name')?.textContent).toContain(data.name);
-    openTitlePanel(dom.window.document, 'records');
-    expect([...document.querySelectorAll('.save-slot-manager strong')].map((node) => node.textContent)).toContain('丘の隊');
-    for (const [key, value] of before) expect(dom.window.localStorage.getItem(key), key).toBe(value);
-    expectEnglish('English after round trip');
-    await openEditor(dom.window.document);
-    expect(document.querySelector('#editor-catalog option[value="custom-language"]')?.textContent).toBe(data.name);
-    expectEnglish('editor with authored map name');
+    beforeEach(async () => {
+      const document = await launch();
+      openTitlePanel(dom.window.document, 'settings');
+      click('#title-tactical-preset'); // Preserve this original-layout regression fixture.
+      openTitlePanel(dom.window.document, 'records');
+      await openEditor(dom.window.document);
+      const editorJson = document.querySelector('#editor-json');
+      editorJson.value = JSON.stringify(data);
+      click('#editor-import');
+      expect(document.querySelector('#editor-name')?.value).toBe(data.name);
+      expect(document.querySelector('#editor-briefing')?.value).toBe(data.briefing);
+      click('#editor-start');
+      expect(document.querySelector('#briefing-title')?.textContent).toBe(data.name);
+      expect(document.querySelector('#briefing-copy')?.textContent).toBe(data.briefing);
+      click('#begin-operation');
+      click('#save');
+      click('#save-new-slot');
+      click('#open-title');
+    }, 15_000);
+    it('keeps custom names, authored briefings and saved JSON unchanged across language changes', async () => {
+      const document = dom.window.document;
+      const before = new Map<string, string>();
+      for (let index = 0; index < dom.window.localStorage.length; index++) {
+        const key = dom.window.localStorage.key(index)!;
+        if (key !== 'ministr.locale') before.set(key, dom.window.localStorage.getItem(key)!);
+      }
+      openTitlePanel(dom.window.document, 'settings');
+      change('.title-menu [data-locale]', 'ja');
+      await vi.waitFor(() => expect(document.documentElement.lang).toBe('ja'));
+      openTitlePanel(dom.window.document, 'home');
+      expect(document.querySelector('#title-training')?.textContent).toBe('基本操作を練習');
+      openTitlePanel(dom.window.document, 'settings');
+      change('.title-menu [data-locale]', 'en');
+      await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'));
+      openTitlePanel(dom.window.document, 'home');
+      expect(document.querySelector('#title-training')?.textContent).toBe('Practice the basics');
+      expect(document.querySelector('.title-map-card[data-map-id="custom-language"] .title-map-name')?.textContent).toContain(data.name);
+      openTitlePanel(dom.window.document, 'records');
+      expect([...document.querySelectorAll('.save-slot-manager strong')].map((node) => node.textContent)).toContain('丘の隊');
+      for (const [key, value] of before) expect(dom.window.localStorage.getItem(key), key).toBe(value);
+      expectEnglish('English after round trip');
+      await openEditor(dom.window.document);
+      expect(document.querySelector('#editor-catalog option[value="custom-language"]')?.textContent).toBe(data.name);
+      expectEnglish('editor with authored map name');
+    });
   });
 
   it('localizes generated standard and frontline map metadata after saving and reopening', async () => {

@@ -1,4 +1,4 @@
-import { focusFire, type FirePlan } from './focusFire';
+import { focusFire, teamFire, type TeamFirePlan, type FirePlan } from './focusFire';
 import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
 import { captureProperty, movementCosts, pathFromMovementCosts, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
 import { canEvacuateUnit } from '../game/evacuation';
@@ -31,6 +31,13 @@ export interface MoveForecast {
   actions: string[];
   /** The passenger leaves the board. Destination threats refer to the transport. */
   aboard?: boolean;
+}
+
+// The extra pathfinding is requested explicitly. Cache only while this
+// immutable preview is alive and never serialize the projection with it.
+const simulations = new WeakMap<MoveForecast, (index: number) => TeamFirePlan[]>();
+export function simulateAttack(forecast: MoveForecast, index: number) {
+  return simulations.get(forecast)?.(index);
 }
 
 export interface Opportunities {
@@ -159,6 +166,7 @@ function strongestLoss(enemies: MoveForecast['enemies']) {
 function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean) {
   const shots: { enemy: DeployedUnit; origins: Position[]; shot: NonNullable<ReturnType<typeof strongestShot>> }[] = [];
   const opponent = board.opponents(state);
+  const targets: DeployedUnit[] = [];
   const threats: MoveForecast['enemies'] = [];
   const key = positionKey(target.position);
   for (const enemy of state.units) {
@@ -175,6 +183,7 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
     const name = (en ? englishUnitNames : japaneseUnitNames)[enemy.kind];
     const method = en ? (shot.moved ? 'after moving' : 'from here') : shot.moved ? '移動後に攻撃' : '現在位置から攻撃';
     shots.push({ enemy, origins, shot });
+    targets.push(enemy);
     threats.push({
       counter: shot.counter,
       damage: shot.damage,
@@ -206,7 +215,7 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
   const reverse = [...volley].reverse();
   const sequence =
     volley.length > 1 ? { min: Math.min(total(volley, 'min'), total(reverse, 'min')), max: Math.max(total(volley, 'max'), total(reverse, 'max')) } : volley[0]?.damage;
-  return { enemies: threats, contacts: new Set(shots.map((s) => s.enemy.id)), sequence, blocked: shots.length - volley.length };
+  return { enemies: threats, targets, sequence, blocked: shots.length - volley.length };
 }
 
 // One optional attack per scenario, using our actual magazines. Always
@@ -296,18 +305,27 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
       const here = threats(board, state, selected, en);
       current = { current: here.enemies.length, currentBlocked: here.blocked, currentSequence: here.sequence, currentDamage: strongestLoss(here.enemies) };
     }
-    const { enemies, sequence, blocked, contacts } = threats(board, after, target, en);
+    const { enemies, sequence, blocked, targets } = threats(board, after, target, en);
     const forecast = {
       ...current,
       enemies,
       sequence,
       blocked,
-      ...(!transport && enemies.length ? coveringShots(board, after, target, en, contacts) : {}),
+      ...(!transport && enemies.length ? coveringShots(board, after, target, en, new Set(targets.map((u) => u.id))) : {}),
       routeRisk: transport ? undefined : routeExposure(board, selected, destination),
       damage: strongestLoss(enemies),
       actions,
       ...(transport ? { aboard: true } : {}),
     };
+    if (!transport && targets.length) {
+      const plans = new Map<number, TeamFirePlan[]>();
+      simulations.set(forecast, (index) => {
+        const enemy = targets[index];
+        if (!enemy) return [];
+        if (!plans.has(index)) plans.set(index, teamFire(after, own, enemy, board.compare));
+        return plans.get(index)!;
+      });
+    }
     cache.set(key, forecast);
     return forecast;
   };

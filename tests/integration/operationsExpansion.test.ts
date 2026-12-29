@@ -39,7 +39,7 @@ function stored() {
 }
 afterEach(() => dom?.window.close());
 describe('distributed recon, control and operation records', () => {
-  it('targets, cancels, undoes and restores scans without retaining vision into the next turn', async () => {
+  it('targets, cancels, undoes and restores scans across a full reload', async () => {
     let document = launch();
     openTitlePanel(dom.window.document, 'records');
     await openEditor(dom.window.document);
@@ -69,7 +69,10 @@ describe('distributed recon, control and operation records', () => {
     openTitlePanel(dom.window.document, 'records');
     click('.load-save-slot[data-save-slot="manual"]');
     expect(document.querySelector('#recon-target')?.textContent).toContain('残り1回');
-    click('#open-title');
+    expect(document.querySelector('.tile[data-x="7"][data-y="2"] .unit')).not.toBeNull();
+  });
+  it('clears scan visibility after a hotseat round without restoring uses', async () => {
+    const document = launch();
     openTitlePanel(dom.window.document, 'records');
     await openEditor(dom.window.document);
     change('#editor-json', JSON.stringify(scanScenarioData()));

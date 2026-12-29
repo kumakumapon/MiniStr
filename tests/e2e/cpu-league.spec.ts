@@ -24,9 +24,13 @@ test('a real league worker advances, stops, and leaves existing saves alone', as
   await page.locator('#league-stop').click();
   await expect(page.locator('#league-status')).toContainText('中断しました');
   await page.locator('#league-count').selectOption('4');
-  await expect(dialog.locator('#league-map option')).toHaveText(['緑の平原', '中央都市の争奪', '全対象戦域を一括開催']);
+  await expect(dialog.locator('#league-map option')).toHaveText(['緑の平原', '中央都市の争奪', '峡谷の関門', '湿地の突破', '交差海峡', '全対象戦域を一括開催']);
   await expect(dialog.locator('tbody tr')).toHaveCount(4);
   await expect(dialog.locator('li')).toHaveCount(4);
+  await page.locator('#league-count').selectOption('teams');
+  await page.locator('#league-map').selectOption('strait');
+  await expect(dialog.locator('li')).toHaveCount(12);
+  await expect(page.locator('#league-format')).toContainText('第1・3軍対第2・4軍');
   expect(await dialog.locator('.league-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await dialog.screenshot({ path: info.outputPath('systems-cpu-league-mobile.png') });
   await run.click();

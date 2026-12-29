@@ -16,7 +16,7 @@ const checked = <T>(result: GameResult<T>): T => {
 };
 // All league battlefields have a deadline. A broken planner or rules mismatch
 // must stop this fixture, never turn into a draw in the standings.
-export function playFixture({ map, seats, seed }: Fixture, progress: (round: number) => void): LeagueResult {
+export function playFixture({ map, seats, seed, teams }: Fixture, progress: (round: number) => void): LeagueResult {
   if (seats.length === 2) {
     const scenario = scenarioById(map);
     if (!scenario) throw Error('Unknown map');
@@ -43,7 +43,7 @@ export function playFixture({ map, seats, seed }: Fixture, progress: (round: num
     }
     throw Error('Match exceeded command limit');
   }
-  if (map !== 'skirmish' && map !== 'outpost') throw Error('Unsupported multiplayer map');
+  if (map !== 'skirmish' && map !== 'outpost' && map !== 'marsh' && map !== 'canyon' && map !== 'strait') throw Error('Unsupported multiplayer map');
   const participants = FOUR_ARMY_IDS.slice(0, seats.length);
   const battlefield = checked(
     createExpandedBattleMap({
@@ -52,8 +52,9 @@ export function playFixture({ map, seats, seed }: Fixture, progress: (round: num
       seed,
       ending: 'short',
       rules: { version: 2, tactics: true },
-      setupVersion: LEAGUE_RULES.setup[map],
-      layoutVersion: seats.length === 3 ? LEAGUE_RULES.layout.three : LEAGUE_RULES.layout.four,
+      setupVersion: map === 'skirmish' ? 5 : 2,
+      ...(teams ? { allianceRules: 1 as const, teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' } } : {}),
+      layoutVersion: LEAGUE_RULES.layout[map][seats.length === 3 ? 0 : 1],
     }),
   );
   let state = checked(createFourArmyState(battlefield));
@@ -75,7 +76,7 @@ export function playFixture({ map, seats, seed }: Fixture, progress: (round: num
     if (state.outcome.type !== 'ongoing')
       return {
         ending: state.outcome.type === 'draw' ? 'draw' : state.decision ? 'deadline' : 'natural',
-        winner: state.outcome.type === 'victory' ? seats[participants.indexOf(state.outcome.winner)]! : null,
+        winner: state.outcome.type === 'victory' ? seats[participants.indexOf(state.outcome.winner) % (teams ? 2 : seats.length)]! : null,
         rounds: state.round.round,
       };
   }

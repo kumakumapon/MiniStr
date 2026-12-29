@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createGameState, createBoard } from '../game/state';
+import { classicForecast } from './moveForecastClassic';
 import { TurnAssist } from './turnAssist';
 
 const mount = () => {
@@ -158,5 +160,25 @@ it('isolates planning controls from real orders and clears the layer for handoff
   expect(board.querySelectorAll('.plan-pin')).toHaveLength(1);
   assist.update({ ...view, planning: { ...planning, match: {} } });
   expect(board.querySelector('.plan-layer')).toBeNull();
+  assist.clear();
+});
+
+it('simulates a selected threat on demand without committing the selected move', () => {
+  const { view, action, assist, root, p, q } = mount();
+  const state = createGameState(createBoard(5, 2));
+  state.units = [
+    { id: 'r', owner: 'red', position: p, kind: 'tank', hp: 100, hasActed: false, hasMoved: false },
+    { id: 'b', owner: 'blue', position: { x: 2, y: 0 }, kind: 'tank', hp: 100, hasActed: false, hasMoved: false },
+  ];
+  assist.update({ ...view, key: {}, preview: { ...view.preview, inspect: (dest) => classicForecast(state, 'red', 'r', dest, false) } });
+  action('preview').click();
+  assist.intercept(q);
+  expect(action('salvo-0').getAttribute('aria-expanded')).toBe('false');
+  action('salvo-0').click();
+  expect(root.textContent).toContain('目標 (3, 1)');
+  expect(root.textContent).toContain('最大3部隊');
+  action('salvo-0').click();
+  expect(root.textContent).not.toContain('最大3部隊');
+  expect(view.preview.commit).not.toHaveBeenCalled();
   assist.clear();
 });

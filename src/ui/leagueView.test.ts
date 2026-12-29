@@ -127,3 +127,25 @@ it('protects unreadable data and unsaved results, retries a checkpoint and rejec
   get('[data-league-delete="pending"]').click();
   expect(get('#league-pending').textContent).toBe('');
 });
+
+it('retains the team format, pairing results and expanded map on a repeated league', () => {
+  openLeague(
+    createBrowserStorage(() => localStorage),
+    () => true,
+  );
+  change('#league-count', 'teams');
+  change('#league-map', 'marsh');
+  get('#league-run').click();
+  expect(MatchWorker.current.fixture).toMatchObject({ teams: true, map: 'marsh' });
+  for (let i = 0; i < 12; i++) MatchWorker.current.complete();
+  expect(get('#league-sites').textContent).toContain('Partner win rates');
+  expect(get('#league-sites').textContent).toContain('2/4 (50%)');
+  expect(get('#league-history').textContent).toContain('Fixed teams');
+  change('#league-count', '3');
+  get('[data-league-repeat="0"]').click();
+  expect(get('#league-count').value).toBe('teams');
+  expect(MatchWorker.current.fixture).toMatchObject({ teams: true, map: 'marsh' });
+  MatchWorker.current.complete();
+  expect(get('#league-pairs').textContent).toContain('Matched 1/1');
+  get('#league-stop').click();
+});
