@@ -150,3 +150,33 @@ it('retains the team format, pairing results and expanded map on a repeated leag
   expect(get('#league-pairs').textContent).toContain('Matched 1/1');
   get('#league-stop').click();
 });
+
+it('restores the solo lineup, aid and individual scores across an interruption and a repeat', () => {
+  const open = () =>
+    openLeague(
+      createBrowserStorage(() => localStorage),
+      () => true,
+    );
+  open();
+  change('#league-count', 'assisted');
+  change('#league-mode', 'policies');
+  change('#league-map', 'canyon');
+  expect(get('#league-format').textContent).toContain('3,000G');
+  get('#league-run').click();
+  for (let i = 0; i < 7; i++) MatchWorker.current.complete();
+  get('#league-stop').click();
+  get('#league-close').click();
+  open();
+  expect(get('#league-count').value).toBe('assisted');
+  expect(get('#league-mode').value).toBe('policies');
+  get('#league-run').click();
+  expect(MatchWorker.current.fixture).toMatchObject({ teams: 'assisted', solo: 1, map: 'canyon' });
+  for (let i = 7; i < 18; i++) MatchWorker.current.complete();
+  expect(get('#league-sites').textContent).toContain('Solo 6 – 12 Allies');
+  expect(get('#league-sites').textContent).toContain('Solo win rates');
+  expect(get('#league-entries').textContent).toContain('1 vs 2 with aid');
+  change('#league-count', 'solo');
+  get('[data-league-repeat="0"]').click();
+  expect(MatchWorker.current.fixture).toMatchObject({ teams: 'assisted', solo: 0, map: 'canyon' });
+  get('#league-stop').click();
+});

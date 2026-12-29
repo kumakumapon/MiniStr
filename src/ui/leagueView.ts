@@ -7,6 +7,7 @@ import {
   leagueWinners,
   leagueBreakdown,
   teamBalance,
+  type LeagueTeams,
   type LeagueBatch,
   leagueComparison,
   seatStats,
@@ -53,7 +54,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <details id="league-breakdown"><summary>${t('地点・作戦方針・ペア別成績', 'Sites, CPU policies and partnerships')}</summary><div id="league-sites"></div></details>
     <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
-      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option><option value="teams">${t('4軍・固定チーム', '4 · Fixed teams')}</option></select></label>
+      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="solo">${t('3軍・1対2', '3 · 1 vs 2')}</option><option value="assisted">${t('3軍・1対2（自動支援）', '3 · 1 vs 2 with aid')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option><option value="teams">${t('4軍・固定チーム', '4 · Fixed teams')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
       <label>${t('参加CPU', 'CPU lineup')}<select id="league-mode"><option value="levels">${t('難易度別・均衡', 'Difficulty · Balanced')}</option><option value="policies">${t('方針別・難しい', 'Policy · Hard')}</option></select></label>
       <label>${t('乱数種', 'Seed')}<input type="number" id="league-seed" min="0" max="4294967295" step="1" required value="7919"></label>
@@ -86,8 +87,8 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     stop = get<HTMLButtonElement>('#league-stop'),
     status = get('#league-status'),
     bar = get<HTMLProgressElement>('progress');
-  const teamMatch = () => count.value === 'teams';
-  const armyCount = () => (teamMatch() ? 4 : (Number(count.value) as LeagueCount));
+  const teamMode = (): LeagueTeams | undefined => (count.value === 'teams' ? true : count.value === 'solo' || count.value === 'assisted' ? count.value : undefined);
+  const armyCount = (): LeagueCount => (teamMode() === true ? 4 : teamMode() ? 3 : (Number(count.value) as LeagueCount));
   const mapName = (id: LeagueMap) =>
     id === 'skirmish' || id === 'outpost' || id === 'canyon' || id === 'marsh' || id === 'strait'
       ? multiplayerName(id === 'skirmish' ? 'compact' : id)
@@ -98,7 +99,13 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
   const allFields = () => map.value === 'all' || map.value === 'legacy';
   const batch = (): LeagueBatch | false => (allFields() ? (armyCount() === 2 || map.value === 'legacy' ? true : 'expanded') : false);
   const batchLabel = (s: LeagueSeries) => (s.all === true && s.count !== 2 ? t('旧2戦域', 'Legacy pair of fields') : t('全対象戦域', 'All fields'));
-  const teamLabel = t('固定チーム', 'Fixed teams');
+  function lineupLabel(teams: LeagueTeams | undefined, count: number, policy: boolean) {
+    if (teams === true) return t('固定チーム', 'Fixed teams');
+    if (count === 4) return '';
+    const roster = policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty');
+    if (!teams) return roster;
+    return (teams === 'assisted' ? t('1対2・自動支援', '1 vs 2 with aid') : t('1対2', '1 vs 2')) + ' · ' + roster;
+  }
   function maps(legacy = false) {
     const n = armyCount();
     mode.disabled = n === 4;
@@ -115,7 +122,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     if (active) return;
     selected = series;
     const legacy = series.all === true && series.count !== 2;
-    count.value = series.teams ? 'teams' : String(series.count);
+    count.value = series.teams === true ? 'teams' : (series.teams ?? String(series.count));
     maps(legacy);
     map.value = legacy ? 'legacy' : series.all ? 'all' : series.map;
     seed.value = String(series.seed);
@@ -137,11 +144,11 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
           .map((r) => labels[r.id])
           .join(' / ');
     const date = new Date(series.updatedAt).toLocaleString(en ? 'en-US' : 'ja-JP', { dateStyle: 'short', timeStyle: 'short' });
-    const lineup = series.teams ? teamLabel + ' · ' : series.count === 4 ? '' : series.byPolicy ? t('方針別 · ', 'Policy · ') : t('難易度別 · ', 'Difficulty · ');
+    const lineup = lineupLabel(series.teams, series.count, series.byPolicy);
     const row = document.createElement('div');
     row.className = 'league-entry';
     row.innerHTML = `<div><strong>${summary}</strong>
-    <span>${escapeHtml(series.all ? batchLabel(series) : mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
+    <span>${escapeHtml(series.all ? batchLabel(series) : mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup ? lineup + ' · ' : ''}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
     <button type="button" data-league-view="${index ?? 'pending'}">${pending ? t('読込', 'Load') : t('詳細', 'View')}</button>
     <button type="button" data-league-delete="${index ?? 'pending'}">${t('削除', 'Delete')}</button>`;
     const view = row.querySelector<HTMLButtonElement>('[data-league-view]')!;
@@ -213,7 +220,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         line.textContent = [
           mapName(row.map),
           row.count + t('軍', ' armies'),
-          row.teams ? teamLabel : row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          lineupLabel(row.teams, row.count, row.policy),
           labels[row.id],
           row.wins + '/' + row.games + ' (' + row.rate + '%)',
         ]
@@ -255,7 +262,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         line.textContent = [
           mapName(row.map),
           row.count + t('軍', ' armies'),
-          row.teams ? teamLabel : row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          lineupLabel(row.teams, row.count, row.policy),
           row.games + t('試合', ' games'),
           t('平均', 'Mean ') + row.mean + ' R',
           t('自然決着 ', 'Natural ') + pct(row.natural, row.classified) + ' (' + row.natural + '/' + row.classified + ')',
@@ -281,31 +288,26 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     const balances = teamBalance(results);
     if (balances.length) {
       add(t('陣営別の勝数と決着', 'Alliance wins and finishes'), true);
+      const uneven = armyCount() === 3;
       add(
-        t(
-          '第1・3軍側が初手です。先手と地点の影響を含みます。12戦で全ペアの交替が完了します。',
-          'Seats 1+3 open first. Results reflect both position and turn order. A full rotation takes 12 games.',
-        ),
+        uneven
+          ? t('18戦で単独側の地点と同盟側の配置を一巡します。', 'A full rotation of solo sites and allied positions takes 18 games.')
+          : t(
+              '第1・3軍側が初手です。先手と地点の影響を含みます。12戦で全ペアの交替が完了します。',
+              'Seats 1+3 open first. Results reflect both position and turn order. A full rotation takes 12 games.',
+            ),
       );
       for (const row of balances) {
-        const label = mapName(row.map) + ' · #' + row.seed + ' · ' + row.games + '/12';
-        add(
-          label +
-            ' · 1+3 ' +
-            row.first +
-            ' – ' +
-            row.second +
-            ' 2+4 · ' +
-            t('引き分け ', 'Draws ') +
-            row.draws +
-            ' · ' +
-            t('自然決着 ', 'Natural ') +
-            row.natural +
-            ' · ' +
-            t('期限判定 ', 'Deadline ') +
-            row.deadline,
-        );
+        const label = mapName(row.map) + ' · #' + row.seed + ' · ' + row.games + (uneven ? '/18' : '/12');
+        const score = row.first + ' – ' + row.second;
+        const sides = uneven ? t('単独 ', 'Solo ') + score + t(' 同盟', ' Allies') : '1+3 ' + score + ' 2+4';
+        add([label, sides, t('引き分け ', 'Draws ') + row.draws, t('自然決着 ', 'Natural ') + row.natural, t('期限判定 ', 'Deadline ') + row.deadline].join(' · '));
       }
+    }
+    if (breakdown.solos.length) {
+      add(t('単独側の勝率', 'Solo win rates'), true);
+      for (const row of breakdown.solos)
+        add(mapName(row.map) + ' · ' + labels[row.id] + ' · ' + row.wins + '/' + row.games + ' (' + pct(row.wins, row.games) + ') · ' + t('引き分け ', 'Draws ') + row.draws);
     }
     if (breakdown.partners.length) {
       add(t('固定ペアの勝率', 'Partner win rates'), true);
@@ -378,14 +380,22 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     bar.max = fixtures.length || 1;
     bar.value = results.length;
     get('#league-format').textContent =
-      (teamMatch()
+      (n === 3 && teamMode()
         ? t(
-            '第1・3軍対第2・4軍。全3通りのペアを4地点で交代し、1戦域・1乱数種ごとに12戦。勝ったチームの両軍に勝点を加算。',
-            'Seats 1+3 vs 2+4. Three pairings rotate through four sites for 12 games per field and seed. Both teammates score.',
-          )
-        : n === 2
-          ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
-          : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
+            '単独側を3地点で交替し、同盟側も入れ替えて各18戦。期限時は施設・HPの初期値からの増減で判定。',
+            '18 games per field and seed. Rotate the solo seat and swap allies. Deadline scores use changes in properties and HP.',
+          ) +
+          (teamMode() === 'assisted'
+            ? t(' 単独側は初期戦力と配置に応じ最大3,000G・2部隊の支援。', ' The solo army gets up to 3,000G and two units depending on starting forces and space.')
+            : t(' 支援なし。', ' No aid.'))
+        : teamMode() === true
+          ? t(
+              '第1・3軍対第2・4軍。全3通りのペアを4地点で交代し、1戦域・1乱数種ごとに12戦。勝ったチームの両軍に勝点を加算。',
+              'Seats 1+3 vs 2+4. Three pairings rotate through four sites for 12 games per field and seed. Both teammates score.',
+            )
+          : n === 2
+            ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
+            : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
       t(' 方針の表記がないCPUは均衡です。', ' Unmarked CPUs use Balanced.');
     const rows = standings(fixtures, results);
     get('tbody').innerHTML = rows
@@ -395,7 +405,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       )
       .join('');
     get('ol').innerHTML = fixtures
-      .map(({ seats, seed: fixtureSeed, map: field }, i) => {
+      .map(({ seats, seed: fixtureSeed, map: field, solo }, i) => {
         const result = results[i];
         const score = result
           ? (result.winner
@@ -406,7 +416,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
             ' · R' +
             result.rounds
           : '';
-        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${allFields() ? escapeHtml(mapName(field)) + ' · ' : ''}${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
+        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${allFields() ? escapeHtml(mapName(field)) + ' · ' : ''}${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id, site) => (site === solo ? t('【単独】', '[Solo] ') + labels[id] : labels[id])).join(' / ')}<strong>${score}</strong></li>`;
       })
       .join('');
     const leaders = rows
@@ -426,7 +436,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       mode.value === 'policies',
       Number(runs.value),
       batch(),
-      teamMatch(),
+      teamMode(),
     );
     draw();
     if (!fixtures.length) status.textContent = t('乱数種は0〜4294967295の整数です。', 'Seed must be an integer from 0 to 4294967295.');
@@ -455,7 +465,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         selected = {
           count,
           ...(all ? { all } : {}),
-          ...(teamMatch() ? { teams: true as const } : {}),
+          ...(fixtures[0]!.teams ? { teams: fixtures[0]!.teams } : {}),
           ...(runs.value === '1' ? {} : { runs: Number(runs.value) }),
           map: fixtures[0]!.map,
           seed: fixtures[0]!.seed,

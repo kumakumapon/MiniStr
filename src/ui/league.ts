@@ -5,6 +5,7 @@ import {
   LEAGUE_HISTORY_LIMIT,
   parseLeagueArchive,
   leagueArchive,
+  leagueSides,
   schedule,
   type Fixture,
   type LeagueMatch,
@@ -27,6 +28,7 @@ export {
   type LeagueMatch,
   type LeagueResult,
   type LeagueBatch,
+  type LeagueTeams,
 } from '../game/leagueArchive';
 export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
   easy: { difficulty: 'easy', policy: 'balanced' },
@@ -39,8 +41,9 @@ export const profileSettings: Record<Profile, FourArmyCpuOptions> = {
 export function leagueWinners(m: LeagueMatch): Profile[] {
   if (m.winner === null) return [];
   if (!m.teams) return [m.winner];
-  const seat = m.seats.indexOf(m.winner) % 2;
-  return [m.seats[seat]!, m.seats[seat + 2]!];
+  const seat = m.seats.indexOf(m.winner);
+  const side = leagueSides(m).find((members) => members.includes(seat));
+  return side?.map((i) => m.seats[i]!) ?? [];
 }
 const won = (match: LeagueMatch, id: Profile) => leagueWinners(match).includes(id);
 export function standings(fixtures: Fixture[], completed: LeagueMatch[]) {
@@ -123,7 +126,7 @@ function grouped(history: LeagueSeries[]) {
   const groups = new Map<string, LeagueMatch[]>();
   for (const series of history)
     for (const match of matchesFor(series).results) {
-      const key = [series.count, match.map, series.byPolicy, !!series.teams].join('/');
+      const key = [series.count, match.map, series.byPolicy, series.teams].join('/');
       const group = groups.get(key) ?? [];
       group.push(match);
       groups.set(key, group);
@@ -136,7 +139,7 @@ export function leagueStats(history: LeagueSeries[]) {
       ...row,
       map: matches[0]!.map,
       count: matches[0]!.seats.length,
-      teams: !!matches[0]!.teams,
+      teams: matches[0]!.teams,
       policy: matches.some((m) => m.seats.includes('offense')),
       rate: Math.round((1000 * row.wins) / row.games) / 10,
     })),
@@ -149,7 +152,7 @@ export function seatStats(history: LeagueSeries[]) {
     return {
       map: first.map,
       count: first.seats.length,
-      teams: !!matches[0]!.teams,
+      teams: matches[0]!.teams,
       policy: matches.some((m) => m.seats.includes('offense')),
       games: matches.length,
       mean: Math.round((matches.reduce((n, m) => n + m.rounds, 0) * 10) / matches.length) / 10,
@@ -160,8 +163,9 @@ export function seatStats(history: LeagueSeries[]) {
   });
 }
 export function leagueCsv(matches: LeagueMatch[]) {
+  const asymmetric = matches.some((m) => m.solo !== undefined);
   return [
-    'map,armies,seed,seat1,seat2,seat3,seat4,winner,rounds,ending,winningSeat,format',
+    'map,armies,seed,seat1,seat2,seat3,seat4,winner,rounds,ending,winningSeat,format' + (asymmetric ? ',soloSeat' : ''),
     ...matches.map((m) =>
       [
         m.map,
@@ -174,7 +178,8 @@ export function leagueCsv(matches: LeagueMatch[]) {
         leagueWinners(m)
           .map((id) => m.seats.indexOf(id) + 1)
           .join('+'),
-        m.teams ? '2v2' : m.seats.length === 2 ? 'duel' : 'ffa',
+        m.teams === 'assisted' ? '1v2-assisted' : m.teams === 'solo' ? '1v2' : m.teams ? '2v2' : m.seats.length === 2 ? 'duel' : 'ffa',
+        ...(asymmetric ? [m.solo === undefined ? '' : m.solo + 1] : []),
       ].join(','),
     ),
   ].join('\r\n');
@@ -195,7 +200,7 @@ export function leagueTrends(history: LeagueSeries[]) {
 // Compare exactly the same battlefield, ordered seats and seed. A multiplayer
 // result belongs to the entire fixture and is never treated as a duel.
 export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[], selected?: LeagueSeries) {
-  const key = (m: LeagueMatch) => [m.map, m.seed, !!m.teams, ...m.seats].join('/');
+  const key = (m: LeagueMatch) => [m.map, m.seed, m.teams, m.solo, ...m.seats].join('/');
   const reference = new Map<string, LeagueMatch>();
   const index = selected ? history.indexOf(selected) : -1;
   for (const series of history.slice(index + 1)) {
@@ -236,6 +241,7 @@ export function leagueComparison(results: LeagueMatch[], history: LeagueSeries[]
 // Outcomes by profile and starting site, and by partner pair for fixed teams.
 export function leagueBreakdown(results: LeagueMatch[]) {
   const sites = new Map<string, { map: LeagueMatch['map']; seat: number; id: Profile; games: number; wins: number }>();
+  const solos = new Map<string, { map: LeagueMatch['map']; id: Profile; games: number; wins: number; draws: number }>();
   const partners = new Map<string, { map: LeagueMatch['map']; ids: Profile[]; games: number; wins: number; draws: number }>();
   for (const match of results) {
     match.seats.forEach((id, i) => {
@@ -244,17 +250,32 @@ export function leagueBreakdown(results: LeagueMatch[]) {
       row.games++;
       if (won(match, id)) row.wins++;
       sites.set(key, row);
-      if (!match.teams || i > 1) return;
-      const ids = [id, match.seats[i + 2]!].sort();
-      const pair = [match.map, ...ids].join('/');
-      const alliance = partners.get(pair) ?? { map: match.map, ids, games: 0, wins: 0, draws: 0 };
-      alliance.games++;
-      if (match.winner === null) alliance.draws++;
-      else if (won(match, id)) alliance.wins++;
-      partners.set(pair, alliance);
     });
+    if (!match.teams) continue;
+    for (const side of leagueSides(match)) {
+      const ids = side.map((i) => match.seats[i]!).sort();
+      const key = [match.map, ...ids].join('/');
+      const id = ids[0]!;
+      if (ids.length === 1) {
+        const row = solos.get(key) ?? { map: match.map, id, games: 0, wins: 0, draws: 0 };
+        row.games++;
+        if (match.winner === null) row.draws++;
+        else if (won(match, id)) row.wins++;
+        solos.set(key, row);
+      } else {
+        const row = partners.get(key) ?? { map: match.map, ids, games: 0, wins: 0, draws: 0 };
+        row.games++;
+        if (match.winner === null) row.draws++;
+        else if (won(match, id)) row.wins++;
+        partners.set(key, row);
+      }
+    }
   }
-  return { sites: [...sites.values()].sort((a, b) => a.map.localeCompare(b.map) || a.seat - b.seat || a.id.localeCompare(b.id)), partners: [...partners.values()] };
+  return {
+    solos: [...solos.values()],
+    sites: [...sites.values()].sort((a, b) => a.map.localeCompare(b.map) || a.seat - b.seat || a.id.localeCompare(b.id)),
+    partners: [...partners.values()],
+  };
 }
 
 // One win per alliance. Comparing seats separately would double-count each win.
@@ -262,12 +283,12 @@ export function leagueBreakdown(results: LeagueMatch[]) {
 export function teamBalance(matches: LeagueMatch[]) {
   const rows = new Map<string, { map: LeagueMatch['map']; seed: number; games: number; first: number; second: number; draws: number; natural: number; deadline: number }>();
   for (const m of matches) {
-    if (m.teams !== true) continue;
-    const key = m.map + '/' + m.seed;
+    if (!m.teams) continue;
+    const key = [m.map, m.seed, m.teams].join('/');
     const row = rows.get(key) ?? { map: m.map, seed: m.seed, games: 0, first: 0, second: 0, draws: 0, natural: 0, deadline: 0 };
     row.games++;
     if (!m.winner) row.draws++;
-    else if (won(m, m.seats[0]!)) row.first++;
+    else if (won(m, m.seats[m.solo ?? 0]!)) row.first++;
     else row.second++;
     if (m.ending === 'natural') row.natural++;
     if (m.ending === 'deadline') row.deadline++;

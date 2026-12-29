@@ -1,12 +1,12 @@
 import { victoryReason } from '../game/victory';
 import { chooseCpuAction } from '../ai/rules';
 import { alternateProduction, chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../ai/fourArmyCpu';
-import { LEAGUE_RULES, LEAGUE_COMMAND_LIMIT } from '../game/leagueArchive';
+import { leagueSides, LEAGUE_RULES, LEAGUE_COMMAND_LIMIT } from '../game/leagueArchive';
 import { applyGameCommand } from '../game/session';
 import { createScenarioInitialState, scenarioById } from '../game/maps';
 import { type GameResult, type GameState } from '../game/types';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
-import { FOUR_ARMY_IDS } from '../game/fourArmyFoundation';
+import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
 import { createFourArmyState, observeFourArmy, applyFourArmyCommand, type FourArmyCommand } from '../game/fourArmyEngine';
 import { profileSettings, type Fixture, type LeagueResult } from './league';
 
@@ -16,7 +16,8 @@ const checked = <T>(result: GameResult<T>): T => {
 };
 // All league battlefields have a deadline. A broken planner or rules mismatch
 // must stop this fixture, never turn into a draw in the standings.
-export function playFixture({ map, seats, seed, teams }: Fixture, progress: (round: number) => void): LeagueResult {
+export function playFixture(fixture: Fixture, progress: (round: number) => void): LeagueResult {
+  const { map, seats, seed, teams, solo } = fixture;
   if (seats.length === 2) {
     const scenario = scenarioById(map);
     if (!scenario) throw Error('Unknown map');
@@ -45,6 +46,9 @@ export function playFixture({ map, seats, seed, teams }: Fixture, progress: (rou
   }
   if (map !== 'skirmish' && map !== 'outpost' && map !== 'marsh' && map !== 'canyon' && map !== 'strait') throw Error('Unsupported multiplayer map');
   const participants = FOUR_ARMY_IDS.slice(0, seats.length);
+  const sides = leagueSides(fixture);
+  const leader = (index: number) => sides.find((side) => side.includes(index))![0]!;
+  const alliances = Object.fromEntries(participants.map((army, i) => [army, participants[leader(i)]])) as Record<FourArmyId, FourArmyId>;
   const battlefield = checked(
     createExpandedBattleMap({
       sourceMapId: map,
@@ -53,7 +57,9 @@ export function playFixture({ map, seats, seed, teams }: Fixture, progress: (rou
       ending: 'short',
       rules: { version: 2, tactics: true },
       setupVersion: map === 'skirmish' ? 5 : 2,
-      ...(teams ? { allianceRules: 1 as const, teams: { army1: 'army1', army2: 'army2', army3: 'army1', army4: 'army2' } } : {}),
+      ...(teams ? { allianceRules: 1 as const, teams: alliances } : {}),
+      ...(solo !== undefined ? { deadlineScoring: 'gains' as const } : {}),
+      ...(teams === 'assisted' ? { handicap: { version: 1 as const, mode: 'auto' as const } } : {}),
       layoutVersion: LEAGUE_RULES.layout[map][seats.length === 3 ? 0 : 1],
     }),
   );
@@ -76,7 +82,7 @@ export function playFixture({ map, seats, seed, teams }: Fixture, progress: (rou
     if (state.outcome.type !== 'ongoing')
       return {
         ending: state.outcome.type === 'draw' ? 'draw' : state.decision ? 'deadline' : 'natural',
-        winner: state.outcome.type === 'victory' ? seats[participants.indexOf(state.outcome.winner) % (teams ? 2 : seats.length)]! : null,
+        winner: state.outcome.type === 'victory' ? seats[leader(participants.indexOf(state.outcome.winner))]! : null,
         rounds: state.round.round,
       };
   }

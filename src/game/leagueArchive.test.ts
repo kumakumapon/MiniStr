@@ -86,3 +86,34 @@ it('archives all five fields for team matches while preserving v1 batch order an
     expect(parseLeagueArchive(JSON.stringify({ ...archive, pending: { ...pending, ...patch } })).ok).toBe(false);
   }
 });
+
+it('rotates solo sites and swaps the allied seats for each profile, with and without aid', () => {
+  for (const teams of ['solo', 'assisted'] as const) {
+    for (const byPolicy of [true, false]) {
+      const fixtures = schedule(3, 'skirmish', 0, byPolicy, 1, false, teams);
+      expect(fixtures).toHaveLength(18);
+      for (const solo of [0, 1, 2]) {
+        const atSite = fixtures.filter((f) => f.solo === solo);
+        expect(new Set(atSite.map((f) => f.seats.join('/'))).size).toBe(6);
+        for (const id of fixtures[0]!.seats) expect(atSite.filter((f) => f.seats[solo] === id)).toHaveLength(2);
+      }
+    }
+    expect(schedule(2, 'marsh-causeway', 1, false, 1, false, teams)).toEqual([]);
+    expect(schedule(4, 'marsh', 1, false, 1, false, teams)).toEqual([]);
+    expect(schedule(3, 'skirmish', 1, false, 1, true, teams)).toEqual([]);
+    expect(schedule(3, 'skirmish', -1, false, 2, 'expanded', teams)).toEqual([]);
+  }
+});
+it('keeps v3 within bounds at 450 games and rejects altered team results, formats and versions', () => {
+  const results = schedule(3, 'skirmish', 1, true, 5, 'expanded', 'assisted').map((f) => ({ winner: f.seats[f.solo!]!, rounds: 22, ending: 'deadline' }));
+  expect(results).toHaveLength(450);
+  const series = { count: 3, byPolicy: true, map: 'skirmish', all: 'expanded', teams: 'assisted', seed: 1, runs: 5, updatedAt: 123, results };
+  const partial = { ...series, results: results.slice(0, -1) };
+  const archive = { version: 3, history: Array(10).fill(series), pending: partial };
+  expect(parseLeagueArchive(JSON.stringify(archive))).toEqual({ ok: true, value: archive });
+  const check = (fields: object, version = 3) => parseLeagueArchive(JSON.stringify({ version, history: [], pending: { ...partial, ...fields } })).ok;
+  expect(check({ teams: 'solo' })).toBe(true);
+  for (const patch of [{ teams: 'arbitrary' }, { count: 4 }, { solo: 1 }, { results }, { results: [{ winner: 'defense', rounds: 1 }] }]) expect(check(patch)).toBe(false);
+  expect(check({}, 2)).toBe(false);
+  expect(check({}, 1)).toBe(false);
+});

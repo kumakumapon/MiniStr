@@ -82,6 +82,16 @@ describe('complete local backup', () => {
     expect(restoreBackup(store, preview.value).ok).toBe(true);
     expect(store.getItem(ASYNC_KEY)).toBe(original);
   });
+  it('restores a v3 solo league prefix and refuses a forged solo position', async () => {
+    const series = { count: 3, teams: 'assisted', map: 'canyon', seed: 0, byPolicy: false, updatedAt: 10, results: [{ winner: 'easy', rounds: 10, ending: 'natural' }] };
+    const raw = (pending: object) => JSON.stringify({ version: 3, history: [], pending });
+    const target = new Store();
+    const preview = await previewBackupAsync(target, pack([[LEAGUE_KEY, raw(series)]]));
+    if (!preview?.ok) throw Error('Backup rejected');
+    expect(restoreBackup(target, preview.value).ok).toBe(true);
+    expect(restoreBackup(target, pack([[LEAGUE_KEY, raw({ ...series, solo: 1 })]])).ok).toBe(false);
+    expect(target.getItem(LEAGUE_KEY)).toBe(raw(series));
+  });
   it('validates league results, favorite setups and player totals before either restore path writes to storage', async () => {
     const source = new Store();
     source.setItem(LEAGUE_KEY, JSON.stringify({ version: 1, pending: null, history: [] }));
