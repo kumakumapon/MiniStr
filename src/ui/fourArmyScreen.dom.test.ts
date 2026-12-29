@@ -523,30 +523,42 @@ describe('four-army spectator controller', () => {
     tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
     expect((document.activeElement as HTMLElement).dataset.x).toBe(String(x + 1));
   });
-  it('autosaves the initial human turn separately and rewinds an own wait together with history', async () => {
-    change('#four-mode', 'human');
-    values.set(FOUR_ARMY_SAVE_KEYS[1], 'manual original');
-    start();
-    await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
-    const original = values.get(FOUR_ARMY_AUTO_SAVE_KEY)!;
-    expect(JSON.parse(original).archive.payload.commands.rows).toHaveLength(0);
-    click('#four-board > [data-x="4"][data-y="4"]');
-    click('[data-human-action="wait"]');
-    expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(false);
-    expect(query('#four-events').textContent).toContain('waited');
-    click('#four-undo');
-    expect(query('#four-turn').textContent).toContain('0 commands');
-    expect(query('#four-events').textContent).not.toContain('waited');
-    expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(true);
-    click('[data-human-action="wait"]');
-    click('#four-recon');
-    click('#four-board > [data-x="16"][data-y="16"]');
-    expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(true);
-    expect(values.get(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(original);
-    click('#four-auto-load');
-    await vi.waitFor(() => expect(query('#four-notice').textContent).toBe('Loaded and paused.'));
-    expect(query('#four-turn').textContent).toContain('0 commands');
-    expect(values.get(FOUR_ARMY_SAVE_KEYS[1])).toBe('manual original');
+  describe('wide human turn autosave', () => {
+    let original: string;
+    beforeEach(async () => {
+      change('#four-mode', 'human');
+      values.set(FOUR_ARMY_SAVE_KEYS[1], 'manual original');
+      start();
+      await vi.waitFor(() => expect(values.has(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(true));
+      original = values.get(FOUR_ARMY_AUTO_SAVE_KEY)!;
+      expect(JSON.parse(original).archive.payload.commands.rows).toHaveLength(0);
+      click('#four-board > [data-x="4"][data-y="4"]');
+      click('[data-human-action="wait"]');
+      expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(false);
+    });
+    it('rewinds a wait together with history without replacing either save', () => {
+      expect(query('#four-events').textContent).toContain('waited');
+      click('#four-undo');
+      expect(query('#four-turn').textContent).toContain('0 commands');
+      expect(query('#four-events').textContent).not.toContain('waited');
+      expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(true);
+      expect(values.get(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(original);
+      expect(values.get(FOUR_ARMY_SAVE_KEYS[1])).toBe('manual original');
+    });
+    it('locks undo after reconnaissance and reloads the initial turn after a reissued wait', async () => {
+      click('#four-undo');
+      click('[data-human-action="wait"]');
+      expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(false);
+      click('#four-recon');
+      click('#four-board > [data-x="16"][data-y="16"]');
+      expect(query('#four-turn').textContent).toContain('2 commands');
+      expect(query<HTMLButtonElement>('#four-undo').disabled).toBe(true);
+      expect(values.get(FOUR_ARMY_AUTO_SAVE_KEY)).toBe(original);
+      click('#four-auto-load');
+      await vi.waitFor(() => expect(query('#four-notice').textContent).toBe('Loaded and paused.'));
+      expect(query('#four-turn').textContent).toContain('0 commands');
+      expect(values.get(FOUR_ARMY_SAVE_KEYS[1])).toBe('manual original');
+    });
   });
   it('preserves and exports an unknown autosave and deletes only that slot', async () => {
     const raw = '{"schemaVersion":999}';
