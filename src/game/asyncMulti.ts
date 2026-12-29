@@ -125,10 +125,13 @@ function computer(packet: Packet, state: FourArmyState) {
   const actor = active(state);
   return actor && relayCpus(packet.count, packet.cpu).includes(actor) ? actor : undefined;
 }
-function cpuStep(state: FourArmyState, actor: FourArmyId) {
+function cpuOrder(state: FourArmyState, actor: FourArmyId) {
   const view = observeFourArmy(state, actor);
   if (!view.ok) return;
-  let order = chooseFourArmyCpuCommand(view.value, { difficulty: 'normal', policy: 'balanced' }, 'four-army-cpu-v27');
+  return chooseFourArmyCpuCommand(view.value, { difficulty: 'normal', policy: 'balanced' }, 'four-army-cpu-v27');
+}
+function cpuStep(state: FourArmyState, actor: FourArmyId) {
+  let order = cpuOrder(state, actor);
   if (!order) return;
   let after = step(state, order);
   if (!after) {
@@ -193,27 +196,27 @@ function* rebuild(packet: Packet, side: FourArmyId, previous?: Relay): Generator
   if (!start) return;
   let { state, sealed } = start;
   if (!previous && JSON.stringify(commands.slice(0, sealed)) !== JSON.stringify(start.packet.commands)) return;
-  // The shared replay engine validates every command and avoids cloning the
-  // entire board for each wait in long all-human games.
+  // One validated replay stream covers human and CPU commands alike. Only
+  // restart it when a spectator pause needs an implicit resume.
   let replay: ReturnType<typeof replayFourArmyCommands> | undefined;
   for (let i = sealed; i < commands.length; i++) {
     if (i > 0 && (i % 32 === 0 || packet.cpu)) yield;
     const c = commands[i]!;
     if (old && i >= old.commands.length && active(state) === side) return;
-    let next: FourArmyState | undefined;
-    if (!packet.cpu) {
-      if (c?.type === 'cancelReservation' || c?.type === 'resume') return;
-      replay ??= replayFourArmyCommands(state, commands.slice(i));
-      const result = replay.next();
-      if (result.done) return;
-      next = continueRelay(result.value);
-      if (result.value.paused) replay = undefined;
-    } else {
-      const actor = computer(packet, state);
-      const cpu = actor ? cpuStep(state, actor) : undefined;
-      if (actor && (!cpu || JSON.stringify(cpu.order) !== JSON.stringify(c))) return;
-      next = cpu?.after ?? step(state, c);
+    if (c?.type === 'cancelReservation' || c?.type === 'resume') return;
+    const actor = packet.cpu && computer(packet, state);
+    if (actor) {
+      const expected = cpuOrder(state, actor);
+      if (!expected) return;
+      const recorded = JSON.stringify(c);
+      // A fallback is legal only when the CPU's original choice was rejected.
+      if (JSON.stringify(expected) !== recorded && (JSON.stringify(rejectedFourArmyCpuOrder(expected)) !== recorded || step(state, expected))) return;
     }
+    replay ??= replayFourArmyCommands(state, commands.slice(i));
+    const result = replay.next();
+    if (result.done) return;
+    const next = continueRelay(result.value);
+    if (result.value.paused) replay = undefined;
     if (!next) return;
     if (active(next) !== active(state) || c.type === 'endTurn') sealed = i + 1;
     state = next;

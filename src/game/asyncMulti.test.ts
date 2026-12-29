@@ -49,6 +49,12 @@ it('recomputes trailing CPU turns and keeps private notes local', () => {
   expect(readRelay(relaySave(ended))?.plans).toEqual(received.plans);
   expect(relayFile(ended)).not.toContain('plans');
   const fake = structuredClone(ended.packet);
+  const chosen = fake.commands[2]!;
+  expect(chosen.type).not.toBe('wait');
+  if ('unitId' in chosen) {
+    fake.commands[2] = { actor: 'army3', type: 'wait', unitId: chosen.unitId };
+    expect(readRelay(JSON.stringify(fake), start)).toBeUndefined();
+  }
   fake.commands[2] = { actor: 'army3', type: 'endTurn' };
   expect(readRelay(JSON.stringify(fake), start)).toBeUndefined();
   expect(createRelay(id, 4, false, 'army3', 'outpost', 2)).toBeUndefined();
@@ -112,4 +118,18 @@ it('automatically continues after the 100th completed round but rejects injected
   expect(restored.state.round.round).toBe(101);
   expect(playRelay(restored, { type: 'endTurn', actor: 'army2' })?.sealed).toBe(301);
   expect(readRelay(JSON.stringify({ packet: { ...packet, commands: [{ actor: 'army1', type: 'resume' }, ...commands] }, side: 'army2' }))).toBeUndefined();
+});
+
+it('replays shared-team ambushes only for an eligible own unit, including in a mixed CPU relay', () => {
+  for (const cpu of [0, 1]) {
+    const first = createRelay(id, 4, true, 'army1', 'skirmish', cpu)!;
+    const unitId = first.state.units.find((u) => u.owner === 'army1' && u.kind === 'infantry')!.id;
+    const ally = first.state.units.find((u) => u.owner === 'army3' && u.kind === 'infantry')!.id;
+    const order = { actor: 'army1', type: 'ambush', unitId } as const;
+    const saved = playRelay(first, order)!;
+    expect(readRelay(relaySave(saved))).toEqual(saved);
+    for (const commands of [[order, order], [{ ...order, unitId: ally }], [{ ...order, actor: 'army3', unitId: ally }], [{ ...order, weaponSlot: 2 }], [null]]) {
+      expect(readRelay(JSON.stringify({ side: first.side, packet: { ...first.packet, commands } }))).toBeUndefined();
+    }
+  }
 });

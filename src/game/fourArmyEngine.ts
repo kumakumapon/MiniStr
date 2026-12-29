@@ -47,6 +47,7 @@ import { applyModernUpkeep } from './logistics';
 import { canProduceUnit, isPropertyTerrainKind } from './facilities';
 import { visibleEnemies, visiblePositions, observedEnemy } from './fog';
 import { incomePropertyCount } from './state';
+import { ambushInRoster } from './tacticalActions';
 import { moveUnit, waitUnitInRoster } from './commands';
 import { homePositionRank } from './homePositionRank';
 import { movementCost, unitMovementCost, positionKey } from './terrain';
@@ -832,10 +833,15 @@ export function* replayFourArmyCommands(
     if (!isFourArmyCommand(command)) return fail('4軍の命令が不正です。');
     const before = state;
     let combat: CombatSummary<FourArmyId> | undefined;
-    if (command.type === 'wait') {
-      // Waiting changes only the action flags of a legal unit on the active turn.
-      if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('待機できる手番ではありません。');
-      const units = waitUnitInRoster(state.units, command.unitId, command.actor);
+    if (command.type === 'wait' || command.type === 'ambush') {
+      // Neither action touches the board, visibility, RNG or victory conditions.
+      // Use the live roster checks on the original owner IDs, never a coalition.
+      if (state.outcome.type !== 'ongoing' || state.paused || command.actor !== state.round.order[state.round.index]) return fail('行動できる手番ではありません。');
+      if (command.type === 'ambush' && !state.rules?.tactics) return fail('この対局では待ち伏せできません。');
+      const units =
+        command.type === 'wait'
+          ? waitUnitInRoster(state.units, command.unitId, command.actor)
+          : ambushInRoster(state.units, command.unitId, command.actor, command.weaponSlot ?? 0, fourArmyRuleVersion(state.rules));
       if (!units.ok) return units;
       state = { ...state, units: units.value };
     } else {
