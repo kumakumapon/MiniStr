@@ -55,6 +55,16 @@ it('advances real duel and multiplayer fixtures using their respective engines',
   }
 });
 
+it.each(['solo', 'assisted'] as const)('starts a real 1 vs 2 fixture with the last seat alone (%s)', (teams) => {
+  const game = schedule(3, 'canyon', 7919, true, 1, false, teams).at(-1)!;
+  expect(game.solo).toBe(2);
+  expect(() =>
+    playFixture(game, (round) => {
+      throw Error('Reached round ' + round);
+    }),
+  ).toThrow('Reached round 2');
+});
+
 function storage(initial: string | null = null) {
   let raw = initial;
   return {
@@ -238,4 +248,54 @@ it('runs all three partnerships on every site, credits both winners, and keeps t
   expect(open().archive.pending).toEqual({ ...series, results: results.slice(0, 7) });
   open().record(series);
   expect(open().archive.history).toEqual([series]);
+});
+
+it('compares both alliances once per fixture, separating maps, seeds and unfinished rotations', async () => {
+  const { teamBalance } = await import('./league');
+  const fixtures = schedule(4, 'skirmish', 15, false, 2, 'expanded', true);
+  const games = fixtures.slice(0, 25).map((f, i) => ({
+    ...f,
+    winner: i % 3 === 0 ? null : f.seats[i % 2]!,
+    rounds: 10,
+    ending: i % 3 === 0 ? ('draw' as const) : i % 2 ? ('deadline' as const) : ('natural' as const),
+  }));
+  const balances = teamBalance([...games, { ...games[0]!, teams: undefined }]);
+  expect(balances).toHaveLength(3);
+  expect(balances[0]).toEqual({ map: 'skirmish', seed: 15, games: 12, first: 4, second: 4, draws: 4, natural: 4, deadline: 4 });
+  expect(balances[1]).toMatchObject({ seed: 16, games: 12 });
+  expect(balances[2]).toMatchObject({ seed: 15, map: 'outpost', games: 1 });
+});
+
+it('keeps the solo army distinct from the pair even when the solo seat is last', async () => {
+  const { leagueBreakdown, leagueComparison, leagueCsv, leagueTrends, leagueWinners, teamBalance } = await import('./league');
+  const fixtures = schedule(3, 'marsh', 9, true, 1, false, 'solo');
+  const scores = fixtures.map((f) => ({ winner: f.seats[f.solo!]!, rounds: 15, ending: 'natural' as const }));
+  const solo = { count: 3 as const, teams: 'solo' as const, seed: 9, map: 'marsh' as const, byPolicy: true, results: scores, updatedAt: 0 };
+  const assisted = { ...solo, teams: 'assisted' as const };
+  const matches = matchesFor(solo).results;
+  const last = matches.at(-1)!;
+  expect(leagueWinners(last)).toEqual([last.seats[2]]);
+  expect(leagueWinners({ ...last, winner: last.seats[0]! })).toEqual(last.seats.slice(0, 2));
+  expect(standings(fixtures, matches).map((row) => row.wins)).toEqual([6, 6, 6]);
+  expect(teamBalance(matches)[0]).toMatchObject({ first: 18, second: 0, natural: 18 });
+  const { solos, partners } = leagueBreakdown(matches);
+  expect(solos).toHaveLength(3);
+  expect(solos.every((row) => row.games === 6 && row.wins === 6)).toBe(true);
+  expect(partners).toHaveLength(3);
+  expect(partners.every((row) => row.games === 6 && row.wins === 0)).toBe(true);
+  expect(leagueCsv(matches)).toContain('natural,3,1v2,3');
+  expect(leagueCsv(matchesFor(assisted).results)).toContain('1v2-assisted,1');
+  expect(leagueTrends([solo, assisted])).toHaveLength(6);
+  expect(leagueComparison(matches, [assisted])).toMatchObject({ matched: 0 });
+  expect(leagueComparison(matches, [solo])).toMatchObject({ matched: 18, changed: 0 });
+  const store = storage();
+  const open = () => new LeagueBook(store, () => true);
+  open().record({ ...assisted, results: scores.slice(0, 8) });
+  expect(open().archive.version).toBe(3);
+  expect(matchesFor(open().archive.pending!).fixtures[8]).toEqual({ ...fixtures[8], teams: 'assisted' });
+  open().record(assisted);
+  const latest = open();
+  expect(latest.archive.history).toEqual([assisted]);
+  expect(latest.remove(latest.archive.history[0]!)).toBe(true);
+  expect(open().archive.version).toBe(1);
 });

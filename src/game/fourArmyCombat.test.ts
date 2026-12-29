@@ -93,3 +93,25 @@ describe('resolved four-army combat presentation', () => {
     setLocale('ja');
   });
 });
+
+it('replays ambush with the same checks and effects as a live order', () => {
+  const start = fourArmyCombatState(true);
+  const order = { actor: 'army1', type: 'ambush', unitId: 'a1' } as const;
+  const before = structuredClone(start);
+  for (const command of [order, { ...order, weaponSlot: 0 }, { ...order, weaponSlot: 1 }]) {
+    const live = applyFourArmyCommand(start, command);
+    const replay = replayFourArmyCommands(start, [command]);
+    expect([...replay]).toEqual(live.ok ? [live.value] : []);
+  }
+  const reserved = applyFourArmyCommand(start, order);
+  if (!reserved.ok) throw Error(reserved.error);
+  const empty = structuredClone(start);
+  empty.units[0]!.ammo = 0;
+  const moved = structuredClone(start);
+  moved.units[0]!.hasMoved = true;
+  for (const state of [fourArmyCombatState(false), reserved.value, empty, moved]) {
+    expect(applyFourArmyCommand(state, order).ok).toBe(false);
+    expect([...replayFourArmyCommands(state, [order])]).toEqual([]);
+  }
+  expect(start).toEqual(before);
+});
