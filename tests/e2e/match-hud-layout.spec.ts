@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
-import { openTitlePanel } from './helpers/titleNavigation';
+import { operationData } from '../../src/game/operations.fixture';
+import { openEditorJson, openTitlePanel } from './helpers/titleNavigation';
 
 for (const armies of [2, 4] as const) {
   for (const width of [1280, 390]) {
@@ -388,3 +389,45 @@ for (const width of [1280, 390]) {
     });
   });
 }
+
+test('previews a combined attack on a phone without committing the move', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ministr.turnAssist', 'always/no'));
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await page.locator('#title-editor').click();
+  await openEditorJson(page);
+  const data = operationData({
+    id: 'combined-attack',
+    board: { width: 8, height: 5, cells: [[3, 2, 'city', 'blue']] },
+    initialUnits: [
+      { kind: 'tank', owner: 'red', x: 1, y: 2 },
+      { kind: 'tank', owner: 'red', x: 3, y: 0 },
+      { kind: 'tank', owner: 'red', x: 3, y: 4 },
+      { kind: 'infantry', owner: 'red', x: 4, y: 2 },
+      { kind: 'tank', owner: 'blue', x: 3, y: 2 },
+      { kind: 'infantry', owner: 'blue', x: 7, y: 4 },
+    ],
+    victoryConditions: [{ type: 'survive', untilTurn: 99 }],
+  });
+  await page.locator('#editor-json').fill(JSON.stringify(data));
+  await page.locator('#editor-import').click();
+  await page.locator('#editor-start').click();
+  await page.locator('#begin-operation').click();
+  const assist = page.locator('#classic-assist');
+  await assist.locator('[data-assist=units]').click();
+  await assist.locator('[data-assist=unit-0]').click();
+  await assist.locator('[data-assist=preview]').click();
+  const stored = () => page.evaluate(() => localStorage.getItem('ministr.save.auto'));
+  const before = await stored();
+  await page.locator('.tile[data-x="2"][data-y="2"]').click();
+  const button = assist.locator('[data-assist=salvo-0]');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(assist).toContainText('反撃計 最大');
+  await expect(assist).toContainText('撃破後の進軍');
+  await page.screenshot({ path: info.outputPath('systems-team-fire-phone.png') });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(await stored()).toEqual(before);
+});

@@ -353,6 +353,13 @@ test('wide four-army exchange restores the far edge and restricts the roster', a
   await d.locator('select').first().selectOption('4');
   await expect(d.locator('#relay-map option')).toHaveCount(11);
   await d.locator('#relay-map').selectOption('wide');
+  const duration = d.locator('#relay-ending');
+  await duration.selectOption('unlimited');
+  await d.locator('#relay-cpu').selectOption('2');
+  await expect(duration).toHaveValue('extended');
+  await expect(duration.locator('[value=unlimited]')).toBeDisabled();
+  await d.locator('#relay-cpu').selectOption('0');
+  await duration.selectOption('unlimited');
   await d.getByText('作成 / 参加').click();
   await expect(d.locator('.relay-board .tile')).toHaveCount(1024);
   await d.locator('.relay-board .tile').last().click();
@@ -360,4 +367,5 @@ test('wide four-army exchange restores the far edge and restricts the roster', a
   await lobby(page);
   await page.locator('#async-multi').click();
   await expect(d.locator('.relay-board .tile')).toHaveCount(1024);
+  await expect(d.locator('#relay-usage')).toContainText('期限なし · 0/16384命令');
 });

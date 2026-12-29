@@ -6,7 +6,21 @@ import { multiForecast } from './moveForecastMulti';
 import { productionSites } from './armyOrganizer';
 import { fourArmyUnitLimit } from '../game/smallBattle';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
-import { active, relayMapsFor, type RelayField, relayCpus, playRelay, relayBytes, relayFile, relayKeys, relaySave, type Relay } from '../game/asyncMulti';
+import {
+  active,
+  relayMapsFor,
+  type RelayField,
+  relayCpus,
+  playRelay,
+  relayBytes,
+  relayCommands,
+  relayEndings,
+  type RelayEnding,
+  relayFile,
+  relayKeys,
+  relaySave,
+  type Relay,
+} from '../game/asyncMulti';
 import { observeFourArmy } from '../game/fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from '../game/fourArmyFoundation';
 import type { Position } from '../game/types';
@@ -51,6 +65,11 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     'wide-homelands': t('広域・四つの国土', 'Four Homelands Wide'),
     encirclement: t('覇権国と包囲同盟（自由編成）', 'Hegemon and Encircling Alliance (open)'),
     strait: t('交差海峡', 'Crossing Straits'),
+  };
+  const duration: Record<RelayEnding, string> = {
+    short: t('短期戦', 'Short'),
+    extended: t('長期戦（48ラウンド）', 'Long (48 rounds)'),
+    unlimited: t('期限なし', 'No round limit'),
   };
   const d = document.createElement('dialog');
   d.id = 'relay';
@@ -145,6 +164,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     status.textContent = '';
+    if (notes && next) displayUsage(next);
     if (!notes) {
       request++;
       render(next);
@@ -155,13 +175,23 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     const data = parseBoundedJson(value, relayBytes);
     return data.ok && (data.value as { packet?: { id?: unknown } } | null)?.packet?.id === id;
   }
+  function displayUsage(m: Relay) {
+    const usage = panel.querySelector('#relay-usage');
+    if (!usage) return;
+    const bytes = new TextEncoder().encode(raw ?? '').length;
+    const commands = m.packet.commands.length;
+    usage.textContent =
+      duration[m.packet.ending ?? 'short'] + ' · ' + commands + '/' + relayCommands + t('命令', ' orders') + ' · ' + Math.ceil(bytes / 1000) + '/' + relayBytes / 1000 + ' kB';
+    if (commands >= relayCommands * 0.9 || bytes >= relayBytes * 0.9)
+      usage.textContent += t(' · 記録上限が近づいています。全体バックアップを保存してください。', ' · Near the record limit. Export a full backup.');
+  }
   function setup() {
     node(
       panel,
       'p',
       t(
-        '短期戦・専用3枠。人間は2人以上。最初の人間の軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
-        'Three short match slots. At least two humans. First human creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
+        '専用3枠。期限なしはCPU1軍まで。記録は16,384命令・2 MBまで。人間は2人以上。最初の人間の軍が作成し、他の人は同じ条件とIDで参加します。ファイルから盤面を復元できるため信頼できる相手と遊んでください。',
+        'Three slots. No round limit supports at most one CPU. Up to 16,384 orders and 2 MB. At least two humans. First human creates. Others use the same settings and ID. Files reveal the board. Play with trusted partners.',
       ),
     );
     const size = node(panel, 'select');
@@ -174,9 +204,16 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
 
     const cpu = node(panel, 'select');
     cpu.id = 'relay-cpu';
+    const ending = node(panel, 'select');
+    ending.id = 'relay-ending';
+    ending.setAttribute('aria-label', t('対局期限', 'Round limit'));
+    for (const option of relayEndings) node(ending, 'option', duration[option]).value = option;
     const seat = node(panel, 'select');
     const lineup = () => (cpu.value.startsWith('army') ? (cpu.value.split(',') as FourArmyId[]) : Number(cpu.value));
     const seats = () => {
+      const unlimited = ending.querySelector<HTMLOptionElement>('[value=unlimited]')!;
+      unlimited.disabled = relayCpus(Number(size.value), lineup()).length > 1;
+      if (unlimited.disabled && ending.value === 'unlimited') ending.value = 'extended';
       seat.replaceChildren();
       for (const a of FOUR_ARMY_IDS.slice(0, Number(size.value)).filter((a) => !relayCpus(Number(size.value), lineup()).includes(a)))
         node(seat, 'option', t('担当 第', 'Play as army ') + a.slice(-1) + t('軍', '')).value = a;
@@ -213,6 +250,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
             seat.value as FourArmyId,
             field.value as RelayField,
             lineup(),
+            ending.value as RelayEnding,
           ],
         },
         save,
@@ -267,6 +305,8 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         ' · R' +
         state.round.round,
     );
+    node(panel, 'p').id = 'relay-usage';
+    displayUsage(m);
     const id = node(panel, 'input');
     id.readOnly = true;
     id.value = packet.id;
@@ -300,7 +340,11 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         const generation = request;
         status.textContent = t('手番を検証中…', 'Checking orders…');
         try {
-          const content = f.size <= relayBytes ? await f.text() : '';
+          if (f.size > relayBytes) {
+            status.textContent = t('2 MBを超える手番ファイルは受信できません。', 'Turn files cannot exceed 2 MB.');
+            return;
+          }
+          const content = await f.text();
           const current = () => d.open && input.isConnected && generation === request;
           if (!current()) return;
           processJob({ kind: 'read', content, previous: m }, save);

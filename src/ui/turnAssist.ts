@@ -4,7 +4,7 @@ import { ArmyOrganizer } from './armyOrganizerView';
 import type { OrganizerSource } from './armyOrganizer';
 import type { Position } from '../game/types';
 import type { StorageLike } from '../game/session';
-import type { MoveForecast, Opportunities } from './moveForecast';
+import { simulateAttack, type MoveForecast, type Opportunities } from './moveForecast';
 import type { TurnReport } from './turnReport';
 import { MiniMapView } from './miniMapView';
 import { multiMiniMap, type MiniMapSource } from './miniMap';
@@ -45,6 +45,7 @@ interface AssistView {
 }
 type Panel = 'report' | 'units' | 'settings' | 'preview' | 'plan' | 'organizer' | 'groups';
 const storageKey = 'ministr.turnAssist';
+const chanceText = (p: number) => (p > 0 && p < 0.001 ? '&lt;0.1' : p < 1 && p > 0.999 ? '&gt;99.9' : Math.round(p * 1000) / 10) + '%';
 const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
 const same = (a: Position, b: Position) => a.x === b.x && a.y === b.y;
 const asPosition = (target: EventTarget | null) => {
@@ -77,6 +78,7 @@ export class TurnAssist {
   private expanded = false;
   private candidate?: Position;
   private range?: number;
+  private salvo?: number;
   private jump?: { index: number; left: number; top: number; x: number; y: number; zoom?: number; scroll: number };
   private prefs?: ReturnType<typeof preferences>;
   private highlighted: HTMLElement[] = [];
@@ -114,6 +116,7 @@ export class TurnAssist {
     this.panel = undefined;
     this.candidate = undefined;
     this.range = undefined;
+    this.salvo = undefined;
     this.jump = undefined;
     this.expanded = false;
     this.forecasts.clear();
@@ -285,6 +288,7 @@ export class TurnAssist {
     if (!move) return false;
     this.candidate = move;
     this.range = undefined;
+    this.salvo = undefined;
     this.draw();
     this.showTile(move);
     return true;
@@ -571,6 +575,7 @@ export class TurnAssist {
       return;
     }
     if (action === 'expand') this.expanded = true;
+    else if (action.startsWith('salvo-')) this.salvo = this.salvo === index ? undefined : index;
     else if (action.startsWith('range-')) this.range = this.range === index ? undefined : index;
     else if (action === 'report' || action === 'settings' || action === 'units' || action === 'preview' || action === 'organizer' || action === 'groups') {
       if (this.panel === action) {
@@ -583,7 +588,51 @@ export class TurnAssist {
     }
     this.draw();
     this.focus(action === 'expand' ? 'close' : action);
+    if (action.startsWith('salvo-')) {
+      const list = this.host.querySelector<HTMLElement>('.assist-list');
+      const toggle = list?.querySelector<HTMLElement>(`[data-assist="${action}"]`);
+      if (list && toggle) list.scrollTop += toggle.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
   };
+
+  private simulation(f: MoveForecast, index: number) {
+    if (f.aboard) return '';
+    const en = this.view!.en;
+    const open = this.salvo === index;
+    const button = `<button type="button" data-assist="salvo-${index}" aria-expanded="${open}">${en ? 'Simulate combined attack' : '連携を試算'} · ${index + 1}</button>`;
+    if (!open) return button;
+    const plans = simulateAttack(f, index);
+    if (!plans?.length) return button + '<small>' + (en ? 'No available shot on this projection.' : 'この配置で攻撃可能な自軍部隊はありません。') + '</small>';
+    const rows = plans.map((plan, n) => {
+      const order = plan.order
+        .map((to, i) => {
+          const from = plan.origins[i]!;
+          return same(from, to) ? coord(to) : coord(from) + '→' + coord(to);
+        })
+        .join(' / ');
+      const advance = plan.advance
+        ? (en ? 'Advance after KO ' : '撃破後の進軍 ') +
+          coord(plan.advance.from) +
+          '→' +
+          coord(plan.enemy) +
+          (plan.advance.capture ? (en ? ' · Capture available' : ' · 占領可能') : '')
+        : '';
+      return `<div class="assist-salvo"><strong>#${n + 1} · ${en ? 'KO ' : '撃破率 '}${chanceText(plan.chance)}</strong> · ${en ? 'Counter ≤ ' : '反撃計 最大'}${plan.counter} HP<div>${order}</div>${advance ? '<small>' + advance + '</small>' : ''}</div>`;
+    });
+    return (
+      button +
+      '<div><b>' +
+      (en ? 'Target ' : '目標 ') +
+      coord(plans[0]!.enemy) +
+      '</b><small>' +
+      (en
+        ? 'Up to three shooters. Start → firing tile / next shooter. KO estimates assume independent rolls and fixed ranks. Advance assumes combat continues. Manual orders only.'
+        : '最大3部隊。出発→射点 / 次の攻撃。撃破率は乱数独立・階級固定の目安。進軍は対局継続時の候補。操作は手動。') +
+      '</small>' +
+      rows.join('') +
+      '</div>'
+    );
+  }
 
   private forecast(p: Position, interactive: boolean) {
     const f = this.inspect(p),
@@ -596,7 +645,7 @@ export class TurnAssist {
     const threats = f.enemies
       .map((enemy, i) =>
         interactive
-          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Loss' : '被害'} ${loss(enemy.damage)} HP ${enemy.counter ? (en ? '· Counter ' : '· 反撃 ') + loss(enemy.counter) + ' HP' : ''} · ${en ? 'Range' : '射程'}</button>`
+          ? `<button type="button" data-assist="range-${i}" aria-pressed="${this.range === i}">${escapeHtml(enemy.text)} · ${en ? 'Loss' : '被害'} ${loss(enemy.damage)} HP ${enemy.counter ? (en ? '· Counter ' : '· 反撃 ') + loss(enemy.counter) + ' HP' : ''} · ${en ? 'Range' : '射程'}</button>${this.simulation(f, i)}`
           : `<div>${escapeHtml(enemy.text)} · ${loss(enemy.damage)} HP</div>`,
       )
       .join('');
@@ -606,7 +655,7 @@ export class TurnAssist {
       <div>${en ? 'On arrival' : '到着時'} ${f.actions.map(escapeHtml).join(en ? ', ' : '・') || '—'}</div>
       ${f.blocked || f.currentBlocked ? '<div>' + (en ? 'Excluded due to shared firing tiles ' : '射点重複で除外 ') + (f.currentBlocked ?? 0) + ' → ' + (f.blocked ?? 0) + '</div>' : ''}
       ${f.routeRisk ? '<div>' + (en ? 'Unseen route tiles ' : '未索敵の経路 ') + f.routeRisk.blind + (f.routeRisk.example ? (en ? ' · Hypothetical full-HP tank ambush, up to ' : ' · 無傷の戦車が待伏せした場合の例、最大') + f.routeRisk.example + ' HP' : '') + (en ? ' (separate from arrival)' : '（到着時とは別計算）') + '</div>' : ''}
-      ${f.firePlans?.length ? '<div><b>' + (en ? 'Attack order · estimated KO' : '攻撃順・推定撃破率') + '</b>' + f.firePlans.map((plan) => '<div>' + plan.order.map(coord).join(' → ') + (en ? ' vs ' : ' 対 ') + coord(plan.enemy) + ' · ' + (plan.chance > 0 && plan.chance < 0.001 ? '&lt;0.1' : plan.chance < 1 && plan.chance > 0.999 ? '&gt;99.9' : Math.round(plan.chance * 1000) / 10) + '% · ' + (en ? 'Counter ≤ ' : '反撃計 最大') + plan.counter + ' HP</div>').join('') + '<small>' + (en ? 'Up to two strongest available shots. Independent rolls. Manual orders.' : '攻撃力上位2部隊まで。乱数は独立と仮定。攻撃は手動。') + '</small></div>' : ''}
+      ${f.firePlans?.length ? '<div><b>' + (en ? 'Attack order · estimated KO' : '攻撃順・推定撃破率') + '</b>' + f.firePlans.map((plan) => '<div>' + plan.order.map(coord).join(' → ') + (en ? ' vs ' : ' 対 ') + coord(plan.enemy) + ' · ' + chanceText(plan.chance) + ' · ' + (en ? 'Counter ≤ ' : '反撃計 最大') + plan.counter + ' HP</div>').join('') + '<small>' + (en ? 'Up to two strongest available shots. Independent rolls. Manual orders.' : '攻撃力上位2部隊まで。乱数は独立と仮定。攻撃は手動。') + '</small></div>' : ''}
       ${f.cover?.map((c) => '<div>' + (c.ownShot ? (en ? 'Attack on arrival ' : '到着後に攻撃 ') : (en ? 'Covering attack from ' : '援護攻撃 ') + coord(c.shooter) + ' → ') + coord(c.enemy) + (en ? ' · KO, shooter counter loss ≤ ' : ' 撃破時 · 攻撃側の反撃被害 最大') + c.counter + ' HP · ' + (en ? 'Then ' : 'その後 ') + count(c.remaining) + ' ' + loss(c.loss) + ' HP</div>').join('') ?? ''}
       ${threats}<small>${en ? 'Visible enemies only, with full fuel and ammo. Separate firing tiles. Strongest first and reverse order. Counter per duel.' : '視認中の敵のみ。燃料・弾薬は補給済みと仮定。射点を分け、強い順と逆順で各1回。反撃は単独戦の予測。'}</small>`;
   }

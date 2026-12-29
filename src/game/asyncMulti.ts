@@ -2,14 +2,17 @@ import { chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../ai/fourAr
 import { prunePlans, validPlans, type ArmyPlanRecord } from './planRecord';
 import type { ExpandedBattle } from './smallBattle';
 import { createExpandedBattleMap } from './expandedBattleMap';
-import { observeFourArmy, applyFourArmyCommand, createFourArmyState, isFourArmyCommand, type FourArmyCommand, type FourArmyState } from './fourArmyEngine';
+import { replayFourArmyCommands, observeFourArmy, applyFourArmyCommand, createFourArmyState, isFourArmyCommand, type FourArmyCommand, type FourArmyState } from './fourArmyEngine';
 import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { parseBoundedJson } from './jsonBoundary';
 import { isCampaignAttemptId } from './session';
 
 export const relayKey = 'ministr.relay.v1';
 export const relayKeys = [relayKey, relayKey + '.2', relayKey + '.3'];
-export const relayBytes = 1_000_000;
+export const relayBytes = 2_000_000;
+export const relayCommands = 16_384;
+export const relayEndings = ['short', 'extended', 'unlimited'] as const;
+export type RelayEnding = (typeof relayEndings)[number];
 export const relayFields = ['skirmish', 'outpost', 'canyon', 'marsh', 'strait', 'river', 'frontier', 'wide', 'four-homelands', 'wide-homelands', 'encirclement'] as const;
 export type RelayField = (typeof relayFields)[number];
 // Frozen exchange layouts, indexed by army count. Zero denotes an unsupported roster.
@@ -35,6 +38,8 @@ interface Packet {
   commands: FourArmyCommand[];
   field?: Exclude<RelayField, 'skirmish'>;
   cpu?: number | FourArmyId[];
+  // Omitted for all short matches so exchanges with the original clients remain valid.
+  ending?: Exclude<RelayEnding, 'short'>;
 }
 export interface Relay {
   packet: Packet;
@@ -49,14 +54,24 @@ export function active(s: FourArmyState) {
 export function relayCpus(count: number, cpu: Packet['cpu'] = 0) {
   return Array.isArray(cpu) ? cpu : FOUR_ARMY_IDS.slice(count - cpu, count);
 }
-export function createRelay(id: string, count: 3 | 4, teams: boolean, side: FourArmyId, field: RelayField = 'skirmish', cpu: number | FourArmyId[] = 0): Relay | undefined {
+export function createRelay(
+  id: string,
+  count: 3 | 4,
+  teams: boolean,
+  side: FourArmyId,
+  field: RelayField = 'skirmish',
+  cpu: number | FourArmyId[] = 0,
+  ending: RelayEnding = 'short',
+): Relay | undefined {
   if (count !== 3 && count !== 4) return;
-  if (!relayMapsFor(count).includes(field)) return;
+  if (!relayEndings.includes(ending) || !relayMapsFor(count).includes(field)) return;
   const participants = FOUR_ARMY_IDS.slice(0, count);
   if (Array.isArray(cpu)) {
     if (!cpu.length || cpu.length > count - 2 || cpu.some((a, i) => !participants.includes(a) || (i > 0 && participants.indexOf(a) <= participants.indexOf(cpu[i - 1]!)))) return;
   } else if (!Number.isInteger(cpu) || cpu < 0 || cpu > count - 2) return;
-  if (relayCpus(count, cpu).includes(side)) return;
+  const computers = relayCpus(count, cpu);
+  // Two surviving CPU armies could otherwise continue indefinitely without a human turn.
+  if (computers.includes(side) || (ending === 'unlimited' && computers.length > 1)) return;
   if (!isCampaignAttemptId(id) || typeof teams !== 'boolean' || !participants.includes(side)) return;
   const map = createExpandedBattleMap({
     sourceMapId: field,
@@ -65,7 +80,7 @@ export function createRelay(id: string, count: 3 | 4, teams: boolean, side: Four
     participants,
     order: participants,
     seed: 7919,
-    ending: 'short',
+    ending,
     rules: { version: 2, tactics: true },
     setupVersion: field === 'skirmish' ? 5 : 2,
     layoutVersion: layouts[field][count - 3] as ExpandedBattle['layoutVersion'],
@@ -75,7 +90,16 @@ export function createRelay(id: string, count: 3 | 4, teams: boolean, side: Four
   const start = createFourArmyState(map.value);
   if (start.ok)
     return advance({
-      packet: { format: 'ministr-relay-1', id, count, teams, ...(field !== 'skirmish' ? { field } : {}), ...(cpu ? { cpu } : {}), commands: [] },
+      packet: {
+        format: 'ministr-relay-1',
+        id,
+        count,
+        teams,
+        ...(ending !== 'short' ? { ending } : {}),
+        ...(field !== 'skirmish' ? { field } : {}),
+        ...(cpu ? { cpu } : {}),
+        commands: [],
+      },
       side,
       state: start.value,
       sealed: 0,
@@ -86,7 +110,16 @@ export const relayFile = ({ packet, sealed }: Relay) => (sealed && sealed === pa
 function step(state: FourArmyState, c: FourArmyCommand) {
   if (!isFourArmyCommand(c) || c.actor !== active(state) || c.type === 'cancelReservation' || c.type === 'resume') return;
   const r = applyFourArmyCommand(state, c);
-  return r.ok ? r.value : undefined;
+  return r.ok ? continueRelay(r.value) : undefined;
+}
+function continueRelay(state: FourArmyState) {
+  // The engine pauses spectators every 100 rounds. Relay players resume at
+  // this deterministic boundary, never by accepting an external resume order.
+  if (!state.paused) return state;
+  const actor = active(state);
+  if (!actor) return;
+  const resumed = applyFourArmyCommand(state, { type: 'resume', actor });
+  if (resumed.ok) return resumed.value;
 }
 function computer(packet: Packet, state: FourArmyState) {
   const actor = active(state);
@@ -114,9 +147,10 @@ function advance(m: Relay, c?: FourArmyCommand): Relay | undefined {
   let state = m.state;
   const commands = [...m.packet.commands];
   if (c) commands.push(c);
-  while (commands.length <= 4096) {
+  while (commands.length <= relayCommands) {
     const actor = computer(m.packet, state);
     if (!actor) break;
+    if (commands.length === relayCommands) return;
     const cpu = cpuStep(state, actor);
     if (!cpu) return;
     commands.push(cpu.order);
@@ -124,17 +158,18 @@ function advance(m: Relay, c?: FourArmyCommand): Relay | undefined {
   }
   const sealed = !c || commands.length > m.packet.commands.length + 1 || active(state) !== m.side || c.type === 'endTurn' ? commands.length : m.sealed;
   const next = { ...m, ...(m.plans ? { plans: prunePlans(m.plans, state) } : {}), state, packet: { ...m.packet, commands }, sealed };
-  if (commands.length <= 4096 - (sealed === commands.length ? 0 : 1) && new TextEncoder().encode(relaySave(next)).length < relayBytes - 128) return next;
+  if (commands.length <= relayCommands - (sealed === commands.length ? 0 : 1) && new TextEncoder().encode(relaySave(next)).length < relayBytes - 128) return next;
 }
-function rebuild(packet: Packet, side: FourArmyId, previous?: Relay) {
+function* rebuild(packet: Packet, side: FourArmyId, previous?: Relay): Generator<void, Relay | undefined> {
   if (
     !packet ||
     packet.format !== 'ministr-relay-1' ||
-    Object.keys(packet).length !== 5 + Number(packet.field !== undefined) + Number(packet.cpu !== undefined) ||
+    Object.keys(packet).length !== 5 + Number(packet.field !== undefined) + Number(packet.cpu !== undefined) + Number(packet.ending !== undefined) ||
+    (packet.ending !== undefined && packet.ending !== 'extended' && packet.ending !== 'unlimited') ||
     (packet.field !== undefined && (packet.field as RelayField) === 'skirmish') ||
     (packet.cpu !== undefined && !packet.cpu) ||
     !Array.isArray(packet.commands) ||
-    packet.commands.length > 4096
+    packet.commands.length > relayCommands
   )
     return;
   const { commands, id, count, teams } = packet;
@@ -143,6 +178,7 @@ function rebuild(packet: Packet, side: FourArmyId, previous?: Relay) {
     old &&
     (id !== old.id ||
       packet.field !== old.field ||
+      packet.ending !== old.ending ||
       JSON.stringify(packet.cpu) !== JSON.stringify(old.cpu) ||
       count !== old.count ||
       teams !== old.teams ||
@@ -153,17 +189,31 @@ function rebuild(packet: Packet, side: FourArmyId, previous?: Relay) {
     return;
   // Only a validated local match may supply the checkpoint. The entire sealed
   // prefix and all setup fields were compared above. Disk restores replay from zero.
-  const start = previous ?? createRelay(id, count, teams, side, packet.field, packet.cpu);
+  const start = previous ?? createRelay(id, count, teams, side, packet.field, packet.cpu, packet.ending);
   if (!start) return;
   let { state, sealed } = start;
   if (!previous && JSON.stringify(commands.slice(0, sealed)) !== JSON.stringify(start.packet.commands)) return;
+  // The shared replay engine validates every command and avoids cloning the
+  // entire board for each wait in long all-human games.
+  let replay: ReturnType<typeof replayFourArmyCommands> | undefined;
   for (let i = sealed; i < commands.length; i++) {
+    if (i > 0 && (i % 32 === 0 || packet.cpu)) yield;
     const c = commands[i]!;
     if (old && i >= old.commands.length && active(state) === side) return;
-    const actor = computer(packet, state);
-    const cpu = actor ? cpuStep(state, actor) : undefined;
-    if (actor && (!cpu || JSON.stringify(cpu.order) !== JSON.stringify(c))) return;
-    const next = cpu?.after ?? step(state, c);
+    let next: FourArmyState | undefined;
+    if (!packet.cpu) {
+      if (c?.type === 'cancelReservation' || c?.type === 'resume') return;
+      replay ??= replayFourArmyCommands(state, commands.slice(i));
+      const result = replay.next();
+      if (result.done) return;
+      next = continueRelay(result.value);
+      if (result.value.paused) replay = undefined;
+    } else {
+      const actor = computer(packet, state);
+      const cpu = actor ? cpuStep(state, actor) : undefined;
+      if (actor && (!cpu || JSON.stringify(cpu.order) !== JSON.stringify(c))) return;
+      next = cpu?.after ?? step(state, c);
+    }
     if (!next) return;
     if (active(next) !== active(state) || c.type === 'endTurn') sealed = i + 1;
     state = next;
@@ -173,13 +223,35 @@ function rebuild(packet: Packet, side: FourArmyId, previous?: Relay) {
     return;
   return { packet, state, sealed, side, ...(previous?.plans ? { plans: prunePlans(previous.plans, state) } : {}) };
 }
-export function readRelay(raw: string, previous?: Relay): Relay | undefined {
+function* relaySteps(raw: string, previous?: Relay): Generator<void, Relay | undefined> {
   const r = parseBoundedJson(raw, relayBytes);
   if (!r.ok || !r.value || typeof r.value !== 'object') return;
-  if (previous) return rebuild(r.value as Packet, previous.side, previous);
+  if (previous) return yield* rebuild(r.value as Packet, previous.side, previous);
   const data = r.value as Pick<Relay, 'packet' | 'side' | 'plans'>;
   if (Object.keys(data).length !== (data.plans === undefined ? 2 : 3)) return;
-  const restored = rebuild(data.packet, data.side);
+  const restored = yield* rebuild(data.packet, data.side);
   if (!restored || data.plans === undefined) return restored;
   if (validPlans(data.plans, restored.state, [data.side])) return { ...restored, plans: data.plans };
+}
+
+export function readRelay(raw: string, previous?: Relay): Relay | undefined {
+  const steps = relaySteps(raw, previous);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// Backup preview runs on the main thread. Use the same replay and checks as
+// a slot restore, but allow input and cancellation between batches.
+export async function readBackupRelay(raw: string, current: () => boolean): Promise<Relay | undefined> {
+  const steps = relaySteps(raw);
+  let until = performance.now() + 16;
+  while (current()) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    if (performance.now() >= until) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      until = performance.now() + 16;
+    }
+  }
 }

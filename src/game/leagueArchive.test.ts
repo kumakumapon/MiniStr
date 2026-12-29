@@ -12,7 +12,7 @@ it('validates a completed fixture prefix for each lineup and all three sizes', (
         const results = matches.map((fixture, i) => ({ winner: i === 1 ? null : fixture.seats[0]!, rounds: i + 1 }));
         const series = { count, map, byPolicy, seed: 0xffffffff, updatedAt: 0, results };
         for (let n = 0; n < results.length; n++) {
-          const saved = { version: 1, pending: { ...series, results: results.slice(0, n) }, history: [series] };
+          const saved = { version: count !== 2 && !['skirmish', 'outpost'].includes(map) ? 2 : 1, pending: { ...series, results: results.slice(0, n) }, history: [series] };
           expect(parseLeagueArchive(JSON.stringify(saved))).toEqual({ ok: true, value: saved });
         }
         expect(parseLeagueArchive(pending(series)).ok).toBe(false);
@@ -68,4 +68,21 @@ it('fits ten maximum batches and one resumable prefix with validated ending reas
   expect(parseLeagueArchive(raw).ok).toBe(true);
   expect(parseLeagueArchive(raw.replace('deadline', 'draw')).ok).toBe(false);
   expect(parseLeagueArchive(raw.replace('"all":true', '"all":false')).ok).toBe(false);
+});
+
+it('archives all five fields for team matches while preserving v1 batch order and bounds', () => {
+  expect(schedule(3, 'skirmish', 9, false, 1, true)).toHaveLength(6);
+  expect(schedule(3, 'skirmish', 9, false, 1, 'expanded')).toHaveLength(15);
+  expect(schedule(3, 'canyon', 9, false, 1, false, true)).toEqual([]);
+  const fixtures = schedule(4, 'skirmish', 9, false, 5, 'expanded', true);
+  expect(fixtures).toHaveLength(300);
+  const results = fixtures.map((f) => ({ winner: f.seats[0], rounds: 21, ending: 'deadline' }));
+  const series = { count: 4, teams: true, map: 'skirmish', seed: 9, byPolicy: false, all: 'expanded', runs: 5, updatedAt: 0, results };
+  const pending = { ...series, results: results.slice(0, -1) };
+  const archive = { version: 2, history: Array(10).fill(series), pending };
+  expect(parseLeagueArchive(JSON.stringify(archive)).ok).toBe(true);
+  expect(parseLeagueArchive(JSON.stringify({ ...archive, version: 1 })).ok).toBe(false);
+  for (const patch of [{ teams: false }, { count: 3 }, { all: true }, { results: [{ winner: fixtures[0]!.seats[2], rounds: 2 }] }]) {
+    expect(parseLeagueArchive(JSON.stringify({ ...archive, pending: { ...pending, ...patch } })).ok).toBe(false);
+  }
 });

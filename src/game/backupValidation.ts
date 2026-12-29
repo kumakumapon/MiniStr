@@ -1,4 +1,4 @@
-import { relayKeys, readRelay } from './asyncMulti';
+import { relayBytes, relayKeys, readBackupRelay, readRelay } from './asyncMulti';
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
 import { ASYNC_KEYS, isAsyncKey, parseAsyncMatch } from './asyncTurns';
 import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
@@ -35,7 +35,7 @@ const validatedBackups = new WeakMap<BackupPreview, Map<string, string>>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-function inspectBackup(text: string): GameResult<{ entries: Map<string, string>; createdAt?: string }> {
+function inspectBackup(text: string, asyncMatches: Set<string>): GameResult<{ entries: Map<string, string>; createdAt?: string }> {
   const parsed = parseBoundedJson(text, MAX_BACKUP_BYTES);
   if (!parsed.ok) return parsed;
   const v = parsed.value;
@@ -48,17 +48,17 @@ function inspectBackup(text: string): GameResult<{ entries: Map<string, string>;
       typeof e[0] !== 'string' ||
       !e[0].startsWith('ministr.') ||
       typeof e[1] !== 'string' ||
-      e[1].length > (isMultiplayerRecord(e[0]) ? FOUR_ARMY_FILE_BYTES : 1_000_000) ||
+      e[1].length > (isMultiplayerRecord(e[0]) ? FOUR_ARMY_FILE_BYTES : relayKeys.includes(e[0]) ? relayBytes : 1_000_000) ||
       entries.has(e[0])
     )
       return { ok: false, error: 'バックアップの項目が不正です。' };
     entries.set(e[0], e[1]);
   }
-  const valid = validateLegacyEntries(entries);
+  const valid = validateLegacyEntries(entries, asyncMatches);
   if (!valid.ok) return valid;
   return { ok: true, value: { entries, ...(typeof v.createdAt === 'string' ? { createdAt: v.createdAt } : {}) } };
 }
-function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
+function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<string>): GameResult<void> {
   const candidate: StorageLike = {
     getItem: (key) => entries.get(key) ?? null,
     setItem: () => {},
@@ -68,16 +68,15 @@ function validateLegacyEntries(entries: Map<string, string>): GameResult<void> {
   try {
     const catalog = loadCustomScenarios(candidate);
     if (!catalog.ok) return catalog;
-    const asyncMatches = new Set<string>();
+
     for (const [key, raw] of entries) {
       if (key === CUSTOM_SCENARIOS_KEY) continue;
       if (key === MANUAL_SAVE_KEY || key === AUTO_SAVE_KEY || key.startsWith(SAVE_SLOT_PREFIX)) {
         const saved = parseSavedGame(raw);
         if (!saved.ok) return { ok: false, error: `${key}: ${saved.error}` };
       } else if (relayKeys.includes(key)) {
-        const relay = readRelay(raw);
-        if (!relay || asyncMatches.has(relay.packet.id)) return { ok: false, error: '複数軍の手番記録が不正です。' };
-        asyncMatches.add(relay.packet.id);
+        // Full verification follows after restoring the live scenario catalog.
+        continue;
       } else if (key === LEAGUE_KEY) {
         const archive = parseLeagueArchive(raw);
         if (!archive.ok) return archive;
@@ -196,10 +195,15 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
   }
 }
 export function previewBackupSync(storage: StorageLike, text: string, verify: (raw: string, key: string) => GameResult<unknown>): GameResult<BackupPreview> {
-  const inspected = inspectBackup(text);
+  const asyncMatches = new Set<string>();
+  const inspected = inspectBackup(text, asyncMatches);
   if (!inspected.ok) return inspected;
   for (const [key, raw] of inspected.value.entries)
-    if (isMultiplayerRecord(key)) {
+    if (relayKeys.includes(key)) {
+      const relay = readRelay(raw);
+      if (!relay || asyncMatches.has(relay.packet.id)) return { ok: false, error: '複数軍の手番記録が不正です。' };
+      asyncMatches.add(relay.packet.id);
+    } else if (isMultiplayerRecord(key)) {
       const result = verify(raw, key);
       if (!result.ok) return { ok: false, error: `${key}: ${result.error}` };
     }
@@ -208,10 +212,16 @@ export function previewBackupSync(storage: StorageLike, text: string, verify: (r
 /** Legacy candidates finish in one catalog transaction, before any asynchronous four-army replay. */
 export async function previewBackupAsync(storage: StorageLike, text: string, current: () => boolean = () => true): Promise<GameResult<BackupPreview> | undefined> {
   if (!current()) return;
-  const inspected = inspectBackup(text);
+  const asyncMatches = new Set<string>();
+  const inspected = inspectBackup(text, asyncMatches);
   if (!inspected.ok) return inspected;
   for (const [key, raw] of inspected.value.entries)
-    if (isMultiplayerRecord(key)) {
+    if (relayKeys.includes(key)) {
+      const relay = await readBackupRelay(raw, current);
+      if (!current()) return;
+      if (!relay || asyncMatches.has(relay.packet.id)) return { ok: false, error: '複数軍の手番記録が不正です。' };
+      asyncMatches.add(relay.packet.id);
+    } else if (isMultiplayerRecord(key)) {
       let verify: (raw: string, current: () => boolean) => Promise<GameResult<unknown> | undefined>;
       try {
         verify =

@@ -4,6 +4,9 @@ import { scenarioDisplayName } from './scenarioText';
 import { escapeHtml } from './escapeHtml';
 import {
   leagueTrends,
+  leagueWinners,
+  leagueBreakdown,
+  type LeagueBatch,
   leagueComparison,
   seatStats,
   leagueCsv,
@@ -46,9 +49,10 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <details id="league-history"><summary></summary><div id="league-entries"></div></details>
     <details><summary>${t('完了したリーグの戦域別勝率', 'Win rates by battlefield')}</summary><small>${t('横棒は通算勝率。縦棒は同じ戦域・軍数・参加CPUで古い順。差は直近2回の勝率差です。', 'Overall win rate and matching leagues, oldest first. Change compares the latest two in percentage points.')}</small><div id="league-stats"></div></details>
     <details id="league-conditions"><summary>${t('同一条件の比較・CPU相性', 'Matched conditions and CPU matchups')}</summary><div id="league-pairs"></div></details>
+    <details id="league-breakdown"><summary>${t('地点・作戦方針・ペア別成績', 'Sites, CPU policies and partnerships')}</summary><div id="league-sites"></div></details>
     <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
-      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option></select></label>
+      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option><option value="teams">${t('4軍・固定チーム', '4 · Fixed teams')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
       <label>${t('参加CPU', 'CPU lineup')}<select id="league-mode"><option value="levels">${t('難易度別・均衡', 'Difficulty · Balanced')}</option><option value="policies">${t('方針別・難しい', 'Policy · Hard')}</option></select></label>
       <label>${t('乱数種', 'Seed')}<input type="number" id="league-seed" min="0" max="4294967295" step="1" required value="7919"></label>
@@ -81,17 +85,26 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     stop = get<HTMLButtonElement>('#league-stop'),
     status = get('#league-status'),
     bar = get<HTMLProgressElement>('progress');
-  const armyCount = () => Number(count.value) as LeagueCount;
-  const mapName = (id: LeagueMap) => (id === 'skirmish' || id === 'outpost' ? multiplayerName(id === 'skirmish' ? 'compact' : id) : scenarioDisplayName(scenarioById(id)!));
+  const teamMatch = () => count.value === 'teams';
+  const armyCount = () => (teamMatch() ? 4 : (Number(count.value) as LeagueCount));
+  const mapName = (id: LeagueMap) =>
+    id === 'skirmish' || id === 'outpost' || id === 'canyon' || id === 'marsh' || id === 'strait'
+      ? multiplayerName(id === 'skirmish' ? 'compact' : id)
+      : scenarioDisplayName(scenarioById(id)!);
   const history = get<HTMLDetailsElement>('#league-history');
   const storageNotice = get('#league-storage');
   const saveFailed = t('保存できませんでした。空き容量と他のタブを確認してください。', 'Could not save. Check free space and other tabs.');
-  function maps() {
+  const allFields = () => map.value === 'all' || map.value === 'legacy';
+  const batch = (): LeagueBatch | false => (allFields() ? (armyCount() === 2 || map.value === 'legacy' ? true : 'expanded') : false);
+  const batchLabel = (s: LeagueSeries) => (s.all === true && s.count !== 2 ? t('旧2戦域', 'Legacy pair of fields') : t('全対象戦域', 'All fields'));
+  const teamLabel = t('固定チーム', 'Fixed teams');
+  function maps(legacy = false) {
     const n = armyCount();
     mode.disabled = n === 4;
     mode.parentElement!.hidden = n === 4;
     map.innerHTML = leagueMaps[n === 2 ? 'duel' : 'multi'].map((id) => `<option value="${id}">${escapeHtml(mapName(id))}</option>`).join('');
     map.add(new Option(t('全対象戦域を一括開催', 'All eligible battlefields'), 'all'));
+    if (legacy) map.add(new Option(t('旧2戦域を一括開催', 'Legacy pair of fields'), 'legacy'));
   }
   let fixtures: Fixture[] = [];
   let results: LeagueMatch[] = [];
@@ -100,9 +113,10 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
   function selectSeries(series: LeagueSeries) {
     if (active) return;
     selected = series;
-    count.value = String(series.count);
-    maps();
-    map.value = series.all ? 'all' : series.map;
+    const legacy = series.all === true && series.count !== 2;
+    count.value = series.teams ? 'teams' : String(series.count);
+    maps(legacy);
+    map.value = legacy ? 'legacy' : series.all ? 'all' : series.map;
     seed.value = String(series.seed);
     runs.value = String(series.runs ?? 1);
     mode.value = series.byPolicy ? 'policies' : 'levels';
@@ -122,11 +136,11 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
           .map((r) => labels[r.id])
           .join(' / ');
     const date = new Date(series.updatedAt).toLocaleString(en ? 'en-US' : 'ja-JP', { dateStyle: 'short', timeStyle: 'short' });
-    const lineup = series.count === 4 ? '' : series.byPolicy ? t('方針別 · ', 'Policy · ') : t('難易度別 · ', 'Difficulty · ');
+    const lineup = series.teams ? teamLabel + ' · ' : series.count === 4 ? '' : series.byPolicy ? t('方針別 · ', 'Policy · ') : t('難易度別 · ', 'Difficulty · ');
     const row = document.createElement('div');
     row.className = 'league-entry';
     row.innerHTML = `<div><strong>${summary}</strong>
-    <span>${escapeHtml(series.all ? t('全対象戦域', 'All fields') : mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
+    <span>${escapeHtml(series.all ? batchLabel(series) : mapName(series.map))} · ${series.count}${t('軍', ' armies')} · ${lineup}${t('乱数種', 'Seed')} ${series.seed} × ${series.runs ?? 1}</span><span>${date}</span></div>
     <button type="button" data-league-view="${index ?? 'pending'}">${pending ? t('読込', 'Load') : t('詳細', 'View')}</button>
     <button type="button" data-league-delete="${index ?? 'pending'}">${t('削除', 'Delete')}</button>`;
     const view = row.querySelector<HTMLButtonElement>('[data-league-view]')!;
@@ -198,7 +212,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         line.textContent = [
           mapName(row.map),
           row.count + t('軍', ' armies'),
-          row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          row.teams ? teamLabel : row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
           labels[row.id],
           row.wins + '/' + row.games + ' (' + row.rate + '%)',
         ]
@@ -240,7 +254,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
         line.textContent = [
           mapName(row.map),
           row.count + t('軍', ' armies'),
-          row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
+          row.teams ? teamLabel : row.count === 4 ? '' : row.policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty'),
           row.games + t('試合', ' games'),
           t('平均', 'Mean ') + row.mean + ' R',
           t('自然決着 ', 'Natural ') + pct(row.natural, row.classified) + ' (' + row.natural + '/' + row.classified + ')',
@@ -254,6 +268,38 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     if (selected) compare(t('表示中のリーグ', 'Selected league'), [selected]);
     compare(t('完了したリーグ', 'Completed leagues'), book.archive.history);
     if (!summary.childElementCount) summary.textContent = t('試合終了後に表示します。', 'Available after one match.');
+    const sitePanel = get('#league-sites');
+    sitePanel.replaceChildren();
+    const add = (label: string, heading = false) => {
+      const line = document.createElement(heading ? 'strong' : 'p');
+      line.textContent = label;
+      sitePanel.append(line);
+    };
+    const breakdown = leagueBreakdown(results);
+    if (!results.length) add(t('試合終了後に表示します。', 'Available after one match.'));
+    if (breakdown.partners.length) {
+      add(t('固定ペアの勝率', 'Partner win rates'), true);
+      for (const row of breakdown.partners)
+        add(
+          mapName(row.map) +
+            ' · ' +
+            row.ids.map((id) => labels[id]).join(' + ') +
+            ' · ' +
+            row.wins +
+            '/' +
+            row.games +
+            ' (' +
+            pct(row.wins, row.games) +
+            ') · ' +
+            t('引き分け ', 'Draws ') +
+            row.draws,
+        );
+    }
+    if (breakdown.sites.length) add(t('表示中の戦域・地点・CPU別勝率', 'Win rates by field, site and CPU in this league'), true);
+    for (const row of breakdown.sites) {
+      const seat = armyCount() === 2 ? (row.seat === 1 ? t('赤', 'Red') : t('青', 'Blue')) : '#' + row.seat;
+      add(mapName(row.map) + ' · ' + seat + ' · ' + labels[row.id] + ' · ' + row.wins + '/' + row.games + ' (' + pct(row.wins, row.games) + ')');
+    }
     const panel = get('#league-pairs');
     panel.replaceChildren();
     const info = (message: string) => {
@@ -302,9 +348,14 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     bar.max = fixtures.length || 1;
     bar.value = results.length;
     get('#league-format').textContent =
-      (n === 2
-        ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
-        : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
+      (teamMatch()
+        ? t(
+            '第1・3軍対第2・4軍。全3通りのペアを4地点で交代し、1戦域・1乱数種ごとに12戦。勝ったチームの両軍に勝点を加算。',
+            'Seats 1+3 vs 2+4. Three pairings rotate through four sites for 12 games per field and seed. Both teammates score.',
+          )
+        : n === 2
+          ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
+          : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
       t(' 方針の表記がないCPUは均衡です。', ' Unmarked CPUs use Balanced.');
     const rows = standings(fixtures, results);
     get('tbody').innerHTML = rows
@@ -316,8 +367,16 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     get('ol').innerHTML = fixtures
       .map(({ seats, seed: fixtureSeed, map: field }, i) => {
         const result = results[i];
-        const score = result ? (result.winner ? t(labels[result.winner] + ' 勝利', labels[result.winner] + ' won') : t('引き分け', 'Draw')) + ' · R' + result.rounds : '';
-        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${map.value === 'all' ? escapeHtml(mapName(field)) + ' · ' : ''}${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
+        const score = result
+          ? (result.winner
+              ? leagueWinners(result)
+                  .map((id) => labels[id])
+                  .join(' + ') + t(' 勝利', ' won')
+              : t('引き分け', 'Draw')) +
+            ' · R' +
+            result.rounds
+          : '';
+        return `<li${active && results.length === i ? ' aria-current="true"' : ''}>${allFields() ? escapeHtml(mapName(field)) + ' · ' : ''}${runs.value === '1' ? '' : '#' + fixtureSeed + ' · '}${seats.map((id) => labels[id]).join(' / ')}<strong>${score}</strong></li>`;
       })
       .join('');
     const leaders = rows
@@ -332,11 +391,12 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     results = [];
     fixtures = schedule(
       armyCount(),
-      map.value === 'all' ? leagueMaps[armyCount() === 2 ? 'duel' : 'multi'][0] : (map.value as LeagueMap),
+      allFields() ? leagueMaps[armyCount() === 2 ? 'duel' : 'multi'][0] : (map.value as LeagueMap),
       seed.valueAsNumber,
       mode.value === 'policies',
       Number(runs.value),
-      map.value === 'all',
+      batch(),
+      teamMatch(),
     );
     draw();
     if (!fixtures.length) status.textContent = t('乱数種は0〜4294967295の整数です。', 'Seed must be an integer from 0 to 4294967295.');
@@ -361,9 +421,11 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
       if (!resume) {
         results = [];
         const count = armyCount();
+        const all = batch();
         selected = {
           count,
-          ...(map.value === 'all' ? { all: true as const } : {}),
+          ...(all ? { all } : {}),
+          ...(teamMatch() ? { teams: true as const } : {}),
           ...(runs.value === '1' ? {} : { runs: Number(runs.value) }),
           map: fixtures[0]!.map,
           seed: fixtures[0]!.seed,

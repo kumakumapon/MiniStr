@@ -1,3 +1,4 @@
+import { simulateAttack } from './moveForecast';
 import { describe, expect, it } from 'vitest';
 import { moveUnit } from '../game/commands';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
@@ -354,4 +355,48 @@ it('compares both orders without using private ammunition or consuming RNG', asy
   expect(plans[0]!.order).toEqual([...plans[1]!.order].reverse());
   expect(plans[0]!.chance).toBeGreaterThanOrEqual(plans[1]!.chance);
   expect(state).toEqual(before);
+});
+
+it('compares three legal approaches once per destination and finds a fresh unit to take the cleared city', () => {
+  const state = createGameState(createBoard(7, 5));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const mover = { ...unit('tank', 1, 2), hp: 55 };
+  state.board.terrain[2]![3] = { kind: 'city', owner: 'blue' };
+  state.units = [mover, { ...unit('tank', 3, 0), hp: 60 }, { ...unit('tank', 3, 4), hp: 50 }, unit('infantry', 4, 2), unit('tank', 3, 2, 'blue')];
+  const before = structuredClone(state);
+  const f = classicForecast(state, 'red', mover.id, p(2, 2), false)!;
+  const plans = simulateAttack(f, 0)!;
+  expect(plans).toHaveLength(6);
+  expect(simulateAttack(f, 0)).toBe(plans);
+  expect(new Set(plans.map((plan) => JSON.stringify(plan.origins))).size).toBe(6);
+  for (const plan of plans) {
+    expect(plan.order).toHaveLength(3);
+    expect(plan.order).toEqual(expect.arrayContaining([p(2, 2), p(3, 1), p(3, 3)]));
+    expect(plan.chance).toBeGreaterThan(0);
+    expect(plan.chance).toBeLessThanOrEqual(1);
+    expect(plan.advance).toEqual({ from: p(4, 2), capture: true });
+  }
+  expect(state).toEqual(before);
+});
+
+it('refuses shared approach tiles, empty magazines and allied shooters in a multi-army forecast', () => {
+  const o = observedBattle();
+  const mover = army('army1', 'infantry', 0, 2);
+  o.units = [
+    mover,
+    army('army2', 'tank', 2, 1),
+    army('army2', 'tank', 2, 3),
+    army('army3', 'tank', 2, 2),
+    army('army1', 'tank', 4, 1),
+    army('army1', 'tank', 4, 3),
+    { ...army('army1', 'tank', 3, 5), ammo: 0, secondaryAmmo: 0 },
+  ];
+  const f = multiForecast(o, mover.id, p(1, 2), true)!;
+  const plans = simulateAttack(f, 0)!;
+  expect(plans.length).toBeGreaterThan(0);
+  for (const plan of plans) {
+    expect(plan.order).toHaveLength(2);
+    expect(plan.order).toEqual(expect.arrayContaining([p(1, 2), p(3, 2)]));
+    expect(plan.origins).not.toContainEqual(p(3, 5));
+  }
 });

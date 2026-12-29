@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { relayMapsFor, active, createRelay, playRelay, relaySave, relayFile, readRelay } from './asyncMulti';
+import { relayBytes, relayCommands, relayMapsFor, active, createRelay, playRelay, relaySave, relayFile, readRelay } from './asyncMulti';
 import { FOUR_ARMY_IDS } from './fourArmyFoundation';
 const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
 for (const count of [3, 4] as const)
@@ -82,4 +82,34 @@ it('restricts wide and authored rosters to supported counts', () => {
   expect(relayMapsFor(3)).toHaveLength(7);
   expect(relayMapsFor(4)).toHaveLength(11);
   expect(createRelay(id, 3, false, 'army1', 'wide')).toBeUndefined();
+});
+
+it('keeps short exchanges compatible and authenticates the chosen duration', () => {
+  const short = createRelay(id, 4, false, 'army1')!;
+  expect(short.packet).not.toHaveProperty('ending');
+  const long = createRelay(id, 4, false, 'army1', 'frontier', 0, 'extended')!;
+  expect(long.state.match?.roundLimit).toBe(48);
+  const ended = playRelay(long, { actor: 'army1', type: 'endTurn' })!;
+  expect(readRelay(relayFile(ended)!, createRelay(id, 4, false, 'army2', 'frontier', 0, 'extended')!)?.state).toEqual(ended.state);
+  for (const ending of ['short', 'unlimited'] as const) expect(readRelay(relayFile(ended)!, createRelay(id, 4, false, 'army2', 'frontier', 0, ending)!)).toBeUndefined();
+  expect(createRelay(id, 4, false, 'army1', 'frontier', 2, 'unlimited')).toBeUndefined();
+  expect(createRelay(id, 4, false, 'army1', 'frontier', 1, 'unlimited')).toBeDefined();
+  expect(createRelay(id, 4, false, 'army1', 'frontier', 2, 'extended')).toBeDefined();
+  const raw = relaySave(ended);
+  expect(readRelay(raw.replace('extended', 'other'))).toBeUndefined();
+  expect(readRelay(raw.padEnd(relayBytes))?.state).toEqual(ended.state);
+  expect(readRelay(raw.padEnd(relayBytes + 1))).toBeUndefined();
+  const oversized = { ...short.packet, commands: Array(relayCommands + 1).fill({ actor: 'army1', type: 'endTurn' }) };
+  expect(readRelay(JSON.stringify({ packet: oversized, side: short.side }))).toBeUndefined();
+});
+
+it('automatically continues after the 100th completed round but rejects injected resume orders', () => {
+  const m = createRelay(id, 3, false, 'army1', 'skirmish', 0, 'unlimited')!;
+  const commands = Array.from({ length: 300 }, (_, i) => ({ type: 'endTurn' as const, actor: FOUR_ARMY_IDS[(Math.floor(i / 3) + i) % 3]! }));
+  const packet = { ...m.packet, commands };
+  const restored = readRelay(JSON.stringify({ packet, side: 'army2' }))!;
+  expect(restored.state.paused).toBe(false);
+  expect(restored.state.round.round).toBe(101);
+  expect(playRelay(restored, { type: 'endTurn', actor: 'army2' })?.sealed).toBe(301);
+  expect(readRelay(JSON.stringify({ packet: { ...packet, commands: [{ actor: 'army1', type: 'resume' }, ...commands] }, side: 'army2' }))).toBeUndefined();
 });
