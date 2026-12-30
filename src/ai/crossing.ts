@@ -20,6 +20,25 @@ function waterSites(state: GameState): readonly Position[] {
 const routing = new WeakMap<GameState, boolean>();
 const distances = new WeakMap<GameState, Map<string, ReadonlyMap<string, number>>>();
 
+// Keep only the most recent board geometry. Neither terrain nor units
+// are shared across observations, turns or imported records.
+let grid: { width: number; height: number; cells: { position: Position; key: string; neighbours: number[] }[] } | undefined;
+function routingGrid(width: number, height: number) {
+  if (grid?.width === width && grid.height === height) return grid.cells;
+  const cells = Array.from({ length: width * height }, (_, i) => {
+    const x = i % width,
+      y = Math.floor(i / width),
+      neighbours: number[] = [];
+    if (x > 0) neighbours.push(i - 1);
+    if (x + 1 < width) neighbours.push(i + 1);
+    if (y > 0) neighbours.push(i - width);
+    if (y + 1 < height) neighbours.push(i + width);
+    return { position: { x, y }, key: positionKey({ x, y }), neighbours };
+  });
+  grid = { width, height, cells };
+  return cells;
+}
+
 /** Reverse weighted distances on public terrain, optionally pricing units the caller can see. */
 export function crossingDistances(
   state: GameState,
@@ -37,41 +56,35 @@ export function crossingDistances(
   const key = observedTraffic ? `${route}:${[...observedTraffic].map(([tile, cost]) => `${tile}=${cost}`).join(';')}` : route;
   const previous = cache.get(key);
   if (previous) return previous;
-  // Each tile has the same traversal cost from every direction. Reuse
-  // its cost and key within this search, including on cheaper revisits.
   const { width, height } = state.board;
-  const tiles: { key: string; cost: number }[] = [];
-  const tileAt = (p: Position) => {
-    if (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height) return;
-    return (tiles[p.y * width + p.x] ??= { key: positionKey(p), cost: unitMovementCost(state, p, kind) });
-  };
+  const cells = routingGrid(width, height);
+  const steps: number[] = [];
+  const step = (i: number) => (steps[i] ??= unitMovementCost(state, cells[i]!.position, kind));
+  const best = new Float64Array(cells.length).fill(Infinity);
+  const queue: number[] = [];
   const costs = new Map<string, number>();
-  const queue: Position[] = [];
-  for (const target of targets) {
-    const tile = tileAt(target);
-    if (tile && Number.isFinite(tile.cost)) {
-      costs.set(tile.key, 0);
-      queue.push(target);
+  for (const { x, y } of targets) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= width || y < 0 || y >= height) continue;
+    const i = y * width + x;
+    if (Number.isFinite(step(i))) {
+      best[i] = 0;
+      queue.push(i);
     }
   }
+  // Preserve FIFO discovery order even when a cheaper path revisits a cell.
   for (let at = 0; at < queue.length; at++) {
-    const current = queue[at]!;
-    const tile = tileAt(current)!;
-    const nextCost = costs.get(tile.key)! + tile.cost + (observedTraffic?.get(tile.key) ?? 0);
-    if (nextCost > limit) continue;
-    for (const next of [
-      { x: current.x - 1, y: current.y },
-      { x: current.x + 1, y: current.y },
-      { x: current.x, y: current.y - 1 },
-      { x: current.x, y: current.y + 1 },
-    ]) {
-      const neighbour = tileAt(next);
-      if (neighbour && Number.isFinite(neighbour.cost) && nextCost < (costs.get(neighbour.key) ?? Infinity)) {
-        costs.set(neighbour.key, nextCost);
-        queue.push(next);
+    const i = queue[at]!,
+      cell = cells[i]!;
+    const next = best[i]! + step(i) + (observedTraffic?.get(cell.key) ?? 0);
+    if (next > limit) continue;
+    for (const j of cell.neighbours) {
+      if (next < best[j]! && Number.isFinite(step(j))) {
+        best[j] = next;
+        queue.push(j);
       }
     }
   }
+  for (const i of queue) costs.set(cells[i]!.key, best[i]!);
   cache.set(key, costs);
   return costs;
 }

@@ -300,8 +300,8 @@ it('keeps the solo army distinct from the pair even when the solo seat is last',
   expect(open().archive.version).toBe(1);
 });
 
-it.each(['balanced', 'reinforced'] as const)('replays adjusted schedules independently of legacy results (%s)', (teams) => {
-  const count = teams === 'balanced' ? 4 : 3;
+it.each(['balanced', 'reinforced', 'armor', 'standardTeams'] as const)('replays adjusted schedules independently of legacy results (%s)', (teams) => {
+  const count = teams === 'balanced' || teams === 'standardTeams' ? 4 : 3;
   const fixtures = schedule(count, 'skirmish', 7919, false, 1, 'expanded', teams);
   expect(fixtures).toHaveLength(count === 4 ? 60 : 90);
   const game = fixtures.find((f) => f.map === 'canyon')!;
@@ -324,6 +324,6 @@ it.each(['balanced', 'reinforced'] as const)('replays adjusted schedules indepen
     results: [{ winner: fixtures[0]!.seats[0]!, rounds: 10 }],
   };
   open().record(entry);
-  expect(open().archive).toMatchObject({ version: 4, pending: entry });
+  expect(open().archive).toMatchObject({ version: teams === 'armor' || teams === 'standardTeams' ? 5 : 4, pending: entry });
   expect(matchesFor(open().archive.pending!).fixtures).toEqual(fixtures);
 });

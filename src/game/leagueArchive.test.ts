@@ -128,3 +128,22 @@ it('rejects the wrong army count or version for adjusted openings', () => {
     expect(parseLeagueArchive(JSON.stringify({ ...valid, pending: { ...pending, count: 7 - count } })).ok).toBe(false);
   }
 });
+
+it('bounds standard league deadlines separately from the short legacy formats', () => {
+  for (const teams of ['armor', 'standardTeams'] as const) {
+    const count = teams === 'armor' ? 3 : 4;
+    const limit = count === 3 ? 31 : 33;
+    const parse = (rounds: number, version = 5, mode: string = teams) =>
+      parseLeagueArchive(
+        JSON.stringify({
+          version,
+          history: [],
+          pending: { ...league, count, map: 'canyon', teams: mode, results: [{ winner: count === 4 ? 'normal' : 'easy', rounds, ending: 'deadline' }] },
+        }),
+      ).ok;
+    expect(parse(limit)).toBe(true);
+    expect(parse(limit + 1)).toBe(false);
+    expect(parse(limit, 4)).toBe(false);
+    expect(parse(limit, 4, count === 3 ? 'reinforced' : 'balanced')).toBe(false);
+  }
+});

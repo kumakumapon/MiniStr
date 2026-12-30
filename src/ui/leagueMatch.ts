@@ -1,3 +1,4 @@
+import { unitStats } from '../game/units';
 import { victoryReason } from '../game/victory';
 import { chooseCpuAction } from '../ai/rules';
 import { alternateProduction, chooseFourArmyCpuCommand, rejectedFourArmyCpuOrder } from '../ai/fourArmyCpu';
@@ -54,32 +55,33 @@ export function playFixture(fixture: Fixture, progress: (round: number) => void)
       sourceMapId: map,
       participants,
       seed,
-      ending: 'short',
+      ending: teams === 'armor' || teams === 'standardTeams' ? 'standard' : 'short',
       rules: { version: 2, tactics: true },
       setupVersion: map === 'skirmish' ? 5 : 2,
       ...(teams ? { allianceRules: 1 as const, teams: alliances } : {}),
       ...(solo !== undefined ? { deadlineScoring: 'gains' as const } : {}),
       ...(teams === 'assisted' ? { handicap: { version: 1 as const, mode: 'auto' as const } } : {}),
-      ...(teams === 'reinforced'
+      ...(teams === 'reinforced' || teams === 'armor'
         ? {
             order: sides.flat().map((i) => participants[i]!),
             handicap: {
               version: 2 as const,
               mode: 'manual' as const,
               teams: {
-                [participants[solo!]!]: map === 'strait' ? { gold: 5000, units: 2 } : { gold: 10000, units: 4 },
+                [participants[solo!]!]:
+                  map === 'strait' ? { gold: 5000, units: 2 } : teams === 'armor' && map !== 'skirmish' ? { gold: 15000, units: 6 } : { gold: 10000, units: 4 },
                 [participants[sides[1]![0]!]!]: { gold: 0, units: map === 'strait' ? 0 : -4 },
               },
             },
           }
         : {}),
-      ...(teams === 'balanced' && (map === 'canyon' || map === 'strait' || map === 'marsh')
+      ...((teams === 'balanced' || teams === 'standardTeams') && (map === 'canyon' || map === 'strait' || map === 'marsh')
         ? {
             handicap: {
               version: 2 as const,
               mode: 'manual' as const,
               teams: {
-                [map === 'marsh' ? 'army1' : 'army2']: { gold: map === 'canyon' ? 5000 : 2000, units: 1 },
+                [map === 'marsh' ? 'army1' : 'army2']: teams === 'standardTeams' && map === 'marsh' ? { gold: 1000, units: 1 } : { gold: map === 'canyon' ? 5000 : 2000, units: 1 },
               },
             },
           }
@@ -87,10 +89,23 @@ export function playFixture(fixture: Fixture, progress: (round: number) => void)
       layoutVersion: LEAGUE_RULES.layout[map][seats.length === 3 ? 0 : 1],
     }),
   );
-  if (teams === 'reinforced') {
+  if (teams === 'reinforced' || teams === 'armor') {
     const defender = participants[solo!]!;
     for (const unit of battlefield.units) if (unit.owner === defender) unit.experience = 10;
     for (const army of participants) if (army !== defender) battlefield.players[army].gold = Math.floor(battlefield.players[army].gold / 2);
+  }
+  if (teams === 'armor' && map !== 'strait') {
+    const { fuel, ammo } = unitStats.tank;
+    for (const scout of battlefield.units) {
+      if (scout.owner === participants[solo!] && scout.kind === 'recon') {
+        scout.kind = 'tank';
+        scout.fuel = fuel;
+        scout.ammo = ammo;
+      }
+    }
+  }
+  if (teams === 'standardTeams' && map === 'canyon') {
+    for (const unit of battlefield.units) if (unit.owner === 'army2' || unit.owner === 'army4') unit.experience = 3;
   }
   let state = checked(createFourArmyState(battlefield));
   const version = LEAGUE_RULES.cpu;
