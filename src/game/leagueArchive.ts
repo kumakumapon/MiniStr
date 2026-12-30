@@ -10,7 +10,7 @@ export type LeagueMap = (typeof leagueMaps)[keyof typeof leagueMaps][number];
 export const leagueProfiles = ['easy', 'normal', 'hard', 'offense', 'defense'] as const;
 export type Profile = (typeof leagueProfiles)[number];
 export type LeagueBatch = true | 'expanded';
-export type LeagueTeams = true | 'solo' | 'assisted' | 'reinforced' | 'balanced';
+export type LeagueTeams = true | 'solo' | 'assisted' | 'reinforced' | 'balanced' | 'armor' | 'standardTeams';
 export interface Fixture {
   teams?: LeagueTeams;
   // Zero-based solo position is derived from the schedule, never serialized in a result.
@@ -28,7 +28,7 @@ export type LeagueMatch = Fixture & LeagueResult;
 
 /** The first seat of each side is its stable result ID, even if it is eliminated. */
 export function leagueSides(fixture: Fixture): number[][] {
-  if (fixture.teams === true || fixture.teams === 'balanced')
+  if (fixture.teams === true || fixture.teams === 'balanced' || fixture.teams === 'standardTeams')
     return [
       [0, 2],
       [1, 3],
@@ -48,7 +48,12 @@ export function schedule(
   all: LeagueBatch | false = false,
   teams: LeagueTeams | false = false,
 ): Fixture[] {
-  if (teams === true || teams === 'balanced' ? count !== 4 : teams !== false && (count !== 3 || (teams !== 'solo' && teams !== 'assisted' && teams !== 'reinforced'))) return [];
+  if (
+    teams === true || teams === 'balanced' || teams === 'standardTeams'
+      ? count !== 4
+      : teams !== false && (count !== 3 || (teams !== 'solo' && teams !== 'assisted' && teams !== 'reinforced' && teams !== 'armor'))
+  )
+    return [];
   if (![2, 3, 4].includes(count) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) return [];
   if (all) {
     // Older all-field multiplayer schedules always contain just the original two fields.
@@ -62,7 +67,7 @@ export function schedule(
   if (!options.includes(map)) return [];
   const entrants: Profile[] = count === 4 ? ['normal', 'hard', 'offense', 'defense'] : byPolicy ? ['hard', 'offense', 'defense'] : ['easy', 'normal', 'hard'];
   if (count === 2) return entrants.flatMap((a) => entrants.filter((b) => a !== b).map((b) => ({ map, seed, seats: [a, b] })));
-  if (teams === 'solo' || teams === 'assisted' || teams === 'reinforced') {
+  if (teams === 'solo' || teams === 'assisted' || teams === 'reinforced' || teams === 'armor') {
     // Rotate the solo army through all three sites. Swap the allies as well
     // so the same partner never has to take the same flank every time.
     return entrants.flatMap((_, solo) =>
@@ -105,13 +110,15 @@ export interface LeagueSeries {
   results: LeagueResult[];
 }
 export interface LeagueArchive {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   pending: LeagueSeries | null;
   history: LeagueSeries[];
 }
 
 // Retain v1 for archives that still contain only the original fixture formats.
 export function leagueArchive(pending: LeagueSeries | null, history: LeagueSeries[]): LeagueArchive {
+  const standard = (s: LeagueSeries) => s.teams === 'armor' || s.teams === 'standardTeams';
+  if ((pending && standard(pending)) || history.some(standard)) return { version: 5, pending, history };
   const adjusted = (s: LeagueSeries) => s.teams === 'reinforced' || s.teams === 'balanced';
   if ((pending && adjusted(pending)) || history.some(adjusted)) return { version: 4, pending, history };
   const asymmetric = (s: LeagueSeries) => s.teams === 'solo' || s.teams === 'assisted';
@@ -124,8 +131,9 @@ function exact(value: unknown, fields: string[]): value is Record<string, unknow
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every((k) => Object.hasOwn(value, k));
 }
 export function validLeagueResult(value: unknown, fixture: Fixture): value is LeagueResult {
-  // Short multiplayer games settle on the boundary immediately after round 21 or 20.
-  const maxRound = fixture.seats.length === 2 ? LEAGUE_COMMAND_LIMIT + 1 : fixture.seats.length === 3 ? 22 : 21;
+  // Multiplayer deadlines settle at the next round boundary.
+  const maxRound =
+    fixture.teams === 'armor' ? 31 : fixture.teams === 'standardTeams' ? 33 : fixture.seats.length === 2 ? LEAGUE_COMMAND_LIMIT + 1 : fixture.seats.length === 3 ? 22 : 21;
   return (
     exact(value, ['winner', 'rounds', ...(value && typeof value === 'object' && 'ending' in value ? ['ending'] : [])]) &&
     (value.ending === undefined || (value.winner === null ? value.ending === 'draw' : value.ending === 'natural' || value.ending === 'deadline')) &&
@@ -166,7 +174,16 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
   )
     return false;
   if (value.all !== undefined && value.all !== true && value.all !== 'expanded') return false;
-  if (value.teams !== undefined && value.teams !== true && value.teams !== 'solo' && value.teams !== 'assisted' && value.teams !== 'reinforced' && value.teams !== 'balanced')
+  if (
+    value.teams !== undefined &&
+    value.teams !== true &&
+    value.teams !== 'solo' &&
+    value.teams !== 'assisted' &&
+    value.teams !== 'reinforced' &&
+    value.teams !== 'balanced' &&
+    value.teams !== 'armor' &&
+    value.teams !== 'standardTeams'
+  )
     return false;
   if (value.runs !== undefined && typeof value.runs !== 'number') return false;
   const fixtures = schedule(count, map as LeagueMap, seed, byPolicy, value.runs, value.all, value.teams);
@@ -185,7 +202,7 @@ export function parseLeagueArchive(raw: string): GameResult<LeagueArchive> {
   const v = decoded.value;
   if (
     !exact(v, ['version', 'pending', 'history']) ||
-    (v.version !== 1 && v.version !== 2 && v.version !== 3 && v.version !== 4) ||
+    (v.version !== 1 && v.version !== 2 && v.version !== 3 && v.version !== 4 && v.version !== 5) ||
     !(v.pending === null || validSeries(v.pending, false)) ||
     !Array.isArray(v.history) ||
     v.history.length > LEAGUE_HISTORY_LIMIT ||

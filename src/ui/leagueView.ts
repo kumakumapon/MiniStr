@@ -54,7 +54,7 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     <details id="league-breakdown"><summary>${t('地点・作戦方針・ペア別成績', 'Sites, CPU policies and partnerships')}</summary><div id="league-sites"></div></details>
     <details id="league-comparison"><summary>${t('地点別勝率・決着の比較', 'Seat and finish comparison')}</summary><div id="league-summary"></div></details>
     <fieldset>
-      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="solo">${t('3軍・1対2', '3 · 1 vs 2')}</option><option value="assisted">${t('3軍・1対2（自動支援）', '3 · 1 vs 2 with aid')}</option><option value="reinforced">${t('3軍・1対2（増援）', '3 · Reinforced solo')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option><option value="teams">${t('4軍・固定チーム', '4 · Fixed teams')}</option><option value="balanced">${t('4軍・固定（地点補正）', '4 · Site aid')}</option></select></label>
+      <label>${t('軍数', 'Armies')}<select id="league-count"><option value="2">${t('2軍・総当たり', '2 · Round robin')}</option><option value="3">${t('3軍・全軍敵対', '3 · Free-for-all')}</option><option value="solo">${t('3軍・1対2', '3 · 1 vs 2')}</option><option value="assisted">${t('3軍・1対2（自動支援）', '3 · 1 vs 2 with aid')}</option><option value="reinforced">${t('3軍・1対2（増援）', '3 · Reinforced solo')}</option><option value="armor">${t('3軍・1対2（機甲支援）', '3 · Armored solo')}</option><option value="4">${t('4軍・全軍敵対', '4 · Free-for-all')}</option><option value="teams">${t('4軍・固定チーム', '4 · Fixed teams')}</option><option value="balanced">${t('4軍・固定（地点補正）', '4 · Site aid')}</option><option value="standardTeams">${t('4軍・固定（標準期限・地点補正）', '4 · Standard with aid')}</option></select></label>
       <label>${t('戦域', 'Battlefield')}<select id="league-map"></select></label>
       <label>${t('参加CPU', 'CPU lineup')}<select id="league-mode"><option value="levels">${t('難易度別・均衡', 'Difficulty · Balanced')}</option><option value="policies">${t('方針別・難しい', 'Policy · Hard')}</option></select></label>
       <label>${t('乱数種', 'Seed')}<input type="number" id="league-seed" min="0" max="4294967295" step="1" required value="7919"></label>
@@ -88,8 +88,18 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
     status = get('#league-status'),
     bar = get<HTMLProgressElement>('progress');
   const teamMode = (): LeagueTeams | undefined =>
-    count.value === 'teams' ? true : count.value === 'balanced' || count.value === 'reinforced' || count.value === 'solo' || count.value === 'assisted' ? count.value : undefined;
-  const armyCount = (): LeagueCount => (teamMode() === true || teamMode() === 'balanced' ? 4 : teamMode() ? 3 : (Number(count.value) as LeagueCount));
+    count.value === 'teams'
+      ? true
+      : count.value === 'armor' ||
+          count.value === 'standardTeams' ||
+          count.value === 'balanced' ||
+          count.value === 'reinforced' ||
+          count.value === 'solo' ||
+          count.value === 'assisted'
+        ? count.value
+        : undefined;
+  const armyCount = (): LeagueCount =>
+    teamMode() === true || teamMode() === 'standardTeams' || teamMode() === 'balanced' ? 4 : teamMode() ? 3 : (Number(count.value) as LeagueCount);
   const mapName = (id: LeagueMap) =>
     id === 'skirmish' || id === 'outpost' || id === 'canyon' || id === 'marsh' || id === 'strait'
       ? multiplayerName(id === 'skirmish' ? 'compact' : id)
@@ -101,12 +111,23 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
   const batch = (): LeagueBatch | false => (allFields() ? (armyCount() === 2 || map.value === 'legacy' ? true : 'expanded') : false);
   const batchLabel = (s: LeagueSeries) => (s.all === true && s.count !== 2 ? t('旧2戦域', 'Legacy pair of fields') : t('全対象戦域', 'All fields'));
   function lineupLabel(teams: LeagueTeams | undefined, count: number, policy: boolean) {
+    if (teams === 'standardTeams') return t('固定・標準期限・地点補正', 'Standard with site aid');
     if (teams === 'balanced') return t('固定・地点補正', 'Fixed teams with site aid');
     if (teams === true) return t('固定チーム', 'Fixed teams');
     if (count === 4) return '';
     const roster = policy ? t('方針別', 'Policy') : t('難易度別', 'Difficulty');
     if (!teams) return roster;
-    return (teams === 'reinforced' ? t('1対2・増援', 'Reinforced solo') : teams === 'assisted' ? t('1対2・自動支援', '1 vs 2 with aid') : t('1対2', '1 vs 2')) + ' · ' + roster;
+    return (
+      (teams === 'armor'
+        ? t('1対2・機甲支援', 'Armored solo')
+        : teams === 'reinforced'
+          ? t('1対2・増援', 'Reinforced solo')
+          : teams === 'assisted'
+            ? t('1対2・自動支援', '1 vs 2 with aid')
+            : t('1対2', '1 vs 2')) +
+      ' · ' +
+      roster
+    );
   }
   function maps(legacy = false) {
     const n = armyCount();
@@ -387,27 +408,37 @@ export function openLeague(storage: LeagueStorage, writable: () => boolean) {
             '単独側を3地点で交替し、同盟側も入れ替えて各18戦。期限時は施設・HPの初期値からの増減で判定。',
             '18 games per field and seed. Rotate the solo seat and swap allies. Deadline scores use changes in properties and HP.',
           ) +
-          (teamMode() === 'reinforced'
+          (teamMode() === 'armor'
             ? t(
-                ' 単独側が先手。資金+10,000G、最大4部隊増援、初期経験値10。同盟は初期資金半減、最大計4部隊減。交差海峡のみ+5,000G・最大2部隊増援、同盟の部隊減なし。',
-                ' Solo opens with 10,000G extra and up to four reinforcements. Solo units start at 10 XP. Allies start with half funds and up to four fewer units in total. In Straits use +5,000G, up to two reinforcements and no allied unit cuts.',
+                ' 標準30ラウンド。増援を基に単独側の偵察車を戦車に変更。追加資金15,000G・最大6部隊、緑の平原は10,000G・最大4部隊。交差海峡は従来の増援と同じ。',
+                ' Standard 30 rounds. Solo recon becomes armor, +15,000G and up to six units (+10,000G and four on Plains). Straits keeps Reinforced aid.',
               )
-            : teamMode() === 'assisted'
-              ? t(' 単独側は初期戦力と配置に応じ最大3,000G・2部隊の支援。', ' The solo army gets up to 3,000G and two units depending on starting forces and space.')
-              : t(' 支援なし。', ' No aid.'))
-        : teamMode() === 'balanced'
+            : teamMode() === 'reinforced'
+              ? t(
+                  ' 単独側が先手。資金+10,000G、最大4部隊増援、初期経験値10。同盟は初期資金半減、最大計4部隊減。交差海峡のみ+5,000G・最大2部隊増援、同盟の部隊減なし。',
+                  ' Solo opens with 10,000G extra and up to four reinforcements. Solo units start at 10 XP. Allies start with half funds and up to four fewer units in total. In Straits use +5,000G, up to two reinforcements and no allied unit cuts.',
+                )
+              : teamMode() === 'assisted'
+                ? t(' 単独側は初期戦力と配置に応じ最大3,000G・2部隊の支援。', ' The solo army gets up to 3,000G and two units depending on starting forces and space.')
+                : t(' 支援なし。', ' No aid.'))
+        : teamMode() === 'standardTeams'
           ? t(
-              '第1・3軍対第2・4軍、12戦。峡谷は第2・4軍に計5,000G、交差海峡は第2・4軍、湿地は第1・3軍に各戦計2,000Gを加算し、各対象チームに最大1部隊増援。他は補正なし。',
-              '12 games. Seats 2+4 receive 5,000G in Canyon or 2,000G in Straits. Seats 1+3 receive 2,000G in Marsh. Each aided team gets up to one extra unit. Other fields unchanged.',
+              '第1・3軍対第2・4軍、12戦。標準32ラウンド。地点補正に加え峡谷は第2・4軍の初期経験値3。湿地は第1・3軍の追加資金を計1,000Gに縮小。',
+              '12 games, 32 rounds. Site aid plus 3 starting XP for seats 2+4 in Canyon. Marsh reduces the cash bonus for seats 1+3 to 1,000G total.',
             )
-          : teamMode() === true
+          : teamMode() === 'balanced'
             ? t(
-                '第1・3軍対第2・4軍。全3通りのペアを4地点で交代し、1戦域・1乱数種ごとに12戦。勝ったチームの両軍に勝点を加算。',
-                'Seats 1+3 vs 2+4. Three pairings rotate through four sites for 12 games per field and seed. Both teammates score.',
+                '第1・3軍対第2・4軍、12戦。峡谷は第2・4軍に計5,000G、交差海峡は第2・4軍、湿地は第1・3軍に各戦計2,000Gを加算し、各対象チームに最大1部隊増援。他は補正なし。',
+                '12 games. Seats 2+4 receive 5,000G in Canyon or 2,000G in Straits. Seats 1+3 receive 2,000G in Marsh. Each aided team gets up to one extra unit. Other fields unchanged.',
               )
-            : n === 2
-              ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
-              : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
+            : teamMode() === true
+              ? t(
+                  '第1・3軍対第2・4軍。全3通りのペアを4地点で交代し、1戦域・1乱数種ごとに12戦。勝ったチームの両軍に勝点を加算。',
+                  'Seats 1+3 vs 2+4. Three pairings rotate through four sites for 12 games per field and seed. Both teammates score.',
+                )
+              : n === 2
+                ? t('赤・青を入れ替え、各組2戦。', 'Two games per pair, swapping Red and Blue.')
+                : t('短期決戦。第1軍から順に表示し、全地点を一度ずつ担当します。', 'Short matches. Listed in army order. Every CPU plays each seat once.')) +
       t(' 方針の表記がないCPUは均衡です。', ' Unmarked CPUs use Balanced.');
     const rows = standings(fixtures, results);
     get('tbody').innerHTML = rows

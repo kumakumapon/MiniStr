@@ -111,10 +111,18 @@ export function focusFire(state: GameState, shooters: DeployedUnit[], enemy: Dep
   return [evaluate(state, enemy, [a, b]), evaluate(state, enemy, [b, a])].sort(safest);
 }
 
+interface FollowUp {
+  threats: number;
+  loss: number;
+  supply: boolean;
+  // Total capture actions at the HP left after one enemy reply.
+  captureTurns?: number;
+}
+type Assess = (state: GameState, unit: DeployedUnit, remaining?: number) => FollowUp;
 export interface TeamFirePlan extends FirePlan {
   origins: Position[];
   cost: number;
-  advances: { from: Position; cost: number; remaining?: number }[];
+  advances: { from: Position; cost: number; remaining?: number; outlook?: FollowUp }[];
 }
 type ComparePath = Parameters<typeof moveUnit>[3];
 type Approach = Attack & { state: GameState; from: Position; cost: number };
@@ -161,26 +169,29 @@ function approaches(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, c
   return verified;
 }
 
-function advanceAfter(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, shots: Attack[], compare: ComparePath) {
+function advanceAfter(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, shots: Attack[], compare: ComparePath, assess?: Assess) {
   const cleared = { ...state, units: state.units.filter((u) => u.id !== enemy.id && u.embarkedIn !== enemy.id) };
   const options: TeamFirePlan['advances'] = [];
   for (const unit of cleared.units) {
     if (!own.has(unit.id) || !isDeployedUnit(unit) || unit.hasActed || unit.hasMoved || shots.some((s) => s.unit.id === unit.id)) continue;
     if (manhattanDistance(unit.position, enemy.position) > unitStats[unit.kind].movement) continue;
     const moved = moveUnit(cleared, unit.id, enemy.position, compare);
-    if (!moved.ok || !moved.value.units.some((u) => u.id === unit.id && isDeployedUnit(u) && samePosition(u.position, enemy.position))) continue;
+    if (!moved.ok) continue;
+    const arrived = moved.value.units.find((u) => u.id === unit.id);
+    if (!arrived || !isDeployedUnit(arrived) || !samePosition(arrived.position, enemy.position)) continue;
     const cost = movementCosts(cleared, unit.id).get(enemy.position.x + ',' + enemy.position.y);
     if (cost === undefined) continue;
     // A destroyed unit releases any partial capture at this property.
     const remaining = captureProperty(moved.value, unit.id).ok ? Math.max(0, propertyCaptureProgress({}, unit).remaining) : undefined;
-    options.push({ from: unit.position, cost, remaining });
+
+    options.push({ from: unit.position, cost, remaining, ...(assess ? { outlook: assess(moved.value, arrived, remaining) } : {}) });
   }
   return options.sort((a, b) => (a.remaining ?? Infinity) - (b.remaining ?? Infinity) || a.cost - b.cost).slice(0, 3);
 }
 
 // Compare at most 6 orders × 3³ firing-tile choices on demand. The shared
 // prefixes reuse the same roll distribution and projected movement.
-export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, compare?: ComparePath): TeamFirePlan[] {
+export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, compare?: ComparePath, assess?: Assess): TeamFirePlan[] {
   if (!visibleEnemies(state, state.activePlayer).some((u) => u.id === enemy.id)) return [];
   const candidates: { unit: DeployedUnit; options: Approach[] }[] = [];
   for (const unit of state.units) {
@@ -222,7 +233,7 @@ export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: Depl
       ...plan,
       cost,
       origins: steps.map((s) => s.from),
-      advances: plan.chance > 0 ? advanceAfter(steps[steps.length - 1]!.state, own, enemy, steps, compare) : [],
+      advances: plan.chance > 0 ? advanceAfter(steps[steps.length - 1]!.state, own, enemy, steps, compare, assess) : [],
     }))
     .sort(safest);
 }

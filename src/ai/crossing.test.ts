@@ -167,3 +167,22 @@ describe('CPU crossing planning', () => {
     30_000,
   );
 });
+
+it('keeps routes isolated across board sizes, traffic, cutoffs and terrain changes', () => {
+  const route = (w: number) => createGameState(createBoard(w, 1));
+  const target = [{ x: 0, y: 0 }];
+  const first = route(4);
+  expect([...crossingDistances(first, 'infantry', target, 3, new Map([['1,0', 1]]))]).toEqual([
+    ['0,0', 0],
+    ['1,0', 1],
+    ['2,0', 3],
+  ]);
+  expect([...crossingDistances(route(2), 'infantry', target)]).toEqual([
+    ['0,0', 0],
+    ['1,0', 1],
+  ]);
+  const sea = route(4);
+  sea.board.terrain[0]![1] = { kind: 'sea' };
+  expect(crossingDistances(sea, 'infantry', target).size).toBe(1);
+  expect(crossingDistances(first, 'infantry', target).get('3,0')).toBe(3);
+});

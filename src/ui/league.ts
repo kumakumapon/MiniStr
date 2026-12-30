@@ -178,19 +178,23 @@ export function leagueCsv(matches: LeagueMatch[]) {
         leagueWinners(m)
           .map((id) => m.seats.indexOf(id) + 1)
           .join('+'),
-        m.teams === 'balanced'
-          ? '2v2-balanced'
-          : m.teams === 'reinforced'
-            ? '1v2-reinforced'
-            : m.teams === 'assisted'
-              ? '1v2-assisted'
-              : m.teams === 'solo'
-                ? '1v2'
-                : m.teams
-                  ? '2v2'
-                  : m.seats.length === 2
-                    ? 'duel'
-                    : 'ffa',
+        m.teams === 'armor'
+          ? '1v2-armor'
+          : m.teams === 'standardTeams'
+            ? '2v2-standard'
+            : m.teams === 'balanced'
+              ? '2v2-balanced'
+              : m.teams === 'reinforced'
+                ? '1v2-reinforced'
+                : m.teams === 'assisted'
+                  ? '1v2-assisted'
+                  : m.teams === 'solo'
+                    ? '1v2'
+                    : m.teams
+                      ? '2v2'
+                      : m.seats.length === 2
+                        ? 'duel'
+                        : 'ffa',
         ...(asymmetric ? [m.solo === undefined ? '' : m.solo + 1] : []),
       ].join(','),
     ),

@@ -330,7 +330,24 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
       simulations.set(forecast, (index) => {
         const enemy = targets[index];
         if (!enemy) return [];
-        if (!plans.has(index)) plans.set(index, teamFire(after, own, enemy, board.compare));
+        if (!plans.has(index))
+          plans.set(
+            index,
+            teamFire(after, own, enemy, board.compare, (projected, unit, remaining) => {
+              const reply = threats(board, projected, unit, en);
+              const loss = reply.sequence?.max ?? 0;
+              const power = (unitStats[unit.kind].capturePower * Math.max(0, unit.hp - loss)) / 100;
+              // One reply, then unchanged HP. Do not count allied supply or
+              // assume that a facility still under capture belongs to us.
+              const upkeep = board.upkeep ? { ...projected, board: board.upkeep.board, units: projected.units.filter((u) => own.has(u.id)) } : projected;
+              return {
+                threats: reply.enemies.length,
+                loss,
+                supply: canRefill(upkeep, unit),
+                captureTurns: remaining === undefined ? undefined : remaining === 0 ? 1 : power > 0 ? 1 + Math.ceil(remaining / power) : undefined,
+              };
+            }),
+          );
         return plans.get(index)!;
       });
     }

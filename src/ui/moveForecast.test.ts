@@ -376,6 +376,7 @@ it('compares three legal approaches once per destination and finds a fresh unit 
     expect(plan.chance).toBeGreaterThan(0);
     expect(plan.chance).toBeLessThanOrEqual(1);
     expect(plan.advances).toHaveLength(1);
+    expect(plan.advances[0]!.outlook).toMatchObject({ threats: 0, loss: 0, captureTurns: 2 });
     expect(plan.advances[0]).toMatchObject({ from: p(4, 2), cost: 1, remaining: 10 });
   }
   expect(state).toEqual(before);
@@ -504,4 +505,19 @@ it('ranks follow-up capture choices by remaining progress after a guaranteed kil
     { from: p(4, 2), cost: 1, remaining: 10 },
     { from: p(3, 1), cost: 1, remaining: 15 },
   ]);
+});
+
+it('projects a surviving enemy reply against the follow-up capturer', () => {
+  const state = createGameState(createBoard(7, 5));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  state.board.terrain[2]![3] = { kind: 'city', owner: 'blue' };
+  const tank = unit('tank', 1, 2);
+  state.units = [tank, unit('infantry', 4, 2), { ...unit('infantry', 3, 2, 'blue'), hp: 1 }, unit('tank', 3, 3, 'blue')];
+  const before = structuredClone(state);
+  const f = classicForecast(state, 'red', tank.id, p(2, 2), false)!;
+  const plans = f.enemies.flatMap((_, i) => simulateAttack(f, i) ?? []);
+  const next = plans.find((plan) => plan.enemy.y === 2 && plan.origins[0]?.x === 2)?.advances[0]?.outlook;
+  expect(next?.threats).toBe(1);
+  expect(next?.loss).toBeGreaterThan(0);
+  expect(state).toEqual(before);
 });

@@ -612,6 +612,22 @@ export class TurnAssist {
         .join(' / ');
       const advance = plan.advances
         .map((option, i) => {
+          const reply = option.outlook;
+          const outlook = reply
+            ? (en ? ' · Threats ' : ' · 脅威') +
+              reply.threats +
+              (en ? ' · Max loss ' : ' · 最大被害') +
+              reply.loss +
+              ' HP' +
+              (reply.supply ? (en ? ' · Resupply possible' : ' · 補給可') : en ? ' · No refill' : ' · 補給なし') +
+              (option.remaining === undefined
+                ? ''
+                : reply.captureTurns
+                  ? (en ? ' · Capture actions ' : ' · 占領計') + reply.captureTurns + (en ? '' : '回')
+                  : en
+                    ? ' · May fall before capture'
+                    : ' · 占領前に撃破の恐れ')
+            : '';
           const capture = option.remaining === undefined ? '' : (en ? ' · Capture remaining ' : ' · 占領残り') + Math.ceil(option.remaining * 10) / 10 + '/20';
           return (
             (i ? '' : en ? 'Advance after KO' : '撃破後の進軍') +
@@ -622,6 +638,7 @@ export class TurnAssist {
             (en ? ' · Cost ' : ' · 移動費') +
             option.cost +
             capture +
+            outlook +
             '</div>'
           );
         })
@@ -635,8 +652,8 @@ export class TurnAssist {
       coord(plans[0]!.enemy) +
       '</b><small>' +
       (en
-        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Manual orders.'
-        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。操作は手動。') +
+        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Capture count assumes one maximum projected volley, then constant HP. Manual orders.'
+        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。占領回数は初回占領後に一度だけ予想最大被害を受け、以後HP一定と仮定。操作は手動。') +
       '</small>' +
       rows.join('') +
       '</div>'
