@@ -426,6 +426,8 @@ test('previews a combined attack on a phone without committing the move', async 
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(assist).toContainText('反撃計 最大');
   await expect(assist).toContainText('撃破後の進軍');
+  await expect(assist).toContainText('各3射点');
+  await expect(assist).toContainText('移動費');
   await expect(assist).toContainText('移動コスト計');
   const rows = assist.locator('.assist-salvo');
   const plans = await rows.allTextContents();

@@ -1,4 +1,4 @@
-import { runRelayJob, type RelayJob } from './relayJob';
+import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
 import { parseBoundedJson } from '../game/jsonBoundary';
 import { TurnAssist } from './turnAssist';
 import { multiPlanning } from './multiPlanning';
@@ -50,6 +50,8 @@ const orders: Record<string, string> = {
   'ambush-primary': '待伏せ①',
   'ambush-secondary': '待伏せ②',
 };
+const verified = relayRestoreCache();
+
 export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writable: () => boolean, en: boolean) {
   if (document.querySelector('#relay')) return;
   const t = (ja: string, eng: string) => (en ? eng : ja);
@@ -138,8 +140,14 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
   }
   function restore() {
     if (raw === null) return render();
+    const content = raw;
+    const hit = verified.get(content);
+    if (hit) return render(hit);
     render(undefined, true);
-    processJob({ kind: 'read', content: raw }, render);
+    processJob({ kind: 'read', content }, (match) => {
+      if (match) verified.remember(content, match);
+      render(match);
+    });
   }
   function save(next?: Relay, remove = false, notes = false) {
     if (!next && !remove) {
@@ -157,6 +165,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       if (value === null) storage.removeItem(relayKey);
       else storage.setItem(relayKey, value);
       const created = raw === null;
+      verified.forget(raw);
       raw = value;
       if (created && next) scroll = undefined;
     } catch {

@@ -610,13 +610,22 @@ export class TurnAssist {
           return same(from, to) ? coord(to) : coord(from) + '→' + coord(to);
         })
         .join(' / ');
-      const advance = plan.advance
-        ? (en ? 'Advance after KO ' : '撃破後の進軍 ') +
-          coord(plan.advance.from) +
-          '→' +
-          coord(plan.enemy) +
-          (plan.advance.capture ? (en ? ' · Capture available' : ' · 占領可能') : '')
-        : '';
+      const advance = plan.advances
+        .map((option, i) => {
+          const capture = option.remaining === undefined ? '' : (en ? ' · Capture remaining ' : ' · 占領残り') + Math.ceil(option.remaining * 10) / 10 + '/20';
+          return (
+            (i ? '' : en ? 'Advance after KO' : '撃破後の進軍') +
+            '<div>' +
+            coord(option.from) +
+            '→' +
+            coord(plan.enemy) +
+            (en ? ' · Cost ' : ' · 移動費') +
+            option.cost +
+            capture +
+            '</div>'
+          );
+        })
+        .join('');
       return `<div class="assist-salvo"><strong>#${n + 1} · ${en ? 'KO ' : '撃破率 '}${chanceText(plan.chance)}</strong> · ${en ? 'Counter ≤ ' : '反撃計 最大'}${plan.counter} HP<div>${order} · ${en ? 'Total move cost ' : '移動コスト計'}${plan.cost}</div>${advance ? '<small>' + advance + '</small>' : ''}</div>`;
     });
     return (
@@ -626,8 +635,8 @@ export class TurnAssist {
       coord(plans[0]!.enemy) +
       '</b><small>' +
       (en
-        ? 'Up to 3 shooters, 2 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Manual orders.'
-        : '最大3部隊・各2射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。操作は手動。') +
+        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Manual orders.'
+        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。操作は手動。') +
       '</small>' +
       rows.join('') +
       '</div>'

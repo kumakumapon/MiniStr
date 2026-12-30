@@ -37,6 +37,13 @@ test('a real league worker advances, stops, and leaves existing saves alone', as
   await expect(page.locator('#league-format')).toContainText('3,000G');
   expect(await dialog.locator('.league-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await dialog.screenshot({ path: info.outputPath('systems-cpu-league-solo.png') });
+  await page.locator('#league-count').selectOption('reinforced');
+  await expect(page.locator('#league-format')).toContainText('初期経験値10');
+  await expect(dialog.locator('li')).toHaveCount(18);
+  await page.locator('#league-count').selectOption('balanced');
+  await expect(page.locator('#league-format')).toContainText('峡谷');
+  await expect(dialog.locator('li')).toHaveCount(12);
+  await dialog.screenshot({ path: info.outputPath('systems-cpu-league-balanced.png') });
   await page.locator('#league-count').selectOption('teams');
   await page.locator('#league-map').selectOption('strait');
   await expect(dialog.locator('li')).toHaveCount(12);

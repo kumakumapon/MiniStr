@@ -375,7 +375,8 @@ it('compares three legal approaches once per destination and finds a fresh unit 
     expect(plan.order).toEqual(expect.arrayContaining([p(2, 2), p(3, 1), p(3, 3)]));
     expect(plan.chance).toBeGreaterThan(0);
     expect(plan.chance).toBeLessThanOrEqual(1);
-    expect(plan.advance).toEqual({ from: p(4, 2), capture: true });
+    expect(plan.advances).toHaveLength(1);
+    expect(plan.advances[0]).toMatchObject({ from: p(4, 2), cost: 1, remaining: 10 });
   }
   expect(state).toEqual(before);
 });
@@ -489,4 +490,18 @@ describe('counterfire and approach alternatives', () => {
     expect(plans).toHaveLength(2);
     expect(forecast({ ...target, ammo: 0, secondaryAmmo: 0 }, 7, [unit('tank', 11, 1, 'blue')])).toEqual(plans);
   });
+});
+
+it('ranks follow-up capture choices by remaining progress after a guaranteed kill', () => {
+  const state = createGameState(createBoard(6, 5));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  state.board.terrain[2]![3] = { kind: 'city', owner: 'blue' };
+  const enemy = { ...unit('infantry', 3, 2, 'blue'), hp: 1 } as DeployedUnit;
+  const tank = { ...unit('tank', 2, 2), hasMoved: true };
+  state.units = [tank, { ...unit('infantry', 3, 1), hp: 50 }, unit('infantry', 4, 2), enemy];
+  const plans = teamFire(state, new Set(state.units.slice(0, 3).map((u) => u.id)), enemy);
+  expect(plans.find((plan) => plan.origins[0]?.x === 2)?.advances).toEqual([
+    { from: p(4, 2), cost: 1, remaining: 10 },
+    { from: p(3, 1), cost: 1, remaining: 15 },
+  ]);
 });

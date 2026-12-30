@@ -117,3 +117,14 @@ it('keeps v3 within bounds at 450 games and rejects altered team results, format
   expect(check({}, 2)).toBe(false);
   expect(check({}, 1)).toBe(false);
 });
+
+it('rejects the wrong army count or version for adjusted openings', () => {
+  for (const teams of ['balanced', 'reinforced'] as const) {
+    const count = teams === 'balanced' ? 4 : 3;
+    const pending = { ...league, count, teams, map: 'marsh', results: [] };
+    const valid = { version: 4, pending, history: [] };
+    expect(parseLeagueArchive(JSON.stringify(valid)).ok).toBe(true);
+    expect(parseLeagueArchive(JSON.stringify({ ...valid, version: 3 })).ok).toBe(false);
+    expect(parseLeagueArchive(JSON.stringify({ ...valid, pending: { ...pending, count: 7 - count } })).ok).toBe(false);
+  }
+});
