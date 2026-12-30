@@ -299,3 +299,31 @@ it('keeps the solo army distinct from the pair even when the solo seat is last',
   expect(latest.remove(latest.archive.history[0]!)).toBe(true);
   expect(open().archive.version).toBe(1);
 });
+
+it.each(['balanced', 'reinforced'] as const)('replays adjusted schedules independently of legacy results (%s)', (teams) => {
+  const count = teams === 'balanced' ? 4 : 3;
+  const fixtures = schedule(count, 'skirmish', 7919, false, 1, 'expanded', teams);
+  expect(fixtures).toHaveLength(count === 4 ? 60 : 90);
+  const game = fixtures.find((f) => f.map === 'canyon')!;
+  expect(game.teams).toBe(teams);
+  expect(() =>
+    playFixture(game, () => {
+      throw Error('next round');
+    }),
+  ).toThrow('next round');
+  const book = storage();
+  const open = () => new LeagueBook(book, () => true);
+  const entry: LeagueSeries = {
+    count,
+    teams,
+    seed: 7919,
+    all: 'expanded',
+    byPolicy: false,
+    map: 'skirmish',
+    updatedAt: 0,
+    results: [{ winner: fixtures[0]!.seats[0]!, rounds: 10 }],
+  };
+  open().record(entry);
+  expect(open().archive).toMatchObject({ version: 4, pending: entry });
+  expect(matchesFor(open().archive.pending!).fixtures).toEqual(fixtures);
+});

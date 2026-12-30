@@ -60,9 +60,38 @@ export function playFixture(fixture: Fixture, progress: (round: number) => void)
       ...(teams ? { allianceRules: 1 as const, teams: alliances } : {}),
       ...(solo !== undefined ? { deadlineScoring: 'gains' as const } : {}),
       ...(teams === 'assisted' ? { handicap: { version: 1 as const, mode: 'auto' as const } } : {}),
+      ...(teams === 'reinforced'
+        ? {
+            order: sides.flat().map((i) => participants[i]!),
+            handicap: {
+              version: 2 as const,
+              mode: 'manual' as const,
+              teams: {
+                [participants[solo!]!]: map === 'strait' ? { gold: 5000, units: 2 } : { gold: 10000, units: 4 },
+                [participants[sides[1]![0]!]!]: { gold: 0, units: map === 'strait' ? 0 : -4 },
+              },
+            },
+          }
+        : {}),
+      ...(teams === 'balanced' && (map === 'canyon' || map === 'strait' || map === 'marsh')
+        ? {
+            handicap: {
+              version: 2 as const,
+              mode: 'manual' as const,
+              teams: {
+                [map === 'marsh' ? 'army1' : 'army2']: { gold: map === 'canyon' ? 5000 : 2000, units: 1 },
+              },
+            },
+          }
+        : {}),
       layoutVersion: LEAGUE_RULES.layout[map][seats.length === 3 ? 0 : 1],
     }),
   );
+  if (teams === 'reinforced') {
+    const defender = participants[solo!]!;
+    for (const unit of battlefield.units) if (unit.owner === defender) unit.experience = 10;
+    for (const army of participants) if (army !== defender) battlefield.players[army].gold = Math.floor(battlefield.players[army].gold / 2);
+  }
   let state = checked(createFourArmyState(battlefield));
   const version = LEAGUE_RULES.cpu;
   for (let n = 0; n < LEAGUE_COMMAND_LIMIT; n++) {

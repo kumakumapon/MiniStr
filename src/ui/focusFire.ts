@@ -1,5 +1,5 @@
 import { damageRange, forecastCombat, type CombatForecast } from '../game/combat';
-import { captureProperty, moveUnit, movementCosts } from '../game/commands';
+import { captureProperty, moveUnit, movementCosts, propertyCaptureProgress } from '../game/commands';
 import { experienceAfterCombat } from '../game/experience';
 import { visibleEnemies } from '../game/fog';
 import { revealContact } from '../game/tactics';
@@ -114,12 +114,12 @@ export function focusFire(state: GameState, shooters: DeployedUnit[], enemy: Dep
 export interface TeamFirePlan extends FirePlan {
   origins: Position[];
   cost: number;
-  advance?: { from: Position; capture: boolean };
+  advances: { from: Position; cost: number; remaining?: number }[];
 }
 type ComparePath = Parameters<typeof moveUnit>[3];
 type Approach = Attack & { state: GameState; from: Position; cost: number };
 
-// Bound the search to two legal firing tiles per shooter and prefix. Keep
+// Bound the search to three legal firing tiles per shooter and prefix. Keep
 // alternatives even if a shot from the current tile is already possible.
 function approaches(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, compare: ComparePath): Approach[] {
   const options: Approach[] = [];
@@ -144,7 +144,7 @@ function approaches(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, c
   }
   const verified: Approach[] = [];
   for (const option of options.sort((a, b) => strongest(a, b) || a.cost - b.cost)) {
-    if (verified.length === 2) break;
+    if (verified.length === 3) break;
     if (!option.cost) {
       verified.push(option);
       continue;
@@ -163,19 +163,22 @@ function approaches(state: GameState, unit: DeployedUnit, enemy: DeployedUnit, c
 
 function advanceAfter(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, shots: Attack[], compare: ComparePath) {
   const cleared = { ...state, units: state.units.filter((u) => u.id !== enemy.id && u.embarkedIn !== enemy.id) };
-  let candidate: TeamFirePlan['advance'];
+  const options: TeamFirePlan['advances'] = [];
   for (const unit of cleared.units) {
     if (!own.has(unit.id) || !isDeployedUnit(unit) || unit.hasActed || unit.hasMoved || shots.some((s) => s.unit.id === unit.id)) continue;
     if (manhattanDistance(unit.position, enemy.position) > unitStats[unit.kind].movement) continue;
     const moved = moveUnit(cleared, unit.id, enemy.position, compare);
     if (!moved.ok || !moved.value.units.some((u) => u.id === unit.id && isDeployedUnit(u) && samePosition(u.position, enemy.position))) continue;
-    if (captureProperty(moved.value, unit.id).ok) return { from: unit.position, capture: true };
-    candidate ??= { from: unit.position, capture: false };
+    const cost = movementCosts(cleared, unit.id).get(enemy.position.x + ',' + enemy.position.y);
+    if (cost === undefined) continue;
+    // A destroyed unit releases any partial capture at this property.
+    const remaining = captureProperty(moved.value, unit.id).ok ? Math.max(0, propertyCaptureProgress({}, unit).remaining) : undefined;
+    options.push({ from: unit.position, cost, remaining });
   }
-  return candidate;
+  return options.sort((a, b) => (a.remaining ?? Infinity) - (b.remaining ?? Infinity) || a.cost - b.cost).slice(0, 3);
 }
 
-// Compare at most 6 orders × 2³ firing-tile choices on demand. The shared
+// Compare at most 6 orders × 3³ firing-tile choices on demand. The shared
 // prefixes reuse the same roll distribution and projected movement.
 export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: DeployedUnit, compare?: ComparePath): TeamFirePlan[] {
   if (!visibleEnemies(state, state.activePlayer).some((u) => u.id === enemy.id)) return [];
@@ -219,7 +222,7 @@ export function teamFire(state: GameState, own: ReadonlySet<string>, enemy: Depl
       ...plan,
       cost,
       origins: steps.map((s) => s.from),
-      advance: plan.chance > 0 ? advanceAfter(steps[steps.length - 1]!.state, own, enemy, steps, compare) : undefined,
+      advances: plan.chance > 0 ? advanceAfter(steps[steps.length - 1]!.state, own, enemy, steps, compare) : [],
     }))
     .sort(safest);
 }

@@ -10,7 +10,7 @@ export type LeagueMap = (typeof leagueMaps)[keyof typeof leagueMaps][number];
 export const leagueProfiles = ['easy', 'normal', 'hard', 'offense', 'defense'] as const;
 export type Profile = (typeof leagueProfiles)[number];
 export type LeagueBatch = true | 'expanded';
-export type LeagueTeams = true | 'solo' | 'assisted';
+export type LeagueTeams = true | 'solo' | 'assisted' | 'reinforced' | 'balanced';
 export interface Fixture {
   teams?: LeagueTeams;
   // Zero-based solo position is derived from the schedule, never serialized in a result.
@@ -28,7 +28,7 @@ export type LeagueMatch = Fixture & LeagueResult;
 
 /** The first seat of each side is its stable result ID, even if it is eliminated. */
 export function leagueSides(fixture: Fixture): number[][] {
-  if (fixture.teams === true)
+  if (fixture.teams === true || fixture.teams === 'balanced')
     return [
       [0, 2],
       [1, 3],
@@ -48,7 +48,7 @@ export function schedule(
   all: LeagueBatch | false = false,
   teams: LeagueTeams | false = false,
 ): Fixture[] {
-  if (teams === true ? count !== 4 : teams !== false && (count !== 3 || (teams !== 'solo' && teams !== 'assisted'))) return [];
+  if (teams === true || teams === 'balanced' ? count !== 4 : teams !== false && (count !== 3 || (teams !== 'solo' && teams !== 'assisted' && teams !== 'reinforced'))) return [];
   if (![2, 3, 4].includes(count) || !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) return [];
   if (all) {
     // Older all-field multiplayer schedules always contain just the original two fields.
@@ -62,7 +62,7 @@ export function schedule(
   if (!options.includes(map)) return [];
   const entrants: Profile[] = count === 4 ? ['normal', 'hard', 'offense', 'defense'] : byPolicy ? ['hard', 'offense', 'defense'] : ['easy', 'normal', 'hard'];
   if (count === 2) return entrants.flatMap((a) => entrants.filter((b) => a !== b).map((b) => ({ map, seed, seats: [a, b] })));
-  if (teams === 'solo' || teams === 'assisted') {
+  if (teams === 'solo' || teams === 'assisted' || teams === 'reinforced') {
     // Rotate the solo army through all three sites. Swap the allies as well
     // so the same partner never has to take the same flank every time.
     return entrants.flatMap((_, solo) =>
@@ -84,7 +84,7 @@ export function schedule(
         [0, 1, 3, 2],
       ].map((order) => order.map((index) => entrants[index]!))
     : [entrants];
-  return lineups.flatMap((lineup) => lineup.map((_, i) => ({ map, seed, seats: [...lineup.slice(i), ...lineup.slice(0, i)], ...(teams ? { teams: true as const } : {}) })));
+  return lineups.flatMap((lineup) => lineup.map((_, i) => ({ map, seed, seats: [...lineup.slice(i), ...lineup.slice(0, i)], ...(teams ? { teams } : {}) })));
 }
 
 /** Bump the archive version when changing league lineups, maps, scheduling or match rules. */
@@ -105,13 +105,15 @@ export interface LeagueSeries {
   results: LeagueResult[];
 }
 export interface LeagueArchive {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   pending: LeagueSeries | null;
   history: LeagueSeries[];
 }
 
 // Retain v1 for archives that still contain only the original fixture formats.
 export function leagueArchive(pending: LeagueSeries | null, history: LeagueSeries[]): LeagueArchive {
+  const adjusted = (s: LeagueSeries) => s.teams === 'reinforced' || s.teams === 'balanced';
+  if ((pending && adjusted(pending)) || history.some(adjusted)) return { version: 4, pending, history };
   const asymmetric = (s: LeagueSeries) => s.teams === 'solo' || s.teams === 'assisted';
   if ((pending && asymmetric(pending)) || history.some(asymmetric)) return { version: 3, pending, history };
   const expanded = (s: LeagueSeries) => s.teams || s.all === 'expanded' || (s.count !== 2 && s.map !== 'skirmish' && s.map !== 'outpost');
@@ -164,7 +166,8 @@ function validSeries(value: unknown, completed: boolean): value is LeagueSeries 
   )
     return false;
   if (value.all !== undefined && value.all !== true && value.all !== 'expanded') return false;
-  if (value.teams !== undefined && value.teams !== true && value.teams !== 'solo' && value.teams !== 'assisted') return false;
+  if (value.teams !== undefined && value.teams !== true && value.teams !== 'solo' && value.teams !== 'assisted' && value.teams !== 'reinforced' && value.teams !== 'balanced')
+    return false;
   if (value.runs !== undefined && typeof value.runs !== 'number') return false;
   const fixtures = schedule(count, map as LeagueMap, seed, byPolicy, value.runs, value.all, value.teams);
   return (
@@ -182,7 +185,7 @@ export function parseLeagueArchive(raw: string): GameResult<LeagueArchive> {
   const v = decoded.value;
   if (
     !exact(v, ['version', 'pending', 'history']) ||
-    (v.version !== 1 && v.version !== 2 && v.version !== 3) ||
+    (v.version !== 1 && v.version !== 2 && v.version !== 3 && v.version !== 4) ||
     !(v.pending === null || validSeries(v.pending, false)) ||
     !Array.isArray(v.history) ||
     v.history.length > LEAGUE_HISTORY_LIMIT ||

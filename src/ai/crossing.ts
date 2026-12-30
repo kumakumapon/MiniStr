@@ -37,17 +37,27 @@ export function crossingDistances(
   const key = observedTraffic ? `${route}:${[...observedTraffic].map(([tile, cost]) => `${tile}=${cost}`).join(';')}` : route;
   const previous = cache.get(key);
   if (previous) return previous;
+  // Each tile has the same traversal cost from every direction. Reuse
+  // its cost and key within this search, including on cheaper revisits.
+  const { width, height } = state.board;
+  const tiles: { key: string; cost: number }[] = [];
+  const tileAt = (p: Position) => {
+    if (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height) return;
+    return (tiles[p.y * width + p.x] ??= { key: positionKey(p), cost: unitMovementCost(state, p, kind) });
+  };
   const costs = new Map<string, number>();
   const queue: Position[] = [];
-  for (const target of targets)
-    if (Number.isFinite(unitMovementCost(state, target, kind))) {
-      costs.set(positionKey(target), 0);
+  for (const target of targets) {
+    const tile = tileAt(target);
+    if (tile && Number.isFinite(tile.cost)) {
+      costs.set(tile.key, 0);
       queue.push(target);
     }
+  }
   for (let at = 0; at < queue.length; at++) {
     const current = queue[at]!;
-    const tile = positionKey(current);
-    const nextCost = costs.get(tile)! + unitMovementCost(state, current, kind) + (observedTraffic?.get(tile) ?? 0);
+    const tile = tileAt(current)!;
+    const nextCost = costs.get(tile.key)! + tile.cost + (observedTraffic?.get(tile.key) ?? 0);
     if (nextCost > limit) continue;
     for (const next of [
       { x: current.x - 1, y: current.y },
@@ -55,9 +65,9 @@ export function crossingDistances(
       { x: current.x, y: current.y - 1 },
       { x: current.x, y: current.y + 1 },
     ]) {
-      const nextKey = positionKey(next);
-      if (Number.isFinite(unitMovementCost(state, next, kind)) && nextCost < (costs.get(nextKey) ?? Infinity)) {
-        costs.set(nextKey, nextCost);
+      const neighbour = tileAt(next);
+      if (neighbour && Number.isFinite(neighbour.cost) && nextCost < (costs.get(neighbour.key) ?? Infinity)) {
+        costs.set(neighbour.key, nextCost);
         queue.push(next);
       }
     }
