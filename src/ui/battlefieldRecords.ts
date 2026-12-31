@@ -59,13 +59,32 @@ function renderMedals(records: Parameters<typeof medalProgress>[0], en: boolean)
   <ul class="medal-kinds">${kinds}</ul></details></details>`;
 }
 
+import { loadPlayerStats, type RecentResult } from '../game/playerStats';
+
+function trend(rows: RecentResult[], en: boolean) {
+  const latest = rows.at(-1);
+  if (!latest) return '';
+  const previous = rows.at(-2);
+  const label = (r: RecentResult) => ({ wins: en ? 'Win' : '勝', draws: en ? 'Draw' : '分', losses: en ? 'Loss' : '敗' })[r[2]] + ' R' + r[3];
+  const delta = latest[3] - (previous?.[3] ?? 0);
+  const compare = previous ? label(previous) + ' → ' + label(latest) + ' (' + (delta > 0 ? '+' : '') + delta + ' R)' : label(latest);
+  const peak = Math.max(...rows.map((r) => r[3]));
+  const bars = rows
+    .map(
+      (r) =>
+        `<span style="flex:1;min-width:0;text-align:center"><i style="display:block;margin:auto;width:75%;height:${Math.max(2, Math.round((42 * r[3]) / peak))}px;background:${{ wins: '#45b89b', draws: '#acadb1', losses: '#eb9662' }[r[2]]}"></i>${{ wins: en ? 'W' : '勝', losses: en ? 'L' : '敗', draws: en ? 'D' : '分' }[r[2]]}</span>`,
+    )
+    .join('');
+  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end">${bars}</div><small>${rows.map(label).join(' · ')}</small></details>`;
+}
 interface Row {
+  recent: RecentResult[];
   name: string;
   result?: BattlefieldRecord;
   previousRound?: number;
 }
 
-function renderRow({ name, result, previousRound }: Row, en: boolean) {
+function renderRow({ recent, name, result, previousRound }: Row, en: boolean) {
   const labels: Record<Achievement, string> = en ? { swift: 'Swift', lossless: 'No losses', strong: 'High HP' } : { swift: '速攻', lossless: '損失なし', strong: '高HP' };
   const marks = result?.achievements.map((a) => labels[a]).join(' · ');
   const fastest = result && Math.min(result.bestRound, previousRound ?? result.bestRound);
@@ -89,7 +108,7 @@ function renderRow({ name, result, previousRound }: Row, en: boolean) {
         : en
           ? 'Earn all three together for S'
           : '3項目を同時に達成してS評価へ';
-  return `<li><article><strong>${escapeHtml(name)}</strong><p>${status}${marks ? ' · ' + marks : ''}</p>${goal ? `<small>${goal}</small>` : ''}</article></li>`;
+  return `<li><article><strong>${escapeHtml(name)}</strong><p>${status}${marks ? ' · ' + marks : ''}</p>${goal ? `<small>${goal}</small>` : ''}${trend(recent, en)}</article></li>`;
 }
 
 /** The legacy mission catalog has bests only. Never infer a win count or a
@@ -110,8 +129,11 @@ export function renderBattlefieldRecords(
   const legacy = operations ? { ok: true as const, value: operations } : loadOperationRecords(storage);
   const previous = new Map<string, number>();
   if (legacy.ok) for (const r of legacy.value.records) previous.set(r.scenarioId, Math.min(previous.get(r.scenarioId) ?? r.bestTurns, r.bestTurns));
+  const stats = loadPlayerStats(storage);
+  const recent = stats.ok ? (stats.value.recent ?? []) : [];
   const row = (id: string, format: BattlefieldFormat, name: string): Row => ({
     name,
+    recent: recent.filter(([map, mode]) => map === id && mode === format),
     result: loaded.value.records.find((r) => r.mapId === id && r.format === format),
     previousRound: format === 'classic' ? previous.get(id) : undefined,
   });

@@ -1,4 +1,5 @@
-import { TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
+import type { StorageLike } from '../game/session';
+import { PUZZLE_PROGRESS_KEY, puzzleProgress, TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
 import { unitAt } from '../game/state';
 import { positionKey, samePosition } from '../game/terrain';
 import type { Unit } from '../game/types';
@@ -9,7 +10,20 @@ import { renderTerrainArt } from './terrainAppearance';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
+const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2 };
+
 const copy = {
+  range: {
+    title: ['一発の選択', 'One shot'],
+    goal: ['1発で敵歩兵を撃破。', 'Eliminate the infantry with one shot.'],
+    hint: ['戦車を無視して3マス先を狙おう。', 'Ignore the tank and fire three tiles east.'],
+  },
+  convoy: {
+    title: ['補給隊と堤道', 'Causeway convoy'],
+    goal: ['敵を排除し燃料0の戦車を★へ。青は待機。', 'Clear the road and get the empty tank to ★. Blue holds.'],
+    hint: ['砲撃と隣接補給の準備を済ませてから手番を終了。', 'Shell the infantry and position the APC beside the tank before ending the turn.'],
+  },
+
   relief: {
     title: ['孤立部隊の救出', 'Relief'],
     goal: ['孤立した歩兵を★の都市へ退避させよ。', 'Get the isolated infantry to the ★ city.'],
@@ -53,7 +67,7 @@ function miniature(unit: Unit, en: boolean) {
 }
 
 /** A temporary practice board, isolated from the title and any suspended match. */
-export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => void {
+export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?: StorageLike): () => void {
   const lang = en ? 1 : 0;
   const names = en ? englishUnitNames : japaneseUnitNames;
   const actions = { move: en ? 'Move' : '移動', attack: en ? 'Attack' : '攻撃', capture: en ? 'Capture' : '占領', deployCargo: en ? 'Land' : '上陸' };
@@ -67,6 +81,16 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
   let selected: string | undefined;
   let hint = false;
   const solved = new Set<number>();
+  let unavailable = false;
+  try {
+    const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
+    if (!progress) unavailable = true;
+    tacticalPuzzles.forEach((p, i) => {
+      if (progress?.includes(p.id)) solved.add(i);
+    });
+  } catch {
+    unavailable = true;
+  }
 
   function close() {
     if (!dialog.isConnected) return;
@@ -88,7 +112,16 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
     const { board } = state;
     const problem = copy[puzzle.id];
     const cleared = outcome === 'cleared';
-    if (cleared) solved.add(index);
+    if (cleared && !solved.has(index)) {
+      solved.add(index);
+      try {
+        const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
+        if (progress) (storage ?? localStorage).setItem(PUZZLE_PROGRESS_KEY, JSON.stringify([...new Set([...progress, puzzle.id])]));
+        else unavailable = true;
+      } catch {
+        unavailable = true;
+      }
+    }
     const choices = selected ? game.choices(selected) : [];
     const actor = state.units.find((u) => u.id === selected);
     const capture = choices.some((c) => c.command.type === 'capture');
@@ -160,11 +193,12 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
         <span>${en ? 'Solved' : 'クリア'} ${solved.size} / ${tacticalPuzzles.length}</span>
         <button type="button" data-action="close">${en ? 'Close' : '閉じる'}</button>
       </header>
+      ${unavailable ? '<small>' + (en ? 'Device progress unavailable' : '端末にクリア記録を保存できません') + '</small>' : ''}
       <nav aria-label="${en ? 'Choose a puzzle' : '問題を選択'}">${tacticalPuzzles
         .map(
           (p, i) => `
         <button type="button" data-action="problem-${i}" aria-pressed="${index === i}">
-          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${copy[p.id].title[lang]}
+          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${(en ? ['Easy', 'Medium', 'Hard'] : ['初級', '中級', '上級'])[levels[p.id]]} · ${copy[p.id].title[lang]}
         </button>`,
         )
         .join('')}

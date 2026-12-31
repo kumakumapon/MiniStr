@@ -66,3 +66,19 @@ for (const multi of [false, true])
     if (multi) await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
     else await expect(page.locator('#undo')).toBeEnabled();
   });
+test('direct a multiplayer march along the player’s drawn route', async ({ page }, info) => {
+  await page.goto('/');
+  await page.locator('[data-map-id="skirmish"]').click();
+  await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+  await page.locator('#four-start').click();
+  const assist = page.locator('#four-assist');
+  await assist.locator('[data-assist=plan]').click();
+  await assist.locator('[data-plan=route]').click();
+  for (const x of [3, 4]) await page.locator(`#four-board .tile[data-x="${x}"][data-y="4"]`).click();
+  await assist.locator('[data-assist=close]').click();
+  await assist.locator('[data-assist=commander]').click();
+  await page.locator('#commander-destination').selectOption('0');
+  await page.screenshot({ path: info.outputPath('systems-commander-route.png') });
+  await page.locator('[data-delegate=one]').click();
+  await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+});

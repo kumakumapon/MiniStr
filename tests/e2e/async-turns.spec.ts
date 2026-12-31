@@ -261,6 +261,7 @@ test('three-army file reaches only the next player and the board survives reload
     second = blue.locator('#relay');
   await red.getByText('作成 / 参加').click();
   const id = await red.locator('input[readonly]').inputValue();
+  await expect(red.locator('details textarea[readonly]')).toHaveValue(new RegExp(id));
   await second.locator('select').last().selectOption('army2');
   await second.locator('input').fill(id);
   await second.getByText('Create / Join').click();

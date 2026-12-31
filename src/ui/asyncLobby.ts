@@ -1,3 +1,4 @@
+import { invitation } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import {
   ASYNC_KEY,
@@ -70,7 +71,14 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     if (raw === null) return label + t(' · 空き', ' · Empty');
     const info = asyncSlotLabel(raw);
     if (!info) return label + t(' · 要確認', ' · Check file');
-    return [label, name(info.mapId), army(info.side), info.matchId.slice(0, 8)].join(' · ');
+    return [
+      label,
+      name(info.mapId),
+      army(info.side),
+      info.matchId.slice(0, 8),
+      t('完了手番 ', 'Turns ') + info.turns,
+      ...(info.draft ? [t('下書き ', 'Draft ') + info.draft] : []),
+    ].join(' · ');
   }
   function selectSlot(slot: AsyncKey) {
     key = slot;
@@ -343,6 +351,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         if (!result.ok) return fail(result.error);
         downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
       };
+    invitation(get('phase'), en, [t('通常2軍', 'Two armies'), name(current.mapId), 'ID ' + current.matchId, t('参加側 ', 'Join as ') + army(local === 'red' ? 'blue' : 'red')]);
     get('copy').onclick = async () => {
       const id = get<HTMLInputElement>('id');
       try {

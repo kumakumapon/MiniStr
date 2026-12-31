@@ -2493,7 +2493,7 @@ function render(): void {
     button.disabled = true;
     try {
       const puzzles = await import('./ui/tacticalPuzzles');
-      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active) puzzles.openTacticalPuzzles(getLocale() === 'en', () => button.focus());
+      if (button.isConnected && screens.titleOpen && !fourArmyScreen?.active) puzzles.openTacticalPuzzles(getLocale() === 'en', () => button.focus(), localStorage);
     } catch {
       if (button.isConnected) { titleState.setNotice(featureLoadError()); render(); }
     } finally { button.disabled = false; }

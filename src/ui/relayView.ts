@@ -1,3 +1,4 @@
+import { invitation } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
 import { parseBoundedJson } from '../game/jsonBoundary';
@@ -268,13 +269,33 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       ),
     );
   }
+  const labels = new Map<string, { raw: string; label: string }>();
+  function slotInfo(key: string) {
+    const data = storage.getItem(key);
+    if (data === null) {
+      labels.delete(key);
+      return t(' 空き', ' Empty');
+    }
+    const prior = labels.get(key);
+    if (prior?.raw === data) return prior.label;
+    const parsed = parseBoundedJson(data, relayBytes);
+    const record = parsed.ok ? (parsed.value as Partial<Relay> | null) : null;
+    const p = record?.packet;
+    const field = p?.field ?? 'skirmish';
+    const label =
+      p && typeof field === 'string' && Object.hasOwn(names, field) && record?.side && FOUR_ARMY_IDS.includes(record.side) && typeof p.id === 'string' && Array.isArray(p.commands)
+        ? ' ● ' + names[field] + ' · ' + t('第', 'Army ') + record.side.slice(-1) + t('軍', '') + ' · ' + p.id.slice(0, 8) + ' · ' + p.commands.length + t('命令', ' orders')
+        : t(' 要確認', ' Check file');
+    labels.set(key, { raw: data, label });
+    return label;
+  }
   let scroll: Position | undefined;
   function render(m?: Relay, loading = false) {
     assist.clear();
     panel.replaceChildren();
     slots.replaceChildren();
     relayKeys.forEach((key, i) => {
-      const b = button(slots, t('枠', 'Slot ') + (i + 1) + (storage.getItem(key) !== null ? ' ●' : ''), () => {
+      const b = button(slots, t('枠', 'Slot ') + (i + 1) + slotInfo(key), () => {
         cancel();
         scroll = undefined;
         status.textContent = '';
@@ -344,6 +365,20 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
           ? who(state.outcome.winner) + t(' 勝利', ' wins')
           : t('引き分け', 'Draw'),
     );
+    const machines = relayCpus(packet.count, packet.cpu);
+    invitation(panel, en, [
+      names[packet.field ?? 'skirmish'],
+      packet.count + t('軍', ' armies') + ' · ' + (packet.teams ? t('固定チーム', 'Teams') : t('全軍敵対', 'Free for all')),
+      duration[packet.ending ?? 'short'],
+      'CPU · ' + (machines.map(who).join(', ') || t('なし', 'None')),
+      t('自分の担当 ', 'My army ') + who(side),
+      t('他の人間軍 ', 'Other humans ') +
+        FOUR_ARMY_IDS.slice(0, packet.count)
+          .filter((a) => a !== side && !machines.includes(a))
+          .map(who)
+          .join(', '),
+      'ID ' + packet.id,
+    ]);
     const file = relayFile(m);
     if (file && next !== side)
       button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () =>

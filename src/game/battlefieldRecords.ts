@@ -218,9 +218,10 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
     else if (actor === human) roster.order(command);
   }
   const won = final.winner === human;
-  const stats = play && recordPlayerResult(storage, final, 'classic', won ? 'wins' : final.draw ? 'draws' : 'losses', roster.usedKinds, play.seconds);
-  if (!won) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
   const round = Math.max(1, final.turn - Number(commands.at(-1)?.type === 'endTurn' && final.activePlayer === 'red'));
+  const stats = play && recordPlayerResult(storage, final, 'classic', won ? 'wins' : final.draw ? 'draws' : 'losses', roster.usedKinds, play.seconds, { id, round });
+  if (!won) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
+
   return withStatsReceipt(saveBattlefieldVictory(storage, final, id, 'classic', round, roster.losses(survivors.length), survivors, roster.usedKinds), stats);
 }
 

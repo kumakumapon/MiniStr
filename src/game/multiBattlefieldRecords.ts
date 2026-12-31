@@ -49,7 +49,17 @@ export function recordMultiVictory(storage: StorageLike, { map, state, commands,
   const roster = personalRoster(map.units, human);
   for (const c of commands) if (c.actor === human) roster.order(c);
   const won = battleWinners(state).includes(human);
-  const stats = play && recordPlayerResult(storage, state, format, won ? 'wins' : state.outcome.type === 'draw' ? 'draws' : 'losses', roster.usedKinds, play.seconds);
+  const stats =
+    play &&
+    recordPlayerResult(
+      storage,
+      state,
+      format,
+      won ? 'wins' : state.outcome.type === 'draw' ? 'draws' : 'losses',
+      roster.usedKinds,
+      play.seconds,
+      listed ? { id: mapId, round: state.decision?.round ?? state.round.round } : undefined,
+    );
   // Team results include eliminated participants. Personal medals still require survival.
   if (!listed || !won || !state.alive.includes(human)) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
   return withStatsReceipt(

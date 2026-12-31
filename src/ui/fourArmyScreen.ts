@@ -1,3 +1,4 @@
+import { advanceRoute } from './commander';
 import { AllyRequests } from './allyRequests';
 import { dailyGoalSummary } from './dailyChallenge';
 import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord, dailyPracticeConditions } from '../game/dailyMultiBattle';
@@ -1210,7 +1211,7 @@ export class FourArmyScreen {
     this.resultMarkup = '';
     if (!support?.keepAutosave) this.autoTurn = this.turnKey(state);
     const session = this.session;
-    session.requests = (actor) => this.allyRequests.forCpu(actor);
+    session.requests = (actor) => this.allyRequests.forCpu(actor, session.state);
     session.onCommit = (before, command, after, combat, decision) => {
       if (this.session !== session) return;
       this.allyRequests.advance(command, after);
@@ -4367,6 +4368,13 @@ export class FourArmyScreen {
           !this.busy &&
           !this.deps.conflicted() &&
           expected < FOUR_ARMY_COMMAND_LIMIT,
+        targets: this.assist.plans.targets(this.map, army),
+        advance: (line, members) => {
+          const o = observeFourArmy(session.state, army);
+          if (!o.ok) return;
+          const move = advanceRoute(multiPlanning(this.map!, o.value).snapshot(), line, members);
+          return move ? { ...move, actor: army } : undefined;
+        },
         groups: this.assist.organizer.matches.get(this.map)?.get(army)?.groups.list,
         plan: (policy, members) => session.planDelegated(policy, members),
         cancel: () => session.pause(),

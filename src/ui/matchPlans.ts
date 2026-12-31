@@ -11,6 +11,12 @@ export class MatchPlans {
     private organizer: ArmyOrganizer,
   ) {}
 
+  targets(match: object, army: string) {
+    const p = this.planner.matches.get(match)?.get(army);
+    return [...(p?.ink.pins.map((pin) => [pin.at]) ?? []), ...(p?.goals.goals.flatMap((g) => (g.at && !g.done ? [[g.at]] : [])) ?? []), ...(p?.ink.routes ?? [])].filter(
+      (line) => line.length,
+    );
+  }
   save(match: object, state: PlanBoard): ArmyPlanRecord[] {
     const drawings = this.planner.matches.get(match);
     const rosters = this.organizer.matches.get(match);

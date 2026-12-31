@@ -60,6 +60,7 @@ describe('personal results', () => {
     recordClassicVictory(storage, { ...game, final: { ...initial, winner: 'blue' }, play: { seconds: 100 } });
     const stats = valueOf(loadPlayerStats(storage));
     expect(overall(stats)).toEqual({ wins: 1, losses: 1, draws: 1, timed: 2, seconds: 190 });
+    expect(stats.recent?.map((row) => row[2])).toEqual(['losses', 'draws', 'wins']);
     expect(stats.kinds).toEqual({ infantry: { games: 3, wins: 1 } });
     const jp = renderPlayerStats(storage, false);
     expect(jp).toContain('33.3%');
@@ -137,4 +138,12 @@ describe('personal results', () => {
       ).ok,
     ).toBe(false);
   });
+});
+it('keeps the latest ten rounds per field and rejects invalid history', () => {
+  const storage = store();
+  for (let round = 1; round <= 12; round++) valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round }));
+  const stats = valueOf(loadPlayerStats(storage));
+  expect(stats.recent?.length).toBe(10);
+  expect(stats.recent?.[0]?.[3]).toBe(3);
+  expect(parsePlayerStats(JSON.stringify({ ...stats, recent: [['compact', 3, 'wins', -1]] })).ok).toBe(false);
 });

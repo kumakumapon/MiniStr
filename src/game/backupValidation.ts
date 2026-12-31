@@ -1,3 +1,4 @@
+import { PUZZLE_PROGRESS_KEY, puzzleProgress } from './tacticalPuzzles';
 import { relayBytes, relayKeys, readBackupRelay, readRelay } from './asyncMulti';
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
 import { ASYNC_KEYS, isAsyncKey, parseAsyncMatch } from './asyncTurns';
@@ -117,6 +118,8 @@ function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<s
       } else if (key === MATCH_PRESETS_KEY) {
         const presets = parseMatchPresets(raw);
         if (!presets.ok) return presets;
+      } else if (key === PUZZLE_PROGRESS_KEY) {
+        if (!puzzleProgress(raw)) return { ok: false, error: '詰め戦術の記録が不正です。' };
       } else if (key === PLAYER_STATS_KEY) {
         const stats = parsePlayerStats(raw);
         if (!stats.ok) return stats;

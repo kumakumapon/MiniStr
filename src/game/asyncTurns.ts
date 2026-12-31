@@ -49,7 +49,8 @@ export function asyncSlotLabel(raw: string | null) {
   if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') return;
   const { format, mapId, side, matchId } = parsed.value as Record<string, unknown>;
   if (format !== 'ministr-async' || typeof mapId !== 'string' || !openings.has(mapId) || !isSide(side) || !validMatchId(matchId)) return;
-  return { mapId, side, matchId };
+  const { turns, draft } = parsed.value as Record<string, unknown>;
+  return { mapId, side, matchId, turns: Array.isArray(turns) ? turns.length : 0, draft: Array.isArray(draft) ? draft.length : 0 };
 }
 
 function localRecord(mapId: string, matchId: string, side: PlayerId, turns: GameCommand[][], draft: GameCommand[], plans?: ArmyPlanRecord[]) {
