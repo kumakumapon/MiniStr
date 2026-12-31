@@ -80,10 +80,11 @@ test('a classic manual save restores plans after a full reload without issuing o
   const commander = page.locator('#classic-assist [data-assist=commander]');
   await commander.click();
   await page.locator('#commander-destination').selectOption('0');
-  for (const value of ['march', 'guard']) {
+  for (const value of ['guard', 'march']) {
     await page.locator('#commander-mission').selectOption(value);
     await page.locator('#mission-add').click();
   }
+  await page.getByRole('button', { name: '優先順位を上げる 2' }).click();
   await page.locator('#commander [data-delegate=stop]').click();
   await page.locator('#save').click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));

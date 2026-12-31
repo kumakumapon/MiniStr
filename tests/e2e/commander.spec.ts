@@ -88,3 +88,30 @@ test('direct a multiplayer march along the player’s drawn route', async ({ pag
   await expect(page.locator('#commander-continue')).toBeChecked();
   await expect(page.locator('#commander-mission')).toHaveValue('guard');
 });
+
+test('priority run skips an invalid objective then issues a march without passing the turn', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('[data-map-id=skirmish]').click();
+  await page.locator('#begin-operation').click();
+  const assist = page.locator('#classic-assist');
+  await assist.locator('[data-assist=plan]').click();
+  await assist.locator('[data-plan=defend]').click();
+  await page.locator('.board .tile[data-x="3"][data-y="3"]').click();
+  await assist.locator('[data-assist=close]').click();
+  await assist.locator('[data-assist=commander]').click();
+  await page.locator('#commander-destination').selectOption('0');
+  for (const mission of ['march', 'capture']) {
+    await page.locator('#commander-mission').selectOption(mission);
+    await page.locator('#mission-add').click();
+  }
+  const dialog = page.locator('#commander');
+  await expect(dialog.locator('.commander-missions > div')).toHaveCount(2);
+  await dialog.screenshot({ path: info.outputPath('systems-priority.png') });
+  await page.locator('#mission-run').click();
+  await expect(dialog.locator('output')).toContainText('2. ', { timeout: 15000 });
+  await expect(dialog.locator('output')).toContainText('占領できない地点');
+  await dialog.locator('[data-delegate=stop]').click();
+  await expect(page.locator('#undo')).toBeEnabled();
+  await expect(page.locator('.turn-indicator')).toHaveClass(/red/);
+});

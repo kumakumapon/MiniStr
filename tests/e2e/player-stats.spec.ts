@@ -60,7 +60,7 @@ test('compare dated battlefield results and recover undated history', async ({ p
     const empty = { wins: 0, losses: 0, draws: 0, timed: 0, seconds: 0 };
     const formats = { classic: empty, 2: empty, 3: { ...empty, wins: 1, losses: 1 }, 4: { ...empty, wins: 1 } };
     const recent = [
-      ['compact', 3, 'wins', 11, 0, 'normal', new Date(2026, 0, 5, 12).getTime()],
+      ['compact', 3, 'wins', 11, 2, 'normal', new Date(2026, 0, 5, 12).getTime(), [1, 3, { tank: 2 }]],
       ['compact', 3, 'losses', 15],
       ['compact', 4, 'wins', 9, 1, 'easy', new Date(2026, 0, 1, 12).getTime()],
     ];
@@ -77,7 +77,10 @@ test('compare dated battlefield results and recover undated history', async ({ p
   await expect(views.first()).toContainText('100%');
   await expect(views.last()).toContainText('該当対局なし');
   await box.locator('button').first().click();
-  await box.getByLabel('比較指標').selectOption({ index: 1 });
+  await box.getByLabel('比較指標').selectOption({ label: '平均占領数' });
+  await expect(views.first()).toContainText('平均占領数 1.0 (1戦計測)');
+  await expect(views.first()).toContainText('平均生産数 3.0 (1戦計測)');
+  await expect(views.first()).toContainText('兵種別損失 (1戦計測) · 戦車 2');
   const download = page.waitForEvent('download');
   await box.getByText('CSV出力').click();
   expect((await download).suggestedFilename()).toBe('MiniStr-results.csv');

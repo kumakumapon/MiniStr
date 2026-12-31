@@ -1,3 +1,4 @@
+import { validOrderEffects } from '../game/battlefieldActivity';
 import {
   isFourArmySpectatorEnvelope,
   encodeFourArmySpectatorSave,
@@ -136,6 +137,7 @@ export class FourArmyFileCodec {
             text: v.text,
             save: v.save,
             checkpoints,
+            ...(validOrderEffects(v.effects, v.save.archive.payload.commands) ? { effects: v.effects } : {}),
             ...(v.save.schemaVersion === 4 || v.save.schemaVersion === 5 || v.save.schemaVersion === 6 || v.save.schemaVersion === 7 || v.save.schemaVersion === 8
               ? { experience: v.experience as import('../game/fourArmyExperience').FourArmyExperience }
               : {}),

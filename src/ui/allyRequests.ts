@@ -9,20 +9,44 @@ import type { Position } from '../game/types';
 
 import { escapeHtml } from './escapeHtml';
 interface Signal {
-  turns?: number;
+  start: number;
+  deadline: number;
+  turns: number;
   to: FourArmyId;
   kind: AllyRequest['kind'];
   target: Position;
 }
 
+interface Report {
+  signal: Signal;
+  units: Set<string>;
+  near: boolean;
+  finished: boolean;
+  achieved: boolean;
+  arrived: number;
+}
+interface History {
+  round: number;
+  to: FourArmyId;
+  kind: Signal['kind'];
+  target: Position;
+  achieved: boolean;
+  arrived: number;
+  assigned: number;
+}
+
+const active = (signal: Signal, round: number) => signal.start <= round && round <= signal.deadline;
+
 // These are private planning aids. Only the recipient's actual actions enter
 // the command stream. The editor never receives other senders' preferences.
 class Assignments {
   pending = new Map<FourArmyId, Signal>();
-  reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean; achieved: boolean; arrived: number }>();
-  forCpu(actor: FourArmyId, state?: FourArmyState): AllyRequest[] {
-    const requests = [...this.pending].flatMap(([from, { to, kind, target }]) => (to === actor ? [{ from, kind, target: { ...target } }] : []));
-    if (state && requests.some((r) => !this.reports.has(r.from) || this.reports.get(r.from)?.finished)) {
+  reports = new Map<FourArmyId, Report>();
+  forCpu(actor: FourArmyId, state: FourArmyState): AllyRequest[] {
+    const requests = [...this.pending].flatMap(([from, signal]) =>
+      signal.to === actor && active(signal, state.round.round) ? [{ from, kind: signal.kind, target: { ...signal.target } }] : [],
+    );
+    if (requests.some((r) => !this.reports.has(r.from) || this.reports.get(r.from)?.finished)) {
       const result = observeFourArmy(state, actor);
       if (result.ok) {
         const o = result.value;
@@ -34,10 +58,12 @@ class Assignments {
     }
     return requests;
   }
-  advance(command: FourArmyCommand, state: FourArmyState) {
-    for (const [from, { to }] of this.pending) {
+  advance(command: FourArmyCommand, state: FourArmyState, round: number, log: (from: FourArmyId, row: History) => void) {
+    for (const [from, request] of this.pending) {
+      const { to } = request;
       const report = this.reports.get(from);
-      if (report && command.actor === to) {
+      const executing = command.actor === to && active(request, round);
+      if (report && executing && !report.finished) {
         const observation = observeFourArmy(state, from);
         const target = report.signal.target;
         if (observation.ok) {
@@ -56,24 +82,17 @@ class Assignments {
         }
         report.finished = command.type === 'endTurn';
       }
-      const request = this.pending.get(from)!;
-      if (
-        command.type === 'endTurn' &&
-        command.actor === to &&
-        (request.turns ?? 1) > 1 &&
-        state.outcome.type === 'ongoing' &&
-        state.alive.includes(from) &&
-        state.alive.includes(to)
-      ) {
-        request.turns = request.turns! - 1;
-        continue;
+      if (executing && command.type === 'endTurn') {
+        log(from, { to, round, kind: request.kind, target: request.target, achieved: report?.achieved ?? false, arrived: report?.arrived ?? 0, assigned: report?.units.size ?? 0 });
+        request.turns--;
       }
-      if (state.outcome.type !== 'ongoing' || !state.alive.includes(from) || !state.alive.includes(to) || (command.type === 'endTurn' && command.actor === to))
+      if (state.outcome.type !== 'ongoing' || !state.alive.includes(from) || !state.alive.includes(to) || request.turns === 0 || state.round.round > request.deadline)
         this.pending.delete(from);
     }
   }
 }
 export class AllyRequests {
+  private history = new Map<FourArmyId, History[]>();
   private boxes = new Map<FourArmyId, Assignments>();
   private box(to: FourArmyId) {
     let b = this.boxes.get(to);
@@ -83,11 +102,15 @@ export class AllyRequests {
     }
     return b;
   }
-  forCpu(actor: FourArmyId, state?: FourArmyState) {
+  forCpu(actor: FourArmyId, state: FourArmyState) {
     return this.boxes.get(actor)?.forCpu(actor, state) ?? [];
   }
-  advance(command: FourArmyCommand, state: FourArmyState) {
-    for (const box of this.boxes.values()) box.advance(command, state);
+  // An endTurn can advance the round and reorder the next round's armies.
+  advance(command: FourArmyCommand, state: FourArmyState, round = state.round.round) {
+    for (const box of this.boxes.values())
+      box.advance(command, state, round, (from, row) => {
+        this.history.set(from, [row, ...(this.history.get(from) ?? [])].slice(0, 12));
+      });
   }
   planning(o: FourArmyObservation, controllers: FourArmyControllers, current: () => boolean) {
     const from = o.viewer;
@@ -100,6 +123,9 @@ export class AllyRequests {
       edit: (goals: { at: Position; title: string }[] = []) =>
         new RequestEditor(
           allies,
+          o.round,
+          o.match?.roundLimit ?? Number.MAX_SAFE_INTEGER,
+          this.history.get(from) ?? [],
           first(),
           (to, signal) => {
             if (!current() || !allies.includes(to)) return;
@@ -120,39 +146,56 @@ export class AllyRequests {
 }
 
 export class RequestEditor {
-  private repeat = false;
+  private timing = 0;
+  private duration = 1;
   private to: FourArmyId;
-  private kind: AllyRequest['kind'];
+  private kind: AllyRequest['kind'] = 'attack';
   target?: Position;
   constructor(
     private allies: FourArmyId[],
+    private round: FourArmyObservation['round'],
+    private limit: number,
+    private history: History[],
     sent: Signal | undefined,
     private update: (to: FourArmyId, signal?: Signal) => void,
-    private report: (to: FourArmyId) => { signal: Signal; units: Set<string>; near: boolean; finished: boolean; achieved: boolean; arrived: number } | undefined = () => undefined,
+    private report: (to: FourArmyId) => Report | undefined = () => undefined,
     private goals: { at: Position; title: string }[] = [],
     private lookup: (to: FourArmyId) => Signal | undefined = () => undefined,
   ) {
-    this.repeat = (sent?.turns ?? 1) > 1;
     this.to = sent?.to ?? allies[0]!;
-    this.kind = sent?.kind ?? 'attack';
-    this.target = sent?.target;
+    this.select(sent);
+  }
+  private select(task?: Signal) {
+    this.target = task?.target;
+    this.kind = task?.kind ?? 'attack';
+    this.duration = task?.turns ?? 1;
+    this.timing = Math.max(0, (task?.start ?? 0) - this.round.round);
+  }
+  private schedule(to: FourArmyId) {
+    const offset = this.timing || Number(this.round.order.indexOf(to) < this.round.index);
+    const start = this.round.round + offset;
+    const deadline = Math.min(this.limit, start + this.duration - 1);
+    return { start, deadline, turns: deadline - start + 1 };
+  }
+  private submit(recipients: FourArmyId[]) {
+    if (!this.target || recipients.some((a) => this.schedule(a).turns < 1)) return;
+    for (const to of recipients) this.update(to, { to, target: this.target, kind: this.kind, ...this.schedule(to) });
   }
   choose(action: string) {
     const ally = this.allies.find((a) => action === a);
     const kind = requestKinds.find((k) => action === 'ask-' + k);
     if (ally) {
       this.to = ally;
-      const task = this.lookup(ally);
-      this.target = task?.target;
-      this.kind = task?.kind ?? 'attack';
-      this.repeat = (task?.turns ?? 1) > 1;
+      this.select(this.lookup(ally));
     }
-    if (action === 'joint-all' && this.target) for (const to of this.allies) this.update(to, { to, target: this.target, kind: this.kind, turns: this.repeat ? 3 : 1 });
+    if (action === 'joint-all') this.submit(this.allies);
     if (kind) this.kind = kind;
-    if (action === 'repeat') this.repeat = !this.repeat;
+    if (action === 'repeat') this.duration = 3;
+    for (const n of [1, 2, 4, 5]) if (action === 'duration-' + n) this.duration = n;
+    for (const n of [0, 1, 2]) if (action === 'start-' + n) this.timing = n;
     const goal = this.goals.find((_, i) => action === 'share-' + i);
     if (goal) this.target = { ...goal.at };
-    if (action === 'send' && this.target) this.update(this.to, { to: this.to, kind: this.kind, target: this.target, turns: this.repeat ? 3 : 1 });
+    if (action === 'send') this.submit([this.to]);
     if (action === 'withdraw') this.update(this.to);
   }
   render(en: boolean, sent?: Signal) {
@@ -169,6 +212,7 @@ export class RequestEditor {
     const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
     sent = this.lookup(this.to);
     const report = this.report(this.to);
+    const interval = (s: { start: number; deadline: number }) => (s.start === s.deadline ? `R${s.start}` : `R${s.start}–${s.deadline}`);
     const assignments = this.allies
       .map((a) => {
         const last = this.report(a);
@@ -179,6 +223,8 @@ export class RequestEditor {
               names[task.kind] +
               ' ' +
               coord(task.target) +
+              ' · ' +
+              interval(task) +
               ' · ' +
               (last
                 ? (last.achieved ? t('達成', 'Achieved') : last.finished ? t('達成未確認', 'Unconfirmed') : t('対応中', 'Active')) + ' ' + last.arrived + '/' + last.units.size
@@ -201,18 +247,31 @@ export class RequestEditor {
       : sent
         ? t('返答待ち', 'Pending')
         : '';
+    const schedule = this.schedule(this.to);
+    const timing = [0, 1, 2].map((n) => option('start-' + n, n === 0 ? t('各軍の次手番', 'Next turn') : 'R' + (this.round.round + n), this.timing === n)).join('');
+    const duration = [1, 2, 3, 4, 5].map((n) => option(n === 3 ? 'repeat' : 'duration-' + n, t(n + '手番', n === 1 ? '1 turn' : n + ' turns'), this.duration === n)).join('');
+    const history = this.history
+      .map(
+        (row) =>
+          `<li>R${row.round} · ${label(row.to)} ${names[row.kind]} ${coord(row.target)} · ${row.achieved ? t('達成', 'Achieved') : t('達成未確認', 'Unconfirmed')} ${row.arrived}/${row.assigned}</li>`,
+      )
+      .join('');
     const status = sent ? `${t('要請中', 'Sent')} · ${label(sent.to)} ${names[sent.kind]} ${coord(sent.target)}` : t('要請なし', 'No request');
     return `<section class="assist-detail plan-panel">
       <div class="plan-head"><strong>${t('同盟CPUへの作戦要請', 'Request allied CPU')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
       <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
       <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
-      <div class="plan-tools">${option('repeat', t('3手番継続', 'Repeat for 3 turns'), this.repeat)}${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
-      ${this.allies.length > 1 ? `<p>${assignments.length ? t('達成 ', 'Achieved ') + completed + '/' + assignments.length + '<br>' : ''}${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
-      <div class="plan-status"   role="status">${status}${sent ? ' · ' + t('残り' + (sent.turns ?? 1) + '手番', (sent.turns ?? 1) + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
-      <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
+      <div class="plan-tools">${t('開始', 'Start')}${timing}</div>
+      <div class="plan-tools">${t('期限', 'Duration')}${duration}</div>
+      <small>${schedule.turns > 0 ? label(this.to) + ' · ' + interval(schedule) + (schedule.turns < this.duration ? t('（対局期限まで）', ' (match limit)') : '') : t('対局期限を超えています。', 'Past the match limit.')}</small>
+      <div class="plan-tools">${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
+      ${this.allies.length > 1 ? `<p>${assignments.length ? t('達成 ', 'Achieved ') + completed + '/' + assignments.length + '<br>' : ''}${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target && this.allies.every((a) => this.schedule(a).turns > 0) ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
+      <div class="plan-status" role="status">${status}${sent ? ' · ' + interval(sent) + ' · ' + t('残り' + sent.turns + '手番', sent.turns === 1 ? '1 turn left' : sent.turns + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
+      <div class="plan-tools"><button type="button" data-plan="send" ${this.target && schedule.turns > 0 ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
       <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
-      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。相手ごとに1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'Joint attack and reinforced defense request up to two units. One request per ally for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
+      ${history ? `<details><summary>${t('作戦履歴（直近12手番）', 'Operation history (last 12 turns)')}</summary><ol>${history}</ol></details>` : ''}
+      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。開始ラウンドを選ぶと各軍が同じラウンドから優先します。状況により応じられない場合があります。要請と履歴は保存対象外です。', 'Joint attack and reinforced defense request up to two units. Choose a round to coordinate allies. Responses depend on the situation. Requests and history are not saved.')}</small>
     </section>`;
   }
 }

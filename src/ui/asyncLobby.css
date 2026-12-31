@@ -145,3 +145,32 @@
   flex-shrink: 0;
   min-height: 44px;
 }
+#async-inbox {
+  margin-bottom: 12px;
+  padding: 8px;
+  background: #192f29;
+  border-radius: 8px;
+}
+#async-inbox summary {
+  cursor: pointer;
+  color: #ffe095;
+  font-weight: 700;
+  padding: 6px 0;
+}
+#async-inbox > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+#async-inbox button[data-status] {
+  width: 100%;
+  text-align: left;
+}
+#async-inbox button[data-status='received'] {
+  border-left: 5px solid #ffe095;
+}
+#async-inbox button[aria-pressed='true'] {
+  background: #ffdf82;
+  color: #10221e;
+}

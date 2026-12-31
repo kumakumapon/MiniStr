@@ -131,3 +131,27 @@ it('migrates cleared IDs with an unknown best and rejects impossible counts', ()
   expect(puzzleProgress('[["siege",20]]')).toBeUndefined();
   expect(puzzleProgress('[["siege",6], "siege"]')).toBeUndefined();
 });
+
+it('launches the fighter in place instead of moving the carrier when the destination overlaps', () => {
+  const game = new TacticalPuzzle(tacticalPuzzles.find((p) => p.id === 'scramble')!);
+  const next = { x: 1, y: 1 };
+  expect(game.act('deck', next, true)).toBe(true);
+  expect(game.state.units.find((u) => u.id === 'jet')).toMatchObject({ position: next, hasActed: true });
+  expect(game.state.units.find((u) => u.id === 'deck')?.position).toEqual({ x: 0, y: 1 });
+  expect(game.act('jet', { x: 1, y: 0 })).toBe(false);
+  game.undo();
+  expect(game.act('deck', next)).toBe(true);
+  expect(game.state.units.find((u) => u.id === 'jet')?.embarkedIn).toBe('deck');
+});
+it('requires the airfield to be cleared and allows capture only on the next turn', () => {
+  const game = new TacticalPuzzle(tacticalPuzzles.find((p) => p.id === 'airfield')!);
+  const goal = game.puzzle.target!;
+  expect(game.act('lift', { x: 3, y: 1 })).toBe(true);
+  expect(game.act('lift', goal, true)).toBe(false);
+  expect(game.act('wing', { x: 4, y: 2 })).toBe(true);
+  expect(game.act('wing', goal)).toBe(true);
+  expect(game.act('lift', goal, true)).toBe(true);
+  expect(game.act('foot', goal)).toBe(false);
+  expect(game.endTurn()).toBe(true);
+  expect(game.act('foot', goal)).toBe(true);
+});

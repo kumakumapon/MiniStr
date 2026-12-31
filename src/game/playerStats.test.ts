@@ -1,3 +1,6 @@
+import { noteOrder, validOrderEffects, type OrderEffects } from './battlefieldActivity';
+import { BattleHistory } from './battleHistory';
+import { unitKinds } from './units';
 import { describe, expect, it } from 'vitest';
 import { recordClassicVictory } from './battlefieldRecords';
 import { createExpandedBattleMap } from './expandedBattleMap';
@@ -5,7 +8,7 @@ import { fourArmyControllers } from './fourArmyControl';
 import { createFourArmyState } from './fourArmyEngine';
 import { createScenarioInitialState, scenarioById } from './maps';
 import { recordMultiVictory } from './multiBattlefieldRecords';
-import { valueOf } from './operations.fixture';
+import { operation, valueOf } from './operations.fixture';
 import { loadPlayerStats, overall, parsePlayerStats, PLAYER_STATS_KEY, recordPlayerResult } from './playerStats';
 import type { StorageLike } from './session';
 import { renderPlayerStats } from '../ui/playerStatsView';
@@ -146,4 +149,105 @@ it('keeps the latest hundred rounds per field and rejects invalid history', () =
   expect(stats.recent?.length).toBe(100);
   expect(stats.recent?.[0]?.[3]).toBe(3);
   expect(parsePlayerStats(JSON.stringify({ ...stats, recent: [['compact', 3, 'wins', -1]] })).ok).toBe(false);
+});
+
+it('uses completed captures only and restores the classic command effects from history', () => {
+  const initial = createScenarioInitialState(
+    operation({
+      board: {
+        width: 8,
+        height: 4,
+        cells: [
+          [0, 1, 'capital', 'blue'],
+          [7, 2, 'capital', 'red'],
+        ],
+      },
+      victoryConditions: [{ type: 'captureCapital' }],
+      defeatConditions: [{ type: 'survive', untilTurn: 100 }],
+    }),
+  );
+  const commands = [{ type: 'capture', unitId: 'r1' }, { type: 'endTurn' }, { type: 'endTurn' }, { type: 'capture', unitId: 'r1' }] as const;
+  const history = new BattleHistory(initial, commands);
+  expect(new BattleHistory(initial, commands.slice(0, 1)).finishedOrders()).toBeUndefined();
+  const effects = history.finishedOrders();
+  expect(effects).toEqual(
+    new Map([
+      [1, false],
+      [4, true],
+    ]),
+  );
+  expect(validOrderEffects(effects, commands)).toBe(true);
+  expect(validOrderEffects(new Map([[2, true]]), commands)).toBe(false);
+  expect(validOrderEffects(new Map([[1, 'tank']]), commands)).toBe(false);
+});
+
+it('accounts for captures, mergers and destroyed production by kind in classic and multiple armies', () => {
+  const storage = store();
+  const initial = createScenarioInitialState(scenarioById('frontier-defense')!);
+  const [unit] = initial.units.filter((u) => u.owner === 'red');
+  const effects: OrderEffects = new Map([
+    [1, false],
+    [2, true],
+  ]);
+  noteOrder(effects, 4, initial, { type: 'merge', unitId: unit!.id }, initial);
+  const produce = { type: 'produce', kind: 'tank', factory: { x: 1, y: 0 } } as const;
+  const capture = { type: 'capture', unitId: unit!.id } as const;
+  const game: Parameters<typeof recordClassicVictory>[1] = {
+    initial,
+    final: { ...initial, winner: 'red', units: initial.units.filter((u) => u !== unit) },
+    mode: 'cpu',
+    human: 'red',
+    replay: false,
+    research: false,
+    campaign: false,
+    commands: [capture, capture, produce, { type: 'merge', unitId: unit!.id, targetId: 'ally' }, { type: 'endTurn' }, produce],
+    play: { difficulty: 'normal', effects },
+  };
+  expect(recordClassicVictory(storage, game).ok).toBe(true);
+  expect(valueOf(loadPlayerStats(storage)).recent?.[0]?.[7]).toEqual([1, 1, { tank: 1 }]);
+  const map = valueOf(createExpandedBattleMap({}));
+  const state = valueOf(createFourArmyState(map));
+  const controllers = fourArmyControllers(['army1']);
+  state.outcome = { type: 'victory', winner: 'army1' };
+  const multi: Parameters<typeof recordMultiVictory>[1] = {
+    map,
+    state,
+    controllers,
+    history: { initial: controllers, events: [] },
+    replay: false,
+    commands: [
+      { ...capture, actor: 'army1' },
+      { ...capture, actor: 'army1' },
+      { ...produce, actor: 'army2' },
+      { ...produce, actor: 'army1' },
+    ],
+    play: { difficulty: 'hard', effects },
+  };
+  expect(recordMultiVictory(storage, multi).ok).toBe(true);
+  const rows = valueOf(loadPlayerStats(storage)).recent!;
+  expect(rows).toHaveLength(2);
+  expect(rows[1]?.[7]).toEqual([1, 1, { tank: 1 }]);
+});
+
+it('validates loss totals and retains readable history when detailed rows fill the byte budget', () => {
+  const storage = store();
+  const stats = valueOf(loadPlayerStats(storage));
+  for (const details of [true, [0, 0, {}], [0, -1, { tank: 1 }], [0, 1, { ghost: 1 }], [-1, 1, { tank: 1 }], [0, 1, { tank: 0, infantry: 1 }], [0, 0, []]]) {
+    const recent = [['compact', 3, 'wins', 1, 1, 'hard', 1000, details]];
+    expect(parsePlayerStats(JSON.stringify({ ...stats, recent })).ok).toBe(false);
+  }
+  const byKind = Object.fromEntries(unitKinds.map((k) => [k, 1]));
+  const rows = [];
+  let bytes = JSON.stringify({ ...stats, recent: [] }).length;
+  for (let i = 0; i < 2400; i++) {
+    const row = ['field' + Math.floor(i / 100), 3, 'wins', 1, unitKinds.length, 'hard', 1000, [0, 0, byKind]];
+    bytes += JSON.stringify(row).length + 1;
+    if (bytes > 512000) break;
+    rows.push(row);
+  }
+
+  storage.setItem(PLAYER_STATS_KEY, JSON.stringify({ ...stats, recent: rows }));
+  for (let i = 0; i < 3; i++)
+    valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round: 1, difficulty: 'normal', losses: unitKinds.length, details: [2, 3, byKind] }));
+  expect(valueOf(loadPlayerStats(storage)).recent?.at(-1)?.[7]).toEqual([2, 3, byKind]);
 });

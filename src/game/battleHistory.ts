@@ -1,3 +1,4 @@
+import { noteOrder, type OrderEffects } from './battlefieldActivity';
 import { detectedContact } from './tactics';
 import { LearningLog, type LearningProgress } from './learningLog';
 import { visibleEnemies, visiblePositions } from './fog';
@@ -39,6 +40,7 @@ export interface BattleAnalysis {
 
 /** Viewer information is reconstructed only from the prefix of the recorded legal commands. */
 export class BattleHistory {
+  private readonly effects: OrderEffects = new Map();
   private learningLog = new LearningLog();
   private state: GameState;
   private index = 0;
@@ -60,6 +62,7 @@ export class BattleHistory {
   }
 
   private reset(): void {
+    this.effects.clear();
     this.learningLog = new LearningLog();
     this.state = this.initial;
     this.observer?.reset(this.initial, this.initial.turn > 1);
@@ -128,6 +131,7 @@ export class BattleHistory {
       const applied = applyGameCommand(before, command);
       if (!applied.ok) return applied;
       this.state = applied.value;
+      noteOrder(this.effects, this.index + 1, before, command, this.state);
       this.observer?.advance(before, this.state, command);
       this.learningLog.observe(before, this.state, command);
       let summary = this.summaries.at(-1);
@@ -159,6 +163,11 @@ export class BattleHistory {
       this.lastCommand = command;
     }
     return { ok: true, value: undefined };
+  }
+
+  finishedOrders(): OrderEffects | undefined {
+    if (!this.seek(this.commands.length).ok || (!this.state.winner && !this.state.draw)) return;
+    return new Map(this.effects);
   }
 
   recon(index: number, player: PlayerId): GameResult<ReconContact[]> {

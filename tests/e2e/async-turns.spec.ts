@@ -307,7 +307,8 @@ test('three-army file reaches only the next player and the board survives reload
   await expect(second.locator('.relay-board')).toBeVisible();
   await blue.reload();
   await lobby(blue);
-  await blue.locator('#async-multi').click();
+  await blue.locator('#async-inbox summary').click();
+  await blue.locator('#async-inbox [data-status=received]').click();
   await expect(second.locator('.relay-board')).toBeVisible();
   await second.screenshot({ path: info.outputPath('systems-relay-phone.png') });
   const receipt = await second.locator('.turn-receipt').inputValue();
@@ -408,4 +409,39 @@ test('wide four-army exchange restores the far edge and restricts the roster', a
   await page.locator('#async-multi').click();
   await expect(d.locator('.relay-board .tile')).toHaveCount(1024);
   await expect(d.locator('#relay-usage')).toContainText('期限なし · 0/16384命令');
+});
+
+test('pending turns sort by handoff date, open the right slot and share a receipt QR', async ({ page }, info) => {
+  const id = 'b862427e-92cb-4ee7-891d-2e57bd800c2e';
+  const entries = [0, 1].map((i) => {
+    const matchId = id.slice(0, -1) + i;
+    const red = valueOf(advanceAsyncMatch(valueOf(createAsyncMatch(matchId, 'red')), [{ type: 'endTurn' }]));
+    const blue = valueOf(receiveTurn(valueOf(createAsyncMatch(matchId, 'blue')), valueOf(exportTurn(red))));
+    return { slot: ASYNC_KEYS[i]!, raw: serializeAsyncMatch(i ? blue : red), id: matchId };
+  });
+  await page.addInitScript((rows) => {
+    rows.forEach(({ slot, raw }) => localStorage.setItem(slot, raw));
+    localStorage.setItem(
+      'ministr.turnReceipts',
+      JSON.stringify(rows.map(({ slot, id }, i) => ({ slot, id, to: 'blue', seq: 1, time: Date.UTC(2026, 0, 1 + i, 12), status: i ? 'received' : 'sent' }))),
+    );
+  }, entries);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await lobby(page);
+  const inbox = page.locator('#async-inbox');
+  await inbox.locator('summary').click();
+  const matches = inbox.locator('[data-status]');
+  await expect(matches.first()).toContainText('受領待ち');
+  await inbox.getByText('古い順').click();
+  await expect(matches.first()).toContainText('未返信');
+  await inbox.getByText('自分の未返信のみ').click();
+  await expect(matches).toHaveCount(1);
+  await matches.click();
+  await expect(page.locator('#async-slot')).toHaveValue(ASYNC_KEYS[1]);
+  await page.locator('summary').filter({ hasText: '手番受領確認' }).click();
+  await page.getByText('受領QRを表示').click();
+  await expect(page.locator('canvas[aria-label="手番受領QR"]')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('.turn-receipt')).toHaveValue('MiniStr/TURN ' + entries[1]!.id + ' 1 blue');
+  await page.locator('#async-lobby').screenshot({ path: info.outputPath('systems-receipt-qr.png') });
 });

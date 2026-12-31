@@ -133,7 +133,7 @@ it('exports dated and legacy rows with empty missing values and safe map identif
 
 it('compares two series using the selected metric and disables empty exports', () => {
   const storage = store();
-  valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round: 18, difficulty: 'hard', losses: 2 }));
+  valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round: 18, difficulty: 'hard', losses: 2, details: [3, 5, { tank: 2 }] }));
   valueOf(recordPlayerResult(storage, {}, 4, 'draws', new Set(), undefined, { id: 'compact', round: 9 }));
   const host = document.createElement('div');
   host.innerHTML = renderBattlefieldRecords(storage, true, scenarioDisplayName, multiplayerName);
@@ -150,6 +150,17 @@ it('compares two series using the selected metric and disables empty exports', (
   change();
   expect(box.textContent).toContain('· 2.0');
   expect(box.textContent).toContain('· —');
+  expect(box.textContent).toContain('Losses by type (1 measured) · Tank 2');
+  for (const [index, value] of [
+    [3, '3.0'],
+    [4, '5.0'],
+    [5, '2.0'],
+  ] as const) {
+    metric.selectedIndex = index;
+    change();
+    expect(box.textContent).toContain('· ' + value);
+    expect(box.textContent).toContain('· —');
+  }
   const [start, end] = box.querySelectorAll('input');
   start!.value = '2026-01-02';
   end!.value = '2026-01-01';
@@ -159,4 +170,19 @@ it('compares two series using the selected metric and disables empty exports', (
   expect(csv!.disabled).toBe(true);
   reset!.click();
   expect(csv!.disabled).toBe(false);
+});
+
+it('keeps unmeasured losses blank and reports zero separately for each measured kind', () => {
+  const csv = comparisonCsv([
+    [
+      ['compact', 3, 'wins', 7, 2, 'normal', 1000, [1, 3, { tank: 2 }]],
+      ['compact', 3, 'wins', 12, 0],
+    ],
+  ]);
+  const [header, first, second] = csv.split('\r\n').map((line) => line.split(','));
+  expect(first![header!.indexOf('captures')]).toBe('1');
+  expect(first![header!.indexOf('produced')]).toBe('3');
+  expect(first![header!.indexOf('losses_tank')]).toBe('2');
+  expect(first![header!.indexOf('losses_infantry')]).toBe('0');
+  expect(second![header!.indexOf('losses_tank')]).toBe('');
 });

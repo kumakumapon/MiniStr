@@ -1,4 +1,5 @@
-import { showReceipt, trackTurn, turnLabel } from './turnReceipts';
+import { parseBoundedJson } from '../game/jsonBoundary';
+import { showInbox, showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import {
@@ -54,6 +55,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   dialog.innerHTML = `<header><h2 id="async-heading">${t('非同期対戦', 'Asynchronous match')}</h2>
     <button id="async-close" autofocus>${t('閉じる', 'Close')}</button></header>
     <div class="async-body">
+    <details id="async-inbox"></details>
     <button id="async-multi">${t('3・4軍の手番交換', '3–4 army exchange')}</button>
     <label for="async-slot">${t('非同期対戦の保存枠', 'Asynchronous match slot')}</label>
     <select id="async-slot"></select>
@@ -306,7 +308,39 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     });
   }
 
+  function updateInbox() {
+    const inbox = get<HTMLDetailsElement>('inbox');
+    showInbox(
+      inbox,
+      storage,
+      en,
+      (slot, id) => {
+        const index = ASYNC_KEYS.findIndex((k) => k === slot);
+        const raw = storage.getItem(slot);
+        if (!raw) return;
+        if (index >= 0) {
+          const info = asyncSlotLabel(raw);
+          if (info?.matchId === id) return t('2軍 枠', '2 armies · Slot ') + (index + 1) + ' · ' + name(info.mapId);
+          return;
+        }
+        const parsed = parseBoundedJson(raw, 2_000_000);
+        const packet = parsed.ok ? (parsed.value as { packet?: { id?: unknown; count?: unknown; format?: unknown } } | null)?.packet : undefined;
+        if (packet?.id !== id || packet.format !== 'ministr-relay-1' || (packet.count !== 3 && packet.count !== 4)) return;
+        return packet.count + t('軍 枠', ' armies · Slot ') + (slot.endsWith('v1') ? '1' : slot.slice(-1));
+      },
+      (slot) => {
+        if (!available()) return;
+        const classic = ASYNC_KEYS.find((k) => k === slot);
+        if (classic) {
+          inbox.open = false;
+          selectSlot(classic);
+          get('slot').focus();
+        } else void multi(slot);
+      },
+    );
+  }
   function show() {
+    updateInbox();
     gate.invalidate();
     notice();
     slots.replaceChildren(...ASYNC_KEYS.map((slot) => new Option(describe(slot), slot, false, key === slot)));
@@ -412,10 +446,11 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   function close() {
     dialog.close();
   }
-  get('multi').onclick = async () => {
+  async function multi(slot?: string) {
     const { openRelay } = await import('./relayView');
-    if (dialog.open) openRelay(storage, writable, en);
-  };
+    if (dialog.open) openRelay(storage, writable, en, slot, updateInbox);
+  }
+  get('multi').onclick = () => multi();
   get('close').onclick = close;
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
   window.addEventListener('pagehide', close, { once: true });

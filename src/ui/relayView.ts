@@ -55,7 +55,7 @@ const orders: Record<string, string> = {
 };
 const verified = relayRestoreCache();
 
-export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writable: () => boolean, en: boolean) {
+export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writable: () => boolean, en: boolean, initialSlot?: string, onClose?: () => void) {
   if (document.querySelector('#relay')) return;
   const t = (ja: string, eng: string) => (en ? eng : ja);
   const names: Record<RelayField, string> = {
@@ -94,7 +94,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
   const status = node(d, 'p');
   status.role = 'status';
   const slots = node(d, 'nav');
-  let relayKey = relayKeys[0]!;
+  let relayKey = relayKeys.find((key) => key === initialSlot) ?? relayKeys[0]!;
   const panel = node(d, 'section');
   document.body.append(d);
   const assist = new TurnAssist('four');
@@ -109,6 +109,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     cancel();
     assist.clear();
     d.remove();
+    onClose?.();
   };
   d.onkeydown = (e) => e.stopPropagation();
   d.showModal();
@@ -176,7 +177,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     status.textContent = '';
-    if (remove || incoming || (next && next.packet.commands.length === 0)) {
+    if (remove || incoming || (next && (!active(next.state) || next.packet.commands.length === 0))) {
       labels.delete(relayKey);
       if (
         !trackTurn(

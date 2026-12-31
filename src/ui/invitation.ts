@@ -77,6 +77,11 @@ export function importSetup(host: HTMLElement, en: boolean, apply: (items: unkno
           : '作成者の参加情報と対戦形式を確認してください。';
   };
   box.append(title, text, button, status);
+  qrReader(box, en, text, status, 'MiniStr/1 ');
+  host.append(box);
+}
+
+export function qrReader(box: HTMLElement, en: boolean, text: HTMLInputElement | HTMLTextAreaElement, status: HTMLElement, prefix: 'MiniStr/1 ' | 'MiniStr/TURN ') {
   const Scanner = (window as Window & { BarcodeDetector?: new (options: { formats: string[] }) => { detect(image: ImageBitmap): Promise<{ rawValue: string }[]> } })
     .BarcodeDetector;
   if (Scanner) {
@@ -95,11 +100,11 @@ export function importSetup(host: HTMLElement, en: boolean, apply: (items: unkno
           if (f.size > 5000000) throw Error();
           image = await createImageBitmap(f);
           const codes = await new Scanner({ formats: ['qr_code'] }).detect(image);
-          if (codes.length !== 1 || !codes[0]?.rawValue.startsWith('MiniStr/1 ') || codes[0].rawValue.length > 2048) throw Error();
+          if (codes.length !== 1 || !codes[0]?.rawValue.startsWith(prefix) || codes[0].rawValue.length > 2048) throw Error();
           text.value = codes[0].rawValue;
-          status.textContent = en ? 'Review and fill setup.' : '内容を確認して設定に反映してください。';
+          status.textContent = en ? 'Review before confirming.' : '読み取り内容を確認してください。';
         } catch {
-          status.textContent = en ? 'Cannot read QR. Paste setup text.' : '読み取れません。参加情報を貼り付けてください。';
+          status.textContent = en ? 'Cannot read QR. Paste text.' : '読み取れません。テキストを貼り付けてください。';
         } finally {
           image?.close();
         }
@@ -112,7 +117,6 @@ export function importSetup(host: HTMLElement, en: boolean, apply: (items: unkno
     note.textContent = en ? 'Paste text from your QR reader.' : '端末でQRを読み取り、結果を貼り付けてください。';
     box.append(note);
   }
-  host.append(box);
 }
 
 // A manual receipt binds a participant to this exact setup, without any orders.

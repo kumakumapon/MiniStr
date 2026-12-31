@@ -1,4 +1,5 @@
-import { receipt, trackTurn, turnCode } from '../game/turnReceipts';
+import { qrReader } from './invitation';
+import { receipt, receipts, RECEIPTS, trackTurn, turnCode } from '../game/turnReceipts';
 import type { StorageLike } from '../game/session';
 export { trackTurn };
 export function turnLabel(store: StorageLike, slot: string, id: string, en: boolean) {
@@ -40,6 +41,34 @@ export function showReceipt(panel: HTMLElement, store: StorageLike, slot: string
       input.value = turnCode(r);
       input.readOnly = true;
       input.onclick = () => input.select();
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = en ? 'Copy turn receipt' : '受領コードをコピー';
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(input.value);
+          note.textContent = en ? 'Copied' : 'コピーしました。';
+        } catch {
+          input.focus();
+          input.select();
+          note.textContent = en ? 'Copy the selection.' : '選択部分をコピーしてください。';
+        }
+      };
+      const qr = document.createElement('button');
+      qr.type = 'button';
+      qr.textContent = en ? 'Show receipt QR' : '受領QRを表示';
+      qr.onclick = async () => {
+        try {
+          const { setupQr } = await import('./inviteQr');
+          const canvas = setupQr(input.value, en);
+          canvas.setAttribute('aria-label', en ? 'Turn receipt QR' : '手番受領QR');
+          qr.replaceWith(canvas);
+          canvas.scrollIntoView?.({ block: 'nearest' });
+        } catch {
+          note.textContent = en ? 'Copy the receipt text.' : '受領コードをコピーしてください。';
+        }
+      };
+      box.append(copy, qr);
     } else {
       const check = document.createElement('button');
       check.type = 'button';
@@ -51,8 +80,57 @@ export function showReceipt(panel: HTMLElement, store: StorageLike, slot: string
         }
         refresh();
       };
+      input.maxLength = 128;
       box.append(check);
+      qrReader(box, en, input, note, 'MiniStr/TURN ');
     }
   }
   panel.append(box);
+}
+
+// Only resolve slot metadata when the player opens the inbox. A saved match
+// still goes through the regular full validator before it can be played.
+export function showInbox(box: HTMLDetailsElement, store: StorageLike, en: boolean, describe: (slot: string, id: string) => string | undefined, open: (slot: string) => void) {
+  const rows = receipts(store.getItem(RECEIPTS)) ?? [];
+  const summary = document.createElement('summary');
+  summary.textContent = en ? 'Pending matches · 2–4 armies' : '未返信・返信待ち一覧（2〜4軍）';
+  box.replaceChildren(summary);
+  box.hidden = !rows.length;
+  const controls = document.createElement('div');
+  const list = document.createElement('div');
+  let ownOnly = false;
+  let oldest = true;
+  const filter = document.createElement('button'),
+    sort = document.createElement('button');
+  filter.type = sort.type = 'button';
+  controls.append(filter, sort);
+  box.append(controls, list);
+  function draw() {
+    if (!box.open) return;
+    list.replaceChildren();
+    filter.textContent = en ? 'Reply due only' : '自分の未返信のみ';
+    filter.setAttribute('aria-pressed', String(ownOnly));
+    sort.textContent = oldest ? (en ? 'Oldest first' : '古い順') : en ? 'Newest first' : '新しい順';
+    for (const r of rows.filter((r) => !ownOnly || r.status === 'received').sort((a, b) => (oldest ? a.time - b.time : b.time - a.time))) {
+      const label = describe(r.slot, r.id);
+      if (!label) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.status = r.status;
+      button.textContent = label + ' · ' + r.id.slice(0, 8) + turnLabel(store, r.slot, r.id, en);
+      button.onclick = () => open(r.slot);
+      list.append(button);
+    }
+    if (!list.childElementCount) list.textContent = en ? 'No matching turns.' : '該当する手番はありません。';
+  }
+  filter.onclick = () => {
+    ownOnly = !ownOnly;
+    draw();
+  };
+  sort.onclick = () => {
+    oldest = !oldest;
+    draw();
+  };
+  box.ontoggle = draw;
+  draw();
 }
