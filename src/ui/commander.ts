@@ -66,6 +66,7 @@ export interface CommandPost<C extends Order> {
   army: string;
   legacy?: boolean;
   ready: number;
+  observe?(): PlanningSnapshot | undefined;
   targets?: Position[][];
   advance?(line: Position[], members: ReadonlySet<string> | undefined, mission: Mission): C | undefined;
   groups?: readonly { name: string; members: readonly string[] }[];
@@ -74,6 +75,31 @@ export interface CommandPost<C extends Order> {
   cancel(): void;
   apply(command: C): boolean | Promise<boolean>;
   scene?(): boolean;
+}
+interface Task {
+  path: string;
+  mission: Mission;
+  group?: string;
+  report: string;
+}
+const tasks = new WeakMap<object, Map<string, Task>>();
+export function taskState(view: PlanningSnapshot | undefined, line: Position[], mission: Mission, members?: ReadonlySet<string>) {
+  const goal = line.at(-1);
+  if (!goal || !view) return 'interrupted';
+  const distance = (pos: Position) => Math.abs(pos.x - goal.x) + Math.abs(pos.y - goal.y);
+  const own = view.state.units.filter((u) => view.own.has(u.id) && (!members || members.has(u.id)));
+  const tile = view.state.board.terrain[goal.y]?.[goal.x];
+  if (mission === 'capture') {
+    if (!tile || !isPropertyTerrainKind(tile.kind)) return 'invalid';
+    if (tile.owner === view.state.activePlayer) return 'complete';
+    if (!own.some((u) => propertyCaptureProgress({}, u).power > 0)) return 'noInfantry';
+  }
+  if (!own.length) return 'missing';
+  if (mission !== 'capture' && own.some((u) => u.position && distance(u.position) <= (mission === 'guard' ? 1 : 0))) {
+    if (mission !== 'guard') return 'complete';
+    if (!view.state.units.some((u) => u.owner !== view.state.activePlayer && u.position && distance(u.position) <= 1)) return 'holding';
+  }
+  return 'active';
 }
 const policies = new WeakMap<object, Map<string, ArmyPolicy>>();
 // Never allow the planner to pass control, retire a side or edit future arrivals.
@@ -226,6 +252,37 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   update();
   const status = dialog.querySelector('output')!;
   const stop = dialog.querySelector<HTMLButtonElement>('[data-delegate="stop"]')!;
+  const armyTasks = tasks.get(post.match) ?? new Map<string, Task>();
+  tasks.set(post.match, armyTasks);
+  const keep = document.createElement('input');
+  keep.type = 'checkbox';
+  keep.id = 'commander-continue';
+  const remember = document.createElement('label');
+  remember.append(keep, t('次の手番もこの任務を選択（実行は手動）', 'Keep mission selected next turn (manual start)'));
+  if (lines.length) {
+    mission.parentElement!.after(remember);
+    const restore = armyTasks.get(post.army);
+    if (restore) {
+      const index = lines.findIndex((l) => JSON.stringify(l) === restore.path);
+      const group = groups.findIndex((g) => g.name === restore.group);
+      if (index < 0 || (restore.group !== undefined && group < 0)) {
+        status.textContent = t('任務中断：目標またはグループが変更されました。', 'Interrupted: target or group changed.');
+        armyTasks.delete(post.army);
+      } else {
+        destination.value = String(index);
+        destination.dispatchEvent(new Event('change'));
+        mission.value = restore.mission;
+        scope.value = group < 0 ? '' : String(group);
+        scope.dispatchEvent(new Event('change'));
+        keep.checked = true;
+        status.textContent = restore.report;
+      }
+    }
+    keep.onchange = () => {
+      if (!keep.checked) armyTasks.delete(post.army);
+    };
+  } else if (armyTasks.delete(post.army)) status.textContent = t('任務中断：目標がありません。', 'Interrupted: target removed.');
+  let activeTask: Task | undefined;
   const manual = t('手動操作に戻る', 'Return to manual control');
   stop.textContent = manual;
   const events = new AbortController();
@@ -233,6 +290,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   let running = false;
   function close() {
     if (signal.aborted) return;
+    if (running && activeTask) activeTask.report = t('任務中断：手動停止または画面切替。', 'Interrupted by stop or screen change.');
     events.abort();
     dialog.close();
     dialog.remove();
@@ -270,8 +328,23 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       const line = lines[Number(destination.value)];
       const advance = post.advance;
       const directed = destination.value !== '' && line && advance;
+      const members = group ? new Set(group.members) : undefined;
+      const mode = mission.value as Mission;
+      const assess = () => taskState(post.observe?.(), line ?? [], mode, members);
+      const reports = {
+        active: t('継続中', 'In progress'),
+        complete: t('任務達成', 'Mission complete'),
+        holding: t('防衛線を確保・警戒継続', 'Holding position'),
+        invalid: t('中断：占領できない地点', 'Interrupted: not a property'),
+        noInfantry: t('中断：占領可能な部隊なし', 'Interrupted: no capturing unit'),
+        missing: t('中断：対象部隊なし', 'Interrupted: no units'),
+        interrupted: t('中断：状況が変化', 'Interrupted: situation changed'),
+      };
+      activeTask = directed ? { path: JSON.stringify(line), mission: mode, group: group?.name, report: '' } : undefined;
+      if (activeTask && keep.checked) armyTasks.set(post.army, activeTask);
+      else if (directed) armyTasks.delete(post.army);
       const result = await delegate<C>(
-        directed ? { ...post, plan: async (_policy, members) => advance(line, members, mission.value as Mission) } : post,
+        directed ? { ...post, plan: async (_policy, members) => (['active', 'holding'].includes(assess()) ? advance(line, members, mode) : undefined) } : post,
         select.value,
         single,
         signal,
@@ -281,7 +354,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         },
         group ? new Set(group.members) : undefined,
       );
-      if (signal.aborted || !post.current() || result === 'stopped') return close();
+      if (signal.aborted || !post.current() || (!directed && result === 'stopped')) return close();
       running = setup.hidden = false;
       dialog.classList.remove('delegating');
       stop.textContent = manual;
@@ -294,7 +367,22 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
             : result === 'limit'
               ? t('委任上限で停止しました。', 'Stopped at the order limit.')
               : summary(count);
-      if (result === 'single') close();
+      if (directed && activeTask) {
+        const state = assess();
+        const message =
+          result === 'failed' || result === 'limit'
+            ? status.textContent
+            : summary(count) +
+              ' · ' +
+              reports[state] +
+              (state === 'active' && result === 'stopped' ? t('（行動済み・進路・補給を確認）', ' (check readiness, route and supply)') : '');
+        status.textContent = activeTask.report = message ?? '';
+        if (state !== 'active' && state !== 'holding') {
+          armyTasks.delete(post.army);
+          keep.checked = false;
+        }
+      }
+      if (result === 'single' && !directed) close();
     };
   }
   document.body.append(dialog);

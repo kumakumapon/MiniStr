@@ -14,7 +14,7 @@ export interface MatchTotals {
   seconds: number;
 }
 export type Level = 'easy' | 'normal' | 'hard' | 'mixed';
-export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number, number?, Level?];
+export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number, number?, Level?, number?];
 export interface PlayerStats {
   recent?: RecentResult[];
   schemaVersion: 1;
@@ -53,12 +53,13 @@ function valid(stats: PlayerStats): boolean {
     if (!Array.isArray(stats.recent) || stats.recent.length > 240) return false;
     const counts = new Map<string, number>();
     for (const row of stats.recent) {
-      if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5 && row.length !== 6)) return false;
+      if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5 && row.length !== 6 && row.length !== 7)) return false;
       const [id, fmt, result, round] = row;
       if (typeof id !== 'string' || !/^[-a-zA-Z0-9_]{1,100}$/.test(id) || !statFormats.includes(fmt) || !['wins', 'draws', 'losses'].includes(result) || !count(round) || round < 1)
         return false;
       if (row.length >= 5 && !count(row[4]!)) return false;
-      if (row.length === 6 && !['easy', 'normal', 'hard', 'mixed'].includes(row[5]!)) return false;
+      if (row.length === 7 && (!count(row[6]!) || row[6]! > 8640000000000000)) return false;
+      if (row.length >= 6 && !['easy', 'normal', 'hard', 'mixed'].includes(row[5]!)) return false;
       const key = fmt + '/' + id;
       const n = (counts.get(key) ?? 0) + 1;
       if (n > 10) return false;
@@ -85,7 +86,7 @@ function valid(stats: PlayerStats): boolean {
 
 const invalid = () => ({ ok: false as const, error: 'プレイヤー統計の内容が不正です。' });
 export function parsePlayerStats(raw: string): GameResult<PlayerStats> {
-  const parsed = parseBoundedJson(raw, 64_000, 2048);
+  const parsed = parseBoundedJson(raw, 64_000, 2560);
   if (!parsed.ok) return parsed;
   const value = parsed.value as PlayerStats;
   return valid(value) ? { ok: true, value } : invalid();
@@ -133,7 +134,7 @@ export function recordPlayerResult(
     const row: RecentResult = [field.id, format, result, field.round];
     if (field.losses !== undefined && count(field.losses)) {
       row.push(field.losses);
-      if (field.difficulty) row.push(field.difficulty);
+      if (field.difficulty) row.push(field.difficulty, Date.now());
     }
     rows.push(row);
     if (rows.length > 240) rows.shift();

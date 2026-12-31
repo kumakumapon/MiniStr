@@ -88,3 +88,20 @@ it('shares only the objective coordinates for three recipient turns', () => {
   }
   expect(menu.sent()).toBeUndefined();
 });
+it('distributes objectives independently and can rally both allies', () => {
+  const game = valueOf(createFourArmyState(valueOf(createExpandedBattleMap({ allianceRules: 1, teams: { army3: 'army1', army2: 'army1' } }))));
+  const box = new AllyRequests();
+  const editor = box.planning(valueOf(observeFourArmy(game, 'army3')), controls, () => true)!.edit();
+  editor.choose('army1');
+  editor.target = { x: 2, y: 3 };
+  editor.choose('send');
+  editor.choose('army2');
+  editor.target = { x: 4, y: 5 };
+  editor.choose('send');
+  expect(box.forCpu('army1')[0]?.target).toEqual({ x: 2, y: 3 });
+  expect(box.forCpu('army2')[0]?.target).toEqual({ x: 4, y: 5 });
+  editor.choose('joint-all');
+  editor.choose('withdraw');
+  expect(box.forCpu('army1')[0]?.target).toEqual({ x: 4, y: 5 });
+  expect(box.forCpu('army2')).toEqual([]);
+});

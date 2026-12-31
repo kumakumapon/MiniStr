@@ -54,3 +54,37 @@ test('personal results fit a phone and remain readable in both languages', async
   await openTitlePanel(page, 'records');
   await expect(panel.locator(':scope > summary')).toHaveText('Player statistics · 3 matches');
 });
+test('compare dated battlefield results and recover undated history', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const empty = { wins: 0, losses: 0, draws: 0, timed: 0, seconds: 0 };
+    const formats = { classic: empty, 2: empty, 3: { ...empty, wins: 1, losses: 1 }, 4: { ...empty, wins: 1 } };
+    const recent = [
+      ['compact', 3, 'wins', 11, 0, 'normal', new Date(2026, 0, 5, 12).getTime()],
+      ['compact', 3, 'losses', 15],
+      ['compact', 4, 'wins', 9, 1, 'easy', new Date(2026, 0, 1, 12).getTime()],
+    ];
+    localStorage.setItem('ministr.player.stats', JSON.stringify({ schemaVersion: 1, formats, kinds: {}, recent }));
+  });
+  await page.goto('/');
+  await openTitlePanel(page, 'records');
+  await page.locator('#battlefield-records > summary').click();
+  const box = page.locator('#field-comparison');
+  await box.locator(':scope > summary').click();
+  const views = box.locator('[data-comparison]');
+  await expect(views.first()).toContainText('50%');
+  await box.locator('input').first().fill('2026-01-05');
+  await expect(views.first()).toContainText('100%');
+  await expect(views.last()).toContainText('該当対局なし');
+  await box.locator('button').click();
+  await expect(views.first()).toContainText('50%');
+  await box.screenshot({ path: info.outputPath('systems-field-comparison.png') });
+  await box
+    .locator('select')
+    .first()
+    .evaluate((field: HTMLSelectElement) => {
+      field.options[0]!.value = 'broken';
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await expect(views.first()).toContainText('該当対局なし');
+});

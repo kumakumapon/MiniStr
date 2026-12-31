@@ -169,6 +169,18 @@ export function renderBattlefieldRecords(
     const maps = multiplayerMaps.filter((map) => armyCountOptions(map).includes(count));
     groups.push([en ? `Multiplayer rules · ${count} armies` : `複数軍ルール · ${count}軍`, maps.map((map) => row(map, count, multiplayerName(map)))]);
   }
+  const options = groups
+    .flatMap(([label, rows]) =>
+      rows.filter((row) => row.recent.length).map((row) => `<option value="${escapeHtml(JSON.stringify(row.recent[0]!.slice(0, 2)))}">${label} · ${escapeHtml(row.name)}</option>`),
+    )
+    .join('');
+  const comparison = options
+    ? `<details id="field-comparison"><summary>${en ? 'Compare battlefields by date' : '期間指定・戦域比較'}</summary>
+ <p>${en ? 'Up to 10 recent matches per battlefield and format. Undated records only appear without date filters.' : '戦域・形式ごとに直近10戦まで。日付のない旧記録は期間指定なしの場合に含みます。'}</p>
+ <label>${en ? 'From' : '開始日'} <input type="date"></label> <label>${en ? 'Through' : '終了日'} <input type="date"></label>
+ <button type="button">${en ? 'Clear dates' : '期間解除'}</button>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem">${['A', 'B'].map((side) => `<div style="min-width:0"><label>${side} <select style="width:90%">${options}</select></label><div data-comparison></div></div>`).join('')}</div></details>`
+    : '';
   let total = 0,
     cleared = 0;
   const sections = groups
@@ -199,5 +211,48 @@ export function renderBattlefieldRecords(
   const separate = en
     ? `Campaign ${chapters}. See Campaign on Home for chapter grades. Earlier mission records count towards clears and best rounds only.`
     : `キャンペーン ${chapters}。章の評価はホームの「キャンペーン」で確認できます。従来の単体作戦からは攻略済みと最短ラウンドを引き継ぎます。`;
-  return `${start}${title} · ${cleared} / ${total}</summary>${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>${renderMedals(loaded.value, en)}${renderPlayerStats(storage, en)}`;
+  return `${start}${title} · ${cleared} / ${total}</summary>${comparison}${sections}<p>${separate}</p><details><summary>${en ? 'Eligibility and grades' : '集計対象と評価の見方'}</summary><p>${criteria}</p><p>${rules}</p></details></details>${renderMedals(loaded.value, en)}${renderPlayerStats(storage, en)}`;
+}
+
+export function inPeriod(rows: RecentResult[], from: string, through: string) {
+  if (!from && !through) return rows;
+  return rows.filter((r) => {
+    if (r[6] === undefined) return false;
+    const date = new Date(r[6]);
+    const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+    return (!from || day >= from) && (!through || day <= through);
+  });
+}
+
+export function bindComparison(host: HTMLElement, en: boolean, storage: StorageLike) {
+  const box = host.querySelector<HTMLElement>('#field-comparison');
+  if (!box) return;
+  const stats = loadPlayerStats(storage);
+  if (!stats.ok) return;
+  const history = stats.value.recent ?? [];
+  const [from, through] = box.querySelectorAll('input');
+  const fields = box.querySelectorAll('select');
+  if (!from || !through) return;
+  if (fields[1] && fields[1].length > 1) fields[1].selectedIndex = 1;
+  const update = () =>
+    fields.forEach((field, i) => {
+      const out = box.querySelectorAll<HTMLElement>('[data-comparison]')[i]!;
+      if (through.value && from.value > through.value) {
+        out.textContent = en ? 'Check date range' : '期間を確認してください';
+        return;
+      }
+      const rows = inPeriod(
+        history.filter(([map, format]) => JSON.stringify([map, format]) === field.value),
+        from.value,
+        through.value,
+      );
+      out.innerHTML = trend(rows, en) || (en ? 'No matches' : '該当対局なし');
+      out.querySelector('details')?.setAttribute('open', '');
+    });
+  box.onchange = update;
+  box.querySelector('button')!.onclick = () => {
+    from.value = through.value = '';
+    update();
+  };
+  update();
 }

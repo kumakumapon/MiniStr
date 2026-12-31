@@ -4374,6 +4374,10 @@ export class FourArmyScreen {
           !this.deps.conflicted() &&
           expected < FOUR_ARMY_COMMAND_LIMIT,
         targets: this.assist.plans.targets(this.map, army),
+        observe: () => {
+          const o = observeFourArmy(session.state, army);
+          return o.ok ? multiPlanning(this.map!, o.value).snapshot() : undefined;
+        },
         advance: (line, members, mission) => {
           const o = observeFourArmy(session.state, army);
           if (!o.ok) return;

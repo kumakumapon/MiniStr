@@ -1,3 +1,5 @@
+import { inPeriod } from './battlefieldRecords';
+import type { RecentResult } from '../game/playerStats';
 import { recordPlayerResult } from '../game/playerStats';
 import { afterEach, expect, it } from 'vitest';
 import { BATTLEFIELD_RECORDS_KEY, saveBattlefieldVictory } from '../game/battlefieldRecords';
@@ -112,4 +114,14 @@ it('compares measured losses and win rates by difficulty without guessing legacy
   const markup = renderBattlefieldRecords(storage, false, scenarioDisplayName, multiplayerName);
   expect(markup).toContain('勝率 50% (1/2) · 平均損失 2.0');
   expect(markup).toContain('上級 · 勝率 0% (0/1) · 平均損失 3.0');
+});
+
+it('filters both local date boundaries and keeps undated results only without a period', () => {
+  const rows: RecentResult[] = [
+    ['compact', 3, 'wins', 10],
+    ['compact', 3, 'losses', 11, 2, 'normal', new Date(2026, 0, 2, 23, 59).getTime()],
+  ];
+  expect(inPeriod(rows, '', '')).toHaveLength(2);
+  expect(inPeriod(rows, '2026-01-02', '2026-01-02')).toHaveLength(1);
+  expect(inPeriod(rows, '', '2026-01-01')).toHaveLength(0);
 });
