@@ -71,7 +71,7 @@ describe('asynchronous map revisions', () => {
     expect(ASYNC_KEYS.every(isAsyncKey)).toBe(true);
     expect(isAsyncKey(ASYNC_KEY + '.4')).toBe(false);
     const raw = save('red');
-    expect(asyncSlotLabel(raw)).toEqual({ matchId: id, mapId: 'skirmish', side: 'red' });
+    expect(asyncSlotLabel(raw)).toMatchObject({ matchId: id, mapId: 'skirmish', side: 'red', turns: 0, draft: 0 });
     for (const bad of [null, '{bad', raw.replace('skirmish', 'training'), raw.replace(id, 'invalid'), raw.padEnd(ASYNC_MAX_BYTES + 1)]) {
       expect(asyncSlotLabel(bad)).toBeUndefined();
     }

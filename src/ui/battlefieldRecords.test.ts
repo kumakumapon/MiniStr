@@ -1,3 +1,4 @@
+import { recordPlayerResult } from '../game/playerStats';
 import { afterEach, expect, it } from 'vitest';
 import { BATTLEFIELD_RECORDS_KEY, saveBattlefieldVictory } from '../game/battlefieldRecords';
 import { multiplayerMaps, armyCountOptions } from '../game/battlefieldFormats';
@@ -89,4 +90,14 @@ it('shows medal requirements, progress and usage in both languages and announces
   expect(battlefieldReceipt(undefined, true)).toBe('');
   expect(battlefieldReceipt({ ok: false, error: 'quota' }, true)).toContain('Could not save');
   expect(battlefieldReceipt({ ok: false, error: 'quota' }, false)).toContain('保存できません');
+});
+
+it('compares recent results on the same field and format even before the first victory', () => {
+  const storage = store();
+  valueOf(recordPlayerResult(storage, {}, 3, 'losses', new Set(), undefined, { id: 'compact', round: 24 }));
+  valueOf(recordPlayerResult(storage, {}, 4, 'draws', new Set(), undefined, { id: 'compact', round: 35 }));
+  valueOf(recordPlayerResult(storage, {}, 3, 'draws', new Set(), undefined, { id: 'compact', round: 26 }));
+  const markup = renderBattlefieldRecords(storage, false, scenarioDisplayName, multiplayerName);
+  expect(markup).toContain('敗 R24 → 分 R26 (+2 R)');
+  expect(markup).toContain('ラウンド数・左から古い順');
 });

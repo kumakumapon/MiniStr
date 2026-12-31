@@ -88,3 +88,14 @@ it('solves the rescue, resupply and pincer scenarios using legal orders', () => 
   expect(flank.act('left', { x: 2, y: 1 })).toBe(true);
   expect(flank.outcome).toBe('cleared');
 });
+it('offers a one-shot exercise and a two-turn convoy', () => {
+  const gun = new TacticalPuzzle(tacticalPuzzles[6]!);
+  expect(gun.act('gun', { x: 3, y: 1 })).toBe(true);
+  expect(gun.outcome).toBe('cleared');
+  const convoy = new TacticalPuzzle(tacticalPuzzles[7]!);
+  expect(convoy.act('gun', { x: 3, y: 1 })).toBe(true);
+  expect(convoy.act('truck', { x: 1, y: 2 })).toBe(true);
+  expect(convoy.endTurn()).toBe(true);
+  expect(convoy.act('armor', { x: 5, y: 1 })).toBe(true);
+  expect(convoy.outcome).toBe('cleared');
+});

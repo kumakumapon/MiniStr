@@ -1,5 +1,27 @@
 import { isArmyPolicy, type ArmyPolicy } from '../game/armyPolicy';
 
+import type { Position } from '../game/types';
+import type { PlanningSnapshot } from './fieldPlan';
+import { MarchPlan } from './marchPlan';
+
+export function advanceRoute(view: PlanningSnapshot, line: Position[], members?: ReadonlySet<string>) {
+  const march = new MarchPlan();
+  for (const u of view.state.units) {
+    if (!view.own.has(u.id) || !u.position || u.hasActed || u.hasMoved || (members && !members.has(u.id))) continue;
+    const pos = u.position;
+    const distance = (p: Position) => Math.abs(p.x - pos.x) + Math.abs(p.y - pos.y);
+    const nearest = line.reduce((best, p, i) => (distance(p) <= distance(line[best]!) ? i : best), 0);
+    const point = line[nearest];
+    if (!point) continue;
+    const next = line[nearest + 1];
+    const target = distance(point) === 0 || (next && distance(next) < Math.abs(point.x - next.x) + Math.abs(point.y - next.y)) ? next : point;
+    if (!target) continue;
+    march.restore([[u.id, target]]);
+    const destination = march.suggest(view, u.id).next;
+    if (destination) return { type: 'move' as const, unitId: u.id, destination };
+  }
+}
+
 interface Order {
   type: string;
 }
@@ -8,6 +30,8 @@ export interface CommandPost<C extends Order> {
   army: string;
   legacy?: boolean;
   ready: number;
+  targets?: Position[][];
+  advance?(line: Position[], members?: ReadonlySet<string>): C | undefined;
   groups?: readonly { name: string; members: readonly string[] }[];
   current(): boolean;
   plan(policy: ArmyPolicy, members?: ReadonlySet<string>): Promise<C | undefined>;
@@ -86,6 +110,25 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     <footer><output role="status"></output><button type="button" data-delegate="stop" autofocus></button></footer>`;
   dialog.querySelector('header span')!.textContent = label;
   const select = dialog.querySelector('select')!;
+  const lines = post.targets ?? [];
+  const destination = document.createElement('select');
+  destination.id = 'commander-destination';
+  destination.add(new Option(t('自動判断', 'Automatic'), ''));
+  if (post.advance) {
+    const field = document.createElement('label');
+    field.append(t('進軍先', 'March to'), destination);
+    lines.forEach((line, i) => {
+      const at = (p: Position) => '(' + (p.x + 1) + ', ' + (p.y + 1) + ')';
+      const title = line.length > 1 ? t('経路', 'Route') + ' ' + at(line[0]!) + ' → ' + at(line.at(-1)!) : t('目標', 'Target') + ' ' + at(line[0]!);
+      destination.add(new Option(i + 1 + ' · ' + title, String(i)));
+    });
+    if (lines.length) select.parentElement!.after(field);
+    const help = document.createElement('small');
+    help.textContent = lines.length
+      ? t('地点指定は移動のみ。各部隊は最寄りの経由地から順に進みます。', 'March orders only move units, starting with their nearest waypoint.')
+      : t('作戦計画にマーカー・地点付き目標・経路を記入すると進軍先を選べます。', 'Add a pin, located objective or route in Planning to choose a destination.');
+    select.parentElement!.after(help);
+  }
   const groups = post.groups?.filter((g) => g.members.length) ?? [];
   const scope = document.createElement('select');
   scope.id = 'commander-scope';
@@ -167,8 +210,11 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       status.textContent = t('CPU思考中…', 'CPU planning…');
       const summary = (n: number) => t(`${n}命令を実行`, `Orders issued · ${n}`);
       let count = 0;
-      const result = await delegate(
-        post,
+      const line = lines[Number(destination.value)];
+      const advance = post.advance;
+      const directed = destination.value !== '' && line && advance;
+      const result = await delegate<C>(
+        directed ? { ...post, plan: async (_policy, members) => advance(line, members) } : post,
         select.value,
         single,
         signal,

@@ -42,7 +42,9 @@ it('isolates allied requests, rejects stale edits and clears eliminated or finis
   draft.choose('send');
   box.advance({ actor: 'army3', type: 'endTurn' }, state);
   expect(menu.sent()).toBeDefined();
+  box.forCpu('army1', state);
   box.advance({ actor: 'army1', type: 'endTurn' }, state);
+  expect(menu.edit().render(true, menu.sent())).toContain('Turn finished');
   expect(menu.sent()).toBeUndefined();
   draft.choose('send');
   box.advance({ actor: 'army2', type: 'endTurn' }, { ...state, alive: ['army2', 'army3', 'army4'] });

@@ -47,7 +47,7 @@ function assignment(kind: AllyRequest['kind'], target: Position, distance: Reado
 
 // Assign each sender a first responder before granting a second. Keep acted units in the ranking
 // so a single signal does not successively divert every ready unit.
-export function allyAssignments(view: GameState, own: readonly Unit[], requests: readonly AllyRequest[]) {
+export function allyAssignments(view: GameState, own: readonly Unit[], requests: readonly AllyRequest[], assigned?: (from: FourArmyId, id: string) => void) {
   const tasks = new Map<string, ReturnType<typeof assignment>>();
   const deployed = own
     .filter(isDeployedUnit)
@@ -76,6 +76,7 @@ export function allyAssignments(view: GameState, own: readonly Unit[], requests:
       return [{ u, start, distance, rank: start + fit }];
     });
     const nearest = candidates.sort((a, b) => a.rank - b.rank || a.u.id.localeCompare(b.u.id, 'en'))[0];
+    if (nearest) assigned?.(request.from, nearest.u.id);
     if (nearest) tasks.set(nearest.u.id, assignment(kind, target, nearest.distance, nearest.start));
   }
   return tasks;

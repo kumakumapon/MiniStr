@@ -9,7 +9,20 @@ import { renderTerrainArt } from './terrainAppearance';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
+const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2 };
+const clearKey = (id: string) => 'ministr.puzzle.clear.' + id;
 const copy = {
+  range: {
+    title: ['一発の選択', 'One shot'],
+    goal: ['1発で敵歩兵を撃破。', 'Eliminate the infantry with one shot.'],
+    hint: ['戦車を無視して3マス先を狙おう。', 'Ignore the tank and fire three tiles east.'],
+  },
+  convoy: {
+    title: ['補給隊と堤道', 'Causeway convoy'],
+    goal: ['敵を排除し燃料0の戦車を★へ。青は待機。', 'Clear the road and get the empty tank to ★. Blue holds.'],
+    hint: ['砲撃と隣接補給の準備を済ませてから手番を終了。', 'Shell the infantry and position the APC beside the tank before ending the turn.'],
+  },
+
   relief: {
     title: ['孤立部隊の救出', 'Relief'],
     goal: ['孤立した歩兵を★の都市へ退避させよ。', 'Get the isolated infantry to the ★ city.'],
@@ -67,6 +80,14 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
   let selected: string | undefined;
   let hint = false;
   const solved = new Set<number>();
+  let unavailable = false;
+  try {
+    tacticalPuzzles.forEach((p, i) => {
+      if (localStorage.getItem(clearKey(p.id)) === '1') solved.add(i);
+    });
+  } catch {
+    unavailable = true;
+  }
 
   function close() {
     if (!dialog.isConnected) return;
@@ -88,7 +109,14 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
     const { board } = state;
     const problem = copy[puzzle.id];
     const cleared = outcome === 'cleared';
-    if (cleared) solved.add(index);
+    if (cleared && !solved.has(index)) {
+      solved.add(index);
+      try {
+        localStorage.setItem(clearKey(puzzle.id), '1');
+      } catch {
+        unavailable = true;
+      }
+    }
     const choices = selected ? game.choices(selected) : [];
     const actor = state.units.find((u) => u.id === selected);
     const capture = choices.some((c) => c.command.type === 'capture');
@@ -160,11 +188,12 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
         <span>${en ? 'Solved' : 'クリア'} ${solved.size} / ${tacticalPuzzles.length}</span>
         <button type="button" data-action="close">${en ? 'Close' : '閉じる'}</button>
       </header>
+      ${unavailable ? '<small>' + (en ? 'Device progress unavailable' : '端末にクリア記録を保存できません') + '</small>' : ''}
       <nav aria-label="${en ? 'Choose a puzzle' : '問題を選択'}">${tacticalPuzzles
         .map(
           (p, i) => `
         <button type="button" data-action="problem-${i}" aria-pressed="${index === i}">
-          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${copy[p.id].title[lang]}
+          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${(en ? ['Easy', 'Medium', 'Hard'] : ['初級', '中級', '上級'])[levels[p.id]]} · ${copy[p.id].title[lang]}
         </button>`,
         )
         .join('')}

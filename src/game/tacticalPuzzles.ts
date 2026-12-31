@@ -5,7 +5,7 @@ import { manhattanDistance, samePosition } from './terrain';
 import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
 
 interface Puzzle {
-  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer';
+  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy';
   orders: number;
   turns: number;
   target?: Position;
@@ -145,6 +145,34 @@ export const tacticalPuzzles: readonly Puzzle[] = [
       return state;
     },
     cleared: (s) => !s.units.some((u) => u.owner === 'blue'),
+  },
+  {
+    id: 'range',
+    orders: 1,
+    turns: 1,
+    create() {
+      return setup([unit('gun', 'red', 'artillery', 0, 1), unit('guard', 'blue', 'infantry', 3, 1, 20), unit('decoy', 'blue', 'tank', 2, 1)]);
+    },
+    cleared: (s) => !s.units.some((u) => u.id === 'guard'),
+  },
+  {
+    id: 'convoy',
+    orders: 4,
+    turns: 2,
+    target: { x: 5, y: 1 },
+    create() {
+      const s = setup([
+        unit('gun', 'red', 'artillery', 0, 1),
+        unit('truck', 'red', 'apc', 0, 3),
+        { ...unit('armor', 'red', 'tank', 1, 1), fuel: 0 },
+        unit('block', 'blue', 'infantry', 3, 1, 20),
+        unit('guard', 'blue', 'tank', 5, 3),
+      ]);
+      for (let x = 2; x < 5; x++) for (const y of [0, 2, 3]) s.board.terrain[y]![x] = { kind: 'sea' };
+      s.board.terrain[1]![5] = { kind: 'city', owner: 'red' };
+      return s;
+    },
+    cleared: (s) => unitAt(s, { x: 5, y: 1 })?.id === 'armor',
   },
 ];
 

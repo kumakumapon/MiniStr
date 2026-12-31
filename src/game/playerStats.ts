@@ -13,7 +13,9 @@ export interface MatchTotals {
   timed: number;
   seconds: number;
 }
+export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number];
 export interface PlayerStats {
+  recent?: RecentResult[];
   schemaVersion: 1;
   formats: Record<BattlefieldFormat, MatchTotals>;
   kinds: Partial<Record<UnitKind, { games: number; wins: number }>>;
@@ -45,7 +47,21 @@ function objectOfSize(value: unknown, size: number) {
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
 function valid(stats: PlayerStats): boolean {
-  if (!objectOfSize(stats, 3) || stats.schemaVersion !== 1 || !objectOfSize(stats.formats, statFormats.length)) return false;
+  if (!objectOfSize(stats, stats?.recent === undefined ? 3 : 4) || stats.schemaVersion !== 1 || !objectOfSize(stats.formats, statFormats.length)) return false;
+  if (stats.recent !== undefined) {
+    if (!Array.isArray(stats.recent) || stats.recent.length > 240) return false;
+    const counts = new Map<string, number>();
+    for (const row of stats.recent) {
+      if (!Array.isArray(row) || row.length !== 4) return false;
+      const [id, fmt, result, round] = row;
+      if (typeof id !== 'string' || !/^[-a-zA-Z0-9_]{1,100}$/.test(id) || !statFormats.includes(fmt) || !['wins', 'draws', 'losses'].includes(result) || !count(round) || round < 1)
+        return false;
+      const key = fmt + '/' + id;
+      const n = (counts.get(key) ?? 0) + 1;
+      if (n > 10) return false;
+      counts.set(key, n);
+    }
+  }
   for (const format of statFormats) {
     const t = stats.formats[format];
     if (!objectOfSize(t, 5) || ![t.wins, t.losses, t.draws, t.timed, t.seconds].every(count) || t.timed > games(t) || (!t.timed && t.seconds)) return false;
@@ -66,7 +82,7 @@ function valid(stats: PlayerStats): boolean {
 
 const invalid = () => ({ ok: false as const, error: 'プレイヤー統計の内容が不正です。' });
 export function parsePlayerStats(raw: string): GameResult<PlayerStats> {
-  const parsed = parseBoundedJson(raw, 64_000, 512);
+  const parsed = parseBoundedJson(raw, 64_000, 2048);
   if (!parsed.ok) return parsed;
   const value = parsed.value as PlayerStats;
   return valid(value) ? { ok: true, value } : invalid();
@@ -90,6 +106,7 @@ export function recordPlayerResult(
   result: 'wins' | 'draws' | 'losses',
   usedKinds: ReadonlySet<UnitKind>,
   seconds?: number,
+  field?: { id: string; round: number },
 ): GameResult<boolean> {
   const seen = recorded.get(storage) ?? new WeakSet<object>();
   if (seen.has(terminal)) return { ok: true, value: false };
@@ -105,6 +122,13 @@ export function recordPlayerResult(
     const usage = (loaded.value.kinds[kind] ??= { games: 0, wins: 0 });
     usage.games++;
     if (result === 'wins') usage.wins++;
+  }
+  if (field) {
+    const rows = (loaded.value.recent ??= []);
+    const same = rows.filter(([id, fmt]) => id === field.id && fmt === format);
+    if (same.length >= 10) rows.splice(rows.indexOf(same[0]!), 1);
+    rows.push([field.id, format, result, field.round]);
+    if (rows.length > 240) rows.shift();
   }
   if (!valid(loaded.value)) return invalid();
   try {

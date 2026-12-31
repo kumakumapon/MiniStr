@@ -1,3 +1,4 @@
+import { advanceRoute } from './commander';
 import { expect, it } from 'vitest';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy } from '../game/fourArmyEngine';
@@ -132,4 +133,14 @@ it('treats allies as blockers, never as controllable units in the multiplayer pr
   expect(plan.reserve(snapshot, 'i', p(6))).toBe(true);
   expect(plan.suggest(snapshot, 'i').next).toEqual(p(2, 1));
   expect(o).toEqual(original);
+});
+it('advances only selected units along a route without mutating the plan', () => {
+  const { source, unit } = scenario();
+  const line = [p(0), p(8)];
+  expect(advanceRoute(source.snapshot(), line, new Set())).toBeUndefined();
+  expect(advanceRoute(source.snapshot(), line)?.destination).toEqual(p(3));
+  unit.position = p(3);
+  expect(advanceRoute(source.snapshot(), line)?.destination).toEqual(p(6));
+  unit.position = p(8);
+  expect(advanceRoute(source.snapshot(), line)).toBeUndefined();
 });
