@@ -16,7 +16,7 @@ interface MultiResult {
   controllers: FourArmyControllers;
   history: FourArmyControlHistory;
   replay: boolean;
-  play?: { seconds?: number };
+  play?: { seconds?: number; difficulty?: import('./playerStats').Level };
 }
 
 export function recordMultiVictory(storage: StorageLike, { map, state, commands, controllers, history, replay, play }: MultiResult): RecordChange {
@@ -58,7 +58,7 @@ export function recordMultiVictory(storage: StorageLike, { map, state, commands,
       won ? 'wins' : state.outcome.type === 'draw' ? 'draws' : 'losses',
       roster.usedKinds,
       play.seconds,
-      listed ? { id: mapId, round: state.decision?.round ?? state.round.round } : undefined,
+      listed ? { id: mapId, round: state.decision?.round ?? state.round.round, losses: roster.losses(survivors.length), difficulty: play.difficulty } : undefined,
     );
   // Team results include eliminated participants. Personal medals still require survival.
   if (!listed || !won || !state.alive.includes(human)) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);

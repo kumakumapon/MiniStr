@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
 
-test('play eight tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
+test('play ten tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
   await page.goto('/');
   const launch = page.locator('#open-tactical-puzzles');
@@ -39,7 +39,7 @@ test('play eight tactical puzzles from the title without changing the suspended 
   await action('turn').click();
   await tap('4,1');
   await action('capture').click();
-  await expect(dialog).toContainText('Solved 3 / 8');
+  await expect(dialog).toContainText('Solved 3 / 10');
   await action('next').click();
   await tap('2,2', '2,1', '1,1', '4,1');
   await action('next').click();
@@ -54,13 +54,28 @@ test('play eight tactical puzzles from the title without changing the suspended 
   await tap('0,1', '3,1', '0,3', '1,2');
   await action('turn').click();
   await tap('1,1', '5,1');
-  await expect(dialog).toContainText('Solved 8 / 8');
+  await action('next').click();
+  await tap('4,2', '4,1', '0,1', '4,1', '5,1');
+  await action('turn').click();
+  await tap('5,1', '5,2');
+  await action('capture').click();
+  await action('turn').click();
+  await tap('5,2');
+  await action('capture').click();
+  await action('next').click();
+  await tap('2,2', '2,1', '2,3', '3,1', '1,1', '4,1');
+  await action('capture').click();
+  await action('turn').click();
+  await tap('4,1');
+  await action('capture').click();
+  await expect(dialog).toContainText('Solved 10 / 10');
   await action('next').click();
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();
   await launch.click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Solved 8 / 8');
+  await expect(dialog).toContainText('Solved 10 / 10');
+  await expect(dialog).toContainText('Best 6');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();

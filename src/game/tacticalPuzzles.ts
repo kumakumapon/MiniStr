@@ -5,7 +5,7 @@ import { manhattanDistance, samePosition } from './terrain';
 import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
 
 interface Puzzle {
-  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy';
+  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy' | 'bridgehead' | 'siege';
   orders: number;
   turns: number;
   target?: Position;
@@ -174,6 +174,31 @@ export const tacticalPuzzles: readonly Puzzle[] = [
     },
     cleared: (s) => unitAt(s, { x: 5, y: 1 })?.id === 'armor',
   },
+  {
+    id: 'bridgehead',
+    orders: 8,
+    turns: 3,
+    target: { x: 5, y: 2 },
+    create() {
+      const s = tacticalPuzzles.find((p) => p.id === 'landing')!.create();
+      s.board.terrain[2]![5] = { kind: 'city', owner: 'blue', capturePoints: 20 };
+      return s;
+    },
+    cleared: (s) => s.board.terrain[2]![5]!.owner === 'red',
+  },
+  {
+    id: 'siege',
+    orders: 7,
+    turns: 2,
+    target: factory,
+    create() {
+      const s = tacticalPuzzles.find((p) => p.id === 'factory')!.create();
+      s.units.push(unit('tank', 'red', 'tank', 2, 2), unit('bunker', 'blue', 'infantry', 2, 1, 20));
+      s.board.terrain[2]![2] = { kind: 'plain' };
+      return s;
+    },
+    cleared: (s) => s.board.terrain[1]![4]!.owner === 'red',
+  },
 ];
 
 type PuzzleCommand = Extract<GameCommand, { type: 'move' | 'attack' | 'deployCargo' | 'capture' }>;
@@ -282,12 +307,22 @@ export class TacticalPuzzle {
 }
 
 export const PUZZLE_PROGRESS_KEY = 'ministr.puzzle.clear';
-export function puzzleProgress(raw: string): string[] | undefined {
+export function puzzleProgress(raw: string): Map<string, number> | undefined {
   if (raw.length > 1024) return;
   try {
     const list: unknown = JSON.parse(raw);
-    if (Array.isArray(list) && list.length <= tacticalPuzzles.length && list.every((id) => tacticalPuzzles.some((p) => p.id === id)) && new Set(list).size === list.length)
-      return list;
+    if (!Array.isArray(list) || list.length > tacticalPuzzles.length) return;
+    const records = new Map<string, number>();
+    for (const entry of list) {
+      const pair = Array.isArray(entry);
+      if (pair && entry.length !== 2) return;
+      const id = pair ? entry[0] : entry;
+      const n = pair ? entry[1] : 0;
+      const puzzle = tacticalPuzzles.find((p) => p.id === id);
+      if (!puzzle || records.has(id) || !Number.isInteger(n) || n < 0 || n > puzzle.orders) return;
+      records.set(id, n);
+    }
+    return records;
   } catch {
     return;
   }

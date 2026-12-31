@@ -68,6 +68,33 @@ function trend(rows: RecentResult[], en: boolean) {
   const label = (r: RecentResult) => ({ wins: en ? 'Win' : '勝', draws: en ? 'Draw' : '分', losses: en ? 'Loss' : '敗' })[r[2]] + ' R' + r[3];
   const delta = latest[3] - (previous?.[3] ?? 0);
   const compare = previous ? label(previous) + ' → ' + label(latest) + ' (' + (delta > 0 ? '+' : '') + delta + ' R)' : label(latest);
+  const summarize = (games: RecentResult[]) => {
+    const wins = games.filter((g) => g[2] === 'wins').length;
+    const measured = games.flatMap((g) => (g[4] === undefined ? [] : [g[4]]));
+    const average = measured.length ? (measured.reduce((sum, x) => sum + x, 0) / measured.length).toFixed(1) : '—';
+    return (
+      (en ? 'Win rate ' : '勝率 ') +
+      Math.round((100 * wins) / games.length) +
+      '% (' +
+      wins +
+      '/' +
+      games.length +
+      ') · ' +
+      (en ? 'Avg units lost ' : '平均損失 ') +
+      average +
+      ' (' +
+      measured.length +
+      (en ? ' measured' : '戦計測') +
+      ')'
+    );
+  };
+  const levels = { easy: en ? 'Easy' : '初級', normal: en ? 'Normal' : '標準', hard: en ? 'Hard' : '上級', mixed: en ? 'Mixed' : '混在', unknown: en ? 'Unknown' : '不明' };
+  const compareLevels = Object.entries(levels)
+    .map(([id, title]) => {
+      const matches = rows.filter((g) => (g[5] ?? 'unknown') === id);
+      return matches.length ? `<p>${title} · ${summarize(matches)}</p>` : '';
+    })
+    .join('');
   const peak = Math.max(...rows.map((r) => r[3]));
   const bars = rows
     .map(
@@ -75,7 +102,7 @@ function trend(rows: RecentResult[], en: boolean) {
         `<span style="flex:1;min-width:0;text-align:center"><i style="display:block;margin:auto;width:75%;height:${Math.max(2, Math.round((42 * r[3]) / peak))}px;background:${{ wins: '#45b89b', draws: '#acadb1', losses: '#eb9662' }[r[2]]}"></i>${{ wins: en ? 'W' : '勝', losses: en ? 'L' : '敗', draws: en ? 'D' : '分' }[r[2]]}</span>`,
     )
     .join('');
-  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end">${bars}</div><small>${rows.map(label).join(' · ')}</small></details>`;
+  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><p>${summarize(rows)}</p>${compareLevels}<small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end">${bars}</div><small>${rows.map((g) => label(g) + ' · ' + levels[g[5] ?? 'unknown'] + ' · ' + (en ? 'Lost ' : '損失 ') + (g[4] ?? '—')).join(' / ')}</small></details>`;
 }
 interface Row {
   recent: RecentResult[];

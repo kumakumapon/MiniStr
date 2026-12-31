@@ -122,7 +122,7 @@ export class PlanEditor {
       return;
     }
     this.salvo = undefined;
-    if (action === 'allies' && !this.trial) this.request = this.source.allies?.edit();
+    if (action === 'allies' && !this.trial) this.request = this.source.allies?.edit(notes.goals.goals.flatMap((g) => (g.at && !g.done ? [{ at: g.at, title: g.title }] : [])));
     else if (action === 'back') {
       this.request = undefined;
       this.panel = undefined;

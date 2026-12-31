@@ -1,3 +1,4 @@
+import { puzzleProgress } from './tacticalPuzzles';
 import { describe, expect, it } from 'vitest';
 import { tacticalPuzzles, TacticalPuzzle } from './tacticalPuzzles';
 
@@ -98,4 +99,35 @@ it('offers a one-shot exercise and a two-turn convoy', () => {
   expect(convoy.endTurn()).toBe(true);
   expect(convoy.act('armor', { x: 5, y: 1 })).toBe(true);
   expect(convoy.outcome).toBe('cleared');
+});
+it('captures the beachhead and breaks both defensive lines', () => {
+  const b = new TacticalPuzzle(tacticalPuzzles[8]!);
+  for (const [id, x, y] of [
+    ['escort', 4, 1],
+    ['ship', 4, 1],
+    ['ship', 5, 1],
+  ] as const)
+    expect(b.act(id, { x, y })).toBe(true);
+  expect(b.endTurn()).toBe(true);
+  expect(b.act('marines', { x: 5, y: 2 })).toBe(true);
+  expect(b.act('marines', { x: 5, y: 2 })).toBe(true);
+  expect(b.endTurn()).toBe(true);
+  expect(b.act('marines', { x: 5, y: 2 })).toBe(true);
+  expect(b.outcome).toBe('cleared');
+  const s = new TacticalPuzzle(tacticalPuzzles[9]!);
+  for (const [id, x, y] of [
+    ['tank', 2, 1],
+    ['guns', 3, 1],
+    ['rifles', 4, 1],
+    ['rifles', 4, 1],
+  ] as const)
+    expect(s.act(id, { x, y })).toBe(true);
+  expect(s.endTurn()).toBe(true);
+  expect(s.act('rifles', { x: 4, y: 1 })).toBe(true);
+  expect(s.outcome).toBe('cleared');
+});
+it('migrates cleared IDs with an unknown best and rejects impossible counts', () => {
+  expect(puzzleProgress('["convoy",["siege",6]]')?.get('convoy')).toBe(0);
+  expect(puzzleProgress('[["siege",20]]')).toBeUndefined();
+  expect(puzzleProgress('[["siege",6], "siege"]')).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import { advanceRoute } from './commander';
+import { missionOrder } from './commander';
 import { renderLearning } from './learning';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
@@ -75,7 +75,7 @@ export class ClassicTurnAssist extends TurnAssist {
         ready: expected.units.filter((u) => u.owner === side && !u.hasActed).length,
         current: () => !!expected && expected.activePlayer === side && expected === read(),
         targets: this.plans.targets(match, side),
-        advance: (line, members) => advanceRoute(this.planning(match, expected!, side).snapshot(), line, members),
+        advance: (line, members, mission) => missionOrder(this.planning(match, expected!, side).snapshot(), line, members, mission),
         groups: this.organizer.matches.get(match)?.get(side)?.groups.list,
         plan: (policy, members) => {
           const live = expected!;

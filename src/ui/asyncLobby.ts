@@ -1,4 +1,4 @@
-import { invitation } from './invitation';
+import { invitation, importSetup } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import {
   ASYNC_KEY,
@@ -190,6 +190,14 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     };
     mapChoice.onchange = updateMap;
     updateMap();
+    importSetup(panel, en, (items) => {
+      const [count, id, map, side] = items;
+      if (items.length !== 4 || count !== 2 || side !== 'red' || !asyncMaps.some((m) => m.id === map)) return false;
+      mapChoice.value = String(map);
+      updateMap();
+      get<HTMLInputElement>('join-id').value = String(id);
+      return true;
+    });
     function begin(side: PlayerId) {
       if (!mapChoice.isConnected || !consent.checked || !available()) return;
       const id = side === 'red' ? globalThis.crypto?.randomUUID?.() : get<HTMLInputElement>('join-id').value.trim();
@@ -351,7 +359,12 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         if (!result.ok) return fail(result.error);
         downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
       };
-    invitation(get('phase'), en, [t('通常2軍', 'Two armies'), name(current.mapId), 'ID ' + current.matchId, t('参加側 ', 'Join as ') + army(local === 'red' ? 'blue' : 'red')]);
+    invitation(
+      get('phase'),
+      en,
+      [t('通常2軍', 'Two armies'), name(current.mapId), 'ID ' + current.matchId, t('参加側 ', 'Join as ') + army(local === 'red' ? 'blue' : 'red')],
+      [2, current.matchId, current.mapId, local],
+    );
     get('copy').onclick = async () => {
       const id = get<HTMLInputElement>('id');
       try {

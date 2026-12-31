@@ -1,4 +1,4 @@
-import { advanceRoute } from './commander';
+import { missionOrder } from './commander';
 import { AllyRequests } from './allyRequests';
 import { dailyGoalSummary } from './dailyChallenge';
 import { dailyMultiCpu, dailyMultiMap, dailyMultiOrigin, dailyMultiRecord, dailyPracticeConditions } from '../game/dailyMultiBattle';
@@ -1222,8 +1222,13 @@ export class FourArmyScreen {
       this.recordRevision++;
       this.recordDaily(after);
       if (!this.research && before.outcome.type === 'ongoing' && after.outcome.type !== 'ongoing' && this.map && this.deps.writable() && !this.deps.conflicted()) {
+        const levels = new Set(
+          fourArmyParticipants(after)
+            .filter((a) => this.controllers[a] === 'cpu')
+            .map((a) => this.settings[a].difficulty),
+        );
         this.recordReceipt = recordMultiVictory(this.deps.storage, {
-          play: playClock.finish(this.map),
+          play: { ...playClock.finish(this.map), difficulty: levels.size === 1 ? [...levels][0] : 'mixed' },
           map: this.map,
           state: after,
           controllers: this.controllers,
@@ -4369,10 +4374,10 @@ export class FourArmyScreen {
           !this.deps.conflicted() &&
           expected < FOUR_ARMY_COMMAND_LIMIT,
         targets: this.assist.plans.targets(this.map, army),
-        advance: (line, members) => {
+        advance: (line, members, mission) => {
           const o = observeFourArmy(session.state, army);
           if (!o.ok) return;
-          const move = advanceRoute(multiPlanning(this.map!, o.value).snapshot(), line, members);
+          const move = missionOrder(multiPlanning(this.map!, o.value).snapshot(), line, members, mission);
           return move ? { ...move, actor: army } : undefined;
         },
         groups: this.assist.organizer.matches.get(this.map)?.get(army)?.groups.list,

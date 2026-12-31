@@ -7,7 +7,9 @@ import type { FourArmyId } from '../game/fourArmyFoundation';
 import { alliedArmies } from '../game/smallBattle';
 import type { Position } from '../game/types';
 
+import { escapeHtml } from './escapeHtml';
 interface Signal {
+  turns?: number;
   to: FourArmyId;
   kind: AllyRequest['kind'];
   target: Position;
@@ -20,7 +22,7 @@ export class AllyRequests {
   private reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean }>();
   forCpu(actor: FourArmyId, state?: FourArmyState): AllyRequest[] {
     const requests = [...this.pending].flatMap(([from, { to, kind, target }]) => (to === actor ? [{ from, kind, target: { ...target } }] : []));
-    if (state && requests.some((r) => !this.reports.has(r.from))) {
+    if (state && requests.some((r) => !this.reports.has(r.from) || this.reports.get(r.from)?.finished)) {
       const result = observeFourArmy(state, actor);
       if (result.ok) {
         const o = result.value;
@@ -45,6 +47,18 @@ export class AllyRequests {
           report.near = true;
         report.finished = command.type === 'endTurn';
       }
+      const request = this.pending.get(from)!;
+      if (
+        command.type === 'endTurn' &&
+        command.actor === to &&
+        (request.turns ?? 1) > 1 &&
+        state.outcome.type === 'ongoing' &&
+        state.alive.includes(from) &&
+        state.alive.includes(to)
+      ) {
+        request.turns = request.turns! - 1;
+        continue;
+      }
       if (state.outcome.type !== 'ongoing' || !state.alive.includes(from) || !state.alive.includes(to) || (command.type === 'endTurn' && command.actor === to))
         this.pending.delete(from);
     }
@@ -55,7 +69,7 @@ export class AllyRequests {
     if (!allies.length || controllers[from] !== 'human') return;
     return {
       sent: () => this.pending.get(from),
-      edit: () =>
+      edit: (goals: { at: Position; title: string }[] = []) =>
         new RequestEditor(
           allies,
           this.pending.get(from),
@@ -69,12 +83,14 @@ export class AllyRequests {
             this.reports.delete(from);
           },
           () => this.reports.get(from),
+          goals,
         ),
     };
   }
 }
 
 export class RequestEditor {
+  private repeat = false;
   private to: FourArmyId;
   private kind: AllyRequest['kind'];
   target?: Position;
@@ -83,7 +99,9 @@ export class RequestEditor {
     sent: Signal | undefined,
     private update: (signal?: Signal) => void,
     private report: () => { signal: Signal; units: Set<string>; near: boolean; finished: boolean } | undefined = () => undefined,
+    private goals: { at: Position; title: string }[] = [],
   ) {
+    this.repeat = (sent?.turns ?? 1) > 1;
     this.to = sent?.to ?? allies[0]!;
     this.kind = sent?.kind ?? 'attack';
     this.target = sent?.target;
@@ -93,7 +111,10 @@ export class RequestEditor {
     const kind = requestKinds.find((k) => action === 'ask-' + k);
     if (ally) this.to = ally;
     if (kind) this.kind = kind;
-    if (action === 'send' && this.target) this.update({ to: this.to, kind: this.kind, target: this.target });
+    if (action === 'repeat') this.repeat = !this.repeat;
+    const goal = this.goals.find((_, i) => action === 'share-' + i);
+    if (goal) this.target = { ...goal.at };
+    if (action === 'send' && this.target) this.update({ to: this.to, kind: this.kind, target: this.target, turns: this.repeat ? 3 : 1 });
     if (action === 'withdraw') this.update();
   }
   render(en: boolean, sent?: Signal) {
@@ -126,7 +147,8 @@ export class RequestEditor {
       <div class="plan-head"><strong>${t('同盟CPUへの作戦要請', 'Request allied CPU')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
       <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
       <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
-      <div class="plan-status" role="status">${status}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
+      <div class="plan-tools">${option('repeat', t('3手番継続', 'Repeat for 3 turns'), this.repeat)}${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
+      <div class="plan-status"  role="status">${status}${sent ? ' · ' + t('残り' + (sent.turns ?? 1) + '手番', (sent.turns ?? 1) + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
       <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
