@@ -10,9 +10,20 @@ import { renderTerrainArt } from './terrainAppearance';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
-const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2 };
+const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2, bridgehead: 2, siege: 2 };
 
 const copy = {
+  bridgehead: {
+    title: ['橋頭堡の確保', 'Beachhead'],
+    goal: ['海上封鎖を破り、上陸後に★の都市を占領。青は待機。', 'Break the blockade, land and capture the ★ city. Blue holds.'],
+    hint: ['東岸中央の砂浜に上陸。次の手番で南の都市へ。2回占領しよう。', 'Land on the eastern beach. March south and capture twice.'],
+  },
+  siege: {
+    title: ['二重防衛線', 'Double defense'],
+    goal: ['二重の防衛線を破り★の工場を占領。青は待機。', 'Break both lines and capture the ★ factory. Blue holds.'],
+    hint: ['戦車で北隣、砲兵で道路の奥を攻撃。初手番で占領開始。', 'Attack north with the tank and shell the far roadblock. Begin capture on turn one.'],
+  },
+
   range: {
     title: ['一発の選択', 'One shot'],
     goal: ['1発で敵歩兵を撃破。', 'Eliminate the infantry with one shot.'],
@@ -80,13 +91,17 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
   let game = new TacticalPuzzle(tacticalPuzzles[index]!);
   let selected: string | undefined;
   let hint = false;
+  const best = new Map<string, number>();
   const solved = new Set<number>();
   let unavailable = false;
   try {
     const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
     if (!progress) unavailable = true;
     tacticalPuzzles.forEach((p, i) => {
-      if (progress?.includes(p.id)) solved.add(i);
+      if (progress?.has(p.id)) {
+        solved.add(i);
+        best.set(p.id, progress.get(p.id)!);
+      }
     });
   } catch {
     unavailable = true;
@@ -112,12 +127,18 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
     const { board } = state;
     const problem = copy[puzzle.id];
     const cleared = outcome === 'cleared';
-    if (cleared && !solved.has(index)) {
+    const used = puzzle.orders - remaining;
+    if (cleared && used < (best.get(puzzle.id) || Infinity)) {
+      best.set(puzzle.id, used);
       solved.add(index);
       try {
         const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
-        if (progress) (storage ?? localStorage).setItem(PUZZLE_PROGRESS_KEY, JSON.stringify([...new Set([...progress, puzzle.id])]));
-        else unavailable = true;
+        if (progress) {
+          const count = Math.min(progress.get(puzzle.id) || Infinity, used);
+          progress.set(puzzle.id, count);
+          best.set(puzzle.id, count);
+          (storage ?? localStorage).setItem(PUZZLE_PROGRESS_KEY, JSON.stringify([...progress]));
+        } else unavailable = true;
       } catch {
         unavailable = true;
       }
@@ -177,16 +198,16 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
     if (cleared) guidance = en ? 'Objective complete!' : '目標達成！';
     if (outcome === 'spent') guidance = en ? 'Out of orders. Undo or retry.' : '手数切れ。1手戻すか、再挑戦しましょう。';
     if (outcome === 'stuck') guidance = en ? 'No actions left. Undo or retry.' : '行動できる部隊がありません。1手戻すか、再挑戦しましょう。';
-    const progress = puzzle.id === 'factory' && puzzle.target ? board.terrain[puzzle.target.y]![puzzle.target.x]!.capturePoints : undefined;
+    const progress = ['factory', 'siege', 'bridgehead'].includes(puzzle.id) && puzzle.target ? board.terrain[puzzle.target.y]![puzzle.target.x]!.capturePoints : undefined;
     if (outcome === 'playing' && progress === 10 && !actor)
       guidance =
-        state.turn === 1
+        state.turn < puzzle.turns
           ? en
             ? 'Capture 10/20 · End the turn to continue.'
             : '占領 10/20 · ターンを終了して占領を続けましょう。'
           : en
             ? 'Capture 10/20 · Select your infantry.'
-            : '占領 10/20 · 工場の歩兵を選択してください。';
+            : '占領 10/20 · ★の歩兵を選択してください。';
     const complete = solved.size === tacticalPuzzles.length;
     dialog.innerHTML = `
       <header><h2 id="puzzle-title">${en ? 'Tactics puzzles' : '詰め戦術'}</h2>
@@ -198,7 +219,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
         .map(
           (p, i) => `
         <button type="button" data-action="problem-${i}" aria-pressed="${index === i}">
-          <b>${solved.has(i) ? '✓' : '0' + (i + 1)}</b> ${(en ? ['Easy', 'Medium', 'Hard'] : ['初級', '中級', '上級'])[levels[p.id]]} · ${copy[p.id].title[lang]}
+          <b>${solved.has(i) ? '✓' : String(i + 1).padStart(2, '0')}</b> ${(en ? ['Easy', 'Medium', 'Hard'] : ['初級', '中級', '上級'])[levels[p.id]]} · ${copy[p.id].title[lang]}${best.get(p.id) ? ' · ' + (en ? 'Best ' : '最少') + best.get(p.id) + (en ? '' : '手') : ''}
         </button>`,
         )
         .join('')}
@@ -215,7 +236,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
           <div class="puzzle-grid" role="group" aria-label="${problem.title[lang]}">${cells}</div>
           <div class="puzzle-key">
             <span>● ${actions.move}</span><span>◎ ${actions.attack}</span>
-            ${puzzle.target ? `<span>★ ${puzzle.id === 'factory' ? actions.capture : puzzle.id === 'landing' ? actions.deployCargo : actions.move}</span>` : ''}
+            ${puzzle.target ? `<span>★ ${['factory', 'siege', 'bridgehead'].includes(puzzle.id) ? actions.capture : puzzle.id === 'landing' ? actions.deployCargo : actions.move}</span>` : ''}
           </div>
         </div>
         <div class="puzzle-controls">

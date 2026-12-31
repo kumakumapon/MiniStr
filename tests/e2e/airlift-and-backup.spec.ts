@@ -18,6 +18,9 @@ for (const width of [1280, 390])
         });
       await openTitlePanel(page, 'records', true);
       await page.locator('#backup-import').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(backup(settings)) });
+      // Leaving records invalidates the asynchronous file read. Wait for the
+      // commit and locale render before navigating to the restored settings.
+      await expect(page.locator('.title-notice')).toContainText(locale === 'en' ? 'Backup restored.' : 'バックアップを復元しました。');
       await openTitlePanel(page, 'settings');
       await page.locator('#title-music-settings > summary').click();
       await expect(page.locator('#title-music-track')).toHaveValue('rock-red');

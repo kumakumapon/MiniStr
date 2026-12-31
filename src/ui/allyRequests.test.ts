@@ -73,3 +73,18 @@ it('passes intent to the allied CPU on the fallback path without adding a planni
   expect(JSON.stringify(session.commands)).not.toContain('requests');
   session.stop();
 });
+it('shares only the objective coordinates for three recipient turns', () => {
+  const box = new AllyRequests();
+  const menu = box.planning(sender, controls, () => true)!;
+  const draft = menu.edit([{ title: '<private>', at: { x: 3, y: 4 } }]);
+  expect(draft.render(true)).not.toContain('<private>');
+  draft.choose('share-0');
+  draft.choose('repeat');
+  draft.choose('send');
+  for (let n = 3; n > 0; n--) {
+    expect(menu.sent()?.turns).toBe(n);
+    expect(box.forCpu('army1', state)).toEqual([{ kind: 'attack', from: 'army3', target: { x: 3, y: 4 } }]);
+    box.advance({ actor: 'army1', type: 'endTurn' }, state);
+  }
+  expect(menu.sent()).toBeUndefined();
+});

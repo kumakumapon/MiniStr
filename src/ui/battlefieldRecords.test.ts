@@ -101,3 +101,15 @@ it('compares recent results on the same field and format even before the first v
   expect(markup).toContain('敗 R24 → 分 R26 (+2 R)');
   expect(markup).toContain('ラウンド数・左から古い順');
 });
+
+it('compares measured losses and win rates by difficulty without guessing legacy data', () => {
+  const storage = store();
+  for (const [result, difficulty, losses] of [
+    ['wins', 'normal', 1],
+    ['losses', 'hard', 3],
+  ] as const)
+    valueOf(recordPlayerResult(storage, {}, 3, result, new Set(), undefined, { id: 'compact', round: 18, difficulty, losses }));
+  const markup = renderBattlefieldRecords(storage, false, scenarioDisplayName, multiplayerName);
+  expect(markup).toContain('勝率 50% (1/2) · 平均損失 2.0');
+  expect(markup).toContain('上級 · 勝率 0% (0/1) · 平均損失 3.0');
+});

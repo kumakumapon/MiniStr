@@ -36,7 +36,7 @@ describe('tactical puzzle practice', () => {
     expect(dialog().textContent).toContain('東岸');
     action('problem-2').click();
     expect(dialog().textContent).toContain('ターン終了も1手');
-    expect(save).toHaveBeenCalledWith('ministr.puzzle.clear', JSON.stringify(['crossfire']));
+    expect(save).toHaveBeenCalledWith('ministr.puzzle.clear', JSON.stringify([['crossfire', 2]]));
     close();
   });
   it('guides a landing and both phases of capture, then visits the remaining unsolved puzzle', () => {
@@ -49,7 +49,7 @@ describe('tactical puzzle practice', () => {
     for (const pos of ['4,2', '4,1', '0,1', '4,1']) cell(pos).click();
     expect(cell('5,1').dataset.order).toBe('deployCargo');
     cell('5,1').click();
-    expect(dialog().textContent).toContain('Solved 1 / 8');
+    expect(dialog().textContent).toContain('Solved 1 / 10');
     action('next').click();
     for (const pos of ['2,3', '3,1', '1,1', '4,1']) cell(pos).click();
     action('capture').click();
@@ -58,7 +58,7 @@ describe('tactical puzzle practice', () => {
     expect(dialog().textContent).toContain('Turn 2 / 2');
     cell('4,1').click();
     cell('4,1').click();
-    expect(dialog().textContent).toContain('Solved 2 / 8');
+    expect(dialog().textContent).toContain('Solved 2 / 10');
     action('next').click();
     for (const pos of ['2,2', '2,1', '1,1', '4,1']) cell(pos).click();
     action('next').click();
@@ -73,6 +73,20 @@ describe('tactical puzzle practice', () => {
     for (const p of ['0,1', '3,1', '0,3', '1,2']) cell(p).click();
     action('turn').click();
     for (const p of ['1,1', '5,1']) cell(p).click();
+    action('next').click();
+    for (const p of ['4,2', '4,1', '0,1', '4,1', '5,1']) cell(p).click();
+    action('turn').click();
+    for (const p of ['5,1', '5,2']) cell(p).click();
+    action('capture').click();
+    action('turn').click();
+    cell('5,2').click();
+    action('capture').click();
+    action('next').click();
+    for (const p of ['2,2', '2,1', '2,3', '3,1', '1,1', '4,1']) cell(p).click();
+    action('capture').click();
+    action('turn').click();
+    cell('4,1').click();
+    action('capture').click();
     action('next').click();
     expect(dialog().textContent).toContain('Orders left 2 / 2');
     for (const pos of ['0,0', '3,0', '3,1', '4,1']) cell(pos).click();

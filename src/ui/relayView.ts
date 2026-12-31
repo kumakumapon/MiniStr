@@ -1,4 +1,4 @@
-import { invitation } from './invitation';
+import { invitation, importSetup } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
 import { parseBoundedJson } from '../game/jsonBoundary';
@@ -250,6 +250,34 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     size.onchange = roster;
     const id = node(panel, 'input');
     id.placeholder = t('対局ID（最初の人間は空欄）', 'Match ID (blank for first human)');
+    importSetup(panel, en, (items) => {
+      const [count, matchId, map, teams, limit, cpus, sender] = items;
+      if (
+        items.length !== 7 ||
+        (count !== 3 && count !== 4) ||
+        typeof teams !== 'boolean' ||
+        !relayMapsFor(count).some((key) => key === map) ||
+        !relayEndings.some((e) => e === limit) ||
+        !Array.isArray(cpus) ||
+        cpus.length > count - 2 ||
+        (limit === 'unlimited' && cpus.length > 1)
+      )
+        return false;
+      const armies = FOUR_ARMY_IDS.slice(0, count);
+      const computers = armies.filter((a) => cpus.includes(a));
+      const people = armies.filter((a) => !cpus.includes(a));
+      if (computers.length !== cpus.length || !people.some((a) => a === sender) || people[0] !== sender) return false;
+      size.value = String(count);
+      roster();
+      field.value = String(map);
+      mode.selectedIndex = teams ? 1 : 0;
+      cpu.value = relayCpus(count, computers.length).join() === computers.join() ? String(computers.length) : computers.join();
+      ending.value = String(limit);
+      seats();
+      seat.selectedIndex = 1;
+      id.value = String(matchId);
+      return true;
+    });
     button(panel, t('作成 / 参加', 'Create / Join'), () =>
       processJob(
         {
@@ -366,19 +394,24 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
           : t('引き分け', 'Draw'),
     );
     const machines = relayCpus(packet.count, packet.cpu);
-    invitation(panel, en, [
-      names[packet.field ?? 'skirmish'],
-      packet.count + t('軍', ' armies') + ' · ' + (packet.teams ? t('固定チーム', 'Teams') : t('全軍敵対', 'Free for all')),
-      duration[packet.ending ?? 'short'],
-      'CPU · ' + (machines.map(who).join(', ') || t('なし', 'None')),
-      t('自分の担当 ', 'My army ') + who(side),
-      t('他の人間軍 ', 'Other humans ') +
-        FOUR_ARMY_IDS.slice(0, packet.count)
-          .filter((a) => a !== side && !machines.includes(a))
-          .map(who)
-          .join(', '),
-      'ID ' + packet.id,
-    ]);
+    invitation(
+      panel,
+      en,
+      [
+        names[packet.field ?? 'skirmish'],
+        packet.count + t('軍', ' armies') + ' · ' + (packet.teams ? t('固定チーム', 'Teams') : t('全軍敵対', 'Free for all')),
+        duration[packet.ending ?? 'short'],
+        'CPU · ' + (machines.map(who).join(', ') || t('なし', 'None')),
+        t('自分の担当 ', 'My army ') + who(side),
+        t('他の人間軍 ', 'Other humans ') +
+          FOUR_ARMY_IDS.slice(0, packet.count)
+            .filter((a) => a !== side && !machines.includes(a))
+            .map(who)
+            .join(', '),
+        'ID ' + packet.id,
+      ],
+      [packet.count, packet.id, packet.field ?? 'skirmish', packet.teams, packet.ending ?? 'short', machines, side],
+    );
     const file = relayFile(m);
     if (file && next !== side)
       button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () =>

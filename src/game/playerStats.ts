@@ -13,7 +13,8 @@ export interface MatchTotals {
   timed: number;
   seconds: number;
 }
-export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number];
+export type Level = 'easy' | 'normal' | 'hard' | 'mixed';
+export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number, number?, Level?];
 export interface PlayerStats {
   recent?: RecentResult[];
   schemaVersion: 1;
@@ -52,10 +53,12 @@ function valid(stats: PlayerStats): boolean {
     if (!Array.isArray(stats.recent) || stats.recent.length > 240) return false;
     const counts = new Map<string, number>();
     for (const row of stats.recent) {
-      if (!Array.isArray(row) || row.length !== 4) return false;
+      if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5 && row.length !== 6)) return false;
       const [id, fmt, result, round] = row;
       if (typeof id !== 'string' || !/^[-a-zA-Z0-9_]{1,100}$/.test(id) || !statFormats.includes(fmt) || !['wins', 'draws', 'losses'].includes(result) || !count(round) || round < 1)
         return false;
+      if (row.length >= 5 && !count(row[4]!)) return false;
+      if (row.length === 6 && !['easy', 'normal', 'hard', 'mixed'].includes(row[5]!)) return false;
       const key = fmt + '/' + id;
       const n = (counts.get(key) ?? 0) + 1;
       if (n > 10) return false;
@@ -106,7 +109,7 @@ export function recordPlayerResult(
   result: 'wins' | 'draws' | 'losses',
   usedKinds: ReadonlySet<UnitKind>,
   seconds?: number,
-  field?: { id: string; round: number },
+  field?: { id: string; round: number; losses?: number; difficulty?: Level },
 ): GameResult<boolean> {
   const seen = recorded.get(storage) ?? new WeakSet<object>();
   if (seen.has(terminal)) return { ok: true, value: false };
@@ -127,7 +130,12 @@ export function recordPlayerResult(
     const rows = (loaded.value.recent ??= []);
     const same = rows.filter(([id, fmt]) => id === field.id && fmt === format);
     if (same.length >= 10) rows.splice(rows.indexOf(same[0]!), 1);
-    rows.push([field.id, format, result, field.round]);
+    const row: RecentResult = [field.id, format, result, field.round];
+    if (field.losses !== undefined && count(field.losses)) {
+      row.push(field.losses);
+      if (field.difficulty) row.push(field.difficulty);
+    }
+    rows.push(row);
     if (rows.length > 240) rows.shift();
   }
   if (!valid(loaded.value)) return invalid();

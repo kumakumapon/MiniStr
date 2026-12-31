@@ -1,4 +1,4 @@
-import { advanceRoute } from './commander';
+import { advanceRoute, missionOrder } from './commander';
 import { expect, it } from 'vitest';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy } from '../game/fourArmyEngine';
@@ -143,4 +143,16 @@ it('advances only selected units along a route without mutating the plan', () =>
   expect(advanceRoute(source.snapshot(), line)?.destination).toEqual(p(6));
   unit.position = p(8);
   expect(advanceRoute(source.snapshot(), line)).toBeUndefined();
+});
+
+it('captures with the selected infantry, holds a defensive line and attacks visible threats only', () => {
+  const { state, source, unit } = scenario();
+  state.board.terrain[0]![0] = { kind: 'city', owner: 'blue' };
+  const order = (kind: 'capture' | 'guard' | 'engage') => missionOrder(source.snapshot(), [p(0)], undefined, kind);
+  expect(order('capture')).toEqual({ type: 'capture', unitId: 'i' });
+  expect(order('guard')).toBeUndefined();
+  state.units.push({ ...unit, id: 'enemy', owner: 'blue', position: p(1), hp: 10 });
+  expect(order('guard')).toMatchObject({ type: 'attack', targetId: 'enemy' });
+  expect(order('engage')).toMatchObject({ type: 'attack', targetId: 'enemy' });
+  expect(missionOrder(source.snapshot(), [p(0)], new Set(), 'engage')).toBeUndefined();
 });

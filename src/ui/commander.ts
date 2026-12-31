@@ -1,5 +1,8 @@
 import { isArmyPolicy, type ArmyPolicy } from '../game/armyPolicy';
 
+import { forecastCombat } from '../game/combat';
+import { captureProperty, propertyCaptureProgress } from '../game/commands';
+import { isPropertyTerrainKind } from '../game/facilities';
 import type { Position } from '../game/types';
 import type { PlanningSnapshot } from './fieldPlan';
 import { MarchPlan } from './marchPlan';
@@ -22,6 +25,39 @@ export function advanceRoute(view: PlanningSnapshot, line: Position[], members?:
   }
 }
 
+export type Mission = 'march' | 'capture' | 'guard' | 'engage';
+export function missionOrder(view: PlanningSnapshot, line: Position[], members: ReadonlySet<string> | undefined, mission: Mission) {
+  const end = line.at(-1);
+  if (!end || mission === 'march') return advanceRoute(view, line, members);
+  const { state, own } = view;
+  const distance = (p: Position) => Math.abs(p.x - end.x) + Math.abs(p.y - end.y);
+  const selected = state.units.filter((u) => own.has(u.id) && u.position && !u.hasActed && (!members || members.has(u.id)));
+  const tile = state.board.terrain[end.y]?.[end.x];
+  if (mission === 'capture') {
+    if (!tile || tile.owner === state.activePlayer || !isPropertyTerrainKind(tile.kind)) return;
+    const occupier = selected.find((u) => u.position && distance(u.position) === 0 && captureProperty(state, u.id).ok);
+    if (occupier) return { type: 'capture' as const, unitId: occupier.id };
+  }
+  const shots = [];
+  for (const u of selected)
+    for (const target of state.units) {
+      if (!target.position || target.owner === u.owner || (mission === 'guard' && distance(target.position) > 3)) continue;
+      for (const weaponSlot of [0, 1] as const) {
+        const f = forecastCombat(state, u, target, weaponSlot);
+        if (!f.ok) continue;
+        const { incoming, outgoing } = f.value;
+        if (outgoing.max === 0 || (incoming.max >= u.hp && outgoing.min < target.hp)) continue;
+        const score = Math.min(outgoing.min, target.hp) - incoming.max + (distance(target.position) === 0 ? 100 : 0) + (outgoing.min >= target.hp ? 30 : 0);
+        if (score > 0) shots.push({ score, order: { type: 'attack' as const, unitId: u.id, targetId: target.id, weaponSlot } });
+      }
+    }
+  if (shots.length) return shots.sort((a, b) => b.score - a.score)[0]!.order;
+  const movers = new Set(
+    selected.filter((u) => (mission === 'capture' ? propertyCaptureProgress({}, u).power > 0 : mission !== 'guard' || distance(u.position!) > 1)).map((u) => u.id),
+  );
+  return advanceRoute(view, line, movers);
+}
+
 interface Order {
   type: string;
 }
@@ -31,7 +67,7 @@ export interface CommandPost<C extends Order> {
   legacy?: boolean;
   ready: number;
   targets?: Position[][];
-  advance?(line: Position[], members?: ReadonlySet<string>): C | undefined;
+  advance?(line: Position[], members: ReadonlySet<string> | undefined, mission: Mission): C | undefined;
   groups?: readonly { name: string; members: readonly string[] }[];
   current(): boolean;
   plan(policy: ArmyPolicy, members?: ReadonlySet<string>): Promise<C | undefined>;
@@ -110,6 +146,15 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     <footer><output role="status"></output><button type="button" data-delegate="stop" autofocus></button></footer>`;
   dialog.querySelector('header span')!.textContent = label;
   const select = dialog.querySelector('select')!;
+  const mission = document.createElement('select');
+  mission.id = 'commander-mission';
+  for (const [value, name] of [
+    ['march', t('移動のみ', 'Move only')],
+    ['capture', t('目標を占領', 'Capture target')],
+    ['guard', t('目標を防衛', 'Guard target')],
+    ['engage', t('交戦しながら進軍', 'Advance and engage')],
+  ] as const)
+    mission.add(new Option(name, value));
   const lines = post.targets ?? [];
   const destination = document.createElement('select');
   destination.id = 'commander-destination';
@@ -122,10 +167,22 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       const title = line.length > 1 ? t('経路', 'Route') + ' ' + at(line[0]!) + ' → ' + at(line.at(-1)!) : t('目標', 'Target') + ' ' + at(line[0]!);
       destination.add(new Option(i + 1 + ' · ' + title, String(i)));
     });
-    if (lines.length) select.parentElement!.after(field);
+    if (lines.length) {
+      const task = document.createElement('label');
+      task.append(t('指定任務', 'Mission'), mission);
+      task.hidden = true;
+      destination.onchange = () => {
+        task.hidden = destination.value === '';
+        select.disabled = !!post.legacy || !task.hidden;
+      };
+      select.parentElement!.after(field, task);
+    }
     const help = document.createElement('small');
     help.textContent = lines.length
-      ? t('地点指定は移動のみ。各部隊は最寄りの経由地から順に進みます。', 'March orders only move units, starting with their nearest waypoint.')
+      ? t(
+          '指定任務は経路の終点が目標です。防衛は周囲1マスで停止。交戦は視認済みの敵のみです。',
+          'Missions target the last waypoint. Guards hold within one tile. Only visible enemies are engaged.',
+        )
       : t('作戦計画にマーカー・地点付き目標・経路を記入すると進軍先を選べます。', 'Add a pin, located objective or route in Planning to choose a destination.');
     select.parentElement!.after(help);
   }
@@ -214,7 +271,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       const advance = post.advance;
       const directed = destination.value !== '' && line && advance;
       const result = await delegate<C>(
-        directed ? { ...post, plan: async (_policy, members) => advance(line, members) } : post,
+        directed ? { ...post, plan: async (_policy, members) => advance(line, members, mission.value as Mission) } : post,
         select.value,
         single,
         signal,

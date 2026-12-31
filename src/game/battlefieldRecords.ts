@@ -201,7 +201,7 @@ interface ClassicResult {
   replay: boolean;
   research: boolean;
   campaign: boolean;
-  play?: { seconds?: number };
+  play?: { seconds?: number; difficulty?: import('./playerStats').Level };
 }
 
 export function recordClassicVictory(storage: StorageLike, { initial, final, commands, mode, human, replay, research, campaign, play }: ClassicResult): RecordChange {
@@ -219,7 +219,14 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
   }
   const won = final.winner === human;
   const round = Math.max(1, final.turn - Number(commands.at(-1)?.type === 'endTurn' && final.activePlayer === 'red'));
-  const stats = play && recordPlayerResult(storage, final, 'classic', won ? 'wins' : final.draw ? 'draws' : 'losses', roster.usedKinds, play.seconds, { id, round });
+  const stats =
+    play &&
+    recordPlayerResult(storage, final, 'classic', won ? 'wins' : final.draw ? 'draws' : 'losses', roster.usedKinds, play.seconds, {
+      id,
+      round,
+      losses: roster.losses(survivors.length),
+      difficulty: play.difficulty,
+    });
   if (!won) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);
 
   return withStatsReceipt(saveBattlefieldVictory(storage, final, id, 'classic', round, roster.losses(survivors.length), survivors, roster.usedKinds), stats);
