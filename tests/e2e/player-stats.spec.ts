@@ -79,4 +79,12 @@ test('compare dated battlefield results and recover undated history', async ({ p
   await box.locator('button').click();
   await expect(views.first()).toContainText('50%');
   await box.screenshot({ path: info.outputPath('systems-field-comparison.png') });
+  await box
+    .locator('select')
+    .first()
+    .evaluate((field: HTMLSelectElement) => {
+      field.options[0]!.value = 'broken';
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await expect(views.first()).toContainText('該当対局なし');
 });

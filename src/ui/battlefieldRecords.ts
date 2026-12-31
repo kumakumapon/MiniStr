@@ -171,7 +171,7 @@ export function renderBattlefieldRecords(
   }
   const options = groups
     .flatMap(([label, rows]) =>
-      rows.filter((row) => row.recent.length).map((row) => `<option value="${escapeHtml(JSON.stringify(row.recent))}">${label} · ${escapeHtml(row.name)}</option>`),
+      rows.filter((row) => row.recent.length).map((row) => `<option value="${escapeHtml(JSON.stringify(row.recent[0]!.slice(0, 2)))}">${label} · ${escapeHtml(row.name)}</option>`),
     )
     .join('');
   const comparison = options
@@ -224,9 +224,12 @@ export function inPeriod(rows: RecentResult[], from: string, through: string) {
   });
 }
 
-export function bindComparison(host: HTMLElement, en: boolean) {
+export function bindComparison(host: HTMLElement, en: boolean, storage: StorageLike) {
   const box = host.querySelector<HTMLElement>('#field-comparison');
   if (!box) return;
+  const stats = loadPlayerStats(storage);
+  if (!stats.ok) return;
+  const history = stats.value.recent ?? [];
   const [from, through] = box.querySelectorAll('input');
   const fields = box.querySelectorAll('select');
   if (!from || !through) return;
@@ -238,7 +241,11 @@ export function bindComparison(host: HTMLElement, en: boolean) {
         out.textContent = en ? 'Check date range' : '期間を確認してください';
         return;
       }
-      const rows = inPeriod(JSON.parse(field.value), from.value, through.value);
+      const rows = inPeriod(
+        history.filter(([map, format]) => JSON.stringify([map, format]) === field.value),
+        from.value,
+        through.value,
+      );
       out.innerHTML = trend(rows, en) || (en ? 'No matches' : '該当対局なし');
       out.querySelector('details')?.setAttribute('open', '');
     });

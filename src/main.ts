@@ -2227,7 +2227,7 @@ function render(): void {
   if (recordsHost) void import('./ui/battlefieldRecords').then(m => {
     if (recordsHost.isConnected) {
       recordsHost.innerHTML = m.renderBattlefieldRecords(localStorage, getLocale() === 'en', scenarioDisplayName, multiplayerName, operationCatalog);
-      m.bindComparison(recordsHost, getLocale() === 'en');
+      m.bindComparison(recordsHost, getLocale() === 'en', localStorage);
     }
   }, () => { recordsHost.textContent = featureLoadError(); });
   if (replay && !replay.highlight && replay.viewpoint === 'all' && replay.index === replay.file.commands.length && (renderedGame.winner || renderedGame.draw) && !activeTacticalScene && !boardCovered)
