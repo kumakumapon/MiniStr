@@ -19,7 +19,7 @@ interface Signal {
 // the command stream. The editor never receives other senders' preferences.
 class Assignments {
   pending = new Map<FourArmyId, Signal>();
-  reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean }>();
+  reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean; achieved: boolean; arrived: number }>();
   forCpu(actor: FourArmyId, state?: FourArmyState): AllyRequest[] {
     const requests = [...this.pending].flatMap(([from, { to, kind, target }]) => (to === actor ? [{ from, kind, target: { ...target } }] : []));
     if (state && requests.some((r) => !this.reports.has(r.from) || this.reports.get(r.from)?.finished)) {
@@ -28,7 +28,7 @@ class Assignments {
         const o = result.value;
         const view = fourArmyPlanningView(o);
         const own = view.units.filter((u) => o.units.some((v) => v.id === u.id && v.owner === actor));
-        for (const r of requests) this.reports.set(r.from, { signal: this.pending.get(r.from)!, units: new Set(), near: false, finished: false });
+        for (const r of requests) this.reports.set(r.from, { signal: this.pending.get(r.from)!, units: new Set(), near: false, finished: false, achieved: false, arrived: 0 });
         allyAssignments(view, own, requests, (from, id) => this.reports.get(from)?.units.add(id));
       }
     }
@@ -40,11 +40,20 @@ class Assignments {
       if (report && command.actor === to) {
         const observation = observeFourArmy(state, from);
         const target = report.signal.target;
-        if (
-          observation.ok &&
-          observation.value.units.some((u) => u.owner === to && report.units.has(u.id) && u.position && Math.abs(u.position.x - target.x) + Math.abs(u.position.y - target.y) <= 1)
-        )
-          report.near = true;
+        if (observation.ok) {
+          const o = observation.value;
+          const at = (p: Position) => Math.abs(p.x - target.x) + Math.abs(p.y - target.y);
+          const unitDistances = o.units.flatMap((u) => (u.owner === to && report.units.has(u.id) && u.position ? [at(u.position)] : []));
+          report.arrived = unitDistances.filter((d) => d <= 1).length;
+          report.near ||= report.arrived > 0;
+          const visible = o.visible.some((p) => at(p) === 0);
+          const held = visible && o.board.terrain[target.y]?.[target.x]?.owner === to;
+          const hostile = o.units.some((u) => u.position && at(u.position) === 0 && !alliedArmies(o.match, from, u.owner));
+          const defend = report.signal.kind === 'defend' || report.signal.kind === 'cover';
+          if (report.signal.kind === 'support') report.achieved = report.near;
+          else if (defend) report.achieved = command.type === 'endTurn' && visible && !hostile && report.arrived > 0;
+          else report.achieved = visible && (held || unitDistances.includes(0));
+        }
         report.finished = command.type === 'endTurn';
       }
       const request = this.pending.get(from)!;
@@ -119,7 +128,7 @@ export class RequestEditor {
     private allies: FourArmyId[],
     sent: Signal | undefined,
     private update: (to: FourArmyId, signal?: Signal) => void,
-    private report: (to: FourArmyId) => { signal: Signal; units: Set<string>; near: boolean; finished: boolean } | undefined = () => undefined,
+    private report: (to: FourArmyId) => { signal: Signal; units: Set<string>; near: boolean; finished: boolean; achieved: boolean; arrived: number } | undefined = () => undefined,
     private goals: { at: Position; title: string }[] = [],
     private lookup: (to: FourArmyId) => Signal | undefined = () => undefined,
   ) {
@@ -162,16 +171,30 @@ export class RequestEditor {
     const report = this.report(this.to);
     const assignments = this.allies
       .map((a) => {
-        const task = this.lookup(a);
-        return task ? label(a) + ' · ' + names[task.kind] + ' ' + coord(task.target) : '';
+        const last = this.report(a);
+        const task = this.lookup(a) ?? last?.signal;
+        return task
+          ? label(a) +
+              ' · ' +
+              names[task.kind] +
+              ' ' +
+              coord(task.target) +
+              ' · ' +
+              (last
+                ? (last.achieved ? t('達成', 'Achieved') : last.finished ? t('達成未確認', 'Unconfirmed') : t('対応中', 'Active')) + ' ' + last.arrived + '/' + last.units.size
+                : t('返答待ち', 'Pending'))
+          : '';
       })
       .filter(Boolean);
+    const completed = this.allies.filter((a) => this.report(a)?.achieved).length;
     const response = report
       ? [
           label(report.signal.to),
           names[report.signal.kind],
           coord(report.signal.target),
           report.units.size ? t('受諾・割当 ' + report.units.size + '部隊', 'Accepted · assigned ' + report.units.size) : t('割当なし', 'No assignment'),
+          report.achieved ? t('目標達成', 'Objective achieved') : t('達成未確認', 'Objective unconfirmed'),
+          t('目標付近 ', 'Near target ') + report.arrived + '/' + report.units.size,
           report.near ? t('目標付近で確認', 'Seen near target') : t('目標付近で未確認', 'Unconfirmed near target'),
           report.finished ? t('手番終了', 'Turn finished') : t('対応中', 'In progress'),
         ].join(' · ')
@@ -184,7 +207,7 @@ export class RequestEditor {
       <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
       <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
       <div class="plan-tools">${option('repeat', t('3手番継続', 'Repeat for 3 turns'), this.repeat)}${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
-      ${this.allies.length > 1 ? `<p>${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
+      ${this.allies.length > 1 ? `<p>${assignments.length ? t('達成 ', 'Achieved ') + completed + '/' + assignments.length + '<br>' : ''}${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
       <div class="plan-status"   role="status">${status}${sent ? ' · ' + t('残り' + (sent.turns ?? 1) + '手番', (sent.turns ?? 1) + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}

@@ -61,7 +61,7 @@ function renderMedals(records: Parameters<typeof medalProgress>[0], en: boolean)
 
 import { loadPlayerStats, type RecentResult } from '../game/playerStats';
 
-function trend(rows: RecentResult[], en: boolean) {
+function trend(rows: RecentResult[], en: boolean, scale?: number) {
   const latest = rows.at(-1);
   if (!latest) return '';
   const previous = rows.at(-2);
@@ -95,14 +95,14 @@ function trend(rows: RecentResult[], en: boolean) {
       return matches.length ? `<p>${title} · ${summarize(matches)}</p>` : '';
     })
     .join('');
-  const peak = Math.max(...rows.map((r) => r[3]));
+  const peak = scale ?? Math.max(...rows.map((r) => r[3]));
   const bars = rows
     .map(
       (r) =>
-        `<span style="flex:1;min-width:0;text-align:center"><i style="display:block;margin:auto;width:75%;height:${Math.max(2, Math.round((42 * r[3]) / peak))}px;background:${{ wins: '#45b89b', draws: '#acadb1', losses: '#eb9662' }[r[2]]}"></i>${{ wins: en ? 'W' : '勝', losses: en ? 'L' : '敗', draws: en ? 'D' : '分' }[r[2]]}</span>`,
+        `<span style="flex:1;min-width:1.2em;text-align:center"><i style="display:block;margin:auto;width:75%;height:${Math.max(2, Math.round((42 * r[3]) / peak))}px;background:${{ wins: '#45b89b', draws: '#acadb1', losses: '#eb9662' }[r[2]]}"></i>${{ wins: en ? 'W' : '勝', losses: en ? 'L' : '敗', draws: en ? 'D' : '分' }[r[2]]}</span>`,
     )
     .join('');
-  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><p>${summarize(rows)}</p>${compareLevels}<small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end">${bars}</div><small>${rows.map((g) => label(g) + ' · ' + levels[g[5] ?? 'unknown'] + ' · ' + (en ? 'Lost ' : '損失 ') + (g[4] ?? '—')).join(' / ')}</small></details>`;
+  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><p>${summarize(rows)}</p>${compareLevels}<small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end;overflow-x:auto">${bars}</div><small>${rows.map((g) => label(g) + ' · ' + levels[g[5] ?? 'unknown'] + ' · ' + (en ? 'Lost ' : '損失 ') + (g[4] ?? '—')).join(' / ')}</small></details>`;
 }
 interface Row {
   recent: RecentResult[];
@@ -176,7 +176,7 @@ export function renderBattlefieldRecords(
     .join('');
   const comparison = options
     ? `<details id="field-comparison"><summary>${en ? 'Compare battlefields by date' : '期間指定・戦域比較'}</summary>
- <p>${en ? 'Up to 10 recent matches per battlefield and format. Undated records only appear without date filters.' : '戦域・形式ごとに直近10戦まで。日付のない旧記録は期間指定なしの場合に含みます。'}</p>
+ <p>${en ? 'Up to 100 recent matches per battlefield and format. Undated records only appear without date filters.' : '戦域・形式ごとに直近100戦まで。日付のない旧記録は期間指定なしの場合に含みます。'}</p>
  <label>${en ? 'From' : '開始日'} <input type="date"></label> <label>${en ? 'Through' : '終了日'} <input type="date"></label>
  <button type="button">${en ? 'Clear dates' : '期間解除'}</button>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem">${['A', 'B'].map((side) => `<div style="min-width:0"><label>${side} <select style="width:90%">${options}</select></label><div data-comparison></div></div>`).join('')}</div></details>`
@@ -234,7 +234,28 @@ export function bindComparison(host: HTMLElement, en: boolean, storage: StorageL
   const fields = box.querySelectorAll('select');
   if (!from || !through) return;
   if (fields[1] && fields[1].length > 1) fields[1].selectedIndex = 1;
-  const update = () =>
+  const metric = document.createElement('select');
+  metric.setAttribute('aria-label', en ? 'Comparison metric' : '比較指標');
+  for (const title of en ? ['Win rate', 'Average rounds', 'Average losses'] : ['勝率', '平均ラウンド', '平均損失']) metric.add(new Option(title));
+  const graph = document.createElement('div');
+  const csv = document.createElement('button');
+  csv.type = 'button';
+  csv.textContent = en ? 'Export CSV' : 'CSV出力';
+  box.querySelector('button')!.after(metric, csv, graph);
+  let selection: RecentResult[][] = [];
+  csv.onclick = () => {
+    const url = URL.createObjectURL(new Blob([comparisonCsv(selection)], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'MiniStr-results.csv';
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const update = () => {
+    selection = [];
+    graph.replaceChildren();
+    const period = inPeriod(history, from.value, through.value);
+    const commonScale = Math.max(1, ...period.filter((r) => Array.from(fields).some((field) => field.value === JSON.stringify(r.slice(0, 2)))).map((r) => r[3]));
     fields.forEach((field, i) => {
       const out = box.querySelectorAll<HTMLElement>('[data-comparison]')[i]!;
       if (through.value && from.value > through.value) {
@@ -246,13 +267,39 @@ export function bindComparison(host: HTMLElement, en: boolean, storage: StorageL
         from.value,
         through.value,
       );
-      out.innerHTML = trend(rows, en) || (en ? 'No matches' : '該当対局なし');
+      selection.push(rows);
+      out.innerHTML = trend(rows, en, commonScale) || (en ? 'No matches' : '該当対局なし');
       out.querySelector('details')?.setAttribute('open', '');
     });
+    csv.disabled = !selection.some((s) => s.length);
+    const values = selection.map((rows) => {
+      const numbers = rows.flatMap((r) => (metric.selectedIndex === 0 ? [r[2] === 'wins' ? 100 : 0] : metric.selectedIndex === 1 ? [r[3]] : r[4] === undefined ? [] : [r[4]]));
+      return numbers.length ? numbers.reduce((a, b) => a + b, 0) / numbers.length : undefined;
+    });
+    const max = metric.selectedIndex === 0 ? 100 : Math.max(1, ...values.map((v) => v ?? 0));
+    values.forEach((v, i) => {
+      const row = document.createElement('p');
+      row.textContent = (i ? 'B' : 'A') + ' · ' + (v === undefined ? '—' : v.toFixed(1) + (metric.selectedIndex === 0 ? '%' : ''));
+      const bar = document.createElement('span');
+      bar.style.cssText = 'display:block;height:.65rem;background:' + (i ? '#ecae55' : '#4abfa7');
+      bar.style.width = ((v ?? 0) * 100) / max + '%';
+      row.append(bar);
+      graph.append(row);
+    });
+  };
   box.onchange = update;
   box.querySelector('button')!.onclick = () => {
     from.value = through.value = '';
     update();
   };
   update();
+}
+
+export function comparisonCsv(selection: RecentResult[][]) {
+  const rows = selection.flatMap((list, i) =>
+    list.map(([id, format, result, round, losses, level, stamp]) =>
+      [i ? 'B' : 'A', /^[=+@-]/.test(id) ? "'" + id : id, format, result, round, losses ?? '', level ?? '', stamp === undefined ? '' : new Date(stamp).toISOString()].join(','),
+    ),
+  );
+  return '\ufeffside,map,format,result,rounds,losses,difficulty,finished_utc\r\n' + rows.join('\r\n') + '\r\n';
 }

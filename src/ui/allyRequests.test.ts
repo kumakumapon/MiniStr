@@ -44,6 +44,7 @@ it('isolates allied requests, rejects stale edits and clears eliminated or finis
   expect(menu.sent()).toBeDefined();
   box.forCpu('army1', state);
   box.advance({ actor: 'army1', type: 'endTurn' }, state);
+  expect(menu.edit().render(true)).toContain('Objective achieved · Near target 1/1');
   expect(menu.edit().render(true, menu.sent())).toContain('Turn finished');
   expect(menu.sent()).toBeUndefined();
   draft.choose('send');
@@ -85,6 +86,7 @@ it('shares only the objective coordinates for three recipient turns', () => {
     expect(menu.sent()?.turns).toBe(n);
     expect(box.forCpu('army1', state)).toEqual([{ kind: 'attack', from: 'army3', target: { x: 3, y: 4 } }]);
     box.advance({ actor: 'army1', type: 'endTurn' }, state);
+    expect(menu.edit().render(true)).toContain('Objective unconfirmed');
   }
   expect(menu.sent()).toBeUndefined();
 });

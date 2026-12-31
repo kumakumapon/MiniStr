@@ -91,3 +91,8 @@ describe('army annotations in saves', () => {
     expect(plan.groups[0]!.members).toEqual([a, b]);
   });
 });
+it('restores distinct commander missions only for recorded targets and groups', () => {
+  const mission = { path: JSON.stringify([at]), group: 'HQ', mission: 'guard' };
+  expect(parse([{ ...plan, missions: [mission, { ...mission, mission: 'march' }] }]).ok).toBe(true);
+  for (const missions of [[mission, mission], [{ ...mission, group: 'gone' }], [{ ...mission, path: '[]' }]]) expect(parse([{ ...plan, missions }]).ok).toBe(false);
+});

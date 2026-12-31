@@ -1,4 +1,4 @@
-import { inPeriod } from './battlefieldRecords';
+import { inPeriod, comparisonCsv } from './battlefieldRecords';
 import type { RecentResult } from '../game/playerStats';
 import { recordPlayerResult } from '../game/playerStats';
 import { afterEach, expect, it } from 'vitest';
@@ -124,4 +124,9 @@ it('filters both local date boundaries and keeps undated results only without a 
   expect(inPeriod(rows, '', '')).toHaveLength(2);
   expect(inPeriod(rows, '2026-01-02', '2026-01-02')).toHaveLength(1);
   expect(inPeriod(rows, '', '2026-01-01')).toHaveLength(0);
+});
+it('exports dated and legacy rows with empty missing values and safe map identifiers', () => {
+  const csv = comparisonCsv([[['compact', 3, 'wins', 7, 0, 'normal', 1000]], [['-2', 4, 'draws', 10]]]);
+  expect(csv).toContain('A,compact,3,wins,7,0,normal,1970-01-01T00:00:01.000Z');
+  expect(csv).toContain("B,'-2,4,draws,10,,,");
 });

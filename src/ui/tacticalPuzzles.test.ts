@@ -49,7 +49,7 @@ describe('tactical puzzle practice', () => {
     for (const pos of ['4,2', '4,1', '0,1', '4,1']) cell(pos).click();
     expect(cell('5,1').dataset.order).toBe('deployCargo');
     cell('5,1').click();
-    expect(dialog().textContent).toContain('Solved 1 / 12');
+    expect(dialog().textContent).toContain('Solved 1 / 14');
     action('next').click();
     for (const pos of ['2,3', '3,1', '1,1', '4,1']) cell(pos).click();
     action('capture').click();
@@ -58,7 +58,7 @@ describe('tactical puzzle practice', () => {
     expect(dialog().textContent).toContain('Turn 2 / 2');
     cell('4,1').click();
     cell('4,1').click();
-    expect(dialog().textContent).toContain('Solved 2 / 12');
+    expect(dialog().textContent).toContain('Solved 2 / 14');
     action('next').click();
     for (const pos of ['2,2', '2,1', '1,1', '4,1']) cell(pos).click();
     action('next').click();
@@ -96,6 +96,10 @@ describe('tactical puzzle practice', () => {
     action('next').click();
     for (const p of ['0,1', '2,2', '3,3', '3,2', '1,2', '4,2']) cell(p).click();
     action('next').click();
+    for (const p of ['2,3', '2,2', '5,1', '3,2', '4,2', '1,2']) cell(p).click();
+    action('next').click();
+    for (const p of ['0,0', '1,0', '2,0', '5,3', '4,3', '3,3']) cell(p).click();
+    action('next').click();
     expect(dialog().textContent).toContain('Orders left 2 / 2');
     for (const pos of ['0,0', '3,0', '3,1', '4,1']) cell(pos).click();
     expect(action('next').textContent).toBe('Finish');
@@ -123,4 +127,23 @@ describe('tactical puzzle practice', () => {
       window.removeEventListener('keydown', shortcut);
     }
   });
+});
+it('steps through a solution without solving or replacing the active attempt', () => {
+  const close = openTacticalPuzzles(true);
+  try {
+    cell('0,0').click();
+    cell('3,0').click();
+    action('demo').click();
+    action('pause').click();
+    action('step').click();
+    expect(dialog().textContent).toContain('Solution · 1/2');
+    action('pause').click();
+    action('step').click();
+    expect(action('step').disabled).toBe(true);
+    expect(localStorage.getItem('ministr.puzzle.clear')).toBeNull();
+    action('return').click();
+    expect(dialog().textContent).toContain('Orders left 1 / 2');
+  } finally {
+    close();
+  }
 });

@@ -1,3 +1,4 @@
+import { showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
@@ -151,7 +152,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       render(match);
     });
   }
-  function save(next?: Relay, remove = false, notes = false) {
+  function save(next?: Relay, remove = false, notes = false, incoming = false) {
     if (!next && !remove) {
       status.textContent = invalid;
       return;
@@ -175,6 +176,17 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     status.textContent = '';
+    if (remove || incoming || (next && next.packet.commands.length === 0)) {
+      labels.delete(relayKey);
+      if (
+        !trackTurn(
+          storage,
+          relayKey,
+          incoming && next && active(next.state) === next.side ? { id: next.packet.id, seq: next.packet.commands.length, to: next.side, status: 'received' } : undefined,
+        )
+      )
+        status.textContent = t('受領記録の保存に失敗しました。', 'Receipt storage failed.');
+    }
     if (notes && next) displayUsage(next);
     if (!notes) {
       request++;
@@ -312,7 +324,18 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     const field = p?.field ?? 'skirmish';
     const label =
       p && typeof field === 'string' && Object.hasOwn(names, field) && record?.side && FOUR_ARMY_IDS.includes(record.side) && typeof p.id === 'string' && Array.isArray(p.commands)
-        ? ' ● ' + names[field] + ' · ' + t('第', 'Army ') + record.side.slice(-1) + t('軍', '') + ' · ' + p.id.slice(0, 8) + ' · ' + p.commands.length + t('命令', ' orders')
+        ? ' ● ' +
+          names[field] +
+          ' · ' +
+          t('第', 'Army ') +
+          record.side.slice(-1) +
+          t('軍', '') +
+          ' · ' +
+          p.id.slice(0, 8) +
+          ' · ' +
+          p.commands.length +
+          t('命令', ' orders') +
+          turnLabel(storage, key, p.id, en)
         : t(' 要確認', ' Check file');
     labels.set(key, { raw: data, label });
     return label;
@@ -412,11 +435,20 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       ],
       [packet.count, packet.id, packet.field ?? 'skirmish', packet.teams, packet.ending ?? 'short', machines, side],
     );
+    const refresh = () => {
+      labels.delete(relayKey);
+      render(m);
+    };
+    showReceipt(panel, storage, relayKey, packet.id, en, refresh);
     const file = relayFile(m);
     if (file && next !== side)
-      button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () =>
-        downloadJson('MiniStr-' + packet.id + '-' + packet.commands.length + '.json', file),
-      );
+      button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () => {
+        downloadJson('MiniStr-' + packet.id + '-' + packet.commands.length + '.json', file);
+        if (next && [...packet.commands].reverse().find((c) => !machines.includes(c.actor))?.actor === side) {
+          if (trackTurn(storage, relayKey, { id: packet.id, seq: packet.commands.length, to: next, status: 'sent' })) refresh();
+          else status.textContent = t('受領記録の保存に失敗しました。', 'Receipt storage failed.');
+        }
+      });
     if (next && next !== side) {
       node(panel, 'p', t('自軍の手番または終局のファイルを受信', 'Import your next turn or final result'));
       const input = node(panel, 'input');
@@ -436,7 +468,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
           const content = await f.text();
           const current = () => d.open && input.isConnected && generation === request;
           if (!current()) return;
-          processJob({ kind: 'read', content, previous: m }, save);
+          processJob({ kind: 'read', content, previous: m }, (received) => save(received, false, false, true));
         } catch {
           if (generation === request) status.textContent = invalid;
         }

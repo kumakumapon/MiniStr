@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
 
-test('play twelve tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
+test('play fourteen tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
   await page.goto('/');
   const launch = page.locator('#open-tactical-puzzles');
@@ -20,6 +20,10 @@ test('play twelve tactical puzzles from the title without changing the suspended
   };
   const action = (id: string) => dialog.locator(`[data-action="${id}"]`);
   await expect(dialog).toContainText('Orders left 2 / 2');
+  await action('demo').click();
+  await expect(dialog.getByText('Solution · 2/2')).toBeVisible();
+  await expect(dialog).toContainText('Solved 0 / 14');
+  await action('return').click();
   await tap('0,0');
   await page.screenshot({ path: info.outputPath('systems-puzzles-desktop.png') });
   await tap('3,0');
@@ -39,7 +43,7 @@ test('play twelve tactical puzzles from the title without changing the suspended
   await action('turn').click();
   await tap('4,1');
   await action('capture').click();
-  await expect(dialog).toContainText('Solved 3 / 12');
+  await expect(dialog).toContainText('Solved 3 / 14');
   await action('next').click();
   await tap('2,2', '2,1', '1,1', '4,1');
   await action('next').click();
@@ -76,13 +80,17 @@ test('play twelve tactical puzzles from the title without changing the suspended
   await dialog.locator('.puzzle-solution summary').click();
   await expect(dialog.locator('.puzzle-solution li')).toHaveCount(3);
   await tap('0,1', '2,2', '3,3', '3,2', '1,2', '4,2');
-  await expect(dialog).toContainText('Solved 12 / 12');
+  await action('next').click();
+  await tap('2,3', '2,2', '5,1', '3,2', '4,2', '1,2');
+  await action('next').click();
+  await tap('0,0', '1,0', '2,0', '5,3', '4,3', '3,3');
+  await expect(dialog).toContainText('Solved 14 / 14');
   await action('next').click();
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();
   await launch.click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Solved 12 / 12');
+  await expect(dialog).toContainText('Solved 14 / 14');
   await expect(dialog).toContainText('Best 6');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

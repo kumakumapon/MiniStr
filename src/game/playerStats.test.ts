@@ -103,7 +103,7 @@ describe('personal results', () => {
     const storage = store();
     valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(['infantry'])));
     const s = valueOf(loadPlayerStats(storage));
-    expect(parsePlayerStats(' '.repeat(64001) + JSON.stringify(s)).ok).toBe(false);
+    expect(parsePlayerStats(' '.repeat(512001) + JSON.stringify(s)).ok).toBe(false);
     for (const patch of [
       { schemaVersion: 2 },
       { other: true },
@@ -139,11 +139,11 @@ describe('personal results', () => {
     ).toBe(false);
   });
 });
-it('keeps the latest ten rounds per field and rejects invalid history', () => {
+it('keeps the latest hundred rounds per field and rejects invalid history', () => {
   const storage = store();
-  for (let round = 1; round <= 12; round++) valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round }));
+  for (let round = 1; round <= 102; round++) valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round }));
   const stats = valueOf(loadPlayerStats(storage));
-  expect(stats.recent?.length).toBe(10);
+  expect(stats.recent?.length).toBe(100);
   expect(stats.recent?.[0]?.[3]).toBe(3);
   expect(parsePlayerStats(JSON.stringify({ ...stats, recent: [['compact', 3, 'wins', -1]] })).ok).toBe(false);
 });

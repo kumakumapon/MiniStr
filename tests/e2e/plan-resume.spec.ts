@@ -77,6 +77,14 @@ test('a classic manual save restores plans after a full reload without issuing o
   await page.locator('[data-map-id=skirmish]').click();
   await page.locator('#begin-operation').click();
   await annotate(page, false);
+  const commander = page.locator('#classic-assist [data-assist=commander]');
+  await commander.click();
+  await page.locator('#commander-destination').selectOption('0');
+  for (const value of ['march', 'guard']) {
+    await page.locator('#commander-mission').selectOption(value);
+    await page.locator('#mission-add').click();
+  }
+  await page.locator('#commander [data-delegate=stop]').click();
   await page.locator('#save').click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
   expect(saved.commands).toEqual([]);
@@ -84,6 +92,10 @@ test('a classic manual save restores plans after a full reload without issuing o
   await page.reload();
   await openTitlePanel(page, 'records', true);
   await page.locator('.load-save-slot[data-save-slot="manual"]').click();
+  expect(saved.plans[0].missions).toHaveLength(2);
+  await commander.click();
+  await expect(page.locator('#commander-mission')).toHaveValue('guard');
+  await page.locator('#commander [data-delegate=stop]').click();
   await expectRestored(page, false);
 });
 
