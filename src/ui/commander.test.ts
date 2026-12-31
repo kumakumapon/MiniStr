@@ -134,3 +134,55 @@ it('never delegates another group, cargo or spending for a scoped order', async 
     expect(post.apply).toHaveBeenCalledTimes(order.type === 'move' && order.unitId === 'one' ? 1 : 0);
   }
 });
+
+it('switches between saved missions, replaces duplicates and enforces the per-army limit', () => {
+  const { post } = fixture();
+  const targets = Array.from({ length: 9 }, (_, x) => [{ x, y: 1 }]);
+  const root = document.createElement('div');
+  const open = () => {
+    openCommander({ ...post, targets, groups: [{ name: 'West', members: ['unit'] }], advance: () => undefined }, true, 'Red', root);
+    return document.querySelector<HTMLDialogElement>('#commander')!;
+  };
+  const proto = HTMLDialogElement.prototype;
+  const { showModal, close } = proto;
+  proto.showModal = function () {
+    this.open = true;
+  };
+  proto.close = function () {
+    this.open = false;
+  };
+  try {
+    let box = open();
+    const select = (key: string, value: string) => {
+      const field = box.querySelector<HTMLSelectElement>('#commander-' + key)!;
+      field.value = value;
+      field.dispatchEvent(new Event('change'));
+    };
+    const click = (key: string) => box.querySelector<HTMLButtonElement>(key)!.click();
+    click('#mission-add');
+    expect(box.querySelector('output')!.textContent).toContain('Choose a destination');
+    select('scope', '0');
+    select('mission', 'guard');
+    for (let i = 0; i < 9; i++) {
+      select('destination', String(i));
+      click('#mission-add');
+    }
+    expect(box.querySelector('output')!.textContent).toContain('Maximum eight');
+    select('destination', '0');
+    click('#mission-add');
+    expect(box.querySelectorAll('.commander-missions > div')).toHaveLength(8);
+    click('[data-delegate=stop]');
+    box = open();
+    expect(box.querySelector<HTMLSelectElement>('#commander-destination')!.value).toBe('0');
+    expect(box.querySelector<HTMLSelectElement>('#commander-mission')!.value).toBe('guard');
+    click('.commander-missions > div:last-child button');
+    expect(box.querySelector<HTMLSelectElement>('#commander-destination')!.value).toBe('1');
+    click('.commander-missions > div:last-child button:last-child');
+    expect(box.querySelectorAll('.commander-missions > div')).toHaveLength(7);
+    expect(post.apply).not.toHaveBeenCalled();
+  } finally {
+    document.querySelector<HTMLButtonElement>('#commander [data-delegate=stop]')?.click();
+    proto.showModal = showModal;
+    proto.close = close;
+  }
+});
