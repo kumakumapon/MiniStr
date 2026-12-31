@@ -1,5 +1,6 @@
 import {
   isFourArmySpectatorEnvelope,
+  encodeFourArmySpectatorSave,
   type FourArmySpectatorSave,
   FOUR_ARMY_FILE_BYTES,
   FOUR_ARMY_COMMAND_LIMIT,
@@ -13,6 +14,22 @@ import { isFourArmyExperience, fourArmyExperienceManifest } from '../game/fourAr
 /** Owns the trusted verifier Worker. Cancellation settles callers and terminates replay validation. */
 export class FourArmyFileCodec {
   private generation = 0;
+  // One isolated record, owned by this verifier. Never trust file-supplied checkpoints.
+  private last?: FourArmyFileResult;
+  private reuse(value: string | FourArmySpectatorSave): FourArmyFileResult | undefined {
+    const last = this.last;
+    if (!last) return;
+    if (typeof value === 'string') return last.text === value ? structuredClone(last) : undefined;
+    // Revalidate the envelope and size. Only presentation metadata may differ.
+    if (!value?.archive?.payload?.commands || value.archive.payload.commands.length !== last.save.archive.payload.commands.length) return;
+    const encoded = encodeFourArmySpectatorSave(value);
+    if (!encoded.ok) return;
+    const { name, savedAt, speed } = value;
+    const updated = { ...last.save, name, savedAt, speed };
+    const expected = encodeFourArmySpectatorSave(updated);
+    if (!expected.ok || expected.value !== encoded.value) return;
+    return structuredClone({ ...last, text: encoded.value, save: updated });
+  }
   private worker?: Worker;
   private settle?: (v: GameResult<FourArmyFileResult> | undefined) => void;
   constructor(private createWorker: () => Worker = () => new Worker(new URL('./fourArmyFileWorker.ts', import.meta.url), { type: 'module' })) {}
@@ -31,6 +48,15 @@ export class FourArmyFileCodec {
   }
   run(value: string | FourArmySpectatorSave, progress?: (done: number, total: number) => void): Promise<GameResult<FourArmyFileResult> | undefined> {
     this.cancel();
+    const generation = this.generation;
+    const reused = this.reuse(value);
+    if (reused) {
+      return Promise.resolve().then(() => {
+        if (generation !== this.generation) return;
+        this.last = structuredClone(reused);
+        return { ok: true as const, value: reused };
+      });
+    }
     const id = this.generation,
       request: FourArmyFileRequest = typeof value === 'string' ? { id, action: 'decode', text: value } : { id, action: 'encode', value: structuredClone(value) };
     return new Promise((resolve) => {
@@ -45,6 +71,7 @@ export class FourArmyFileCodec {
           w.onerror = null;
           w.terminate();
         }
+        if (result.ok && result.value.save.archive.payload.commands.length >= 64) this.last = structuredClone(result.value);
         resolve(result);
       };
       let lastProgress = -1;

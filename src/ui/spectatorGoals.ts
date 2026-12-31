@@ -51,9 +51,11 @@ function intent(decision?: CpuDecision): Goal | undefined {
   if (rule === 'transport' || rule === 'airlift' || factor === 'transport') return { role: 'carry' };
 }
 
+type TurnStats = { round: number; attacks: number; damage: number; captures: number; counter: number };
 /** Only the most recent observed turn for each army. Store no future orders or worker text. */
 export class SpectatorGoals<A extends string> {
-  private turns = new Map<A, { round: number; byUnit: Map<string, Goal> }>();
+  private previous = new Map<A, TurnStats>();
+  private turns = new Map<A, TurnStats & { byUnit: Map<string, Goal> }>();
   constructor(
     private state: State<A>,
     private allied: (army: A, other: A) => boolean,
@@ -65,8 +67,26 @@ export class SpectatorGoals<A extends string> {
     if (cmd.type === 'resume' || cmd.type === 'cancelReservation') return;
     let turn = this.turns.get(army);
     if (turn?.round !== round) {
-      turn = { round, byUnit: new Map() };
+      if (turn && round > turn.round) {
+        const { round: old, attacks, damage, captures, counter } = turn;
+        this.previous.set(army, { round: old, attacks, damage, captures, counter });
+      } else this.previous.delete(army);
+      turn = { round, byUnit: new Map(), attacks: 0, damage: 0, captures: 0, counter: 0 };
       this.turns.set(army, turn);
+    }
+    // Count committed actions even when a counter removes the attacker.
+    const source = before.units.find((u) => u.id === cmd.unitId && u.owner === army);
+    if (source && cmd.type === 'attack') {
+      const target = before.units.find((u) => u.id === cmd.targetId);
+      if (target) {
+        turn.attacks++;
+        turn.damage += Math.max(0, target.hp - (after.units.find((u) => u.id === target.id)?.hp ?? 0));
+        turn.counter += Math.max(0, source.hp - (after.units.find((u) => u.id === source.id)?.hp ?? 0));
+      }
+    }
+    if (source?.position && cmd.type === 'capture') {
+      const { x, y } = source.position;
+      if (before.board.terrain[y]![x]!.owner !== army && after.board.terrain[y]![x]!.owner === army) turn.captures++;
     }
     const orders = turn.byUnit;
     if (cmd.type === 'deployCargo' || cmd.type === 'disembark') {
@@ -126,8 +146,14 @@ export class SpectatorGoals<A extends string> {
         const out = this.state.eliminations?.some((e) => e.army === army);
         const absent = this.state.alive && !this.state.alive.includes(army);
         const note = out ? (en ? 'Eliminated' : '脱落') : absent ? (en ? 'Not in play' : '未参入') : en ? 'Awaiting unit orders' : '部隊への命令待ち';
+        const stats = (s: TurnStats) =>
+          en
+            ? `R${s.round} · Attacks ${s.attacks} · Dealt ${s.damage} HP · Counter loss ${s.counter} HP · Secured ${s.captures}`
+            : `R${s.round} · 交戦${s.attacks}回 · 与ダメージ${s.damage} HP · 反撃被害${s.counter} HP · 確保${s.captures}件`;
+        const prior = this.previous.get(army);
+        const summary = turn && !out && !absent ? '<small>' + stats(turn) + '</small>' + (prior ? '<small>' + (en ? 'Previous ' : '前回 ') + stats(prior) + '</small>' : '') : '';
         const list = [...rows].map(([title, group]) => `<li><b>${escapeHtml(title)}</b><span>${escapeHtml(group.join(en ? ', ' : '、'))}</span></li>`).join('');
-        return `<article><strong>${escapeHtml(name(army))}${turn ? ' · R' + turn.round : ''}</strong>${list && !absent && !out ? '<ul>' + list + '</ul>' : '<small>' + note + '</small>'}</article>`;
+        return `<article><strong>${escapeHtml(name(army))}${turn ? ' · R' + turn.round : ''}</strong>${summary}${list && !absent && !out ? '<ul>' + list + '</ul>' : '<small>' + note + '</small>'}</article>`;
       })
       .join('');
   }

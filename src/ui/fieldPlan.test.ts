@@ -64,6 +64,15 @@ it('simulates multiple units, including a vacated origin, and undoes without tou
   expect(trial.choices).toContainEqual(p(1));
   expect(trial.choices).not.toContainEqual(p(3));
   expect(trial.tap(p(1), false)).toBe('moved');
+  expect(trial.summary()).toMatchObject({ moves: 2, captures: 1, exposed: 0 });
+  trial.compare();
+  expect(trial.steps).toHaveLength(0);
+  trial.tap(p(1), false);
+  trial.tap(p(1, 1), false);
+  expect(trial.summary()?.moves).toBe(1);
+  expect(trial.summary(true)?.moves).toBe(2);
+  trial.swap();
+  expect(trial.steps).toHaveLength(2);
   trial.undo();
   expect(trial.steps).toHaveLength(1);
   trial.tap(p(0), true);

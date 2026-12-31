@@ -67,3 +67,21 @@ it('retains a valid reservation if replacement fails and clears on arrival', () 
   plan.bind(source);
   expect(plan.reservations).toBe(0);
 });
+
+it('offers a coordinated attack after a trial move and drops the projection on swapping plans', () => {
+  const { game, plan } = scenario();
+  game.units.push({ ...game.units[0]!, id: 'guard', owner: 'blue', position: { x: 2, y: 1 } });
+  plan.bind(new ClassicTurnAssist().planning({}, game, 'red'));
+  const before = structuredClone(game);
+  plan.choose('virtual');
+  plan.tap({ x: 0, y: 1 }, true);
+  plan.tap({ x: 1, y: 1 }, true);
+  expect(plan.render(true)).toContain('salvo-0');
+  plan.choose('salvo-0');
+  expect(plan.render(true)).toContain('Firing order');
+  plan.choose('compare');
+  expect(plan.render(true)).not.toContain('salvo-0');
+  plan.choose('swap');
+  expect(plan.render(true)).toContain('salvo-0');
+  expect(game).toEqual(before);
+});

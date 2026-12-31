@@ -139,3 +139,28 @@ describe('four-army UI boundaries', () => {
     expect(r.state).toEqual(initial);
   });
 });
+
+it('reuses an isolated verified long record on resume and rename, but verifies any command change', async () => {
+  const worker = vi.fn(() => {
+    throw Error('fallback');
+  });
+  const codec = new FourArmyFileCodec(worker);
+  const save = fourArmySpectatorFixture(64);
+  const first = await codec.run(save);
+  if (!first?.ok) throw Error('not verified');
+  first.value.save.name = 'changed by caller';
+  const read = await codec.run(first.value.text);
+  expect(read?.ok && read.value.save.name).toBe(save.name);
+  const named = { ...save, name: 'Long game' };
+  const renamed = await codec.run(named);
+  expect(renamed?.ok && renamed.value.save.name).toBe(named.name);
+  expect(worker).toHaveBeenCalledTimes(1);
+  const cancelled = codec.run(renamed?.ok ? renamed.value.text : '');
+  codec.cancel();
+  expect(await cancelled).toBeUndefined();
+  named.archive.payload.commands[0] = { type: 'endTurn', actor: 'army4' };
+  expect((await codec.run(named))?.ok).toBe(false);
+  expect(worker).toHaveBeenCalledTimes(2);
+  expect((await codec.run(first.value.text + '!'))?.ok).toBe(false);
+  expect(worker).toHaveBeenCalledTimes(3);
+});

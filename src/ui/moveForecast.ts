@@ -334,17 +334,27 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
           plans.set(
             index,
             teamFire(after, own, enemy, board.compare, (projected, unit, remaining) => {
+              // Keep the original contact list. Project repeated pressure, not hidden orders.
               const reply = threats(board, projected, unit, en);
               const loss = reply.sequence?.max ?? 0;
-              const power = (unitStats[unit.kind].capturePower * Math.max(0, unit.hp - loss)) / 100;
-              // One reply, then unchanged HP. Do not count allied supply or
-              // assume that a facility still under capture belongs to us.
+              const turns: { hp: number; remaining?: number }[] = [];
+              let hp = unit.hp;
+              for (let turn = 0; turn < 3; turn++) {
+                if (turn && remaining !== undefined) remaining = Math.max(0, remaining - (unitStats[unit.kind].capturePower * hp) / 100);
+                if (remaining !== 0) {
+                  const damage = turn === 0 || hp === unit.hp ? loss : (threats(board, projected, { ...unit, hp }, en).sequence?.max ?? 0);
+                  hp = Math.max(0, hp - damage);
+                }
+                turns.push({ hp, remaining });
+                if (!hp || remaining === 0) break;
+              }
               const upkeep = board.upkeep ? { ...projected, board: board.upkeep.board, units: projected.units.filter((u) => own.has(u.id)) } : projected;
               return {
                 threats: reply.enemies.length,
                 loss,
                 supply: canRefill(upkeep, unit),
-                captureTurns: remaining === undefined ? undefined : remaining === 0 ? 1 : power > 0 ? 1 + Math.ceil(remaining / power) : undefined,
+                turns,
+                captureTurns: remaining === 0 ? turns.length : undefined,
               };
             }),
           );

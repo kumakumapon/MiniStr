@@ -23,7 +23,7 @@ import {
 } from './fourArmyCpuRecovery';
 import { bridgeDestinations } from '../game/bridges';
 import { applyGameCommand } from '../game/session';
-import { reachablePositionsForPlayer } from '../game/commands';
+import { movementPreview } from '../game/commands';
 import { forecastCombat } from '../game/combat';
 import { canProduceUnit, isPropertyTerrainKind, productionKindsForRule, unitLimit } from '../game/facilities';
 import { fixedSupplyAvailable, isServiceTile, isGroundUnit, canServiceUnitAt, depotPositions, repairCost, REPAIR_HP_STEP } from '../game/logistics';
@@ -178,6 +178,8 @@ export function chooseFourArmyCpuCommand(
   const view = fourArmyPlanningView(o),
     own = view.units.filter((u) => o.units.some((original) => original.id === u.id && original.owner === o.viewer)),
     enemies = view.units.filter(isDeployedUnit).filter((u) => u.owner === 'blue');
+  let preview: ReturnType<typeof movementPreview> | undefined;
+  const movesFor = (id: string) => (preview ??= movementPreview(view, 'red'))(id);
   const serviceView =
     isExpandedBattle(o.match) && o.alive.some((a) => a !== o.viewer && alliedArmies(o.match, a, o.viewer))
       ? {
@@ -499,7 +501,7 @@ export function chooseFourArmyCpuCommand(
       const risk = danger(unit, unit.position);
       // Let the initial landings hold their supply line during the guard phase.
       const holdShore = straitBoarding && (openingGuard || fixedSupplyAvailable(serviceView, unit.position, unit.kind, 'red'));
-      for (const destination of reachablePositionsForPlayer(view, unit.id, 'red')) {
+      for (const destination of movesFor(unit.id)) {
         const exposure = danger(unit, destination);
         const closer = (distance.get(positionKey(destination)) ?? Infinity) < from;
         const safer = exposure < risk;
@@ -716,7 +718,7 @@ export function chooseFourArmyCpuCommand(
     // Once at the pickup, keep the capital bonus off neighbouring berths.
     const staging = embarkTargets.length > 0 && (frontierAssault || airPickup || (straitBoarding && currentDistance === 0));
     const clearingLane = alliancePlan?.occupiedLane(u, u.position) && !repairing && !returning && !cargo;
-    const destinations = reachablePositionsForPlayer(view, u.id, 'red')
+    const destinations = movesFor(u.id)
       .map((p) => ({ p, d: distance.get(positionKey(p)) ?? Infinity }))
       .sort((a, b) => a.d - b.d || (modern ? order.compare(a.p, b.p) : a.p.y - b.p.y || a.p.x - b.p.x))
       .slice(0, task ? undefined : 16);

@@ -94,12 +94,15 @@ export function moveUnit(state: GameState, unitId: string, destination: Position
  * The unit's own tile is included at cost 0.
  */
 export function movementCosts(state: GameState, unitId: string): Map<string, number> {
+  return movementSearch(state, unitId);
+}
+function movementSearch(state: GameState, unitId: string, contacts?: readonly Unit[]): Map<string, number> {
   const unit = state.units.find(candidate => candidate.id === unitId);
   if (!unit || !isDeployedUnit(unit)) return new Map();
   const budget = Math.min(unitStats[unit.kind].movement, unit.fuel ?? unitStats[unit.kind].fuel);
   const deployment = deploymentStepAvailable(state, unit);
   const occupied = new Set(state.units.filter((candidate): candidate is Unit & { position: Position } => candidate.id !== unitId && isDeployedUnit(candidate)).map(candidate => positionKey(candidate.position)));
-  const zones = tacticalEnabled(state, 'zoc') && groundUnit(unit) ? zocTiles(state, unit, visibleEnemies(state, unit.owner)) : new Set<string>();
+  const zones = tacticalEnabled(state, 'zoc') && groundUnit(unit) ? zocTiles(state, unit, contacts ?? visibleEnemies(state, unit.owner)) : new Set<string>();
   const costs = new Map<string, number>([[positionKey(unit.position), 0]]);
   // Small frontier, so a linear-scan priority queue keeps the code simple without hurting performance.
   const frontier = new Map<string, { position: Position; cost: number }>([[positionKey(unit.position), { position: { ...unit.position }, cost: 0 }]]);
@@ -189,10 +192,31 @@ export function reachablePositions(state: GameState, unitId: string): Position[]
   const unit = state.units.find(candidate => candidate.id === unitId);
   if (!unit || !isDeployedUnit(unit)) return [];
   const origin = positionKey(unit.position);
-  return [...movementCosts(state, unitId).keys()].filter(key => key !== origin).map(key => {
+  return destinations(movementCosts(state, unitId), origin);
+}
+function destinations(costs: Map<string, number>, origin: string): Position[] {
+  return [...costs.keys()].filter(key => key !== origin).map(key => {
     const [x, y] = key.split(',').map(Number);
     return { x: x!, y: y! };
   });
+}
+
+// A single CPU decision evaluates many units on the same immutable observation.
+// Keep the filtered roster and destinations local to this decision.
+export function movementPreview(state: GameState, viewer: PlayerId) {
+  const visible = new Set(visibleEnemies(state, viewer).map(unit => unit.id));
+  const preview = { ...state, units: state.units.filter(unit => unit.owner === viewer || !isDeployedUnit(unit) || visible.has(unit.id)) };
+  const known = visibleEnemies(preview, viewer);
+  const cache = new Map<string, Position[]>();
+  return (unitId: string) => {
+    const cached = cache.get(unitId);
+    if (cached) return cached.slice();
+    const unit = preview.units.find(u => u.id === unitId);
+    if (!unit || !isDeployedUnit(unit)) return [];
+    const result = destinations(movementSearch(preview, unitId, unit.owner === viewer ? known : undefined), positionKey(unit.position));
+    cache.set(unitId, result);
+    return result.slice();
+  };
 }
 
 /** Player-facing preview that omits enemies outside the viewer's reconnaissance range. */

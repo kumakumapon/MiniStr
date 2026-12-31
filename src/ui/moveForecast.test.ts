@@ -1,7 +1,7 @@
 import { focusFire, teamFire } from './focusFire';
 import { simulateAttack } from './moveForecast';
 import { describe, expect, it } from 'vitest';
-import { moveUnit } from '../game/commands';
+import { moveUnit, movementPreview, reachablePositionsForPlayer } from '../game/commands';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy, type FourArmyObservation, type FourArmyUnit } from '../game/fourArmyEngine';
 import { isExpandedBattle } from '../game/smallBattle';
@@ -376,7 +376,15 @@ it('compares three legal approaches once per destination and finds a fresh unit 
     expect(plan.chance).toBeGreaterThan(0);
     expect(plan.chance).toBeLessThanOrEqual(1);
     expect(plan.advances).toHaveLength(1);
-    expect(plan.advances[0]!.outlook).toMatchObject({ threats: 0, loss: 0, captureTurns: 2 });
+    expect(plan.advances[0]!.outlook).toMatchObject({
+      threats: 0,
+      loss: 0,
+      captureTurns: 2,
+      turns: [
+        { hp: 100, remaining: 10 },
+        { hp: 100, remaining: 0 },
+      ],
+    });
     expect(plan.advances[0]).toMatchObject({ from: p(4, 2), cost: 1, remaining: 10 });
   }
   expect(state).toEqual(before);
@@ -519,5 +527,22 @@ it('projects a surviving enemy reply against the follow-up capturer', () => {
   const next = plans.find((plan) => plan.enemy.y === 2 && plan.origins[0]?.x === 2)?.advances[0]?.outlook;
   expect(next?.threats).toBe(1);
   expect(next?.loss).toBeGreaterThan(0);
+  expect(next!.turns[0]!.hp).toBe(100 - next!.loss);
+  expect(next!.turns.at(-1)!.hp).toBe(0);
+  expect(next!.captureTurns).toBeUndefined();
   expect(state).toEqual(before);
+});
+
+it('retains movement ordering and visibility across multiple scoped CPU searches', () => {
+  const state = createGameState(createBoard(8, 4));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  state.tactics = initialTactics({ ...combinedTactics, weather: false }, 23);
+  state.units = [unit('tank', 0, 1), unit('infantry', 1, 3), unit('tank', 2, 1, 'blue'), unit('infantry', 7, 2, 'blue')];
+  const moves = movementPreview(state, 'red');
+  for (const u of state.units.slice(0, 2)) {
+    const expected = reachablePositionsForPlayer(state, u.id, 'red');
+    expect(moves(u.id)).toEqual(expected);
+    moves(u.id).reverse();
+    expect(moves(u.id)).toEqual(expected);
+  }
 });

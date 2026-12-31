@@ -115,7 +115,7 @@ interface FollowUp {
   threats: number;
   loss: number;
   supply: boolean;
-  // Total capture actions at the HP left after one enemy reply.
+  turns: { hp: number; remaining?: number }[];
   captureTurns?: number;
 }
 type Assess = (state: GameState, unit: DeployedUnit, remaining?: number) => FollowUp;

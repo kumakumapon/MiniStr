@@ -1,3 +1,4 @@
+import { simulateAttack } from './moveForecast';
 import { OperationGoals } from './operationGoals';
 import { MarchPlan } from './marchPlan';
 import { MarchView } from './marchView';
@@ -73,6 +74,7 @@ export class PlanEditor {
   private editing?: Position;
   private request?: RequestEditor;
   private trial?: VirtualMoves;
+  private salvo?: number;
   private message = '';
   private last?: Position;
   leave() {
@@ -80,6 +82,7 @@ export class PlanEditor {
     this.startLine = true;
     this.request = undefined;
     this.panel = undefined;
+    this.salvo = undefined;
     this.editing = this.trial = this.last = undefined;
     this.message = '';
   }
@@ -112,6 +115,13 @@ export class PlanEditor {
     if (!notes || !this.source) return;
     this.message = '';
     this.editing = this.last = undefined;
+    const target = /^salvo-(\d+)$/.exec(action);
+    if (this.trial && target) {
+      const index = Number(target[1]);
+      this.salvo = this.salvo === index ? undefined : index;
+      return;
+    }
+    this.salvo = undefined;
     if (action === 'allies' && !this.trial) this.request = this.source.allies?.edit();
     else if (action === 'back') {
       this.request = undefined;
@@ -125,6 +135,8 @@ export class PlanEditor {
     } else if (this.panel === 'goals') notes.goals.choose(action);
     else if (this.panel === 'march') this.march?.choose(action);
     else if (this.request) this.request.choose(action);
+    else if (action === 'compare') this.trial?.compare();
+    else if (action === 'swap') this.trial?.swap();
     else if (action === 'undo' || action === 'clear') {
       const target = this.trial ?? notes;
       if (action === 'undo') target.undo();
@@ -153,6 +165,7 @@ export class PlanEditor {
       this.request.target = at;
       return;
     }
+    this.salvo = undefined;
     this.last = at;
     if (this.trial) {
       const result = this.trial.tap(at, en);
@@ -223,19 +236,63 @@ export class PlanEditor {
     const history = trial
       ? trial.steps.map((s) => `${coord(s.unit.position)} → ${coord(s.target)}`)
       : [...notes.ink.pins.map((p) => names[p.kind] + ' ' + coord(p.at)), ...notes.ink.routes.map((r) => r.map(coord).join(' → '))];
+    const current = trial?.summary(),
+      other = trial?.summary(true);
+    const report = (title: string, v: NonNullable<typeof current>) =>
+      '<div><b>' +
+      title +
+      '</b> ' +
+      v.moves +
+      t('部隊', ' units') +
+      ' · ' +
+      t('脅威あり ', 'Exposed ') +
+      v.exposed +
+      ' · ' +
+      t('最大被害計 ', 'Total max loss ') +
+      v.damage +
+      ' HP · ' +
+      t('占領可 ', 'Can capture ') +
+      v.captures +
+      '</div>';
+    const comparison = current && (current.moves || other) ? report(t('現在案', 'Current'), current) + (other ? report(t('比較案', 'Alternate'), other) : '') : '';
+    const forecast = trial?.steps.at(-1)?.forecast;
+    const salvos =
+      forecast?.enemies
+        .map((enemy, i) => {
+          const show = this.salvo === i;
+          const order = show ? simulateAttack(forecast, i)?.[0] : undefined;
+          const result = order
+            ? t('撃破率 ', 'KO ') +
+              Math.round(order.chance * 100) +
+              '% · ' +
+              t('反撃最大 ', 'Max counter ') +
+              order.counter +
+              ' HP · ' +
+              t('射点順 ', 'Firing order ') +
+              order.order.map((at, j) => coord(order.origins[j]!) + '→' + coord(at)).join(' / ')
+            : t('攻撃候補なし', 'No shot available');
+          return button('salvo-' + i, t('連携を試算 ', 'Simulate ') + escapeHtml(enemy.text)) + (show ? '<div>' + result + '</div>' : '');
+        })
+        .join('') ?? '';
     const instructions = trial
-      ? t('確認用。視界は変わりません。閉じると仮想移動を破棄します。', 'Known contacts only. Closing discards trial moves.')
+      ? t(
+          '各移動直後の試算を合計。同じ敵を重複して数える場合があります。視界は変わりません。閉じると両案を破棄します。',
+          'Estimates after each move can count the same enemy twice. Fixed vision. Closing discards both plans.',
+        )
       : t('印と経路は自軍だけに表示。対局と一緒に保存します。', 'Only your army sees these notes. They are saved with the match.');
     return `<section class="assist-detail plan-panel">
      <div class="plan-head"><strong>${trial ? t('仮想移動', 'Trial moves') : t('作戦計画', 'Plan')} · ${t('命令なし', 'No orders')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
      ${trial ? '' : `<div class="plan-tools">${toolsMarkup}${button('goals', t('作戦目標', 'Objectives') + (this.progress ? ' ' + this.progress : ''))}${button('march', t('目的地予約', 'Destinations') + (this.reservations ? ' ' + this.reservations : ''))}${allies ? button('allies', allies.sent() ? t('同盟CPUに要請中', 'Request sent') : t('同盟CPUに要請', 'Request ally')) : ''}</div>`}
      <div class="plan-status" role="status">${!trial && this.last ? coord(this.last) + ' ' : ''}${escapeHtml(this.status(en))}</div>
      <div class="plan-tools">
+       ${trial ? (other ? button('swap', t('案を入替', 'Swap plans')) : button('compare', t('残して別案を試す', 'Keep & try another'), !trial.steps.length)) : ''}
        ${this.tool === 'route' ? button('new', t('新規', 'New route'), this.startLine) : ''}
        ${button('undo', t('元に戻す', 'Undo'), trial ? !trial.steps.length : !notes.undoable)}
        ${button('clear', trial ? t('リセット', 'Reset') : t('全消去', 'Clear'), trial ? !trial.steps.length && !trial.selected : !notes.count)}
        ${trial ? '' : button('hide', notes.hidden ? t('表示', 'Show') : t('非表示', 'Hide'), !notes.count)}
      </div>
+     ${comparison}
+     ${salvos ? '<div class="plan-tools">' + salvos + '</div>' : ''}
      ${history.length ? `<details><summary>${t('一覧', 'List')} · ${progress}</summary><ol>${history.map((item) => '<li>' + escapeHtml(item) + '</li>').join('')}</ol></details>` : ''}
      <small>${instructions}</small>
    </section>`;
