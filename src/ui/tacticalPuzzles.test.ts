@@ -49,7 +49,7 @@ describe('tactical puzzle practice', () => {
     for (const pos of ['4,2', '4,1', '0,1', '4,1']) cell(pos).click();
     expect(cell('5,1').dataset.order).toBe('deployCargo');
     cell('5,1').click();
-    expect(dialog().textContent).toContain('Solved 1 / 10');
+    expect(dialog().textContent).toContain('Solved 1 / 12');
     action('next').click();
     for (const pos of ['2,3', '3,1', '1,1', '4,1']) cell(pos).click();
     action('capture').click();
@@ -58,7 +58,7 @@ describe('tactical puzzle practice', () => {
     expect(dialog().textContent).toContain('Turn 2 / 2');
     cell('4,1').click();
     cell('4,1').click();
-    expect(dialog().textContent).toContain('Solved 2 / 10');
+    expect(dialog().textContent).toContain('Solved 2 / 12');
     action('next').click();
     for (const pos of ['2,2', '2,1', '1,1', '4,1']) cell(pos).click();
     action('next').click();
@@ -87,6 +87,14 @@ describe('tactical puzzle practice', () => {
     action('turn').click();
     cell('4,1').click();
     action('capture').click();
+    action('next').click();
+    cell('0,0').click();
+    cell('3,0').click();
+    action('turn').click();
+    cell('3,0').click();
+    cell('5,0').click();
+    action('next').click();
+    for (const p of ['0,1', '2,2', '3,3', '3,2', '1,2', '4,2']) cell(p).click();
     action('next').click();
     expect(dialog().textContent).toContain('Orders left 2 / 2');
     for (const pos of ['0,0', '3,0', '3,1', '4,1']) cell(pos).click();

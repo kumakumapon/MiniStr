@@ -55,15 +55,23 @@ test('two players exchange a saved draft and a reply without exposing the other 
   const setup = blue.locator('#async-panel .invite-import');
   await setup.locator('summary').click();
   await setup.locator('textarea').fill('MiniStr/1 [2,"invalid","skirmish","red"]');
-  await setup.locator('button').click();
+  await setup.locator('button').first().click();
   await expect(blue.locator('#async-join-id')).toHaveValue('');
   await setup.locator('textarea').fill(await red.locator('#async-phase textarea').inputValue());
-  await setup.locator('button').click();
+  await setup.locator('button').first().click();
   await expect(blue.locator('#async-join-id')).toHaveValue(id);
   await expect(blue.locator('#async-join')).toBeDisabled();
   await blue.locator('#async-consent').check();
   await blue.locator('#async-join').click();
   await expectWaiting(blue);
+  const sharing = red.locator('#async-phase details');
+  await sharing.locator('summary').click();
+  await sharing.locator('button').filter({ hasText: /QR/ }).click();
+  await expect(sharing.locator('canvas')).toBeVisible();
+  await sharing.locator('.invite-receipt').fill(await blue.locator('.invite-receipt').inputValue());
+  await sharing.locator('.invite-verify').click();
+  await expect(sharing).toContainText('1/1');
+  await sharing.locator('summary').click();
   const joined = await slot(blue);
 
   await red.locator('#async-resume').click();
@@ -272,7 +280,7 @@ test('three-army file reaches only the next player and the board survives reload
   const setup = second.locator('.invite-import');
   await setup.locator('summary').click();
   await setup.locator('textarea').fill(await red.locator('details textarea[readonly]').inputValue());
-  await setup.locator('button').click();
+  await setup.locator('button').first().click();
   await expect(second.locator('select').last()).toHaveValue('army2');
   await expect(second.locator('input')).toHaveValue(id);
   await second.getByText('Create / Join').click();

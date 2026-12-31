@@ -17,9 +17,9 @@ interface Signal {
 
 // These are private planning aids. Only the recipient's actual actions enter
 // the command stream. The editor never receives other senders' preferences.
-export class AllyRequests {
-  private pending = new Map<FourArmyId, Signal>();
-  private reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean }>();
+class Assignments {
+  pending = new Map<FourArmyId, Signal>();
+  reports = new Map<FourArmyId, { signal: Signal; units: Set<string>; near: boolean; finished: boolean }>();
   forCpu(actor: FourArmyId, state?: FourArmyState): AllyRequest[] {
     const requests = [...this.pending].flatMap(([from, { to, kind, target }]) => (to === actor ? [{ from, kind, target: { ...target } }] : []));
     if (state && requests.some((r) => !this.reports.has(r.from) || this.reports.get(r.from)?.finished)) {
@@ -63,27 +63,48 @@ export class AllyRequests {
         this.pending.delete(from);
     }
   }
+}
+export class AllyRequests {
+  private boxes = new Map<FourArmyId, Assignments>();
+  private box(to: FourArmyId) {
+    let b = this.boxes.get(to);
+    if (!b) {
+      b = new Assignments();
+      this.boxes.set(to, b);
+    }
+    return b;
+  }
+  forCpu(actor: FourArmyId, state?: FourArmyState) {
+    return this.boxes.get(actor)?.forCpu(actor, state) ?? [];
+  }
+  advance(command: FourArmyCommand, state: FourArmyState) {
+    for (const box of this.boxes.values()) box.advance(command, state);
+  }
   planning(o: FourArmyObservation, controllers: FourArmyControllers, current: () => boolean) {
     const from = o.viewer;
     const allies = o.alive.filter((a) => a !== from && controllers[a] === 'cpu' && alliedArmies(o.match, from, a));
     if (!allies.length || controllers[from] !== 'human') return;
+    const sent = (to: FourArmyId) => this.box(to).pending.get(from);
+    const first = () => allies.map(sent).find(Boolean);
     return {
-      sent: () => this.pending.get(from),
+      sent: first,
       edit: (goals: { at: Position; title: string }[] = []) =>
         new RequestEditor(
           allies,
-          this.pending.get(from),
-          (signal) => {
-            if (!current()) return;
+          first(),
+          (to, signal) => {
+            if (!current() || !allies.includes(to)) return;
+            const box = this.box(to);
             if (signal) {
               const { x, y } = signal.target;
               if (!Number.isInteger(x) || !Number.isInteger(y) || !o.board.terrain[y]?.[x]) return;
-              this.pending.set(from, structuredClone(signal));
-            } else this.pending.delete(from);
-            this.reports.delete(from);
+              box.pending.set(from, structuredClone(signal));
+            } else box.pending.delete(from);
+            box.reports.delete(from);
           },
-          () => this.reports.get(from),
+          (to) => this.box(to).reports.get(from),
           goals,
+          sent,
         ),
     };
   }
@@ -97,9 +118,10 @@ export class RequestEditor {
   constructor(
     private allies: FourArmyId[],
     sent: Signal | undefined,
-    private update: (signal?: Signal) => void,
-    private report: () => { signal: Signal; units: Set<string>; near: boolean; finished: boolean } | undefined = () => undefined,
+    private update: (to: FourArmyId, signal?: Signal) => void,
+    private report: (to: FourArmyId) => { signal: Signal; units: Set<string>; near: boolean; finished: boolean } | undefined = () => undefined,
     private goals: { at: Position; title: string }[] = [],
+    private lookup: (to: FourArmyId) => Signal | undefined = () => undefined,
   ) {
     this.repeat = (sent?.turns ?? 1) > 1;
     this.to = sent?.to ?? allies[0]!;
@@ -109,13 +131,20 @@ export class RequestEditor {
   choose(action: string) {
     const ally = this.allies.find((a) => action === a);
     const kind = requestKinds.find((k) => action === 'ask-' + k);
-    if (ally) this.to = ally;
+    if (ally) {
+      this.to = ally;
+      const task = this.lookup(ally);
+      this.target = task?.target;
+      this.kind = task?.kind ?? 'attack';
+      this.repeat = (task?.turns ?? 1) > 1;
+    }
+    if (action === 'joint-all' && this.target) for (const to of this.allies) this.update(to, { to, target: this.target, kind: this.kind, turns: this.repeat ? 3 : 1 });
     if (kind) this.kind = kind;
     if (action === 'repeat') this.repeat = !this.repeat;
     const goal = this.goals.find((_, i) => action === 'share-' + i);
     if (goal) this.target = { ...goal.at };
-    if (action === 'send' && this.target) this.update({ to: this.to, kind: this.kind, target: this.target, turns: this.repeat ? 3 : 1 });
-    if (action === 'withdraw') this.update();
+    if (action === 'send' && this.target) this.update(this.to, { to: this.to, kind: this.kind, target: this.target, turns: this.repeat ? 3 : 1 });
+    if (action === 'withdraw') this.update(this.to);
   }
   render(en: boolean, sent?: Signal) {
     const t = (ja: string, eng: string) => (en ? eng : ja);
@@ -129,7 +158,14 @@ export class RequestEditor {
     };
     const option = (id: string, name: string, selected: boolean) => `<button type="button" data-plan="${id}" aria-pressed="${selected}">${name}</button>`;
     const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
-    const report = this.report();
+    sent = this.lookup(this.to);
+    const report = this.report(this.to);
+    const assignments = this.allies
+      .map((a) => {
+        const task = this.lookup(a);
+        return task ? label(a) + ' · ' + names[task.kind] + ' ' + coord(task.target) : '';
+      })
+      .filter(Boolean);
     const response = report
       ? [
           label(report.signal.to),
@@ -148,11 +184,12 @@ export class RequestEditor {
       <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
       <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
       <div class="plan-tools">${option('repeat', t('3手番継続', 'Repeat for 3 turns'), this.repeat)}${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
-      <div class="plan-status"  role="status">${status}${sent ? ' · ' + t('残り' + (sent.turns ?? 1) + '手番', (sent.turns ?? 1) + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
+      ${this.allies.length > 1 ? `<p>${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
+      <div class="plan-status"   role="status">${status}${sent ? ' · ' + t('残り' + (sent.turns ?? 1) + '手番', (sent.turns ?? 1) + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
       <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
-      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。各軍1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'Joint attack and reinforced defense request up to two units. One request per sender for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
+      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。相手ごとに1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'Joint attack and reinforced defense request up to two units. One request per ally for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
     </section>`;
   }
 }

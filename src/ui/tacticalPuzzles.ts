@@ -1,3 +1,4 @@
+import { puzzleSolution } from './puzzleSolution';
 import type { StorageLike } from '../game/session';
 import { PUZZLE_PROGRESS_KEY, puzzleProgress, TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
 import { unitAt } from '../game/state';
@@ -10,9 +11,16 @@ import { renderTerrainArt } from './terrainAppearance';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
-const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2, bridgehead: 2, siege: 2 };
+const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2, bridgehead: 2, siege: 2, relay: 0, breach: 1 };
 
 const copy = {
+  relay: { title: ['伝令の疾走', 'Dispatch runner'], goal: ['歩兵を2手番で★へ。', 'Reach ★ in two turns.'], hint: ['初手で東へ3マス。', 'March three tiles east first.'] },
+  breach: {
+    title: ['突破口', 'Breach'],
+    goal: ['道路上の敵2部隊を排除し歩兵を★へ。', 'Clear both blockers and send infantry to ★.'],
+    hint: ['砲兵と戦車の射程を使い分けよう。', 'Use the different ranges of your guns and tank.'],
+  },
+
   bridgehead: {
     title: ['橋頭堡の確保', 'Beachhead'],
     goal: ['海上封鎖を破り、上陸後に★の都市を占領。青は待機。', 'Break the blockade, land and capture the ★ city. Blue holds.'],
@@ -92,6 +100,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
   let selected: string | undefined;
   let hint = false;
   const best = new Map<string, number>();
+  const solutions = new Map<string, string>();
   const solved = new Set<number>();
   let unavailable = false;
   try {
@@ -126,6 +135,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
     const { state, puzzle, outcome, remaining } = game;
     const { board } = state;
     const problem = copy[puzzle.id];
+    if (!solutions.has(puzzle.id)) solutions.set(puzzle.id, puzzleSolution(puzzle, en));
     const cleared = outcome === 'cleared';
     const used = puzzle.orders - remaining;
     if (cleared && used < (best.get(puzzle.id) || Infinity)) {
@@ -249,6 +259,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
             <button type="button" data-action="retry">${en ? 'Retry' : '再挑戦'}</button>
             <button type="button" data-action="hint" aria-expanded="${hint}">${en ? 'Hint' : 'ヒント'}</button>
           </div>
+          <details class="puzzle-solution"><summary>${en ? 'Solution and explanation' : '模範解答・解説'}</summary>${solutions.get(puzzle.id)}</details>
           ${hint ? `<p class="puzzle-hint">${problem.hint[lang]}</p>` : ''}
         </div>
       </div>`;

@@ -56,8 +56,14 @@ for (const width of [1280, 390])
       await page.locator('.tile[data-x="0"][data-y="2"]').click();
       await expect(page.locator('.embark')).toContainText(locale === 'en' ? 'Transport helicopter' : '輸送ヘリ');
       await page.locator('.embark').click();
-      await page.locator('#save').click();
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('ministr.save.manual'))).not.toBeNull();
+      // Wait for the committed passenger and the board repaint before saving.
+      const passenger = (key: string) =>
+        page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null')?.gameState.units.find((u: { id: string }) => u.id === 'r1')?.embarkedIn, key);
+      await expect(page.locator('#unit-brief')).toContainText(locale === 'en' ? 'Transport helicopter' : '輸送ヘリ');
+      await expect(page.locator('.embark')).toHaveCount(0);
+      await expect(page.locator('#save')).toBeEnabled();
+      await page.locator('#save').press('Enter');
+      await expect.poll(() => passenger('ministr.save.manual')).toBe('r2');
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ministr.save.manual')!));
       expect(saved.gameState.ruleVersion).toBe(16);
       expect(saved.gameState.units.find((u: { id: string }) => u.id === 'r1').embarkedIn).toBe('r2');

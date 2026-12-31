@@ -79,7 +79,12 @@ test('direct a multiplayer march along the player’s drawn route', async ({ pag
   await assist.locator('[data-assist=commander]').click();
   await page.locator('#commander-destination').selectOption('0');
   await page.locator('#commander-mission').selectOption('guard');
+  await page.locator('#commander-continue').check();
   await page.screenshot({ path: info.outputPath('systems-commander-route.png') });
   await page.locator('[data-delegate=one]').click();
   await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+  await page.locator('#commander [data-delegate=stop]').click();
+  await assist.locator('[data-assist=commander]').click();
+  await expect(page.locator('#commander-continue')).toBeChecked();
+  await expect(page.locator('#commander-mission')).toHaveValue('guard');
 });

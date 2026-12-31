@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
 
-test('play ten tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
+test('play twelve tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
   await page.goto('/');
   const launch = page.locator('#open-tactical-puzzles');
@@ -39,7 +39,7 @@ test('play ten tactical puzzles from the title without changing the suspended ma
   await action('turn').click();
   await tap('4,1');
   await action('capture').click();
-  await expect(dialog).toContainText('Solved 3 / 10');
+  await expect(dialog).toContainText('Solved 3 / 12');
   await action('next').click();
   await tap('2,2', '2,1', '1,1', '4,1');
   await action('next').click();
@@ -68,13 +68,21 @@ test('play ten tactical puzzles from the title without changing the suspended ma
   await action('turn').click();
   await tap('4,1');
   await action('capture').click();
-  await expect(dialog).toContainText('Solved 10 / 10');
+  await action('next').click();
+  await tap('0,0', '3,0');
+  await action('turn').click();
+  await tap('3,0', '5,0');
+  await action('next').click();
+  await dialog.locator('.puzzle-solution summary').click();
+  await expect(dialog.locator('.puzzle-solution li')).toHaveCount(3);
+  await tap('0,1', '2,2', '3,3', '3,2', '1,2', '4,2');
+  await expect(dialog).toContainText('Solved 12 / 12');
   await action('next').click();
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();
   await launch.click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Solved 10 / 10');
+  await expect(dialog).toContainText('Solved 12 / 12');
   await expect(dialog).toContainText('Best 6');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

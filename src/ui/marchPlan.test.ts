@@ -1,4 +1,4 @@
-import { advanceRoute, missionOrder } from './commander';
+import { advanceRoute, missionOrder, taskState } from './commander';
 import { expect, it } from 'vitest';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
 import { createFourArmyState, observeFourArmy } from '../game/fourArmyEngine';
@@ -155,4 +155,11 @@ it('captures with the selected infantry, holds a defensive line and attacks visi
   expect(order('guard')).toMatchObject({ type: 'attack', targetId: 'enemy' });
   expect(order('engage')).toMatchObject({ type: 'attack', targetId: 'enemy' });
   expect(missionOrder(source.snapshot(), [p(0)], new Set(), 'engage')).toBeUndefined();
+});
+it('distinguishes arrival, holding and impossible capture', () => {
+  const { source } = scenario();
+  expect(taskState(source.snapshot(), [p(0)], 'march')).toBe('complete');
+  expect(taskState(source.snapshot(), [p(1)], 'guard')).toBe('holding');
+  expect(taskState(source.snapshot(), [p(1)], 'capture')).toBe('invalid');
+  expect(taskState(source.snapshot(), [p(0)], 'march', new Set())).toBe('missing');
 });

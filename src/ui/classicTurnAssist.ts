@@ -75,6 +75,7 @@ export class ClassicTurnAssist extends TurnAssist {
         ready: expected.units.filter((u) => u.owner === side && !u.hasActed).length,
         current: () => !!expected && expected.activePlayer === side && expected === read(),
         targets: this.plans.targets(match, side),
+        observe: () => this.planning(match, expected!, side).snapshot(),
         advance: (line, members, mission) => missionOrder(this.planning(match, expected!, side).snapshot(), line, members, mission),
         groups: this.organizer.matches.get(match)?.get(side)?.groups.list,
         plan: (policy, members) => {
