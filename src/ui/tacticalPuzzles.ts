@@ -1,4 +1,4 @@
-import { puzzleSolution } from './puzzleSolution';
+import { lines, puzzleSolution } from './puzzleSolution';
 import type { StorageLike } from '../game/session';
 import { PUZZLE_PROGRESS_KEY, puzzleProgress, TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
 import { unitAt } from '../game/state';
@@ -11,9 +11,20 @@ import { renderTerrainArt } from './terrainAppearance';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
-const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2, bridgehead: 2, siege: 2, relay: 0, breach: 1 };
+const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2, bridgehead: 2, siege: 2, relay: 0, breach: 1, screen: 1, counter: 0 };
 
 const copy = {
+  screen: {
+    title: ['退路の確保', 'Open retreat'],
+    goal: ['歩兵を西の★に退避。', 'Withdraw the infantry to ★ in the west.'],
+    hint: ['退路を先に開こう。', 'Open a path before moving.'],
+  },
+  counter: {
+    title: ['南北反撃', 'Dual counterattack'],
+    goal: ['敵歩兵を全滅させよう。', 'Defeat both infantry units.'],
+    hint: ['両戦車を1マスずつ前進させよう。', 'Advance each tank by one tile.'],
+  },
+
   relay: { title: ['伝令の疾走', 'Dispatch runner'], goal: ['歩兵を2手番で★へ。', 'Reach ★ in two turns.'], hint: ['初手で東へ3マス。', 'March three tiles east first.'] },
   breach: {
     title: ['突破口', 'Breach'],
@@ -116,7 +127,54 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
     unavailable = true;
   }
 
+  let demo: TacticalPuzzle | undefined;
+  let cursor = 0;
+  let timer: number | undefined;
+  const pause = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+  };
+  function step() {
+    if (!demo) return;
+    const order = lines[demo.puzzle.id][cursor + 2];
+    if (order === undefined || typeof order === 'string') {
+      pause();
+      return;
+    }
+    const origin = order && demo.state.units.find((u) => u.id === order[0])?.position;
+    if (order === null) demo.endTurn();
+    else demo.act(order[0], { x: order[1], y: order[2] });
+    cursor++;
+    if (demo.outcome === 'cleared') pause();
+    else if (timer !== undefined) timer = window.setTimeout(step, 1250);
+    render();
+    if (!origin || !order || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const [id, x, y] = order;
+    const cell = (x: number, y: number) => dialog.querySelector<HTMLElement>('[data-puzzle-cell="' + x + ',' + y + '"]');
+    const from = cell(origin.x, origin.y);
+    const to = cell(x, y);
+    if (!from || !to || from === to) return;
+    const moved = unitAt(demo.state, { x, y })?.id === id;
+    const tile = moved ? to : from;
+    const unit = tile.querySelector<HTMLElement>('.unit');
+    if (!unit?.animate) return;
+    const a = from.getBoundingClientRect(),
+      b = to.getBoundingClientRect();
+    const dx = a.x - b.x,
+      dy = a.y - b.y;
+    tile.style.overflow = 'visible';
+    tile.style.zIndex = '5';
+    const frames = moved
+      ? [{ translate: dx + 'px ' + dy + 'px' }, { translate: '0 0' }]
+      : [{ translate: '0 0' }, { translate: -dx * 0.14 + 'px ' + -dy * 0.14 + 'px' }, { translate: '0 0' }];
+    const animation = unit.animate(frames, { duration: 500, easing: 'ease-in-out' });
+    animation.onfinish = () => {
+      tile.style.overflow = '';
+      tile.style.zIndex = '';
+    };
+  }
   function close() {
+    pause();
     if (!dialog.isConnected) return;
     if (dialog.open) dialog.close?.();
     dialog.remove();
@@ -132,13 +190,13 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
   }
 
   function render(focus?: string) {
-    const { state, puzzle, outcome, remaining } = game;
+    const { state, puzzle, outcome, remaining } = demo ?? game;
     const { board } = state;
     const problem = copy[puzzle.id];
     if (!solutions.has(puzzle.id)) solutions.set(puzzle.id, puzzleSolution(puzzle, en));
     const cleared = outcome === 'cleared';
     const used = puzzle.orders - remaining;
-    if (cleared && used < (best.get(puzzle.id) || Infinity)) {
+    if (!demo && cleared && used < (best.get(puzzle.id) || Infinity)) {
       best.set(puzzle.id, used);
       solved.add(index);
       try {
@@ -153,8 +211,8 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
         unavailable = true;
       }
     }
-    const choices = selected ? game.choices(selected) : [];
-    const actor = state.units.find((u) => u.id === selected);
+    const choices = !demo && selected ? game.choices(selected) : [];
+    const actor = demo ? undefined : state.units.find((u) => u.id === selected);
     const capture = choices.some((c) => c.command.type === 'capture');
     const landing = choices.some((c) => c.command.type === 'deployCargo');
     const cells = board.terrain
@@ -166,9 +224,9 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
             const unit = unitAt(state, position);
             const action = choices.find((c) => samePosition(c.position, position))?.command.type;
             const goal = puzzle.target && samePosition(puzzle.target, position);
-            const active = !!unit && unit.id === selected;
+            const active = !demo && !!unit && unit.id === selected;
             const friendly = unit?.owner === 'red';
-            const enabled = action || (friendly && game.choices(unit.id).length);
+            const enabled = !demo && (action || (friendly && game.choices(unit.id).length));
             const label = [
               String.fromCharCode(65 + x) + (y + 1),
               terrainNames[terrain.kind],
@@ -250,6 +308,13 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
           </div>
         </div>
         <div class="puzzle-controls">
+          ${
+            demo
+              ? `<p role="status">${en ? 'Solution' : '模範解答'} · ${cursor}/${lines[puzzle.id].length - 2}</p>
+ <button type="button" data-action="pause" ${cleared ? 'disabled' : ''}>${timer !== undefined ? (en ? 'Pause' : '一時停止') : en ? 'Play' : '再生'}</button>
+ <button type="button" data-action="step" ${cleared ? 'disabled' : ''}>${en ? 'Step' : '1手進む'}</button>
+ <button type="button" data-action="return">${en ? 'Back to practice' : '練習に戻る'}</button>`
+              : `<button type="button" data-action="demo">${en ? 'Play solution' : '模範解答を再生'}</button>
           <p role="status" data-outcome="${outcome}">${guidance}</p>
           ${capture ? `<button type="button" class="puzzle-primary" data-action="capture">${actions.capture}</button>` : ''}
           ${game.canEndTurn ? `<button type="button" data-action="turn">${en ? 'End turn' : 'ターン終了'}</button>` : ''}
@@ -259,10 +324,22 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
             <button type="button" data-action="retry">${en ? 'Retry' : '再挑戦'}</button>
             <button type="button" data-action="hint" aria-expanded="${hint}">${en ? 'Hint' : 'ヒント'}</button>
           </div>
-          <details class="puzzle-solution"><summary>${en ? 'Solution and explanation' : '模範解答・解説'}</summary>${solutions.get(puzzle.id)}</details>
+          `
+          }
+          <details class="puzzle-solution" ${demo ? 'open' : ''}><summary>${en ? 'Solution and explanation' : '模範解答・解説'}</summary>${solutions.get(puzzle.id)}</details>
           ${hint ? `<p class="puzzle-hint">${problem.hint[lang]}</p>` : ''}
         </div>
       </div>`;
+    if (demo) {
+      const move = lines[puzzle.id][cursor + 1];
+      if (Array.isArray(move)) {
+        const cell = dialog.querySelector<HTMLElement>('[data-puzzle-cell="' + move[1] + ',' + move[2] + '"]');
+        cell?.classList.add('selected');
+        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) cell?.animate?.([{ filter: 'brightness(2)' }, { filter: 'none' }], 600);
+      }
+      const item = dialog.querySelectorAll<HTMLElement>('.puzzle-solution li')[cursor - 1];
+      if (item) item.style.fontWeight = 'bold';
+    }
     if (!focus) return;
     const preferred = cleared && focus !== 'hint' ? 'next' : focus;
     const button =
@@ -275,6 +352,32 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?:
     const button = event.target instanceof Element ? event.target.closest('button') : undefined;
     if (!button || button.disabled) return;
     const { action, puzzleCell } = button.dataset;
+    if (action === 'demo') {
+      demo = new TacticalPuzzle(game.puzzle);
+      cursor = 0;
+      timer = window.setTimeout(step, 850);
+      render();
+      return;
+    }
+    if (demo) {
+      if (action === 'step') {
+        pause();
+        step();
+        return;
+      }
+      if (action === 'pause') {
+        if (timer === undefined) timer = window.setTimeout(step, 600);
+        else pause();
+        render();
+        return;
+      }
+      pause();
+      demo = undefined;
+      if (action === 'return' || action === 'problem-' + index) {
+        render();
+        return;
+      }
+    }
     if (puzzleCell) {
       const [x, y] = puzzleCell.split(',').map(Number);
       const position = { x: x!, y: y! };

@@ -50,7 +50,7 @@ const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 function valid(stats: PlayerStats): boolean {
   if (!objectOfSize(stats, stats?.recent === undefined ? 3 : 4) || stats.schemaVersion !== 1 || !objectOfSize(stats.formats, statFormats.length)) return false;
   if (stats.recent !== undefined) {
-    if (!Array.isArray(stats.recent) || stats.recent.length > 240) return false;
+    if (!Array.isArray(stats.recent) || stats.recent.length > 2400) return false;
     const counts = new Map<string, number>();
     for (const row of stats.recent) {
       if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5 && row.length !== 6 && row.length !== 7)) return false;
@@ -62,7 +62,7 @@ function valid(stats: PlayerStats): boolean {
       if (row.length >= 6 && !['easy', 'normal', 'hard', 'mixed'].includes(row[5]!)) return false;
       const key = fmt + '/' + id;
       const n = (counts.get(key) ?? 0) + 1;
-      if (n > 10) return false;
+      if (n > 100) return false;
       counts.set(key, n);
     }
   }
@@ -86,7 +86,7 @@ function valid(stats: PlayerStats): boolean {
 
 const invalid = () => ({ ok: false as const, error: 'プレイヤー統計の内容が不正です。' });
 export function parsePlayerStats(raw: string): GameResult<PlayerStats> {
-  const parsed = parseBoundedJson(raw, 64_000, 2560);
+  const parsed = parseBoundedJson(raw, 512_000, 21000);
   if (!parsed.ok) return parsed;
   const value = parsed.value as PlayerStats;
   return valid(value) ? { ok: true, value } : invalid();
@@ -130,14 +130,14 @@ export function recordPlayerResult(
   if (field) {
     const rows = (loaded.value.recent ??= []);
     const same = rows.filter(([id, fmt]) => id === field.id && fmt === format);
-    if (same.length >= 10) rows.splice(rows.indexOf(same[0]!), 1);
+    if (same.length >= 100) rows.splice(rows.indexOf(same[0]!), 1);
     const row: RecentResult = [field.id, format, result, field.round];
     if (field.losses !== undefined && count(field.losses)) {
       row.push(field.losses);
       if (field.difficulty) row.push(field.difficulty, Date.now());
     }
     rows.push(row);
-    if (rows.length > 240) rows.shift();
+    if (rows.length > 2400) rows.shift();
   }
   if (!valid(loaded.value)) return invalid();
   try {

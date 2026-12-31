@@ -1,7 +1,7 @@
 import { TacticalPuzzle } from '../game/tacticalPuzzles';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 type Puzzle = TacticalPuzzle['puzzle'];
-const lines: Record<Puzzle['id'], [string, string, ...([string, number, number] | null)[]]> = {
+export const lines: Record<Puzzle['id'], [string, string, ...([string, number, number] | null)[]]> = {
   crossfire: ['戦車は隣接攻撃専用。遠い歩兵を砲兵に任せます。', 'Leave the distant infantry to the gun so the tank can hit its adjacent target.', ['guns', 3, 0], ['armor', 4, 1]],
   landing: ['先に航路を開けると輸送艦が砂浜に届きます。', 'Clear the channel before moving the ship into landing range.', ['escort', 4, 1], ['ship', 4, 1], ['ship', 5, 1]],
   factory: [
@@ -59,6 +59,21 @@ const lines: Record<Puzzle['id'], [string, string, ...([string, number, number] 
     ['runner', 3, 0],
     null,
     ['runner', 5, 0],
+  ],
+  screen: [
+    '戦車で西、砲兵で東の障害を除きます。歩兵は最後に西へ直進します。',
+    'Clear the west with the tank and the east with artillery, then withdraw west.',
+    ['armor', 2, 2],
+    ['gun', 3, 2],
+    ['evac', 1, 2],
+  ],
+  counter: [
+    '先に移動してから隣接攻撃します。南北で1部隊ずつ仕留めます。',
+    'Move into adjacent range before firing. Use one tank on each front.',
+    ['north', 1, 0],
+    ['north', 2, 0],
+    ['south', 4, 3],
+    ['south', 3, 3],
   ],
   breach: [
     '戦車は北隣、砲兵は3マス先を担当。迂回せずに突破できます。',

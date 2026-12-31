@@ -76,11 +76,15 @@ test('compare dated battlefield results and recover undated history', async ({ p
   await box.locator('input').first().fill('2026-01-05');
   await expect(views.first()).toContainText('100%');
   await expect(views.last()).toContainText('該当対局なし');
-  await box.locator('button').click();
+  await box.locator('button').first().click();
+  await box.getByLabel('比較指標').selectOption({ index: 1 });
+  const download = page.waitForEvent('download');
+  await box.getByText('CSV出力').click();
+  expect((await download).suggestedFilename()).toBe('MiniStr-results.csv');
   await expect(views.first()).toContainText('50%');
   await box.screenshot({ path: info.outputPath('systems-field-comparison.png') });
   await box
-    .locator('select')
+    .locator('label select')
     .first()
     .evaluate((field: HTMLSelectElement) => {
       field.options[0]!.value = 'broken';

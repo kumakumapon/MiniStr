@@ -3,6 +3,7 @@ import { relayBytes, relayKeys, readBackupRelay, readRelay } from './asyncMulti'
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
 import { ASYNC_KEYS, isAsyncKey, parseAsyncMatch } from './asyncTurns';
 import { MATCH_PRESETS_KEY, parseMatchPresets } from './matchPresets';
+import { RECEIPTS, receipts } from './turnReceipts';
 import { PLAYER_STATS_KEY, parsePlayerStats } from './playerStats';
 import { BATTLEFIELD_RECORDS_KEY, parseBattlefieldRecords } from './battlefieldRecords';
 import { ACTION_SCENE_SETTINGS_KEY, parseActionSceneSettings } from './actionSceneSettings';
@@ -120,6 +121,8 @@ function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<s
         if (!presets.ok) return presets;
       } else if (key === PUZZLE_PROGRESS_KEY) {
         if (!puzzleProgress(raw)) return { ok: false, error: '詰め戦術の記録が不正です。' };
+      } else if (key === RECEIPTS) {
+        if (!receipts(raw)) return { ok: false, error: '手番受領記録が不正です。' };
       } else if (key === PLAYER_STATS_KEY) {
         const stats = parsePlayerStats(raw);
         if (!stats.ok) return stats;

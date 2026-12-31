@@ -1,3 +1,4 @@
+import { showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
 import { turnFileInput } from './turnFileInput';
 import {
@@ -76,7 +77,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
       name(info.mapId),
       army(info.side),
       info.matchId.slice(0, 8),
-      t('完了手番 ', 'Turns ') + info.turns,
+      t('完了手番 ', 'Turns ') + info.turns + turnLabel(storage, slot, info.matchId, en),
       ...(info.draft ? [t('下書き ', 'Draft ') + info.draft] : []),
     ].join(' · ');
   }
@@ -100,6 +101,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     if (!window.confirm(prompt) || !available()) return;
     try {
       storage.removeItem(key);
+      trackTurn(storage, key);
     } catch {
       fail(storage.conflicted ? 'conflict' : 'save');
       return;
@@ -219,7 +221,10 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         )
       )
         return;
-      if (commit(result.value)) show();
+      if (commit(result.value)) {
+        trackTurn(storage, key);
+        show();
+      }
     }
     create.onclick = () => begin('red');
     join.onclick = () => begin('blue');
@@ -288,6 +293,12 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         <button id="async-accept" class="async-primary">${t('受け取る', 'Accept turn')}</button></section>`;
       get('accept').onclick = () => {
         if (!active() || (warning && !window.confirm(warning)) || !commit(result.value)) return;
+        const recorded = trackTurn(storage, key, phase(result.value) === 'play' ? { id: current.matchId, to: result.value.side, seq: sequence, status: 'received' } : undefined);
+        if (!recorded) {
+          show();
+          notice(t('手番は保存済み。受領記録の保存に失敗しました。', 'Turn saved. Receipt storage failed.'));
+          return;
+        }
         if (phase(result.value) === 'play') resume(result.value);
         else show();
       };
@@ -350,6 +361,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
           : ''
       }
       ${actions}`;
+    showReceipt(panel, storage, key, current.matchId, en, show);
     if (mode === 'play') get('resume').onclick = () => resume(current);
     if (mode === 'wait') bindReceive(current);
     if (mine)
@@ -358,6 +370,10 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         const result = exportTurn(current);
         if (!result.ok) return fail(result.error);
         downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
+        if (mode === 'wait') {
+          if (trackTurn(storage, key, { id: current.matchId, to: senderFor(n + 1), seq: n, status: 'sent' })) show();
+          else notice(t('受領記録の保存に失敗しました。', 'Receipt storage failed.'));
+        }
       };
     invitation(
       get('phase'),

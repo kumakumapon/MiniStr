@@ -5,7 +5,7 @@ import { manhattanDistance, samePosition } from './terrain';
 import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
 
 interface Puzzle {
-  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy' | 'bridgehead' | 'siege' | 'relay' | 'breach';
+  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy' | 'bridgehead' | 'siege' | 'relay' | 'breach' | 'screen' | 'counter';
   orders: number;
   turns: number;
   target?: Position;
@@ -227,6 +227,32 @@ export const tacticalPuzzles: readonly Puzzle[] = [
       ]);
     },
     cleared: (s) => unitAt(s, { x: 4, y: 2 })?.id === 'foot',
+  },
+  {
+    id: 'screen',
+    orders: 3,
+    turns: 1,
+    target: { x: 1, y: 2 },
+    create() {
+      return setup([
+        unit('evac', 'red', 'infantry', 4, 2),
+        unit('armor', 'red', 'tank', 2, 3),
+        unit('gun', 'red', 'artillery', 5, 1),
+        unit('enemy1', 'blue', 'infantry', 2, 2, 20),
+        unit('enemy2', 'blue', 'infantry', 3, 2, 20),
+        unit('enemy3', 'blue', 'tank', 0, 0),
+      ]);
+    },
+    cleared: (s) => unitAt(s, { x: 1, y: 2 })?.id === 'evac',
+  },
+  {
+    id: 'counter',
+    orders: 4,
+    turns: 1,
+    create() {
+      return setup([unit('north', 'red', 'tank', 0, 0), unit('south', 'red', 'tank', 5, 3), unit('a', 'blue', 'infantry', 2, 0, 20), unit('b', 'blue', 'infantry', 3, 3, 20)]);
+    },
+    cleared: (s) => !s.units.some((u) => u.owner === 'blue'),
   },
 ];
 

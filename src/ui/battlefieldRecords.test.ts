@@ -1,4 +1,4 @@
-import { inPeriod } from './battlefieldRecords';
+import { inPeriod, comparisonCsv } from './battlefieldRecords';
 import type { RecentResult } from '../game/playerStats';
 import { recordPlayerResult } from '../game/playerStats';
 import { afterEach, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import { prepareLocale, setLocale } from './locale';
 import { multiplayerName } from './matchVariants';
 import { scenarioDisplayName } from './scenarioText';
 import { battlefieldReceipt } from './medals';
-import { renderBattlefieldRecords } from './battlefieldRecords';
+import { bindComparison, renderBattlefieldRecords } from './battlefieldRecords';
 
 afterEach(() => setLocale('ja'));
 function store(): StorageLike {
@@ -124,4 +124,39 @@ it('filters both local date boundaries and keeps undated results only without a 
   expect(inPeriod(rows, '', '')).toHaveLength(2);
   expect(inPeriod(rows, '2026-01-02', '2026-01-02')).toHaveLength(1);
   expect(inPeriod(rows, '', '2026-01-01')).toHaveLength(0);
+});
+it('exports dated and legacy rows with empty missing values and safe map identifiers', () => {
+  const csv = comparisonCsv([[['compact', 3, 'wins', 7, 0, 'normal', 1000]], [['-2', 4, 'draws', 10]]]);
+  expect(csv).toContain('A,compact,3,wins,7,0,normal,1970-01-01T00:00:01.000Z');
+  expect(csv).toContain("B,'-2,4,draws,10,,,");
+});
+
+it('compares two series using the selected metric and disables empty exports', () => {
+  const storage = store();
+  valueOf(recordPlayerResult(storage, {}, 3, 'wins', new Set(), undefined, { id: 'compact', round: 18, difficulty: 'hard', losses: 2 }));
+  valueOf(recordPlayerResult(storage, {}, 4, 'draws', new Set(), undefined, { id: 'compact', round: 9 }));
+  const host = document.createElement('div');
+  host.innerHTML = renderBattlefieldRecords(storage, true, scenarioDisplayName, multiplayerName);
+  bindComparison(host, true, storage);
+  const box = host.querySelector('#field-comparison')!;
+  const metric = box.querySelector<HTMLSelectElement>('select[aria-label]')!;
+  const change = () => metric.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(box.textContent).toContain('100.0%');
+  metric.selectedIndex = 1;
+  change();
+  expect(box.textContent).toContain('· 18.0');
+  expect(box.textContent).toContain('· 9.0');
+  metric.selectedIndex = 2;
+  change();
+  expect(box.textContent).toContain('· 2.0');
+  expect(box.textContent).toContain('· —');
+  const [start, end] = box.querySelectorAll('input');
+  start!.value = '2026-01-02';
+  end!.value = '2026-01-01';
+  change();
+  const [reset, csv] = box.querySelectorAll('button');
+  expect(box.textContent).toContain('Check date range');
+  expect(csv!.disabled).toBe(true);
+  reset!.click();
+  expect(csv!.disabled).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { missionList } from './commander';
 import { prunePlans, type ArmyPlanRecord, type PlanBoard } from '../game/planRecord';
 import { ArmyNotes } from './armyOrganizer';
 import type { ArmyOrganizer } from './armyOrganizerView';
@@ -23,10 +24,12 @@ export class MatchPlans {
     if (!drawings && !rosters) return [];
     const armies = new Set([...(drawings?.keys() ?? []), ...(rosters?.keys() ?? [])]);
     const records = Array.from(armies, (army): ArmyPlanRecord => {
+      const missions = missionList(match, army).map(({ path, mission, group }) => ({ path, mission, ...(group ? { group } : {}) }));
       const p = drawings?.get(army);
       const n = rosters?.get(army);
       return {
         army,
+        ...(missions.length ? { missions } : {}),
         ...(p?.goals.goals.length ? { goals: p.goals.goals.map(({ title, done, at }) => ({ title, done, ...(at ? { at } : {}) })) } : {}),
         ...(n?.favorites.size ? { favorites: [...n.favorites] } : {}),
         ...(n?.queue.length ? { queue: n.queue } : {}),
@@ -46,6 +49,8 @@ export class MatchPlans {
     const drawings = new Map<string, ArmyPlans>();
     const rosters = new Map<string, ArmyNotes>();
     for (const row of structuredClone(plans)) {
+      const tasks = missionList(match, row.army);
+      tasks.splice(0, tasks.length, ...(row.missions ?? []).map((m) => ({ ...m, report: '' })));
       const p = new ArmyPlans();
       const n = new ArmyNotes();
       p.ink = { pins: row.pins, routes: row.routes };

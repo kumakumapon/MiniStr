@@ -5,6 +5,7 @@ import { validCallsign } from './veteranIdentity';
 /** Per-army annotations. No game state, visibility, virtual moves or command history. */
 export interface ArmyPlanRecord {
   army: string;
+  missions?: { path: string; mission: 'march' | 'guard' | 'capture' | 'engage'; group?: string }[];
   goals?: { title: string; done: boolean; at?: Position }[];
   queue?: { factory: Position; kind: UnitKind; due: number }[];
   favorites?: string[];
@@ -42,7 +43,7 @@ export function validPlans(value: unknown, state: PlanBoard, armies: readonly st
     value.length <= armies.length &&
     unique(value, (v) => {
       if (
-        !shape(v, 7 + ['favorites', 'goals', 'queue'].filter((k) => !!v && Object.hasOwn(v, k)).length) ||
+        !shape(v, 7 + ['favorites', 'goals', 'queue', 'missions'].filter((k) => !!v && Object.hasOwn(v, k)).length) ||
         typeof v.army !== 'string' ||
         !armies.includes(v.army) ||
         typeof v.hidden !== 'boolean'
@@ -88,11 +89,32 @@ export function validPlans(value: unknown, state: PlanBoard, armies: readonly st
       const pins = Array.isArray(v.pins) && v.pins.every((p) => shape(p, 2) && point(p.at) && (p.kind === 'attack' || p.kind === 'defend' || p.kind === 'rally'));
       const routes = Array.isArray(v.routes) && v.routes.every((r) => Array.isArray(r) && r.length > 0 && r.every(point));
       const aliases = pairs(v.names, name) && unique(v.names, (p) => (Array.isArray(p) ? p[1].toLowerCase() : undefined));
+      if (v.missions !== undefined) {
+        if (!pins || !routes || !groups || !Array.isArray(v.missions) || v.missions.length > 8) return;
+        const plan = v as unknown as ArmyPlanRecord;
+        const paths = planPaths(plan);
+        if (
+          !unique(v.missions, (m) =>
+            shape(m, m && Object.hasOwn(m, 'group') ? 3 : 2) &&
+            typeof m.path === 'string' &&
+            paths.has(m.path) &&
+            typeof m.mission === 'string' &&
+            ['march', 'guard', 'capture', 'engage'].includes(m.mission) &&
+            (m.group === undefined || plan.groups.some((g) => g.name === m.group))
+              ? JSON.stringify([m.path, m.group, m.mission])
+              : undefined,
+          )
+        )
+          return;
+      }
       return pins && routes && aliases && groups && pairs(v.destinations, point) ? v.army : undefined;
     })
   );
 }
 
+function planPaths(p: ArmyPlanRecord) {
+  return new Set([...p.pins.map((pin) => [pin.at]), ...(p.goals ?? []).flatMap((g) => (g.at && !g.done ? [[g.at]] : [])), ...p.routes].map((r) => JSON.stringify(r)));
+}
 /** Remove lost units even if the army's own panel hasn't opened since combat. */
 export function prunePlans(plans: ArmyPlanRecord[], state: PlanBoard): ArmyPlanRecord[] {
   return plans.flatMap((p) => {
@@ -100,12 +122,13 @@ export function prunePlans(plans: ArmyPlanRecord[], state: PlanBoard): ArmyPlanR
     const favorites = p.favorites?.filter((id) => own.has(id));
     const names = p.names.filter(([id]) => own.has(id));
     const groups = p.groups.map((g) => ({ name: g.name, members: g.members.filter((id) => own.has(id)) })).filter((g) => g.members.length);
+    const missions = p.missions?.filter((m) => (!m.group || groups.some((g) => g.name === m.group)) && planPaths(p).has(m.path));
     const destinations = p.destinations.filter(([id, pos]) => {
       const unit = own.get(id);
       return unit && (unit.position?.x !== pos.x || unit.position?.y !== pos.y);
     });
     return favorites?.length || p.queue?.length || p.goals?.length || names.length || groups.length || destinations.length || p.pins.length || p.routes.length
-      ? [{ ...p, ...(favorites ? { favorites } : {}), names, groups, destinations }]
+      ? [{ ...p, ...(missions ? { missions } : {}), ...(favorites ? { favorites } : {}), names, groups, destinations }]
       : [];
   });
 }

@@ -82,7 +82,20 @@ interface Task {
   group?: string;
   report: string;
 }
-const tasks = new WeakMap<object, Map<string, Task>>();
+const tasks = new WeakMap<object, Map<string, Task[]>>();
+export function missionList(match: object, army: string) {
+  let map = tasks.get(match);
+  if (!map) {
+    map = new Map();
+    tasks.set(match, map);
+  }
+  let list = map.get(army);
+  if (!list) {
+    list = [];
+    map.set(army, list);
+  }
+  return list;
+}
 export function taskState(view: PlanningSnapshot | undefined, line: Position[], mission: Mission, members?: ReadonlySet<string>) {
   const goal = line.at(-1);
   if (!goal || !view) return 'interrupted';
@@ -252,36 +265,93 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   update();
   const status = dialog.querySelector('output')!;
   const stop = dialog.querySelector<HTMLButtonElement>('[data-delegate="stop"]')!;
-  const armyTasks = tasks.get(post.match) ?? new Map<string, Task>();
-  tasks.set(post.match, armyTasks);
+  const list = missionList(post.match, post.army);
   const keep = document.createElement('input');
   keep.type = 'checkbox';
   keep.id = 'commander-continue';
   const remember = document.createElement('label');
   remember.append(keep, t('次の手番もこの任務を選択（実行は手動）', 'Keep mission selected next turn (manual start)'));
-  if (lines.length) {
-    mission.parentElement!.after(remember);
-    const restore = armyTasks.get(post.army);
-    if (restore) {
-      const index = lines.findIndex((l) => JSON.stringify(l) === restore.path);
-      const group = groups.findIndex((g) => g.name === restore.group);
-      if (index < 0 || (restore.group !== undefined && group < 0)) {
-        status.textContent = t('任務中断：目標またはグループが変更されました。', 'Interrupted: target or group changed.');
-        armyTasks.delete(post.army);
-      } else {
-        destination.value = String(index);
-        destination.dispatchEvent(new Event('change'));
-        mission.value = restore.mission;
-        scope.value = group < 0 ? '' : String(group);
-        scope.dispatchEvent(new Event('change'));
-        keep.checked = true;
-        status.textContent = restore.report;
-      }
+  const manager = document.createElement('div');
+  manager.className = 'commander-missions';
+  const same = (a: Task, b: Task) => a.path === b.path && a.group === b.group && a.mission === b.mission;
+  const remove = (task: Task) => {
+    const i = list.findIndex((x) => same(x, task));
+    if (i >= 0) list.splice(i, 1);
+  };
+  function selectTask(task: Task) {
+    const index = lines.findIndex((l) => JSON.stringify(l) === task.path);
+    const group = groups.findIndex((g) => g.name === task.group);
+    if (index < 0 || (task.group !== undefined && group < 0)) {
+      status.textContent = t('任務中断：目標またはグループが変更されました。', 'Interrupted: target or group changed.');
+      return;
     }
-    keep.onchange = () => {
-      if (!keep.checked) armyTasks.delete(post.army);
+    destination.value = String(index);
+    destination.dispatchEvent(new Event('change'));
+    mission.value = task.mission;
+    scope.value = group < 0 ? '' : String(group);
+    scope.dispatchEvent(new Event('change'));
+    keep.checked = true;
+    status.textContent = task.report;
+  }
+  function rememberTask(task: Task) {
+    if (list.length >= 8 && !list.some((item) => same(item, task))) {
+      status.textContent = t('任務は8件までです。', 'Maximum eight missions.');
+      return false;
+    }
+    remove(task);
+    list.unshift(task);
+    refresh();
+    return true;
+  }
+  function refresh() {
+    manager.replaceChildren();
+    for (const task of list) {
+      const n = lines.findIndex((l) => JSON.stringify(l) === task.path);
+      const row = document.createElement('div');
+      const choose = document.createElement('button');
+      choose.type = 'button';
+      choose.textContent =
+        (task.group ?? t('全軍', 'Entire army')) +
+        ' · ' +
+        Array.from(mission.options).find((o) => o.value === task.mission)?.text +
+        ' · ' +
+        (destination.options[n + 1] && n >= 0 ? destination.options[n + 1]!.text : t('目標なし', 'No target'));
+      choose.onclick = () => selectTask(task);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = t('削除', 'Delete');
+      del.onclick = () => {
+        remove(task);
+        keep.checked = false;
+        refresh();
+      };
+      row.append(choose, del);
+      manager.append(row);
+    }
+  }
+  if (lines.length) {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.id = 'mission-add';
+    add.textContent = t('任務を登録', 'Save mission');
+    add.onclick = () => {
+      if (!destination.value) {
+        status.textContent = t('進軍先を指定してください。', 'Choose a destination.');
+        return;
+      }
+      const task = { path: JSON.stringify(lines[Number(destination.value)]), mission: mission.value as Mission, group: selectedGroup()?.name, report: '' };
+      if (rememberTask(task)) {
+        keep.checked = true;
+        status.textContent = t('任務を登録しました。', 'Mission saved.');
+      }
     };
-  } else if (armyTasks.delete(post.army)) status.textContent = t('任務中断：目標がありません。', 'Interrupted: target removed.');
+    mission.parentElement!.after(remember, add, manager);
+    if (list[0]) selectTask(list[0]);
+    refresh();
+  } else if (list.length) {
+    status.textContent = t('任務中断：目標がありません。', 'Interrupted: target removed.');
+    list.length = 0;
+  }
   let activeTask: Task | undefined;
   const manual = t('手動操作に戻る', 'Return to manual control');
   stop.textContent = manual;
@@ -341,8 +411,16 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         interrupted: t('中断：状況が変化', 'Interrupted: situation changed'),
       };
       activeTask = directed ? { path: JSON.stringify(line), mission: mode, group: group?.name, report: '' } : undefined;
-      if (activeTask && keep.checked) armyTasks.set(post.army, activeTask);
-      else if (directed) armyTasks.delete(post.army);
+      if (activeTask) {
+        if (keep.checked && !rememberTask(activeTask)) {
+          running = setup.hidden = false;
+          dialog.classList.remove('delegating');
+          stop.textContent = manual;
+          return;
+        }
+        if (!keep.checked) remove(activeTask);
+        refresh();
+      }
       const result = await delegate<C>(
         directed ? { ...post, plan: async (_policy, members) => (['active', 'holding'].includes(assess()) ? advance(line, members, mode) : undefined) } : post,
         select.value,
@@ -378,7 +456,8 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
               (state === 'active' && result === 'stopped' ? t('（行動済み・進路・補給を確認）', ' (check readiness, route and supply)') : '');
         status.textContent = activeTask.report = message ?? '';
         if (state !== 'active' && state !== 'holding') {
-          armyTasks.delete(post.army);
+          remove(activeTask);
+          refresh();
           keep.checked = false;
         }
       }

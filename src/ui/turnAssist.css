@@ -387,6 +387,19 @@
   padding: 5px 10px;
   cursor: pointer;
 }
+.commander-missions > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  margin-top: 6px;
+}
+.commander-missions button:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#commander select {
+  max-width: 100%;
+}
 #commander button:focus-visible,
 #commander select:focus-visible {
   outline: 2px solid #ffd883;

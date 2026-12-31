@@ -114,6 +114,11 @@ test('two players exchange a saved draft and a reply without exposing the other 
   await blue.locator('#mobile-end').tap();
   await blue.locator('#mobile-end-confirmation [value=end]').tap();
   await expectWaiting(blue);
+  const code = await blue.locator('.turn-receipt').inputValue();
+  await red.locator('summary').filter({ hasText: '手番受領確認' }).click();
+  await red.locator('.turn-receipt').fill(code);
+  await red.getByRole('button', { name: '受領を確認', exact: true }).click();
+  await expect(red.locator('#async-slot option:checked')).toContainText('返信待ち');
   const replied = await slot(blue);
   await blue.locator('#async-file').setInputFiles(first);
   await expect(blue.locator('#async-status')).toHaveAttribute('data-error', 'duplicate');
@@ -305,6 +310,11 @@ test('three-army file reaches only the next player and the board survives reload
   await blue.locator('#async-multi').click();
   await expect(second.locator('.relay-board')).toBeVisible();
   await second.screenshot({ path: info.outputPath('systems-relay-phone.png') });
+  const receipt = await second.locator('.turn-receipt').inputValue();
+  await red.locator('summary').filter({ hasText: '手番受領確認' }).click();
+  await red.locator('.turn-receipt').fill(receipt);
+  await red.getByRole('button', { name: '受領を確認', exact: true }).click();
+  await expect(red.locator('nav')).toContainText('返信待ち');
 });
 
 test('relay plans remain private and slots remember their own map and CPU lineup', async ({ page }) => {
