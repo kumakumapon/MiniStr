@@ -7,7 +7,7 @@ import { unitStats } from '../game/units';
 import { crossingDistances } from './crossing';
 import { boundedInt, exactKeys, record } from './fourArmyObservation';
 
-export const requestKinds = ['attack', 'defend', 'support'] as const;
+export const requestKinds = ['attack', 'defend', 'support', 'joint', 'cover'] as const;
 export interface AllyRequest {
   from: FourArmyId;
   kind: (typeof requestKinds)[number];
@@ -45,14 +45,18 @@ function assignment(kind: AllyRequest['kind'], target: Position, distance: Reado
   };
 }
 
-// Score one reachable responder per request. Keep acted units in the ranking
+// Assign each sender a first responder before granting a second. Keep acted units in the ranking
 // so a single signal does not successively divert every ready unit.
 export function allyAssignments(view: GameState, own: readonly Unit[], requests: readonly AllyRequest[]) {
   const tasks = new Map<string, ReturnType<typeof assignment>>();
   const deployed = own
     .filter(isDeployedUnit)
     .filter((u) => u.hp >= 45 && (u.fuel ?? unitStats[u.kind].fuel) >= unitStats[u.kind].movement && !own.some((c) => c.embarkedIn === u.id));
-  for (const { target, kind } of requests) {
+  const paired = requests.filter((r) => r.kind === 'joint' || r.kind === 'cover');
+  for (const [index, request] of [...requests, ...paired].entries()) {
+    const { target } = request;
+    const kind = request.kind === 'joint' ? 'attack' : request.kind === 'cover' ? 'defend' : request.kind;
+    const second = index >= requests.length;
     const { x, y } = target;
     const ring = [
       { x: x - 1, y },
@@ -61,9 +65,9 @@ export function allyAssignments(view: GameState, own: readonly Unit[], requests:
       { x, y: y + 1 },
     ].filter((p) => !!view.board.terrain[p.y]?.[p.x]);
     const occupied = view.units.some((u) => u.position && manhattanDistance(u.position, target) === 0);
-    const goals = kind === 'support' || occupied ? ring : [target];
+    const goals = second || kind === 'support' || occupied ? ring : [target];
     const candidates = deployed.flatMap((u) => {
-      if (tasks.has(u.id)) return [];
+      if (tasks.has(u.id) || (request.kind === 'joint' && !unitStats[u.kind].attack)) return [];
       const holding = kind === 'defend' && manhattanDistance(u.position, target) === 0;
       const distance = crossingDistances(view, u.kind, holding ? [target] : goals);
       const start = distance.get(positionKey(u.position));

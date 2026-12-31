@@ -73,7 +73,18 @@ export class ClassicTurnAssist extends TurnAssist {
         legacy: (match.ruleVersion ?? 0) < 12,
         ready: expected.units.filter((u) => u.owner === side && !u.hasActed).length,
         current: () => !!expected && expected.activePlayer === side && expected === read(),
-        plan: (policy) => planner.plan({ state: expected!, difficulty: 'normal', side, policy }),
+        groups: this.organizer.matches.get(match)?.get(side)?.groups.list,
+        plan: (policy, members) => {
+          const live = expected!;
+          const state = members
+            ? {
+                ...live,
+                players: { ...live.players, [side]: { ...live.players[side], gold: 0 } },
+                units: live.units.map((u) => (u.owner === side && !members.has(u.id) ? { ...u, hasActed: true } : u)),
+              }
+            : live;
+          return planner.plan({ state, difficulty: 'normal', side, policy });
+        },
         apply: (command) => {
           if (!issue(command)) return false;
           expected = read();

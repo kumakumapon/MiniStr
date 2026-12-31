@@ -1,3 +1,4 @@
+import { turnFileInput } from './turnFileInput';
 import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
 import { parseBoundedJson } from '../game/jsonBoundary';
 import { TurnAssist } from './turnAssist';
@@ -320,6 +321,18 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     id.readOnly = true;
     id.value = packet.id;
     id.onclick = () => id.select();
+    id.setAttribute('aria-label', t('対局ID', 'Match ID'));
+    button(panel, t('対局IDをコピー', 'Copy match ID'), async () => {
+      try {
+        await navigator.clipboard.writeText(packet.id);
+        if (id.isConnected) status.textContent = t('コピーしました。', 'Copied.');
+      } catch {
+        if (!id.isConnected) return;
+        id.focus();
+        id.select();
+        status.textContent = t('選択したIDをコピーしてください。', 'Copy the selected ID.');
+      }
+    });
     node(
       panel,
       'strong',
@@ -341,8 +354,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       const input = node(panel, 'input');
       input.type = 'file';
       input.accept = '.json';
-      input.onchange = async () => {
-        const f = input.files?.[0];
+      turnFileInput(input, t, async (f) => {
         input.value = '';
         if (!f) return;
         cancel();
@@ -360,7 +372,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
         } catch {
           if (generation === request) status.textContent = invalid;
         }
-      };
+      });
       return;
     }
     if (!next) return;

@@ -69,3 +69,22 @@ describe('tactical puzzles', () => {
     expect(game.outcome).toBe('cleared');
   });
 });
+it('solves the rescue, resupply and pincer scenarios using legal orders', () => {
+  const rescue = new TacticalPuzzle(tacticalPuzzles[3]!);
+  expect(rescue.act('tank', { x: 2, y: 1 })).toBe(true);
+  expect(rescue.act('scout', { x: 4, y: 1 })).toBe(true);
+  expect(rescue.outcome).toBe('cleared');
+  const supply = new TacticalPuzzle(tacticalPuzzles[4]!);
+  expect(supply.act('spear', { x: 5, y: 1 })).toBe(false);
+  expect(supply.act('supply', { x: 1, y: 2 })).toBe(true);
+  expect(supply.endTurn()).toBe(true);
+  supply.undo();
+  expect(supply.endTurn()).toBe(true);
+  expect(supply.act('spear', { x: 5, y: 1 })).toBe(true);
+  expect(supply.outcome).toBe('cleared');
+  const flank = new TacticalPuzzle(tacticalPuzzles[5]!);
+  expect(flank.act('right', { x: 5, y: 1 })).toBe(true);
+  expect(flank.act('left', { x: 1, y: 1 })).toBe(true);
+  expect(flank.act('left', { x: 2, y: 1 })).toBe(true);
+  expect(flank.outcome).toBe('cleared');
+});

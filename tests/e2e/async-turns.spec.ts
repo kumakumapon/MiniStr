@@ -268,7 +268,17 @@ test('three-army file reaches only the next player and the board survives reload
   page.once('dialog', (dialog) => dialog.accept());
   await red.getByText('ターン終了').click();
   const [file] = await Promise.all([page.waitForEvent('download'), red.getByText('次の軍へ書き出す').click()]);
-  await second.locator('input[type=file]').setInputFiles({ name: 'turn.json', mimeType: 'application/json', buffer: await readFile(await file.path()) });
+  await expect(red.getByText('対局IDをコピー')).toBeVisible();
+  await second.getByText('Drop one turn file', { exact: false }).evaluate(
+    (el, content) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([content], 'turn.json', { type: 'application/json' }));
+      const event = new Event('drop', { cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      el.dispatchEvent(event);
+    },
+    await readFile(await file.path(), 'utf8'),
+  );
   await expect(second.locator('.relay-board')).toBeVisible();
   await blue.reload();
   await lobby(blue);

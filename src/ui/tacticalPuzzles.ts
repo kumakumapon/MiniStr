@@ -10,6 +10,22 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
 const copy = {
+  relief: {
+    title: ['孤立部隊の救出', 'Relief'],
+    goal: ['孤立した歩兵を★の都市へ退避させよ。', 'Get the isolated infantry to the ★ city.'],
+    hint: ['戦車で北隣の敵を排除し、歩兵を東へ3マス。', 'Clear the enemy north of the tank, then march three tiles east.'],
+  },
+  supply: {
+    title: ['燃料切れの戦車', 'Running dry'],
+    goal: ['燃料0の戦車を補給し、★の都市へ。青は待機。', 'Refuel the empty tank and reach the ★ city. Blue holds.'],
+    hint: ['装甲車を戦車の隣に置き、ターンを終了。次の手番で東へ。', 'Move the APC next to the tank and end the turn before driving east.'],
+  },
+  pincer: {
+    title: ['両岸包囲', 'Two banks'],
+    goal: ['川の両岸にいる敵歩兵を1ターンで全滅させよ。', 'Clear both banks of infantry in one turn.'],
+    hint: ['東岸は砲兵の射程内。西岸の戦車は1マス進めて攻撃。', 'Shell the east bank. Advance the tank one tile and fire on the west bank.'],
+  },
+
   crossfire: {
     title: ['交差砲火', 'Crossfire'],
     goal: ['青の歩兵を2部隊とも撃破せよ。', 'Eliminate both blue infantry units.'],
@@ -165,7 +181,7 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
           <div class="puzzle-grid" role="group" aria-label="${problem.title[lang]}">${cells}</div>
           <div class="puzzle-key">
             <span>● ${actions.move}</span><span>◎ ${actions.attack}</span>
-            ${puzzle.target ? `<span>★ ${puzzle.id === 'factory' ? actions.capture : actions.deployCargo}</span>` : ''}
+            ${puzzle.target ? `<span>★ ${puzzle.id === 'factory' ? actions.capture : puzzle.id === 'landing' ? actions.deployCargo : actions.move}</span>` : ''}
           </div>
         </div>
         <div class="puzzle-controls">

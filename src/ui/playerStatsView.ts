@@ -47,7 +47,7 @@ export function renderPlayerStats(storage: StorageLike, en: boolean): string {
     .map((id) => {
       const t = stats.value.formats[id];
       const label = id === 'classic' ? (en ? 'Standard 2 armies' : '通常2軍') : en ? `Multi · ${id} armies` : `複数軍 · ${id}軍`;
-      return `<li><span>${label}</span><span>${score(t)}</span><strong>${rate(t.wins, games(t))}</strong></li>`;
+      return `<li><span>${label}${t.timed ? `<small> · ${en ? 'Avg' : '平均'} ${average(t, en)} (${played(t.timed)})</small>` : ''}</span><span>${score(t)}</span><strong>${rate(t.wins, games(t))}</strong></li>`;
     })
     .join('');
   const top = kinds[0];
