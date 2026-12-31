@@ -280,3 +280,15 @@ export class TacticalPuzzle {
     this.history.length = 1;
   }
 }
+
+export const PUZZLE_PROGRESS_KEY = 'ministr.puzzle.clear';
+export function puzzleProgress(raw: string): string[] | undefined {
+  if (raw.length > 1024) return;
+  try {
+    const list: unknown = JSON.parse(raw);
+    if (Array.isArray(list) && list.length <= tacticalPuzzles.length && list.every((id) => tacticalPuzzles.some((p) => p.id === id)) && new Set(list).size === list.length)
+      return list;
+  } catch {
+    return;
+  }
+}

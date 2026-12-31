@@ -1,4 +1,5 @@
-import { TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
+import type { StorageLike } from '../game/session';
+import { PUZZLE_PROGRESS_KEY, puzzleProgress, TacticalPuzzle, tacticalPuzzles } from '../game/tacticalPuzzles';
 import { unitAt } from '../game/state';
 import { positionKey, samePosition } from '../game/terrain';
 import type { Unit } from '../game/types';
@@ -10,7 +11,7 @@ import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 import './tacticalPuzzles.css';
 
 const levels = { crossfire: 0, landing: 1, factory: 2, relief: 0, supply: 1, pincer: 1, range: 0, convoy: 2 };
-const clearKey = (id: string) => 'ministr.puzzle.clear.' + id;
+
 const copy = {
   range: {
     title: ['一発の選択', 'One shot'],
@@ -66,7 +67,7 @@ function miniature(unit: Unit, en: boolean) {
 }
 
 /** A temporary practice board, isolated from the title and any suspended match. */
-export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => void {
+export function openTacticalPuzzles(en: boolean, onClose?: () => void, storage?: StorageLike): () => void {
   const lang = en ? 1 : 0;
   const names = en ? englishUnitNames : japaneseUnitNames;
   const actions = { move: en ? 'Move' : '移動', attack: en ? 'Attack' : '攻撃', capture: en ? 'Capture' : '占領', deployCargo: en ? 'Land' : '上陸' };
@@ -82,8 +83,10 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
   const solved = new Set<number>();
   let unavailable = false;
   try {
+    const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
+    if (!progress) unavailable = true;
     tacticalPuzzles.forEach((p, i) => {
-      if (localStorage.getItem(clearKey(p.id)) === '1') solved.add(i);
+      if (progress?.includes(p.id)) solved.add(i);
     });
   } catch {
     unavailable = true;
@@ -112,7 +115,9 @@ export function openTacticalPuzzles(en: boolean, onClose?: () => void): () => vo
     if (cleared && !solved.has(index)) {
       solved.add(index);
       try {
-        localStorage.setItem(clearKey(puzzle.id), '1');
+        const progress = puzzleProgress((storage ?? localStorage).getItem(PUZZLE_PROGRESS_KEY) ?? '[]');
+        if (progress) (storage ?? localStorage).setItem(PUZZLE_PROGRESS_KEY, JSON.stringify([...new Set([...progress, puzzle.id])]));
+        else unavailable = true;
       } catch {
         unavailable = true;
       }

@@ -1,3 +1,4 @@
+import { PUZZLE_PROGRESS_KEY } from './tacticalPuzzles';
 import { createRelay, relaySave, relayKey, relayBytes } from './asyncMulti';
 import { LEAGUE_KEY } from './leagueArchive';
 import { ASYNC_KEY, ASYNC_KEYS, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
@@ -96,6 +97,7 @@ describe('complete local backup', () => {
     const source = new Store();
     source.setItem(LEAGUE_KEY, JSON.stringify({ version: 1, pending: null, history: [] }));
     source.setItem(MATCH_PRESETS_KEY, JSON.stringify({ version: 1, presets: [] }));
+    source.setItem(PUZZLE_PROGRESS_KEY, JSON.stringify(['crossfire', 'convoy']));
     expect(recordPlayerResult(source, {}, 4, 'wins', new Set(['infantry']), 123).ok).toBe(true);
     const target = new Store();
     const data = pack([...source.data]);
@@ -104,7 +106,7 @@ describe('complete local backup', () => {
     if (!prepared?.ok) throw Error('Backup rejected');
     expect(restoreBackup(target, prepared.value).ok).toBe(true);
     expect(target.data).toEqual(source.data);
-    for (const key of [LEAGUE_KEY, MATCH_PRESETS_KEY, PLAYER_STATS_KEY]) {
+    for (const key of [LEAGUE_KEY, MATCH_PRESETS_KEY, PLAYER_STATS_KEY, PUZZLE_PROGRESS_KEY]) {
       const corrupt = pack([[key, '{}']]);
       expect(restoreBackup(target, corrupt).ok).toBe(false);
       expect((await previewBackupAsync(target, corrupt))?.ok).toBe(false);

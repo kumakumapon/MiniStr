@@ -36,7 +36,7 @@ describe('tactical puzzle practice', () => {
     expect(dialog().textContent).toContain('東岸');
     action('problem-2').click();
     expect(dialog().textContent).toContain('ターン終了も1手');
-    expect(save).toHaveBeenCalledWith('ministr.puzzle.clear.crossfire', '1');
+    expect(save).toHaveBeenCalledWith('ministr.puzzle.clear', JSON.stringify(['crossfire']));
     close();
   });
   it('guides a landing and both phases of capture, then visits the remaining unsolved puzzle', () => {
