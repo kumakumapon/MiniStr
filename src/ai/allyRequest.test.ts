@@ -83,3 +83,16 @@ it('keeps a defender in position and prefers adjacent stocked support without di
   view.board.terrain[6]![3] = { kind: 'sea' };
   expect(allyAssignments(view, [unit], [request]).size).toBe(0);
 });
+
+it('sends two distinct responders to a joint attack or defense and gives a lone request one responder', () => {
+  const o = setup(),
+    view = fourArmyPlanningView(o);
+  const unit = view.units.find((u) => u.id === 'responder')!;
+  const own = [unit, { ...unit, id: 'second', position: { x: 6, y: 6 } }, { ...unit, id: 'third', position: { x: 8, y: 6 } }];
+  for (const kind of ['joint', 'cover'] as const) {
+    const tasks = allyAssignments(view, own, [{ ...request, kind }]);
+    expect([...tasks.keys()]).toEqual(['responder', 'second']);
+    expect(tasks.get('second')!.move({ x: 4, y: 6 })).toBeGreaterThan(0);
+  }
+  expect(allyAssignments(view, own, [request]).size).toBe(1);
+});

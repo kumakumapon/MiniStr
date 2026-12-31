@@ -4367,7 +4367,8 @@ export class FourArmyScreen {
           !this.busy &&
           !this.deps.conflicted() &&
           expected < FOUR_ARMY_COMMAND_LIMIT,
-        plan: (policy) => session.planDelegated(policy),
+        groups: this.assist.organizer.matches.get(this.map)?.get(army)?.groups.list,
+        plan: (policy, members) => session.planDelegated(policy, members),
         cancel: () => session.pause(),
         apply: async (command) => {
           await this.commitHumanOrder(command, undefined, true);

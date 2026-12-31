@@ -1,5 +1,6 @@
 import { armyCountOptions, multiplayerMaps, type MultiplayerMap } from '../game/battlefieldFormats';
 import {
+  achievements,
   earnedMedals,
   medals,
   medalProgress,
@@ -79,7 +80,16 @@ function renderRow({ name, result, previousRound }: Row, en: boolean) {
       : en
         ? 'Uncleared'
         : '未攻略';
-  return `<li><article><strong>${escapeHtml(name)}</strong><p>${status}${marks ? ' · ' + marks : ''}</p></article></li>`;
+  const missing = achievements.filter((a) => !result?.achievements.includes(a)).map((a) => labels[a]);
+  const goal =
+    !result || result.bestGrade === 'S'
+      ? ''
+      : missing.length
+        ? (en ? 'Next marks · ' : '次の目標 · ') + missing.join(' / ')
+        : en
+          ? 'Earn all three together for S'
+          : '3項目を同時に達成してS評価へ';
+  return `<li><article><strong>${escapeHtml(name)}</strong><p>${status}${marks ? ' · ' + marks : ''}</p>${goal ? `<small>${goal}</small>` : ''}</article></li>`;
 }
 
 /** The legacy mission catalog has bests only. Never infer a win count or a
@@ -118,7 +128,16 @@ export function renderBattlefieldRecords(
       const remaining = rows.filter((r) => !r.result && !r.previousRound);
       cleared += won.length;
       total += rows.length;
-      return `<details class="operation-records"><summary>${label} · ${won.length} / ${rows.length}</summary><ol>${[...won, ...remaining].map((r) => renderRow(r, en)).join('')}</ol></details>`;
+      const results = won.flatMap((row) => (row.result ? [row.result] : []));
+      const wins = results.reduce((sum, r) => sum + r.wins, 0);
+      const s = results.filter((r) => r.bestGrade === 'S').length;
+      const best = results.length ? Math.max(...results.map((r) => r.wins)) : 0;
+      const leaders = won
+        .filter((r) => r.result?.wins === best)
+        .map((r) => escapeHtml(r.name))
+        .join(' / ');
+      const summary = best ? `<p>${en ? 'Recorded wins' : '記録された勝利'} · ${wins} / S · ${s} / ${en ? 'Most wins' : '最多勝'} · ${leaders} (${best})</p>` : '';
+      return `<details class="operation-records" ><summary>${label} · ${won.length} / ${rows.length}</summary>${summary}<ol>${[...won, ...remaining].map((r) => renderRow(r, en)).join('')}</ol></details>`;
     })
     .join('');
   const criteria = en

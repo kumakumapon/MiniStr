@@ -8,8 +8,9 @@ export interface CommandPost<C extends Order> {
   army: string;
   legacy?: boolean;
   ready: number;
+  groups?: readonly { name: string; members: readonly string[] }[];
   current(): boolean;
-  plan(policy: ArmyPolicy): Promise<C | undefined>;
+  plan(policy: ArmyPolicy, members?: ReadonlySet<string>): Promise<C | undefined>;
   cancel(): void;
   apply(command: C): boolean | Promise<boolean>;
   scene?(): boolean;
@@ -24,6 +25,7 @@ export async function delegate<C extends Order>(
   single: boolean,
   signal: AbortSignal,
   progress: (count: number, command: C) => void,
+  members?: ReadonlySet<string>,
 ): Promise<Result> {
   const current = () => !signal.aborted && post.current();
   const stop = () => post.cancel();
@@ -33,9 +35,16 @@ export async function delegate<C extends Order>(
   try {
     for (let i = 0; i < limit; i++) {
       if (!current()) return 'stopped';
-      const command = await post.plan(post.legacy ? 'balanced' : policy);
+      const selected = post.legacy ? 'balanced' : policy;
+      const command = await (members ? post.plan(selected, members) : post.plan(selected));
       if (!current() || !command) return 'stopped';
       if (command.type === 'endTurn') return 'done';
+      // Never spend shared funds or move another group's passengers.
+      if (
+        members &&
+        (!('unitId' in command) || typeof command.unitId !== 'string' || !members.has(command.unitId) || !['move', 'attack', 'capture', 'wait', 'ambush'].includes(command.type))
+      )
+        return 'done';
       if (administrative.has(command.type) || !(await post.apply(command))) return 'failed';
       if (!current()) return 'stopped';
       progress(i + 1, command);
@@ -77,6 +86,17 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     <footer><output role="status"></output><button type="button" data-delegate="stop" autofocus></button></footer>`;
   dialog.querySelector('header span')!.textContent = label;
   const select = dialog.querySelector('select')!;
+  const groups = post.groups?.filter((g) => g.members.length) ?? [];
+  const scope = document.createElement('select');
+  scope.id = 'commander-scope';
+  scope.add(new Option(t('全軍', 'Entire army'), ''));
+  groups.forEach((g, i) => scope.add(new Option(g.name + ' (' + g.members.length + ')', String(i))));
+  if (groups.length) {
+    const field = document.createElement('label');
+    field.append(t('委任対象', 'Delegate to'), scope);
+    select.parentElement!.before(field);
+  }
+  const selectedGroup = () => (scope.value === '' ? undefined : groups[Number(scope.value)]);
   const hints = [
     t('攻撃と守りの機会を比較します。', 'Balances attacks with protection.'),
     t('被弾の危険があっても前進や攻撃を優先します。', 'Favors advances and attacks even when exposed.'),
@@ -89,6 +109,18 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   select.value = post.legacy ? 'balanced' : (armyPolicies.get(post.army) ?? 'balanced');
   const update = () => {
     hint.textContent = post.legacy ? t('旧規則では均衡のみ選べます。', 'Legacy rules support Balanced only.') : (hints[select.selectedIndex] ?? '');
+    if (selectedGroup())
+      hint.textContent +=
+        ' ' +
+        t(
+          '指定部隊の移動・攻撃・占領・待機・待伏せのみ。生産や輸送は手動です。',
+          'Group orders cover movement, attacks, capture, wait and ambush. Produce and transport manually.',
+        );
+  };
+  const rememberKey = () => (selectedGroup() ? JSON.stringify([post.army, selectedGroup()!.name]) : post.army);
+  scope.onchange = () => {
+    select.value = post.legacy ? 'balanced' : (armyPolicies.get(rememberKey()) ?? 'balanced');
+    update();
   };
   select.onchange = update;
   update();
@@ -126,7 +158,8 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       if (running || !isArmyPolicy(select.value)) return;
       if (!post.current()) return close();
       const single = button.dataset.delegate === 'one';
-      armyPolicies.set(post.army, select.value);
+      armyPolicies.set(rememberKey(), select.value);
+      const group = selectedGroup();
       running = setup.hidden = true;
       dialog.classList.add('delegating');
       stop.textContent = t('委任を停止', 'Stop delegation');
@@ -134,10 +167,17 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       status.textContent = t('CPU思考中…', 'CPU planning…');
       const summary = (n: number) => t(`${n}命令を実行`, `Orders issued · ${n}`);
       let count = 0;
-      const result = await delegate(post, select.value, single, signal, (n) => {
-        count = n;
-        status.textContent = summary(n);
-      });
+      const result = await delegate(
+        post,
+        select.value,
+        single,
+        signal,
+        (n) => {
+          count = n;
+          status.textContent = summary(n);
+        },
+        group ? new Set(group.members) : undefined,
+      );
       if (signal.aborted || !post.current() || result === 'stopped') return close();
       running = setup.hidden = false;
       dialog.classList.remove('delegating');

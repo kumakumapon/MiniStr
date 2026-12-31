@@ -108,12 +108,19 @@ export class FourArmyCpuSession {
   }
   /** Delegation only proposes a human order. The screen commits it via submit
    * after the player and session are checked a second time. */
-  async planDelegated(policy: ArmyPolicy): Promise<FourArmyCommand | undefined> {
+  async planDelegated(policy: ArmyPolicy, members?: ReadonlySet<string>): Promise<FourArmyCommand | undefined> {
     const state = this.current;
     const actor = state.round.order[state.round.index]!;
     if (this.stopped || this.running || state.paused || state.outcome.type !== 'ongoing' || this.controllers[actor] !== 'human') return;
     const revision = ++this.revision;
-    const command = await this.planner.plan(state, { policy, difficulty: 'normal' }, this.cpuVersion);
+    const scoped = members
+      ? {
+          ...state,
+          players: { ...state.players, [actor]: { ...state.players[actor], gold: 0 } },
+          units: state.units.map((u) => (u.owner === actor && !members.has(u.id) ? { ...u, hasActed: true } : u)),
+        }
+      : state;
+    const command = await this.planner.plan(scoped, { policy, difficulty: 'normal' }, this.cpuVersion);
     if (revision === this.revision && this.current === state && command?.actor === actor) return command;
   }
   /** Human commands share the authoritative history; private failures never try another command. */

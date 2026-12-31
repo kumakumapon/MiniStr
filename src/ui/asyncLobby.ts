@@ -1,3 +1,4 @@
+import { turnFileInput } from './turnFileInput';
 import {
   ASYNC_KEY,
   ASYNC_KEYS,
@@ -231,9 +232,8 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
       reset();
       file.focus();
     };
-    file.onchange = async () => {
+    turnFileInput(file, t, async (selected) => {
       reset();
-      const selected = file.files?.[0];
       file.value = '';
       if (!selected || !available()) return;
       if (selected.size > ASYNC_MAX_BYTES) return fail('limit');
@@ -276,7 +276,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         else show();
       };
       cancel.focus();
-    };
+    });
   }
 
   function show() {

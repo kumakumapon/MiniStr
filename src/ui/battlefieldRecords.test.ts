@@ -37,6 +37,7 @@ it('lists each supported combination and labels win counts, grades, marks, campa
   expect(jp).toContain(`戦域別攻略記録 · 1 / ${total}`);
   expect(jp).toContain('1勝 · 最短14ラウンド · 最高評価 S · 速攻 · 損失なし · 高HP');
   expect(jp).toContain('複数軍ルール · 3軍 · 1 /');
+  expect(jp).toContain('記録された勝利 · 1 / S · 1 / 最多勝');
   expect(jp).toContain('キャンペーン 0 /');
   expect(jp).toContain('戦力には影響しません');
   await prepareLocale('en');

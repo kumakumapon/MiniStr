@@ -5,7 +5,7 @@ import { manhattanDistance, samePosition } from './terrain';
 import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
 
 interface Puzzle {
-  id: 'crossfire' | 'landing' | 'factory';
+  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer';
   orders: number;
   turns: number;
   target?: Position;
@@ -98,6 +98,53 @@ export const tacticalPuzzles: readonly Puzzle[] = [
       return state;
     },
     cleared: (state) => state.board.terrain[factory.y]![factory.x]!.owner === 'red',
+  },
+
+  {
+    id: 'relief',
+    orders: 2,
+    turns: 1,
+    target: { x: 4, y: 1 },
+    create() {
+      const state = setup([
+        unit('scout', 'red', 'infantry', 1, 1),
+        unit('tank', 'red', 'tank', 2, 2),
+        unit('block', 'blue', 'infantry', 2, 1, 20),
+        unit('guard', 'blue', 'tank', 5, 3),
+      ]);
+      for (const y of [0, 2, 3]) state.board.terrain[y]![3] = { kind: 'sea' };
+      state.board.terrain[1]![4] = { kind: 'city', owner: 'red' };
+      return state;
+    },
+    cleared: (s) => unitAt(s, { x: 4, y: 1 })?.id === 'scout',
+  },
+  {
+    id: 'supply',
+    orders: 3,
+    turns: 2,
+    target: { x: 5, y: 1 },
+    create() {
+      const state = setup([{ ...unit('spear', 'red', 'tank', 1, 1), fuel: 0 }, unit('supply', 'red', 'apc', 0, 3), unit('enemy', 'blue', 'tank', 5, 3)]);
+      state.board.terrain[1]![5] = { kind: 'city', owner: 'red' };
+      return state;
+    },
+    cleared: (s) => unitAt(s, { x: 5, y: 1 })?.id === 'spear',
+  },
+  {
+    id: 'pincer',
+    orders: 3,
+    turns: 1,
+    create() {
+      const state = setup([
+        unit('left', 'red', 'tank', 0, 1),
+        unit('right', 'red', 'artillery', 5, 3),
+        unit('west', 'blue', 'infantry', 2, 1, 25),
+        unit('east', 'blue', 'infantry', 5, 1, 25),
+      ]);
+      for (const row of state.board.terrain) row[3] = { kind: 'sea' };
+      return state;
+    },
+    cleared: (s) => !s.units.some((u) => u.owner === 'blue'),
   },
 ];
 

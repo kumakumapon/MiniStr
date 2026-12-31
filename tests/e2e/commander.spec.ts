@@ -46,3 +46,23 @@ test('multiplayer delegation remains a human order and leaves control with the s
   await expect(page.locator('#commander')).toHaveCount(0);
   await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
 });
+for (const multi of [false, true])
+  test('delegate only to a saved group · ' + (multi ? 'four' : 'standard'), async ({ page }) => {
+    await page.goto('/');
+    await page.locator('[data-map-id="skirmish"]').click();
+    if (multi) {
+      await page.locator('#briefing-match-variants label:has(input[value="4"])').click();
+      await page.locator('#four-start').click();
+    } else await page.locator('#begin-operation').click();
+    const assist = page.locator(multi ? '#four-assist' : '#classic-assist');
+    await assist.locator('[data-assist=groups]').click();
+    await assist.locator('[data-organize=newgroup]').click();
+    await assist.locator('[data-group-name]').fill('先遣隊');
+    await assist.locator('[data-group-member]').first().check();
+    await assist.locator('[data-organize=savegroup]').click();
+    await assist.locator('[data-assist=commander]').click();
+    await page.locator('#commander-scope').selectOption('0');
+    await page.locator('[data-delegate=one]').click();
+    if (multi) await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '1');
+    else await expect(page.locator('#undo')).toBeEnabled();
+  });

@@ -67,7 +67,13 @@ export class RequestEditor {
   render(en: boolean, sent?: Signal) {
     const t = (ja: string, eng: string) => (en ? eng : ja);
     const label = (a: FourArmyId) => t('第' + a.slice(-1) + '軍', 'Army ' + a.slice(-1));
-    const names = { attack: t('攻撃', 'Attack'), defend: t('防衛', 'Defend'), support: t('支援', 'Support') };
+    const names = {
+      joint: t('協同攻撃', 'Joint attack'),
+      cover: t('防衛増援', 'Reinforce defense'),
+      attack: t('攻撃', 'Attack'),
+      defend: t('防衛', 'Defend'),
+      support: t('支援', 'Support'),
+    };
     const option = (id: string, name: string, selected: boolean) => `<button type="button" data-plan="${id}" aria-pressed="${selected}">${name}</button>`;
     const coord = (p: Position) => `(${p.x + 1}, ${p.y + 1})`;
     const status = sent ? `${t('要請中', 'Sent')} · ${label(sent.to)} ${names[sent.kind]} ${coord(sent.target)}` : t('要請なし', 'No request');
@@ -79,7 +85,7 @@ export class RequestEditor {
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
       <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
-      <small>${t('各軍1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'One request per sender for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
+      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。各軍1件。味方の次の手番で優先します。状況により応じられない場合があります。保存・再開の対象外です。', 'Joint attack and reinforced defense request up to two units. One request per sender for the ally’s next turn. A preference, not a guarantee. Not saved.')}</small>
     </section>`;
   }
 }

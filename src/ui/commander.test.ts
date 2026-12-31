@@ -125,3 +125,12 @@ describe('commander delegation', () => {
     }
   });
 });
+
+it('never delegates another group, cargo or spending for a scoped order', async () => {
+  for (const order of [{ type: 'move', unitId: 'one' }, { type: 'move', unitId: 'other' }, { type: 'produce' }, { type: 'embark', unitId: 'one' }]) {
+    const { post, controller, progress } = fixture();
+    post.plan.mockResolvedValue(order);
+    await delegate(post, 'defensive', true, controller.signal, progress, new Set(['one']));
+    expect(post.apply).toHaveBeenCalledTimes(order.type === 'move' && order.unitId === 'one' ? 1 : 0);
+  }
+});

@@ -27,6 +27,9 @@ test('a human can request, revise and withdraw allied support without taking an 
   await action('ask-defend').click();
   await action('send').click();
   await expect(assist.getByRole('status')).toContainText('防衛 (4, 4)');
+  await action('ask-joint').click();
+  await action('send').click();
+  await expect(assist.getByRole('status')).toContainText('協同攻撃 (4, 4)');
   await action('withdraw').click();
   await expect(assist.getByRole('status')).toContainText('要請なし');
   await expect(page.locator('#four-army-screen')).toHaveAttribute('data-record-count', '0');

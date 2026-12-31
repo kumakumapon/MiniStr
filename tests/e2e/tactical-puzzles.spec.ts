@@ -39,7 +39,16 @@ test('play three tactical puzzles from the title without changing the suspended 
   await action('turn').click();
   await tap('4,1');
   await action('capture').click();
-  await expect(dialog).toContainText('Solved 3 / 3');
+  await expect(dialog).toContainText('Solved 3 / 6');
+  await action('next').click();
+  await tap('2,2', '2,1', '1,1', '4,1');
+  await action('next').click();
+  await tap('0,3', '1,2');
+  await action('turn').click();
+  await tap('1,1', '5,1');
+  await action('next').click();
+  await tap('5,3', '5,1', '0,1', '1,1', '2,1');
+  await expect(dialog).toContainText('Solved 6 / 6');
   await action('next').click();
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();
