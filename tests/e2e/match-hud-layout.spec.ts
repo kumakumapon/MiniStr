@@ -375,6 +375,12 @@ for (const width of [1280, 390]) {
       await expect(board.locator('.tile.selected')).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
       await page.locator('.battlefield-wrap').screenshot({ path: info.outputPath('systems-field-trial.png') });
+      await tool('compare');
+      await expect(board.locator('.plan-ghost')).toHaveCount(0);
+      await expect(assist).toContainText(width === 390 ? '比較案' : 'Alternate');
+      await assist.screenshot({ path: info.outputPath('systems-plan-comparison.png') });
+      await tool('swap');
+      await expect(board.locator('.plan-ghost')).toHaveCount(2);
       await tool('undo');
       await expect(board.locator('.plan-ghost')).toHaveCount(1);
       if (width === 390) await assist.locator('[data-assist=close]').tap();
@@ -427,6 +433,7 @@ test('previews a combined attack on a phone without committing the move', async 
   await expect(assist).toContainText('反撃計 最大');
   await expect(assist).toContainText('撃破後の進軍');
   await expect(assist).toContainText('最大被害');
+  await expect(assist).toContainText('最大3手番');
   await expect(assist).toContainText('各3射点');
   await expect(assist).toContainText('移動費');
   await expect(assist).toContainText('移動コスト計');

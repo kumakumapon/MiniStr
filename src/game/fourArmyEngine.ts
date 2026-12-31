@@ -45,7 +45,7 @@ import { validRepairReserve } from './logisticsOrders';
 import { applyGameCommand, isGameCommand, isGameState, type GameCommand } from './session';
 import { applyModernUpkeep } from './logistics';
 import { canProduceUnit, isPropertyTerrainKind } from './facilities';
-import { visibleEnemies, visiblePositions, observedEnemy } from './fog';
+import { contactsInSight, visiblePositions, observedEnemy } from './fog';
 import { incomePropertyCount } from './state';
 import { ambushInRoster } from './tacticalActions';
 import { moveUnit, waitUnitInRoster } from './commands';
@@ -469,10 +469,10 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     ![1, 2, 3, 4, 5, 6, 7].includes(value.engineVersion as number)
   )
     return false;
-  if (value.engineVersion === 4 || value.engineVersion === 5 || value.engineVersion === 6 || value.engineVersion === 7) {
-    if (!isSmallBattle(value.match) || value.match.version !== Number(value.engineVersion) - 3) return false;
-  } else if (Object.hasOwn(value, 'match') || Object.hasOwn(value, 'decision') || Object.hasOwn(value, 'bridges')) return false;
   const match = isSmallBattle(value.match) ? value.match : undefined;
+  if (value.engineVersion === 4 || value.engineVersion === 5 || value.engineVersion === 6 || value.engineVersion === 7) {
+    if (!match || match.version !== Number(value.engineVersion) - 3) return false;
+  } else if (Object.hasOwn(value, 'match') || Object.hasOwn(value, 'decision') || Object.hasOwn(value, 'bridges')) return false;
   const participants = match?.participants ?? FOUR_ARMY_IDS;
   const baseline = value.deadlineBaseline;
   if (isExpandedBattle(match) && match.deadlineScoring === 'gains') {
@@ -947,58 +947,70 @@ export function observeFourArmy(input: unknown, viewer: FourArmyId): GameResult<
   if (!isFourArmyState(input) || !fourArmyParticipants(input).includes(viewer)) return fail('4軍の視点が不正です。');
   const view = project(input, viewer, isExpandedBattle(input.match));
   const waiting = input.match?.version === 4 && fourArmyUnentered(input).includes(viewer);
-  const contacts = new Set(waiting ? [] : visibleEnemies(view, 'red').map((u) => u.id));
   const visible = waiting ? [] : visiblePositions(view, 'red');
   const seen = new Set(visible.map(positionKey));
+  const contacts = new Set(contactsInSight(view, 'red', seen).map((u) => u.id));
   return {
     ok: true,
-    value: clean({
-      viewer,
-      ...(input.bridges ? { bridges: input.bridges } : {}),
-      ...(input.match ? { match: input.match } : {}),
-      ...(input.decision ? { decision: input.decision } : {}),
-      ...(input.objectiveHold ? { objectiveHold: input.objectiveHold } : {}),
-      ...(input.arrivedAt === undefined ? {} : { arrivedAt: input.arrivedAt }),
-      ...(input.mobilization ? { mobilization: input.mobilization } : {}),
-      ...(input.rules && input.extensions
-        ? {
-            rules: input.rules,
-            extensions: {
-              recon: {
-                ...input.extensions.recon[viewer],
-                centers: input.round.phase === 'active' && input.round.order[input.round.index] === viewer ? input.extensions.recon[viewer].centers : [],
-              },
-              fortifications: waiting
-                ? []
-                : input.extensions.fortifications.filter((site) => alliedArmies(input.match, viewer, site.owner) || seen.has(positionKey(site.position))),
-              repairReserve: input.extensions.repairReserve[viewer],
-              weatherSeed: input.extensions.weatherSeed,
-              ...(input.rules.version === 2
-                ? {
-                    revealed: input.units
-                      .filter((unit) => contacts.has(unit.id) && (unit.submerged || input.extensions?.revealed?.[viewer]?.includes(unit.id)))
-                      .map((unit) => unit.id),
-                  }
-                : {}),
-            },
-          }
-        : {}),
-      ...(input.setup ? { unitLimitPerArmy: input.setup.unitLimitPerArmy } : {}),
-      ...(input.setup && input.setup.version !== 1 ? { setupVersion: input.setup.version } : {}),
+    value: {
+      // Terrain cells contain only validated primitives. Copy them directly;
+      // the freshly computed visibility list also needs no JSON round trip.
       board: {
-        ...input.board,
-        terrain: input.board.terrain.map((row, y) => row.map((tile, x) => (!seen.has(`${x},${y}`) && tile.capturePoints !== undefined ? { ...tile, capturePoints: 20 } : tile))),
+        width: input.board.width,
+        height: input.board.height,
+        terrain: input.board.terrain.map((row, y) =>
+          row.map((tile, x) => {
+            const copy: FourArmyTerrain = { kind: tile.kind };
+            if (tile.owner !== undefined) copy.owner = tile.owner;
+            if (tile.capturePoints !== undefined) copy.capturePoints = seen.has(`${x},${y}`) ? tile.capturePoints : 20;
+            return copy;
+          }),
+        ),
       },
-      capitals: input.capitals,
-      units: input.units
-        .filter((u) => !waiting && (alliedArmies(input.match, viewer, u.owner) || contacts.has(u.id)))
-        .map((u) => (alliedArmies(input.match, viewer, u.owner) ? u : { ...observedEnemy({ ...u, owner: 'blue' }), owner: u.owner })),
-      player: input.players[viewer],
-      visible,
-      round: input.round,
-      alive: input.alive,
-      outcome: input.outcome,
-    }),
+      visible: visible.map((p) => ({ x: p.x, y: p.y })),
+      ...clean({
+        viewer,
+        ...(input.bridges ? { bridges: input.bridges } : {}),
+        ...(input.match ? { match: input.match } : {}),
+        ...(input.decision ? { decision: input.decision } : {}),
+        ...(input.objectiveHold ? { objectiveHold: input.objectiveHold } : {}),
+        ...(input.arrivedAt === undefined ? {} : { arrivedAt: input.arrivedAt }),
+        ...(input.mobilization ? { mobilization: input.mobilization } : {}),
+        ...(input.rules && input.extensions
+          ? {
+              rules: input.rules,
+              extensions: {
+                recon: {
+                  ...input.extensions.recon[viewer],
+                  centers: input.round.phase === 'active' && input.round.order[input.round.index] === viewer ? input.extensions.recon[viewer].centers : [],
+                },
+                fortifications: waiting
+                  ? []
+                  : input.extensions.fortifications.filter((site) => alliedArmies(input.match, viewer, site.owner) || seen.has(positionKey(site.position))),
+                repairReserve: input.extensions.repairReserve[viewer],
+                weatherSeed: input.extensions.weatherSeed,
+                ...(input.rules.version === 2
+                  ? {
+                      revealed: input.units
+                        .filter((unit) => contacts.has(unit.id) && (unit.submerged || input.extensions?.revealed?.[viewer]?.includes(unit.id)))
+                        .map((unit) => unit.id),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(input.setup ? { unitLimitPerArmy: input.setup.unitLimitPerArmy } : {}),
+        ...(input.setup && input.setup.version !== 1 ? { setupVersion: input.setup.version } : {}),
+        capitals: input.capitals,
+        units: input.units
+          .filter((u) => !waiting && (alliedArmies(input.match, viewer, u.owner) || contacts.has(u.id)))
+          .map((u) => (alliedArmies(input.match, viewer, u.owner) ? u : { ...observedEnemy({ ...u, owner: 'blue' }), owner: u.owner })),
+        player: input.players[viewer],
+        round: input.round,
+        alive: input.alive,
+        outcome: input.outcome,
+      }),
+    },
   };
 }
 

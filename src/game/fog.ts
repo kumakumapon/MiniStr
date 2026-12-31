@@ -1,5 +1,4 @@
 import { detectedContact, scopedSubmarineContact, visionRange } from './tactics';
-import { manhattanDistance } from './terrain';
 import { unitStats } from './units';
 import { reconPositions } from './recon';
 import { isDeployedUnit, type GameState, type PlayerId, type Position, type Unit } from './types';
@@ -7,12 +6,16 @@ import { isDeployedUnit, type GameState, type PlayerId, type Position, type Unit
 /** Coordinates currently visible to a player.  This is kept separate from UI so AI and rendering agree. */
 export function visiblePositions(state: GameState, player: PlayerId): Position[] {
   const visible = new Map<string, Position>();
-  for (const unit of state.units.filter((candidate): candidate is typeof candidate & { position: Position } => candidate.owner === player && isDeployedUnit(candidate))) {
+  for (const unit of state.units) {
+    if (unit.owner !== player || !isDeployedUnit(unit)) continue;
     const range = visionRange(state, unit);
-    for (let y = Math.max(0, unit.position.y - range); y <= Math.min(state.board.height - 1, unit.position.y + range); y += 1)
-      for (let x = Math.max(0, unit.position.x - range); x <= Math.min(state.board.width - 1, unit.position.x + range); x += 1) {
-      const position = { x, y };
-      if (manhattanDistance(unit.position, position) <= range) visible.set(`${x},${y}`, position);
+    const origin = unit.position;
+    for (let y = Math.max(0, origin.y - range); y <= Math.min(state.board.height - 1, origin.y + range); y++) {
+      const reach = range - Math.abs(y - origin.y);
+      for (let x = Math.max(0, origin.x - reach); x <= Math.min(state.board.width - 1, origin.x + reach); x++) {
+        const key = `${x},${y}`;
+        if (!visible.has(key)) visible.set(key, { x, y });
+      }
     }
   }
   for (const position of reconPositions(state, player)) visible.set(`${position.x},${position.y}`, position);
@@ -23,7 +26,10 @@ export function visiblePositions(state: GameState, player: PlayerId): Position[]
 }
 
 export function visibleEnemies(state: GameState, player: PlayerId): Unit[] {
-  const positions = new Set(visiblePositions(state, player).map(position => `${position.x},${position.y}`));
+  return contactsInSight(state, player, new Set(visiblePositions(state, player).map(position => `${position.x},${position.y}`)));
+}
+
+export function contactsInSight(state: GameState, player: PlayerId, positions: ReadonlySet<string>): Unit[] {
   return state.units.filter((unit): unit is typeof unit & { position: Position } => unit.owner !== player && isDeployedUnit(unit) && positions.has(`${unit.position.x},${unit.position.y}`) && detectedContact(state, player, unit));
 }
 

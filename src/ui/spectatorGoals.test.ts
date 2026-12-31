@@ -102,3 +102,18 @@ it('ties deployed units to their actual transport and handles absent and elimina
   expect(draw(g, true)).toContain('Eliminated');
   expect(draw(g, true)).toContain('Deploy');
 });
+
+it('compares the last two observed turns, including an attacker lost to a counter', () => {
+  const g = new SpectatorGoals(battle(), (a, b) => a === b);
+  const next = battle();
+  next.units = next.units.filter((u) => u.id !== 't');
+  next.units.find((u) => u.id === 'b')!.hp = 60;
+  g.observe(next, { type: 'attack', unitId: 't', targetId: 'b' }, 'red', 1);
+  const secured = structuredClone(next);
+  secured.board.terrain[1]![2]!.owner = 'red';
+  g.observe(secured, { type: 'capture', unitId: 'secret' }, 'red', 1);
+  g.observe(secured, { type: 'wait', unitId: 'secret' }, 'red', 2);
+  expect(draw(g, true)).toContain('Previous R1 · Attacks 1 · Dealt 40 HP · Counter loss 100 HP · Secured 1');
+  g.observe(secured, { type: 'wait', unitId: 'secret' }, 'red', 3);
+  expect(draw(g, true)).not.toContain('Previous R1');
+});

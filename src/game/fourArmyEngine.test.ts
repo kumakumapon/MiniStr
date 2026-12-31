@@ -413,3 +413,14 @@ describe('four-army verified engine checkpoint', () => {
     expect(serializeFourArmyArchive(map, [], { ...s, nextUnitId: 99 }).ok).toBe(false);
   });
 });
+
+it('isolates optimized observation tiles and visibility coordinates from the source and later viewers', () => {
+  const state = value(createFourArmyState(fixture()));
+  const snapshot = structuredClone(state);
+  const observed = value(observeFourArmy(state, 'army1'));
+  const copy = structuredClone(observed);
+  observed.board.terrain[0]![0]!.owner = 'army2';
+  observed.visible[0]!.x += 1;
+  expect(state).toEqual(snapshot);
+  expect(value(observeFourArmy(state, 'army1'))).toEqual(copy);
+});

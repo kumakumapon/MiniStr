@@ -1,5 +1,5 @@
 import type { AllyRequests } from './allyRequests';
-import { moveUnit, reachablePositions } from '../game/commands';
+import { captureProperty, moveUnit, reachablePositions } from '../game/commands';
 import { deploymentStepAvailable } from '../game/deploymentStep';
 import { samePosition } from '../game/terrain';
 import { isDeployedUnit, type GameState, type Position, type DeployedUnit } from '../game/types';
@@ -97,9 +97,37 @@ export interface PlanningSnapshot {
 /** The enemy roster was filtered before any virtual move. Preserve known
  * blockers even if a moved scout would stop seeing them. There is no command
  * dispatcher, history writer or real-state callback in this interface. */
+type TrialStep = { unit: DeployedUnit; target: Position; after: GameState; forecast: MoveForecast };
 export class VirtualMoves {
   private readonly before: GameState;
-  readonly steps: { unit: DeployedUnit; target: Position; after: GameState; forecast: MoveForecast }[] = [];
+  readonly steps: TrialStep[] = [];
+  private alternate?: TrialStep[];
+  // Steps are immutable projections of the same restricted snapshot.
+  compare() {
+    if (!this.steps.length) return;
+    this.alternate = this.steps.slice();
+    this.clear();
+  }
+  swap() {
+    if (!this.alternate) return;
+    const previous = this.alternate;
+    this.alternate = this.steps.slice();
+    this.clear();
+    this.steps.push(...previous);
+  }
+  summary(alternate = false) {
+    const steps = alternate ? this.alternate : this.steps;
+    if (!steps) return;
+    let exposed = 0,
+      damage = 0,
+      captures = 0;
+    for (const step of steps) {
+      if (step.forecast.enemies.length) exposed++;
+      damage += step.forecast.sequence?.max ?? step.forecast.damage?.max ?? 0;
+      if (captureProperty(step.after, step.unit.id).ok) captures++;
+    }
+    return { moves: steps.length, exposed, damage, captures };
+  }
   selected?: DeployedUnit;
   choices: Position[] = [];
   constructor(private snapshot: PlanningSnapshot) {

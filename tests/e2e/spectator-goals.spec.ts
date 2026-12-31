@@ -26,6 +26,7 @@ test('classic CPU objectives update on committed moves and disappear in limited 
     .toBeGreaterThan(0);
   await page.locator('#spectate-toggle').click();
   await expect(goals.locator('li span').first()).toContainText(/\(\d+, \d+\)/);
+  await expect(goals).toContainText('反撃被害');
   const content = await goals.textContent();
   await page.clock.runFor(1200);
   expect(await goals.textContent()).toBe(content);
@@ -57,6 +58,7 @@ test('multi objectives show all armies and stay out of army views and replays', 
   }
   await expect(goals.locator('li span').first()).toContainText(/\(\d+, \d+\)/);
   await expect(goals).toContainText('Army 1 · R1');
+  await expect(goals).toContainText('Counter loss');
   expect(await goals.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await goals.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await goals.screenshot({ path: info.outputPath('systems-goals-four-army.png') });

@@ -624,9 +624,13 @@ export class TurnAssist {
                 ? ''
                 : reply.captureTurns
                   ? (en ? ' · Capture actions ' : ' · 占領計') + reply.captureTurns + (en ? '' : '回')
-                  : en
-                    ? ' · May fall before capture'
-                    : ' · 占領前に撃破の恐れ')
+                  : reply.turns.at(-1)?.hp
+                    ? en
+                      ? ' · More than 3 actions'
+                      : ' · 占領に4回以上'
+                    : en
+                      ? ' · May fall before capture'
+                      : ' · 占領前に撃破の恐れ')
             : '';
           const capture = option.remaining === undefined ? '' : (en ? ' · Capture remaining ' : ' · 占領残り') + Math.ceil(option.remaining * 10) / 10 + '/20';
           return (
@@ -639,6 +643,21 @@ export class TurnAssist {
             option.cost +
             capture +
             outlook +
+            (reply
+              ? '<div>' +
+                reply.turns
+                  .map(
+                    (turn, j) =>
+                      (en ? 'T' : '手番') +
+                      (j + 1) +
+                      ' ' +
+                      turn.hp +
+                      ' HP' +
+                      (turn.remaining === undefined ? '' : turn.remaining === 0 ? (en ? ' secured' : ' 確保') : (en ? ' left ' : ' 残り') + Math.ceil(turn.remaining * 10) / 10),
+                  )
+                  .join(' → ') +
+                '</div>'
+              : '') +
             '</div>'
           );
         })
@@ -652,8 +671,8 @@ export class TurnAssist {
       coord(plans[0]!.enemy) +
       '</b><small>' +
       (en
-        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Capture count assumes one maximum projected volley, then constant HP. Manual orders.'
-        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。占領回数は初回占領後に一度だけ予想最大被害を受け、以後HP一定と仮定。操作は手動。') +
+        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Up to 3 turns with the same visible attacks each turn, until capture or loss. No repairs or reinforcements. Manual orders.'
+        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。視認済みの敵が毎回同じ配置から最大被害を与える想定で、確保・撃破まで最大3手番。修理・増援は除外。操作は手動。') +
       '</small>' +
       rows.join('') +
       '</div>'

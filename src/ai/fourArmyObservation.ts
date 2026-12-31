@@ -53,8 +53,8 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     !isArmy(v.viewer)
   )
     return false;
-  if (Object.hasOwn(v, 'match') && !isSmallBattle(v.match)) return false;
   const match = isSmallBattle(v.match) ? v.match : undefined;
+  if (Object.hasOwn(v, 'match') && !match) return false;
   const participants = match?.participants ?? FOUR_ARMY_IDS;
   if (!participants.includes(v.viewer) || (!v.match && Object.hasOwn(v, 'decision'))) return false;
   const deadline =
@@ -118,11 +118,9 @@ export function isFourArmyObservation(v: unknown): v is FourArmyObservation {
     (v.outcome.type === 'victory' &&
       (!isArmy(v.outcome.winner) ||
         !alive.includes(v.outcome.winner) ||
-        (!deadline &&
-          held?.type !== 'victory' &&
-          new Set(alive.map((a) => (isSmallBattle(v.match) && isExpandedBattle(v.match) ? v.match.teams[a as FourArmyId] : a))).size !== 1))) ||
+        (!deadline && held?.type !== 'victory' && new Set(alive.map((a) => (isExpandedBattle(match) ? match.teams[a as FourArmyId] : a))).size !== 1))) ||
     (v.outcome.type === 'draw' && !deadline && alive.length !== 0) ||
-    (v.outcome.type === 'ongoing' && new Set(alive.map((a) => (isSmallBattle(v.match) && isExpandedBattle(v.match) ? v.match.teams[a as FourArmyId] : a))).size < 2)
+    (v.outcome.type === 'ongoing' && new Set(alive.map((a) => (isExpandedBattle(match) ? match.teams[a as FourArmyId] : a))).size < 2)
   )
     return false;
   if (deadline && v.outcome.type === 'ongoing') return false;
