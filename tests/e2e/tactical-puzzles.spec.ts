@@ -2,6 +2,8 @@ import { expect } from '@playwright/test';
 import { test } from './helpers/engineTest';
 
 test('play fourteen tactical puzzles from the title without changing the suspended match', async ({ page }, info) => {
+  // This uninterrupted run includes all fourteen solutions and two screenshots.
+  test.setTimeout(60_000);
   await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
   await page.goto('/');
   const launch = page.locator('#open-tactical-puzzles');
@@ -20,10 +22,6 @@ test('play fourteen tactical puzzles from the title without changing the suspend
   };
   const action = (id: string) => dialog.locator(`[data-action="${id}"]`);
   await expect(dialog).toContainText('Orders left 2 / 2');
-  await action('demo').click();
-  await expect(dialog.getByText('Solution · 2/2')).toBeVisible();
-  await expect(dialog).toContainText('Solved 0 / 14');
-  await action('return').click();
   await tap('0,0');
   await page.screenshot({ path: info.outputPath('systems-puzzles-desktop.png') });
   await tap('3,0');
@@ -96,4 +94,21 @@ test('play fourteen tactical puzzles from the title without changing the suspend
   await expect(dialog).toHaveCount(0);
   await expect(launch).toBeFocused();
   expect(await saves()).toEqual(before);
+});
+
+test('solution playback keeps the unfinished attempt and grants no credit', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ministr.locale', 'en'));
+  await page.goto('/');
+  await page.locator('#open-tactical-puzzles').click();
+  const dialog = page.locator('#tactical-puzzles');
+  const action = (id: string) => dialog.locator(`[data-action="${id}"]`);
+  await dialog.locator('[data-puzzle-cell="0,0"]').click();
+  await dialog.locator('[data-puzzle-cell="3,0"]').click();
+  await action('demo').click();
+  await expect(dialog.getByText('Solution · 2/2')).toBeVisible();
+  await expect(dialog).toContainText('Solved 0 / 14');
+  await action('return').click();
+
+  await expect(dialog).toContainText('Orders left 1 / 2');
+  await expect(dialog).toContainText('Solved 0 / 14');
 });
