@@ -394,6 +394,8 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     manager.replaceChildren();
     batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order') + ' (' + list.length + '/8)';
     batch.hidden = guidance.hidden = !list.length;
+    const snapshot = post.observe?.();
+    const reserved = new Map<string, number>();
     for (const [rank, task] of list.entries()) {
       const n = lines.findIndex((l) => JSON.stringify(l) === task.path);
       const row = document.createElement('div');
@@ -445,6 +447,30 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         selectTask(task);
         dialog.querySelector<HTMLButtonElement>('[data-delegate="rest"]')!.click();
       };
+      if (snapshot && !stale && lines[n]) {
+        const members = groups.find((g) => g.name === task.group)?.members;
+        const state = taskState(snapshot, lines[n]!, task.mission, members ? new Set(members) : undefined);
+        const ready = snapshot.state.units.filter((u) => snapshot.own.has(u.id) && u.position && !u.hasMoved && !u.hasActed && (!members || members.includes(u.id)));
+        const eligible = ready.filter((u) => task.mission !== 'capture' || propertyCaptureProgress({}, u).power > 0);
+        const overlap = new Set(eligible.flatMap((u) => (reserved.has(u.id) ? [reserved.get(u.id)!] : [])));
+        const check = document.createElement('span');
+        check.className = 'mission-check';
+        const labels = {
+          complete: t('達成済み', 'Complete'),
+          holding: t('防衛中', 'Holding'),
+          invalid: t('占領対象外', 'Not capturable'),
+          missing: t('担当部隊なし', 'No units'),
+          noInfantry: t('占領部隊なし', 'No capturer'),
+          interrupted: t('要確認', 'Check mission'),
+          active: eligible.length ? t('行動候補 ', 'Ready ') + eligible.length : t('行動候補なし', 'No ready units'),
+        };
+        check.textContent = labels[state];
+        if (state === 'active') {
+          if (overlap.size) check.append(t(' · 部隊重複の可能性 #', ' · Possible overlap #') + [...overlap].join(', #'));
+          for (const u of eligible) if (!reserved.has(u.id)) reserved.set(u.id, rank + 1);
+        }
+        row.append(check);
+      }
       row.append(run, del);
       manager.append(row);
     }

@@ -8,15 +8,7 @@ import { alliedArmies } from '../game/smallBattle';
 import type { Position } from '../game/types';
 
 import { escapeHtml } from './escapeHtml';
-interface Signal {
-  start: number;
-  deadline: number;
-  turns: number;
-  to: FourArmyId;
-  kind: AllyRequest['kind'];
-  target: Position;
-}
-
+import type { Signal, History, JointRecord } from '../game/jointRecord';
 interface Report {
   signal: Signal;
   units: Set<string>;
@@ -25,16 +17,6 @@ interface Report {
   achieved: boolean;
   arrived: number;
 }
-interface History {
-  round: number;
-  to: FourArmyId;
-  kind: Signal['kind'];
-  target: Position;
-  achieved: boolean;
-  arrived: number;
-  assigned: number;
-}
-
 const active = (signal: Signal, round: number) => signal.start <= round && round <= signal.deadline;
 
 // These are private planning aids. Only the recipient's actual actions enter
@@ -94,6 +76,25 @@ class Assignments {
 export class AllyRequests {
   private history = new Map<FourArmyId, History[]>();
   private boxes = new Map<FourArmyId, Assignments>();
+  save(controls: FourArmyControllers): JointRecord[] {
+    const senders = new Set([...this.history.keys(), ...[...this.boxes.values()].flatMap((b) => [...b.pending.keys()])]);
+    return structuredClone(
+      [...senders].flatMap((from) => {
+        if (controls[from] !== 'human') return [];
+        const pending = [...this.boxes.values()].flatMap((b) => b.pending.get(from) ?? []).filter((r) => controls[r.to] === 'cpu');
+        const history = (this.history.get(from) ?? []).filter((r) => controls[r.to] === 'cpu');
+        return pending.length || history.length ? [{ from, pending, history }] : [];
+      }),
+    );
+  }
+  restore(rows: JointRecord[] = []) {
+    this.boxes.clear();
+    this.history.clear();
+    for (const { from, pending, history } of structuredClone(rows)) {
+      this.history.set(from, history);
+      for (const signal of pending) this.box(signal.to).pending.set(from, signal);
+    }
+  }
   private box(to: FourArmyId) {
     let b = this.boxes.get(to);
     if (!b) {
@@ -302,7 +303,7 @@ export class RequestEditor {
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
       <button type="button" data-plan="back">${t('作戦計画へ', 'Back to plan')}</button></div>
       ${history ? `<details><summary>${t('作戦履歴（直近12手番）', 'Operation history (last 12 turns)')}</summary><ol>${history}</ol></details>` : ''}
-      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。開始ラウンドを選ぶと各軍が同じラウンドから優先します。状況により応じられない場合があります。要請と履歴は保存対象外です。', 'Joint attack and reinforced defense request up to two units. Choose a round to coordinate allies. Responses depend on the situation. Requests and history are not saved.')}</small>
+      <small>${t('協同攻撃・防衛増援は最大2部隊。他は1部隊。開始ラウンドを選ぶと各軍が同じラウンドから優先します。状況により応じられない場合があります。要請と履歴は対局記録に保存します。', 'Joint attack and reinforced defense request up to two units. Choose a round to coordinate allies. Responses depend on the situation. Requests and history are saved with the match.')}</small>
     </section>`;
   }
 }

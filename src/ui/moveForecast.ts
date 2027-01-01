@@ -5,7 +5,7 @@ import { experienceAfterCombat } from '../game/experience';
 import { canEvacuateUnit } from '../game/evacuation';
 import { tacticalEnabled } from '../game/tactics';
 import { visibleEnemies, visiblePositions } from '../game/fog';
-import { fixedSupplyAvailable, isGroundUnit, resupplyAvailable } from '../game/logistics';
+import { applyModernUpkeep, fixedSupplyAvailable, isGroundUnit, resupplyAvailable } from '../game/logistics';
 import { stockCanSupply, supplyStock, SUPPLY_CAPACITY } from '../game/supplyStock';
 import { unitAt } from '../game/state';
 import { manhattanDistance, unitMovementCost, positionKey, samePosition } from '../game/terrain';
@@ -219,6 +219,54 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
   return { enemies: threats, targets, sequence, blocked: shots.length - volley.length };
 }
 
+// Alternate second turn. Only contacts already on the projected board may
+// close in. Reserve each destination and bound the extra movement searches.
+function reinforcedReply(
+  board: ForecastBoard,
+  projected: GameState,
+  upkeep: GameState,
+  unit: DeployedUnit,
+  reply: ReturnType<typeof threats>,
+  remaining: number | undefined,
+  en: boolean,
+) {
+  const hp = unit.hp - (reply.sequence?.max ?? 0);
+  if (hp <= 0 || remaining === 0 || !usesModernRules(upkeep)) return;
+  const start = { ...upkeep, units: upkeep.units.map((u) => (u.id === unit.id ? { ...unit, hp } : u)) };
+  const serviced = applyModernUpkeep(start, unit.owner).units.find((u) => u.id === unit.id);
+  if (!serviced || !isDeployedUnit(serviced)) return;
+  const dist = (p: Position) => manhattanDistance(p, unit.position);
+  const candidates = projected.units
+    .filter(isDeployedUnit)
+    .filter(
+      (u) =>
+        u.owner !== unit.owner &&
+        !reply.targets.some((t) => t.id === u.id) &&
+        weaponsForUnit(u.kind, projected).some((w) => dist(u.position) <= 2 * unitStats[u.kind].movement + w.range[1]),
+    )
+    .sort((a, b) => dist(a.position) - dist(b.position))
+    .slice(0, 3);
+  let future = { ...projected, units: projected.units.map((u) => (u.id === unit.id ? serviced : u)) };
+  let approaching = 0;
+  for (const enemy of candidates) {
+    const { view } = board.opponents(future)(enemy);
+    const p = reachablePositions(view, enemy.id)
+      .filter((p) => dist(p) < dist(enemy.position) && !unitAt(future, p))
+      .sort((a, b) => dist(a) - dist(b))[0];
+    if (!p) continue;
+    approaching++;
+    future = { ...future, units: future.units.map((u) => (u.id === enemy.id ? { ...u, position: p } : u)) };
+  }
+  const secured = remaining !== undefined && remaining <= (unitStats[unit.kind].capturePower * serviced.hp) / 100;
+  const loss = secured ? 0 : (threats(board, future, serviced, en).sequence?.max ?? 0);
+  return {
+    approaching,
+    repair: serviced.hp - hp,
+    refilled: (serviced.fuel ?? 0) > (unit.fuel ?? unitStats[unit.kind].fuel) || (serviced.ammo ?? 0) > (unit.ammo ?? unitStats[unit.kind].ammo),
+    loss,
+    hp: Math.max(0, serviced.hp - loss),
+  };
+}
 // One optional attack per scenario, using our actual magazines. Always
 // reopen the vacated tile for enemy pathfinding. No hidden contacts, RNG
 // or automatic allied fire. The shooter may itself take a counterattack.
@@ -350,6 +398,7 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
               }
               const upkeep = board.upkeep ? { ...projected, board: board.upkeep.board, units: projected.units.filter((u) => own.has(u.id)) } : projected;
               return {
+                nextTurn: reinforcedReply(board, projected, upkeep, unit, reply, turns[0]?.remaining, en),
                 threats: reply.enemies.length,
                 loss,
                 supply: canRefill(upkeep, unit),

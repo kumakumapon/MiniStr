@@ -527,6 +527,7 @@ it('projects a surviving enemy reply against the follow-up capturer', () => {
   const next = plans.find((plan) => plan.enemy.y === 2 && plan.origins[0]?.x === 2)?.advances[0]?.outlook;
   expect(next?.threats).toBe(1);
   expect(next?.loss).toBeGreaterThan(0);
+  expect(next?.nextTurn?.hp).toBe(0);
   expect(next!.turns[0]!.hp).toBe(100 - next!.loss);
   expect(next!.turns.at(-1)!.hp).toBe(0);
   expect(next!.captureTurns).toBeUndefined();

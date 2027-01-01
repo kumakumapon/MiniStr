@@ -152,3 +152,17 @@ test('restores a confirmed receipt to the selected slot only for the sealed turn
   await expect(page.locator('#async-export')).toBeVisible();
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem('ministr.turnReceipts')))!)).toEqual([{ ...receipt, slot: ASYNC_KEY }]);
 });
+
+test('undo a slot deletion in this lobby with the same full restore checks', async ({ page }) => {
+  const raw = serializeAsyncMatch(passed);
+  await open(page, raw);
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#async-delete').click();
+  const undo = page.getByRole('button', { name: /直前の削除/ });
+  await expect(undo).toBeVisible();
+  expect(await slot(page)).toBeNull();
+  page.once('dialog', (d) => d.accept());
+  await undo.click();
+  await expect(page.locator('#async-export')).toBeVisible();
+  expect(await slot(page)).toBe(raw);
+});

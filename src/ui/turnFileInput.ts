@@ -59,7 +59,7 @@ export function copyTurn(after: HTMLElement, t: Translate, data: string, sent: (
 }
 
 // A slot backup carries private annotations. Never use it as a turn packet.
-export function slotBackup(panel: HTMLElement, t: Translate, action: (() => string) | { max: number; restore: (text: string) => void; invalid: () => void }) {
+export function slotBackup(panel: HTMLElement, t: Translate, action: (() => string) | { deleted?: string; max: number; restore: (text: string) => void; invalid: () => void }) {
   const details = document.createElement('details');
   const summary = document.createElement('summary');
   summary.textContent = t('この枠のバックアップ・復旧', 'Slot backup & recovery');
@@ -80,6 +80,17 @@ export function slotBackup(panel: HTMLElement, t: Translate, action: (() => stri
     return;
   }
   const { max, restore, invalid } = action;
+  const deleted = action.deleted;
+  if (deleted) {
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.textContent = t('直前の削除を取り消す（この画面を閉じるまで）', 'Undo deletion before leaving this screen');
+    undo.onclick = () => {
+      request++;
+      restore(deleted);
+    };
+    details.before(undo);
+  }
   const label = document.createElement('label');
   label.textContent = t('空き枠に復元', 'Restore to empty slot');
   const picker = document.createElement('input');

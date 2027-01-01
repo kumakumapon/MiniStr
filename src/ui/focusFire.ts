@@ -116,6 +116,7 @@ interface FollowUp {
   loss: number;
   supply: boolean;
   turns: { hp: number; remaining?: number }[];
+  nextTurn?: { approaching: number; repair: number; refilled: boolean; loss: number; hp: number };
   captureTurns?: number;
 }
 type Assess = (state: GameState, unit: DeployedUnit, remaining?: number) => FollowUp;

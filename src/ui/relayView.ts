@@ -114,6 +114,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
   };
   d.onkeydown = (e) => e.stopPropagation();
   d.showModal();
+  const deleted = new Map<string, string>();
   let raw = storage.getItem(relayKey);
   const invalid = t('条件・手番・命令を確認してください。記録は変更していません。', 'Check the setup, turn and orders. Record unchanged.');
   function processJob(job: RelayJob, done: (next?: Relay) => void, background = true) {
@@ -172,6 +173,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       else storage.setItem(relayKey, value);
 
       verified.forget(raw);
+      if (value !== null) deleted.delete(relayKey);
       raw = value;
       if (created && next) scroll = undefined;
     } catch {
@@ -365,6 +367,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     if (!m && raw === null) {
       setup();
       slotBackup(panel, t, {
+        deleted: deleted.get(relayKey),
         max: relayBytes + 4096,
         restore: (content) => {
           cancel();
@@ -381,7 +384,9 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
             if (
               raw === null &&
               confirm(
-                t('自分用の記録を復元しますか？', 'Restore this private record?') +
+                t('空き枠', 'Empty slot ') +
+                  (relayKeys.indexOf(relayKey) + 1) +
+                  t('に復元しますか？', ' · Restore this private record?') +
                   ' ' +
                   next.packet.id +
                   ' · ' +
@@ -403,7 +408,13 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     button(panel, t('専用枠を削除', 'Delete slot'), () => {
-      if (confirm(t('この複数軍対局を削除しますか？', 'Remove this match?'))) save(undefined, true);
+      if (raw !== null && confirm(t('この複数軍対局を削除しますか？', 'Remove this match?'))) {
+        const backup = m ? privateSlot(storage, relayKey, m.packet.id, raw, m.sealed, active(m.state), m.side) : undefined;
+        if (backup) deleted.set(relayKey, backup);
+        else deleted.delete(relayKey);
+        save(undefined, true);
+        if (raw !== null) deleted.delete(relayKey);
+      }
     });
     if (!m) {
       status.textContent = invalid;

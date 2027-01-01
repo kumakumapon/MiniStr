@@ -75,6 +75,7 @@ export class TurnAssist {
   readonly plans = new MatchPlans(this.planner, this.organizer);
   private readonly overview = new MiniMapView();
   readonly multiMiniMap = multiMiniMap;
+  private compact = false;
   private expanded = false;
   private candidate?: Position;
   private range?: number;
@@ -475,6 +476,12 @@ export class TurnAssist {
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action === 'compact') {
+      this.compact = !this.compact;
+      this.draw();
+      this.focus(action);
+      return;
+    }
     if (action.startsWith('batch') && v.batchWait && v.nav && v.planning && !v.locked && !v.readonly) {
       if (action === 'batch' && this.panel === 'units') this.batch = new BatchWait(v.nav.units);
       if (!this.batch) return;
@@ -649,6 +656,7 @@ export class TurnAssist {
       const advance = plan.advances
         .map((option, i) => {
           const reply = option.outlook;
+          const future = reply?.nextTurn;
           const outlook = reply
             ? (en ? ' · Threats ' : ' · 脅威') +
               reply.threats +
@@ -679,6 +687,20 @@ export class TurnAssist {
             option.cost +
             capture +
             outlook +
+            (future
+              ? '<div class="reinforced-reply">' +
+                (en ? 'Turn 2 · enemies approaching ' : '第2手番 · 敵接近 ') +
+                future.approaching +
+                (en ? ' · Repair +' : ' · 修理 +') +
+                future.repair +
+                ' HP' +
+                (future.refilled ? (en ? ' · Refilled' : ' · 補給あり') : '') +
+                (en ? ' · Max loss ' : ' · 最大被害 ') +
+                future.loss +
+                (en ? ' · HP left ' : ' · 残り ') +
+                future.hp +
+                ' HP</div>'
+              : '') +
             (reply
               ? '<div>' +
                 reply.turns
@@ -710,8 +732,8 @@ export class TurnAssist {
       '</div>' +
       '<small>' +
       (en
-        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Up to 3 turns with the same visible attacks each turn, until capture or loss. No repairs or reinforcements. Manual orders.'
-        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。視認済みの敵が毎回同じ配置から最大被害を与える想定で、確保・撃破まで最大3手番。修理・増援は除外。操作は手動。') +
+        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Up to 3 turns with the same visible attacks each turn, until capture or loss. Separate turn 2 estimate includes up to three visible approaching enemies and upkeep at current funds, without income. Manual orders.'
+        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。視認済みの敵が毎回同じ配置から最大被害を与える想定で、確保・撃破まで最大3手番。別枠の第2手番は視認済みの敵最大3部隊の接近と現資金での修理・補給も試算。収入は除外。操作は手動。') +
       '</small>' +
       rows.join('') +
       '</div>'
@@ -791,7 +813,7 @@ export class TurnAssist {
       (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
       (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
       (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
-      `</div><div class="assist-section" role="group" aria-label="${t('作戦・管理', 'Orders and management')}">` +
+      `<button type="button" data-assist="compact" aria-expanded="${!this.compact}">${this.compact ? t('作戦・管理を表示', 'Show tools') : t('作戦・管理を隠す', 'Hide tools')}</button></div><div class="assist-section" ${this.compact ? 'hidden' : ''} role="group" aria-label="${t('作戦・管理', 'Orders and management')}">` +
       (v.planning && !v.readonly && !v.locked ? button('plan', t('作戦計画', 'Plan')) : '') +
       (v.commander && !v.readonly && !v.locked ? button('commander', t('指揮官', 'Commander')) : '') +
       (queue ? button('organizer', queue) : '') +

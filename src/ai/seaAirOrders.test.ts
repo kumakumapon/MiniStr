@@ -86,6 +86,8 @@ it('takes two damaged aircraft, skipping spent planes, occupied helicopters and 
   const foot = placed('foot', 'infantry', 0, 0, { position: undefined, embarkedIn: lift.id });
   const trial = recoveryTrial(ship, fighter, bomber, lift, foot);
   expect(carrierRecoveryOrder(trial, ship)).toEqual({ type: 'embarkCargo', transportId: ship.id, unitIds: [bomber.id, fighter.id] });
+  expect(carrierRecoveryOrder(trial, ship, undefined, true, 1)).toBeUndefined();
+  expect(carrierRecoveryOrder(trial, ship, undefined, true, 3)).toMatchObject({ type: 'embarkCargo', unitIds: [fighter.id] });
   fighter.hasActed = true;
   trial.board.terrain[3]![4] = { kind: 'airport', owner: 'red' };
   expect(carrierRecoveryOrder(trial, ship)).toBeUndefined();

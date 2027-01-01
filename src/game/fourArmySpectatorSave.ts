@@ -1,3 +1,4 @@
+import { validJointRecords, type JointRecord } from './jointRecord';
 import { noteOrder, type OrderEffects } from './battlefieldActivity';
 import { validPlans, type ArmyPlanRecord } from './planRecord';
 import { dailyMultiOrigin, recreateDailyPractice } from './dailyMultiBattle';
@@ -30,6 +31,7 @@ export const FOUR_ARMY_CHECKPOINT_INTERVAL = 2048;
 export const FOUR_ARMY_COMMAND_LIMIT = FOUR_ARMY_LONG_COMMANDS;
 export type FourArmyView = 'all' | FourArmyId;
 interface FourArmySaveBase {
+  joint?: JointRecord[];
   plans?: ArmyPlanRecord[];
   format: 'ministr-four-army-spectator' | 'ministr-four-army-match' | 'ministr-four-army-configurable';
   schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
@@ -87,6 +89,7 @@ export function isFourArmySpectatorEnvelope(v: unknown): v is FourArmySpectatorS
       'view',
       'speed',
       'archive',
+      ...(v.joint !== undefined ? ['joint'] : []),
       ...(v.plans !== undefined ? ['plans'] : []),
       ...(v.format === 'ministr-four-army-match' ? ['humanArmy'] : v.format === 'ministr-four-army-configurable' ? ['controllers'] : []),
       ...(v.schemaVersion === 4 || v.schemaVersion === 5 || v.schemaVersion === 6 || v.schemaVersion === 7 || v.schemaVersion === 8 ? ['experience'] : []),
@@ -120,6 +123,7 @@ export function isFourArmySpectatorEnvelope(v: unknown): v is FourArmySpectatorS
     record(v.archive) &&
     record(v.archive.payload) &&
     isFourArmyState(v.archive.payload.state) &&
+    (v.joint === undefined || (v.format === 'ministr-four-army-configurable' && validJointRecords(v.joint, v.archive.payload.state, v.controllers as FourArmyControllers))) &&
     (v.plans === undefined ||
       (v.format === 'ministr-four-army-configurable' && validPlans(v.plans, v.archive.payload.state, fourArmyHumanArmies(v.controllers as FourArmyControllers)))) &&
     (v.format !== 'ministr-four-army-match' ||
