@@ -432,7 +432,7 @@ describe('BackgroundMusicPlayer fallback to the element', () => {
   it('retains position through recording changes and keeps the current battle cue on the unlocked element', async () => {
     const { player, audio } = setup({ ctx: null, settings: { ...defaultMusicSettings, arrangement: 'rock' } });
     await player.unlock();
-    expect(audio.src).toContain('assets/rock/frontier-theme.ogg?v=bgm-1');
+    expect(audio.src).toContain('assets/rock/frontier-theme.ogg?v=bgm-4');
     audio.currentTime = 10;
     player.setSettings({ ...defaultMusicSettings, arrangement: 'arrange1', muted: true });
     expect(audio.src).toContain('assets/arrange1/frontier-theme.ogg?v=bgm-1');

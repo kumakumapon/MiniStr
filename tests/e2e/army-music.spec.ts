@@ -160,7 +160,7 @@ async function expectSingleAudio(page: Page) {
 }
 
 function themeSource(track: string, version: 'original' | 'arrange1' | 'rock') {
-  return version === 'original' ? `assets/${track}-theme.ogg?v=bgm-v1.9.0` : `assets/${version}/${track}-theme.ogg?v=bgm-1`;
+  return version === 'original' ? `assets/${track}-theme.ogg?v=bgm-v1.9.0` : `assets/${version}/${track}-theme.ogg?v=bgm-${version === 'rock' ? '4' : '1'}`;
 }
 
 test('previews Arrangement 1 and restores the selected field music after battle', async ({ page }) => {

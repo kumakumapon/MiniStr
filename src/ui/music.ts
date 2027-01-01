@@ -56,7 +56,8 @@ function trackUrl(track: MusicTrack, arrangement: MusicSettings['arrangement']):
   const file = track === 'battle' ? 'battle-theme' : FIELD_TRACK_FILES[track];
   const assets = `${import.meta.env.BASE_URL}assets/`;
   if (arrangement === 'marching') return `${assets}marching/${file}.ogg?v=${track === 'rock-red' ? 'bgm-4' : 'bgm-5'}`;
-  if (arrangement !== 'original') return `${assets}${arrangement}/${file}.ogg?v=bgm-1`;
+  if (arrangement === 'rock') return `${assets}rock/${file}.ogg?v=bgm-4`;
+  if (arrangement === 'arrange1') return `${assets}arrange1/${file}.ogg?v=bgm-1`;
   return `${assets}${file}.ogg?v=bgm-v1.9.0`;
 }
 

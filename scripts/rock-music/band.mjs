@@ -60,7 +60,7 @@ export class Tape {
           const x = src[(i + this.n - d) % this.n];
           lo += 0.034 * (x - lo);
           top += 0.43 * (x - top);
-          if (i >= 0) channels[ch][i] += (top - lo) * gain;
+          if (i >= 0) channels[ch][i] += (top - lo) * gain * 0.47;
         }
       }
     }
@@ -71,7 +71,10 @@ export class Tape {
       if (this.loop) copy.set(c.subarray(-SR));
       copy.set(c, SR);
       filter(copy, 'hp', 33, 0.69);
-      filter(copy, 'peak', 8100, 0.74, -1.45);
+      // Leave space between bass and guitars without losing the low D.
+      filter(copy, 'peak', 265, 0.85, -4.4);
+      // Keep the pick clear above the extra low-string weight.
+      filter(copy, 'peak', 2560, 0.92, 2.85);
       c.set(copy.subarray(SR));
     }
     // Gentle, stereo-linked bus compression. Pre-roll one second of the
@@ -81,10 +84,12 @@ export class Tape {
     for (let i = this.loop ? -SR : 0; i < this.n; i++) {
       const k = (i + this.n) % this.n;
       const level = Math.max(Math.abs(this.left[k]), Math.abs(this.right[k]));
-      envelope += (level - envelope) * (level > envelope ? 0.0036 : 0.00025);
+      envelope += (level - envelope) * (level > envelope ? 0.0024 : 0.00031);
       if (i < 0) continue;
       const gain = 1.4 / (1 + 1.7 * Math.max(0, envelope - 0.24));
-      const fade = Math.min(1, i / (0.004 * SR), (this.n - 1 - i) / ((this.loop ? 0.004 : 0.15) * SR));
+      // The loop already wraps tails and filter state. A fade at each
+      // boundary would swallow the first beater strike every 16 bars.
+      const fade = this.loop ? 1 : Math.min(1, i / (0.001 * SR), (this.n - 1 - i) / (0.15 * SR));
       for (const c of channels) {
         c[i] = Math.tanh(c[i] * gain) * Math.sin((pi * fade) / 2) ** 2;
         peak = Math.max(peak, Math.abs(c[i]));
@@ -140,7 +145,8 @@ function string(buf, start, note, style, side, level, bend) {
   const freq = hz(note) * (1 + 0.0025 * side + 0.0007 * rand());
   const period = rate / freq;
   const ring = new Float32Array(Math.ceil(2.5 * period) + 1);
-  const pluck = 0.19 + rand() * 0.057,
+  const rhythm = mute || style === 'open';
+  const pluck = (rhythm ? 0.13 : 0.19) + rand() * 0.045,
     panTilt = side * 0.016;
   const bright = clean ? 0.22 : mute ? 0.15 : 0.11;
   const decay = Math.exp(-(mute ? 17 : clean ? 3.7 : lead ? 0.99 : 1.72) / freq);
@@ -151,7 +157,7 @@ function string(buf, start, note, style, side, level, bend) {
     const x = k / count;
     noise += 0.56 * (rand() - noise);
     const shape = x < pluck ? x / pluck : (1 - x) / (1 - pluck);
-    ring[k] = 1.53 * (shape - 0.5) + noise * 0.34 + 0.17 * Math.sin(tau * x * 3 + panTilt);
+    ring[k] = 1.53 * (shape - 0.5) + noise * (rhythm ? 0.115 : 0.25) + 0.17 * Math.sin(tau * x * 3 + panTilt);
   }
   let write = count,
     prev = ring[count - 1],
@@ -170,7 +176,7 @@ function string(buf, start, note, style, side, level, bend) {
     write = (write + 1) % ring.length;
     prev = x;
     last += 0.19 * (x - last);
-    buf[i] += level * ((x - last) * 1.37 + 0.85 * x + 0.2 * rand() * Math.exp(-u * 310));
+    buf[i] += level * ((x - last) * 1.37 + 0.85 * x + (rhythm ? 0.31 : 0.2) * rand() * Math.exp(-u * 310));
   }
 }
 
@@ -181,33 +187,42 @@ function amp(notes, dur, style, side = 0, bend = 0) {
   const mute = style === 'mute',
     clean = style === 'clean',
     lead = style === 'lead';
-  const release = mute ? 0.022 : clean ? 0.13 : 0.051;
+  const rhythm = mute || style === 'open';
+  const release = clean ? 0.13 : lead ? 0.051 : mute ? 0.012 : 0.018;
   const n = length(dur + release);
   const a = new Float32Array(n * 2);
   for (const [p, m] of notes.entries()) {
     string(a, Math.round(2 * SR * p * (0.0027 + 0.00065 * rand())), m, style, side, [1, 0.82, 0.61][p], bend);
   }
-  filter(a, 'hp', lead ? 135 : 83, 0.64, 0, 2 * SR);
-  const gain = clean ? 1.85 : lead ? 5.2 : mute ? 5.9 : 4.4;
+  filter(a, 'hp', rhythm ? 102 : lead ? 168 : 108, 0.64, 0, 2 * SR);
+  // Let the pick drive the preamp harder than the sustained string.
+  filter(a, 'peak', clean ? 3650 : 2450, 0.84, lead ? 4.5 : 4.1, 2 * SR);
+  const gain = clean ? 1.6 : lead ? 4.8 : mute ? 6.5 : 5.3;
   let bias = 0;
   for (let i = 0; i < a.length; i++) {
     const x = a[i] * gain;
-    const y = Math.tanh(x + 0.085);
+    const y = Math.tanh(x + (rhythm ? 0.21 : 0.085));
     bias += 0.0055 * (y - bias);
     a[i] = Math.tanh(1.58 * (y - bias));
   }
-  filter(a, 'lp', clean ? 6400 : 5400, 0.72, 0, 2 * SR);
-  filter(a, 'lp', 7500, 0.65, 0, 2 * SR);
+  filter(a, 'lp', clean ? 8800 : 7800, 0.72, 0, 2 * SR);
+  filter(a, 'lp', 8600, 0.65, 0, 2 * SR);
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) out[i] = (a[2 * i] + a[2 * i + 1]) * 0.5;
-  filter(out, 'hp', lead ? 168 : 86, 0.77);
-  filter(out, 'peak', mute ? 155 : 181, 0.98, mute ? 3 : 1.4);
-  filter(out, 'peak', lead ? 830 : 420, 1.12, lead ? -1.8 : -3.2);
-  filter(out, 'peak', side > 0 ? 2140 : 1660, 1.18, lead ? 1.25 : 2.8);
-  filter(out, 'lp', side > 0 ? 4060 : 4550, 0.81);
+  filter(out, 'hp', rhythm ? 93 : lead ? 195 : 99, 0.77);
+  // Leave the low-string thump to the bass and kick. The pick lives
+  // above the cabinet midrange, including when summed to mono.
+  if (rhythm) filter(out, 'peak', 192, 0.86, -2.4);
+  filter(out, 'peak', lead ? 613 : 427, 1.05, lead ? -2.7 : -4.4);
+  // Keep the pick audible on small speakers while the two cabinets
+  // reinforce different harmonics of the low strings.
+  if (rhythm) filter(out, 'peak', side > 0 ? 1120 : 830, 1.25, 2.7);
+  filter(out, 'peak', side > 0 ? 2320 : 1770, 1.08, rhythm ? 5.25 : lead ? 3.1 : 4.2);
+  filter(out, 'peak', side > 0 ? 3920 : 3530, 1.25, clean ? 3.5 : 4.8);
+  filter(out, 'lp', clean ? 8300 : side > 0 ? 6650 : 7100, 0.75);
   for (let i = 0; i < n; i++) {
     const u = i / SR;
-    out[i] *= Math.min(1, u / 0.0017, (n - i) / (SR * release)) * Math.exp(-u * (mute ? 8.8 : lead ? 0.39 : clean ? 1.7 : 0.64));
+    out[i] *= (1 + (mute ? 0.57 : 0.25) * Math.exp(-u * 65)) * Math.min(1, u / 0.0011, (n - i) / (SR * release)) * Math.exp(-u * (mute ? 12 : lead ? 0.39 : clean ? 1.7 : 0.64));
   }
   return out;
 }
@@ -215,26 +230,27 @@ function amp(notes, dur, style, side = 0, bend = 0) {
 export function riff(song, t, dur, root, muted, vol) {
   for (const side of [-1, 1]) {
     const chord = muted ? [root, root + 7] : [root, root + 7, root + 12];
-    const wav = amp(chord, dur, muted ? 'mute' : 'open', side);
-    song.play(wav, t + (side > 0 ? 0.007 : 0) + rand() * 0.0016, vol * (1 + 0.03 * rand()), side * 0.82);
+    const wav = amp(chord, dur, muted ? 'mute' : 'open', side, muted ? -0.031 : -0.018);
+    song.play(wav, t + (side > 0 ? 0.009 : 0) + rand() * 0.0016, vol * (1.1 + 0.03 * rand()), side * 0.91);
   }
 }
 export function solo(song, t, dur, note, vol, pan, bend, delay = 0) {
   const wav = amp([note], dur, 'lead', pan, bend);
   song.play(wav, t, vol, pan);
   if (delay) {
-    song.play(wav, t + delay, vol * 0.215, pan > 0 ? -0.62 : 0.62);
-    song.play(wav, t + delay * 2, vol * 0.073, pan > 0 ? 0.56 : -0.56);
+    song.play(wav, t + delay, vol * 0.155, pan > 0 ? -0.62 : 0.62);
+    song.play(wav, t + delay * 2, vol * 0.052, pan > 0 ? 0.56 : -0.56);
   }
 }
 export function clean(song, t, dur, note, gain, pan, delay = 0) {
   const wav = amp([note], dur, 'clean', pan);
   song.play(wav, t, gain, pan);
-  if (delay) song.play(wav, t + delay, gain * 0.34, -pan);
+  if (delay) song.play(wav, t + delay, gain * 0.265, -pan);
 }
 
 export function bass(song, t, dur, m, level, slide = 0) {
-  const n = length(dur + 0.034),
+  const release = Math.min(0.034, dur / 4);
+  const n = length(dur + release),
     f = hz(m);
   const a = new Float32Array(n);
   let phase = 0;
@@ -243,10 +259,17 @@ export function bass(song, t, dur, m, level, slide = 0) {
       edge = Math.exp(-u * 19);
     phase += (tau * f * (1 + 0.021 * Math.exp(-u * 57) + slide * Math.exp(-u * 27))) / SR;
     const finger = Math.sin(phase) + 0.47 * Math.sin(2 * phase + 0.13) + (0.18 + 0.27 * edge) * Math.sin(phase * 3.001) + 0.25 * edge * Math.sin(phase * 5.006);
-    a[i] = Math.min(1, u / 0.002, (n - i) / (0.034 * SR)) * Math.exp(-u * 1.46) * (0.83 * Math.tanh(finger * 1.8) + 0.19 * Math.sin(phase) + 0.22 * rand() * Math.exp(-u * 131));
+    // A clipped pick layer leaves the fundamental intact under the riff.
+    const pick = Math.tanh(3.8 * (finger - Math.sin(phase) + 0.35 * edge * Math.sin(phase * 9)));
+    a[i] =
+      Math.min(1, u / 0.001, (n - i) / (release * SR)) *
+      Math.exp(-u * 1.2) *
+      (0.68 * Math.tanh(finger * 1.8) + 0.32 * Math.sin(phase) + 0.24 * pick + 0.22 * rand() * Math.exp(-u * 131));
   }
-  filter(a, 'lp', 2350, 0.76);
-  song.play(a, t, level);
+  filter(a, 'peak', 215, 0.94, -2.3);
+  filter(a, 'peak', 1150, 0.9, 4.2);
+  filter(a, 'lp', 3350, 0.76);
+  song.play(a, t, level * 0.9);
 }
 
 // Drum shells ring in several non-harmonic modes. Snare wires and cymbals
@@ -274,17 +297,22 @@ function skin(song, t, pitch, duration, vol, pan, drop) {
   song.play(a, t, vol, pan);
 }
 export function kick(song, t, v) {
-  skin(song, t, 53, 0.42, v, 0, 158);
-  song.play(noise(0.043, 1800, 6200, 106), t, v * 0.71);
+  skin(song, t, 53, 0.305, v, 0, 143);
+  skin(song, t, 108, 0.123, v * 0.44, 0, 156);
+  const beater = noise(0.04, 1950, 6600, 145);
+  filter(beater, 'peak', 3480, 1.2, 5);
+  song.play(beater, t, v * 1.19);
 }
 export function snare(song, t, v) {
-  skin(song, t, 187 + rand() * 3.2, 0.29, v * 0.93, -0.05, 138);
-  skin(song, t + 0.0038, 328, 0.12, v * 0.41, 0.08, 42);
-  const wires = noise(0.32, 1160, 11200, 18);
+  skin(song, t, 181 + rand() * 3.2, 0.34, v * 1.16, -0.05, 138);
+  skin(song, t + 0.0038, 356, 0.112, v * 0.49, 0.08, 42);
+  const wires = noise(0.32, 1050, 10700, 17);
   filter(wires, 'peak', 2800, 1.1, 3);
-  song.play(wires, t, v * 1.23, 0.02);
+  song.play(wires, t, v * 1.32, 0.02);
   song.play(wires, t + 0.017, v * 0.34, -0.39);
   song.play(noise(0.25, 690, 5700, 18), t + 0.009, v * 0.65, 0.36);
+  // Short gated room, spread across the kit, clear of the next backbeat.
+  for (const side of [-1, 1]) song.play(noise(0.15, 430, 6800, 11), t + 0.023 + side * 0.004, v * 0.43, side * 0.8);
 }
 export function cymbal(song, t, type, vol, pan) {
   const [dur, rate, lo] = { closed: [0.105, 57, 6300], open: [0.39, 14, 5200], crash: [1.92, 3.1, 3600], ride: [0.58, 10, 5100] }[type];
@@ -318,6 +346,6 @@ export function fill(song, t, unit, level, quick) {
     const pan = step * 0.31 - 0.45;
     const onset = t + unit * step + rand() * 0.0015;
     skin(song, onset, f, 0.48, level * (0.78 + step * 0.09), pan, 47);
-    song.play(noise(0.056, 800, 6000, 73), onset, level * 0.44, pan);
+    song.play(noise(0.056, 800, 6000, 73), onset, level * 0.69, pan);
   }
 }

@@ -133,16 +133,16 @@ describe('field track setting', () => {
       battle: '5f901413e6ad1decabcc12553302a74553ef872c66060f5d6c2705ee6bfdbfff',
     },
     rock: {
-      'rock-red': '56ab8e2b34f50f0a6e914e621de6349108bc20060c44932949cdc0f5f07b3693',
-      'rock-blue': '134f34a4eeb8e7d7f09e943887931849954b48a6f6bae34e324bb4dfa61f87c9',
-      march: 'e4218733796dff02c1211c346e07c5e10c4dde6479c55ae9478fbaa89d21693f',
-      dawn: '82dca7787ce578bc9bb81aa0720769a05446dd56e0e5b7557f859a59cd422991',
-      drive: '56d95a118222a4d03e5b15fd0d6306cc8d74f8923e3bc87c66b09e1cd5b2ba3b',
-      wasteland: 'd4129a987d6f6d7ba7c7718c34e9d56032f4a0a8507b9957d7b235aee8acc28a',
-      mist: '96f42647fed4aff2afd1232e3bf79e0d82c3a76112e7a9fd7d8b841f1dcfdcc0',
-      'night-patrol': 'fe60bba2c314caea208f4f95ac1605dfb79d4421fc0aadb3fe27003020a29dc5',
-      'wave-signal': '457ff8248249529ac7d72552cca0feca63a18141efd8f6e13919b116f2527983',
-      battle: 'e31599e7e865609561c4d2bf5d6a2991aa083bec8320cffae75470ae6e7a7103',
+      'rock-red': '4a7741ecb978ac2f8a4a563570ad809e8c3378a6f47b2eeaa4bc82f0da6661f8',
+      'rock-blue': 'c6ee5eb5967aee28bfe5b0d7d44ad57da0b1a532d106273d7e6ce8d027071ab0',
+      march: '4227633b0122a269e469e7def219a91dad5f110eb1ee52f4408fec5baa93afe7',
+      dawn: '92dfccb3ddc89e174d0e54160e398e1c2f4676ae1fac821fe2d577f129c93fe1',
+      drive: '029e9f79f1811e30c3b9caec4f9762faaf2cd61edcebd0062af2c763b483f19d',
+      wasteland: '4181d9179cac4fd905952b03ebd373dd8ae482009a96747ec5cc7b923883ed5e',
+      mist: 'aed1a82c3e2e2ee34cab8e15a671e995c0afc8682ed2f3cbfb4ba908c28e8d7a',
+      'night-patrol': '20afd6e3333d66e6b14273d7c76196864d0ee4b6006a06329afcf896dc743730',
+      'wave-signal': '482c013e5878c18af61afd39613f43323cadb33efcae35f1f8c588d88c729c32',
+      battle: '1f878217f6fa3bd623cc06ebec2c9abf77cf6067f9bc5d73bd8c0c7b316ee2ce',
     },
   };
   const variants = ['original', 'arrange1', 'rock', 'marching'] as const;
@@ -160,6 +160,7 @@ describe('field track setting', () => {
       else player.setSettings({ ...settings, fieldTrack: track });
       const path = themePath(variant, files[track]);
       expect(audio.src.split('?')[0], track).toBe(import.meta.env.BASE_URL + path);
+      if (variant === 'rock') expect(audio.src.split('?')[1]).toBe('v=bgm-4');
       if (variant === 'marching') expect(audio.src.split('?')[1]).toBe(track === 'rock-red' ? 'v=bgm-4' : 'v=bgm-5');
       const bytes = readFileSync(`public/${path}`);
       expect(createHash('sha256').update(bytes).digest('hex'), track).toBe(expected[track]);
