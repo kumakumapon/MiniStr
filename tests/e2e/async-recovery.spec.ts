@@ -97,3 +97,38 @@ test('restore a damaged slot only after the overwrite warning and backup confirm
   await page.locator('#async-resume').click();
   await expect(page.locator('.tile[data-x="0"][data-y="4"] .unit.red')).toBeVisible();
 });
+
+test('restores a private slot into an empty slot and validates pasted turns without overwriting on preview', async ({ page }) => {
+  const blue = valueOf(createAsyncMatch(id, 'blue'));
+  const raw = serializeAsyncMatch(blue);
+  await page.goto('/');
+  await page.locator('#open-async').click();
+  await page.getByText('この枠のバックアップ・復旧').click();
+  const picker = page.getByLabel('空き枠に復元');
+  await picker.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.locator('#async-status')).not.toBeEmpty();
+  expect(await slot(page)).toBeNull();
+  page.once('dialog', (dialog) => dialog.accept());
+  await picker.setInputFiles({ name: 'private.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
+  await page.getByText('手番JSONを貼り付け').click();
+  await page.getByLabel('手番JSONを貼り付け').fill(valueOf(exportTurn(passed)));
+  await page.getByText('貼り付けた手番を検証').click();
+  await expect(page.locator('#async-accept')).toBeVisible();
+  expect(await slot(page)).toBe(raw);
+});
+
+test('copy uses only the public turn, with file export still available', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text;
+        },
+      },
+    });
+  });
+  await open(page, serializeAsyncMatch(passed));
+  await page.getByText('手番JSONをコピー', { exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', valueOf(exportTurn(passed)));
+  await expect(page.locator('#async-export')).toBeVisible();
+});

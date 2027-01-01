@@ -233,6 +233,9 @@ export class RequestEditor {
       })
       .filter(Boolean);
     const completed = this.allies.filter((a) => this.report(a)?.achieved).length;
+    const pending = this.allies.filter((a) => this.lookup(a) && !this.report(a)).length;
+    const arrived = this.allies.reduce((sum, a) => sum + (this.report(a)?.arrived ?? 0), 0);
+    const assigned = this.allies.reduce((sum, a) => sum + (this.report(a)?.units.size ?? 0), 0);
     const response = report
       ? [
           label(report.signal.to),
@@ -259,13 +262,19 @@ export class RequestEditor {
     const status = sent ? `${t('要請中', 'Sent')} · ${label(sent.to)} ${names[sent.kind]} ${coord(sent.target)}` : t('要請なし', 'No request');
     return `<section class="assist-detail plan-panel">
       <div class="plan-head"><strong>${t('同盟CPUへの作戦要請', 'Request allied CPU')}</strong><button data-assist="close" type="button">${t('閉じる', 'Close')}</button></div>
+      ${
+        assignments.length
+          ? `<section class="joint-progress"><strong>${t('達成 ', 'Achieved ')}${completed}/${assignments.length} · ${t('返答待ち ', 'Pending ')}${pending} · ${t('目標付近 ', 'Near target ')}${arrived}/${assigned}</strong>
+      <ul>${assignments.map((line) => '<li>' + line + '</li>').join('')}</ul></section>`
+          : ''
+      }
       <div class="plan-tools">${this.allies.map((a) => option(a, label(a), a === this.to)).join('')}</div>
       <div class="plan-tools">${requestKinds.map((k) => option('ask-' + k, names[k], k === this.kind)).join('')}</div>
       <div class="plan-tools">${t('開始', 'Start')}${timing}</div>
       <div class="plan-tools">${t('期限', 'Duration')}${duration}</div>
       <small>${schedule.turns > 0 ? label(this.to) + ' · ' + interval(schedule) + (schedule.turns < this.duration ? t('（対局期限まで）', ' (match limit)') : '') : t('対局期限を超えています。', 'Past the match limit.')}</small>
       <div class="plan-tools">${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
-      ${this.allies.length > 1 ? `<p>${assignments.length ? t('達成 ', 'Achieved ') + completed + '/' + assignments.length + '<br>' : ''}${assignments.join('<br>')}</p><button type="button" data-plan="joint-all" ${this.target && this.allies.every((a) => this.schedule(a).turns > 0) ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
+      ${this.allies.length > 1 ? `<button type="button" data-plan="joint-all" ${this.target && this.allies.every((a) => this.schedule(a).turns > 0) ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
       <div class="plan-status" role="status">${status}${sent ? ' · ' + interval(sent) + ' · ' + t('残り' + sent.turns + '手番', sent.turns === 1 ? '1 turn left' : sent.turns + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target && schedule.turns > 0 ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}

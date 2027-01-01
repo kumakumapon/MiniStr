@@ -155,6 +155,10 @@ it('reuses an isolated verified long record on resume and rename, but verifies a
   const renamed = await codec.run(named);
   expect(renamed?.ok && renamed.value.save.name).toBe(named.name);
   expect(worker).toHaveBeenCalledTimes(1);
+  if (!renamed?.ok) throw Error('rename failed');
+  renamed.value.save.archive.payload.commands.length = 0;
+  const again = await codec.run(renamed.value.text);
+  expect(again?.ok && again.value.save.archive.payload.commands.length).toBe(64);
   const cancelled = codec.run(renamed?.ok ? renamed.value.text : '');
   codec.cancel();
   expect(await cancelled).toBeUndefined();

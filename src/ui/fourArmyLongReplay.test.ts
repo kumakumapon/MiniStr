@@ -21,6 +21,21 @@ describe('bounded long replay navigation', () => {
     expect(r.position).toBe(at);
     expect(r.state).toEqual(before);
   }, 10000);
+  it('continues a forward skip from the cursor and preserves the verified result', async () => {
+    const { map, commands } = cached.archive.payload;
+    const replay = new FourArmyReplay(map, commands);
+    await replay.seek(58);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1);
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const result = await replay.seek(63);
+      expect(timer).not.toHaveBeenCalled();
+      expect(result).toEqual(fourArmySpectatorFixture(63).archive.payload.state);
+    } finally {
+      timer.mockRestore();
+      clock.mockRestore();
+    }
+  });
   it('keeps progress notifications from completing a file request, then settles cancellation', async () => {
     const w = { onmessage: null as ((e: MessageEvent) => void) | null, onerror: null, terminate: vi.fn(), postMessage: vi.fn() },
       codec = new FourArmyFileCodec(() => w as unknown as Worker),

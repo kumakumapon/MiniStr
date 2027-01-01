@@ -42,13 +42,18 @@ export class FourArmyReplay {
     const verified = this.verified.filter((p) => p.position <= position).at(-1);
     const cached = Math.max(...[...this.checkpoints.keys()].filter((i) => i <= position));
     const singleStep = position === this.position + 1;
-    const base = singleStep ? this.position : Math.max(cached, verified?.position ?? 0);
-    let state = singleStep ? this.current : base === verified?.position ? verified.state : this.checkpoints.get(base)!;
+    // Nearby forward skips can continue from the committed cursor. Do not
+    // skip the history needed to rebuild reports on a multi-command jump.
+    const checkpoint = Math.max(cached, verified?.position ?? 0);
+    const fromCursor = singleStep || (this.position <= position && this.position >= checkpoint && (!reports || this.position <= position - 64));
+    const base = fromCursor ? this.position : checkpoint;
+    let state = fromCursor ? this.current : base === verified?.position ? verified.state : this.checkpoints.get(base)!;
     // Observe only the tail already traversed by a jump. Never replay extra
     // commands to reconstruct reports or read history past the requested cursor.
     const start = Math.max(base, position - 64);
     if (reports && start === base) reports.reset(state, base !== 0);
     let combat: CombatSummary<FourArmyId> | undefined;
+    let sliceStart = performance.now();
     for (let i = base; i < position; i++) {
       if (revision !== this.revision) return;
       const next = singleStep ? applyFourArmyCommandWithCombat(state, this.commands[i]) : { ...applyFourArmyCommand(state, this.commands[i]), combat: undefined };
@@ -65,7 +70,12 @@ export class FourArmyReplay {
           this.checkpoints.delete(oldest);
         }
       }
-      if ((i - base) % 8 === 7) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // Yield early for cancellation, then by time budget. A separate timer
+      // every eight cheap commands is costly on browsers with a timer floor.
+      if (i - base === 7 || performance.now() - sliceStart >= 10) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStart = performance.now();
+      }
     }
     if (revision !== this.revision) return;
     this.lastCombat = combat;

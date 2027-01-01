@@ -20,16 +20,17 @@ export class FourArmyFileCodec {
   private reuse(value: string | FourArmySpectatorSave): FourArmyFileResult | undefined {
     const last = this.last;
     if (!last) return;
-    if (typeof value === 'string') return last.text === value ? structuredClone(last) : undefined;
+    if (typeof value === 'string') return last.text === value ? last : undefined;
     // Revalidate the envelope and size. Only presentation metadata may differ.
     if (!value?.archive?.payload?.commands || value.archive.payload.commands.length !== last.save.archive.payload.commands.length) return;
     const encoded = encodeFourArmySpectatorSave(value);
     if (!encoded.ok) return;
     const { name, savedAt, speed } = value;
     const updated = { ...last.save, name, savedAt, speed };
+    if (encoded.value === last.text) return last;
     const expected = encodeFourArmySpectatorSave(updated);
     if (!expected.ok || expected.value !== encoded.value) return;
-    return structuredClone({ ...last, text: encoded.value, save: updated });
+    return { ...last, text: encoded.value, save: updated };
   }
   private worker?: Worker;
   private settle?: (v: GameResult<FourArmyFileResult> | undefined) => void;
@@ -54,8 +55,10 @@ export class FourArmyFileCodec {
     if (reused) {
       return Promise.resolve().then(() => {
         if (generation !== this.generation) return;
-        this.last = structuredClone(reused);
-        return { ok: true as const, value: reused };
+        // reuse returns only private data, including validated scalar metadata.
+        // Copy once at the public boundary, after the cancellation check.
+        this.last = reused;
+        return { ok: true as const, value: structuredClone(reused) };
       });
     }
     const id = this.generation,
