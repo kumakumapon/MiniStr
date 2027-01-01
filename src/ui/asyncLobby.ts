@@ -46,6 +46,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
   const army = (side: PlayerId) => (side === 'red' ? t('赤軍', 'Red') : t('青軍', 'Blue'));
   const name = (mapId: string) => scenarioDisplayName(asyncMaps.find((map) => map.id === mapId)!);
   const gate = new AsyncRequestGate();
+  const deleted = new Map<string, string>();
   let key = selection.get(storage) ?? ASYNC_KEY;
   let saved = storage.getItem(key);
   let parsed = saved === null ? undefined : parseAsyncMatch(saved);
@@ -103,7 +104,10 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     const prompt = t(label + ' を削除しますか？ この対局の手番を再出力できなくなります。', 'Delete ' + label + '? You will lose this match and cannot re-export its turn.');
     if (!window.confirm(prompt) || !available()) return;
     try {
+      const backup = match ? privateSlot(storage, key, match.matchId, saved, match.turns.length, senderFor(match.turns.length + 1), match.side) : undefined;
       storage.removeItem(key);
+      if (backup) deleted.set(key, backup);
+      else deleted.delete(key);
       trackTurn(storage, key);
     } catch {
       fail(storage.conflicted ? 'conflict' : 'save');
@@ -153,6 +157,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     try {
       const raw = serializeAsyncMatch(next);
       storage.setItem(key, raw);
+      deleted.delete(key);
       saved = raw;
       match = next;
       return true;
@@ -231,6 +236,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     }
     if (saved === null)
       slotBackup(panel, t, {
+        deleted: deleted.get(key),
         max: ASYNC_MAX_BYTES + 4096,
         restore: (text) => {
           if (saved !== null || !available()) return;
@@ -244,7 +250,8 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
             return notice(t('同じ対局IDが別の保存枠にあります。', 'This match ID is in another slot.'), 'duplicate');
           if (
             !window.confirm(
-              t('自分用の記録を復元しますか？', 'Restore this private record?') +
+              slotName(key) +
+                t('（空き）に復元しますか？', ' (empty) · Restore this private record?') +
                 ' ' +
                 name(m.mapId) +
                 ' · ' +

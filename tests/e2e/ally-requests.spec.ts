@@ -11,6 +11,10 @@ test('a human can request, revise and withdraw allied support without taking an 
   await page.locator('#four-start').click();
   const assist = page.locator('#four-assist');
   const action = (name: string) => assist.locator('[data-plan="' + name + '"]');
+  await assist.locator('[data-assist=compact]').click();
+  await expect(assist.locator('[data-assist=plan]')).toBeHidden();
+  await expect(assist.locator('[data-assist=report]')).toBeVisible();
+  await assist.locator('[data-assist=compact]').click();
   await assist.locator('[data-assist=plan]').click();
   await action('allies').click();
   await expect(action('send')).toBeDisabled();

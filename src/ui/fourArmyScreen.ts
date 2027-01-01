@@ -572,6 +572,7 @@ export class FourArmyScreen {
       this.count,
       this.name,
       JSON.stringify(this.matchPlans()),
+      JSON.stringify(this.allyRequests.save(this.controllers)),
       JSON.stringify(this.settings),
       JSON.stringify(this.controllers),
       this.highlight?.view ?? this.view,
@@ -1423,10 +1424,12 @@ export class FourArmyScreen {
     if (!this.session || !this.map) throw Error('No four-army match');
     const state = this.session.state;
     const engine = state.engineVersion;
+    const joint = this.allyRequests.save(this.controllers);
     const plans = this.matchPlans();
     const recordsControlHistory = engine >= 6 || isFourArmyCpuCompatible(this.cpuVersion, 2) || this.controlHistory.events.length > 0;
     return {
       format: 'ministr-four-army-configurable',
+      ...(joint.length ? { joint } : {}),
       ...(plans.length ? { plans } : {}),
       controllers: structuredClone(this.controllers),
       schemaVersion: engine >= 6 ? engine + 1 : recordsControlHistory ? 6 : this.map.match ? 5 : 4,
@@ -1929,6 +1932,7 @@ export class FourArmyScreen {
           ? saved.controlHistory
           : undefined,
     });
+    if (!research) this.allyRequests.restore(saved.joint);
     this.effects = new Map(record.effects);
     if (this.map) this.assist.plans.restore(this.map, saved.plans);
     this.view = saved.view;

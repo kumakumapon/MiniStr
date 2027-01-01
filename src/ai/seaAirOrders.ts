@@ -1,4 +1,4 @@
-import { affordableRepair, isServiceTile, repairCost, REPAIR_HP_STEP } from '../game/logistics';
+import { fixedSupplyAvailable, affordableRepair, isServiceTile, repairCost, REPAIR_HP_STEP } from '../game/logistics';
 import { logisticsOrder } from '../game/logisticsOrders';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deployCargo, embarkCargo, freeCargoSlots, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
@@ -56,6 +56,7 @@ export function carrierRecoveryOrder(
   carrier: Unit,
   ownIds?: ReadonlySet<string>,
   budgetRecovery = false,
+  turnsLeft = Infinity,
 ): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
   if (state.transportTrial !== 'carrier-repair-v1' || carrier.kind !== 'carrier' || carrier.hasActed || !isDeployedUnit(carrier)) return;
   const aircraft = state.units.filter(
@@ -78,8 +79,12 @@ export function carrierRecoveryOrder(
   }
   if (carrier.hasMoved || freeCargoSlots(state, carrier) < 1) return;
   const position = carrier.position;
+  // Boarding uses this turn. A ship that sails on the next turn gets
+  // its first repair at the following upkeep. Already embarked units stay safe.
+  const sailing = Math.ceil(remaining / unitStats.carrier.movement);
   const ready = aircraft
     .filter(isDeployedUnit)
+    .filter((plane) => sailing + Math.ceil((90 - plane.hp) / REPAIR_HP_STEP) <= turnsLeft)
     .filter((plane) => !plane.hasActed && !isServiceTile(state, plane.position, plane.kind, carrier.owner) && !state.units.some((u) => u.embarkedIn === plane.id))
     .sort((a, b) => a.hp - b.hp);
   // Each turn buys one full repair step. Estimate the entire trip to the
@@ -148,4 +153,11 @@ export function carrierOrder(
     if (needsSupplies(unit) && embarkCargo(state, carrier.id, [...unitIds, unit.id]).ok) unitIds.push(unit.id);
   }
   if (unitIds.length) return { type: 'embarkCargo', transportId: carrier.id, unitIds };
+}
+
+/** Only a free, supplied step on a shorter known route helps the landing. */
+export function hasOnwardSupply(view: GameState, kind: Unit['kind'], beach: Position, distance: number, route: ReadonlyMap<string, number>, occupied?: ReadonlySet<string>) {
+  return neighbors(beach).some(
+    (next) => !occupied?.has(positionKey(next)) && fixedSupplyAvailable(view, next, kind, 'red') && (route.get(positionKey(next)) ?? Infinity) < distance,
+  );
 }

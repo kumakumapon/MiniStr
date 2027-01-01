@@ -241,13 +241,13 @@ function project(state: FourArmyState, actor: FourArmyId, coalition = false): Ga
 }
 
 function restore(before: FourArmyState, projected: GameState, next: GameState, actor: FourArmyId): FourArmyState {
-  const owners = new Map(before.units.map((u) => [u.id, u.owner]));
+  const original = new Map(before.units.map((u) => [u.id, u]));
   const revealed = before.extensions?.revealed && { ...before.extensions.revealed };
   if (revealed && next.tactics) {
     revealed[actor] = next.tactics.revealed.red;
-    const defender = owners.get(next.tactics.lastCombat?.defenderId ?? '');
+    const defender = original.get(next.tactics.lastCombat?.defenderId ?? '')?.owner;
     if (defender && next.tactics.revealed.blue.length) revealed[defender] = [...new Set([...revealed[defender], ...next.tactics.revealed.blue])];
-    const newlySubmerged = new Set(next.units.filter((unit) => unit.submerged && !before.units.find((old) => old.id === unit.id)?.submerged).map((unit) => unit.id));
+    const newlySubmerged = new Set(next.units.filter((unit) => unit.submerged && !original.get(unit.id)?.submerged).map((unit) => unit.id));
     if (newlySubmerged.size) for (const army of fourArmyParticipants(before)) revealed[army] = revealed[army].filter((id) => !newlySubmerged.has(id));
   }
   // Preserve the validated terrain when the projected command leaves it unchanged.
@@ -278,7 +278,7 @@ function restore(before: FourArmyState, projected: GameState, next: GameState, a
     ...before,
     board,
     ...clean({
-      units: next.units.map((u) => ({ ...u, owner: owners.get(u.id) ?? actor })),
+      units: next.units.map((u) => ({ ...u, owner: original.get(u.id)?.owner ?? actor })),
       ...(before.bridges
         ? { bridges: (next.bridges ?? []).map((b) => ({ ...b, owner: before.bridges!.find((old) => positionKey(old.position) === positionKey(b.position))?.owner ?? actor })) }
         : {}),
@@ -574,15 +574,19 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     )
       return false;
   } else if (Object.hasOwn(s, 'bridges')) return false;
+  // Count capitals during the mandatory per-cell shape check, without flattening the board.
+  let capitalCount = 0;
   if (
     !s.board.terrain.every(
       (row) =>
         Array.isArray(row) &&
         row.length === s.board.width &&
-        row.every(
-          (t) =>
-            record(t) && keys(t, ['kind'], ['owner', 'capturePoints']) && (t.owner === undefined || (army(t.owner) && s.alive.includes(t.owner) && isPropertyTerrainKind(t.kind))),
-        ),
+        row.every((t) => {
+          if (!record(t) || !Object.hasOwn(t, 'kind')) return false;
+          for (const k of Object.keys(t)) if (k !== 'kind' && k !== 'owner' && k !== 'capturePoints') return false;
+          if (t.kind === 'capital') capitalCount++;
+          return t.owner === undefined || (army(t.owner) && s.alive.includes(t.owner) && isPropertyTerrainKind(t.kind));
+        }),
     )
   )
     return false;
@@ -603,11 +607,7 @@ export function isFourArmyState(value: unknown): value is FourArmyState {
     )
       return false;
   }
-  if (
-    s.board.terrain.flat().filter((t) => t.kind === 'capital').length !== participants.length ||
-    !participants.every((a) => s.board.terrain[s.capitals[a].y]?.[s.capitals[a].x]?.kind === 'capital')
-  )
-    return false;
+  if (capitalCount !== participants.length || !participants.every((a) => s.board.terrain[s.capitals[a].y]?.[s.capitals[a].x]?.kind === 'capital')) return false;
   if (
     !Array.isArray(s.units) ||
     s.units.length > FOUR_ARMY_UNIT_CEILING ||

@@ -1,3 +1,9 @@
+import { packFourArmyCommands } from '../game/fourArmyCommandLog';
+import { fourArmySpectatorFixture } from '../game/fourArmySpectator.fixture';
+import { fourArmyArchiveRuleset } from '../game/fourArmyArchive';
+import { fourArmyExperienceManifest, initialFourArmyExperience } from '../game/fourArmyExperience';
+import { parseFourArmySpectatorSave } from '../game/fourArmySpectatorSave';
+import { validJointRecords } from '../game/jointRecord';
 import { expect, it } from 'vitest';
 import { FOUR_ARMY_LATEST_CPU_VERSION } from '../ai/fourArmyCpuVersion';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
@@ -180,4 +186,58 @@ it('retains the last twelve objective reports after sending later requests', () 
       expect(log).toContain('<li>R13 · Army 1 Support (4, 5) · Achieved 1/1');
     }
   }
+});
+
+it('restores pending allied orders and bounded history without sharing mutable assignments', () => {
+  const box = new AllyRequests();
+  const editor = box.planning(sender, controls, () => true)!.edit();
+  editor.target = { x: 3, y: 4 };
+  editor.choose('repeat');
+  editor.choose('send');
+  box.forCpu('army1', state);
+  box.advance({ actor: 'army1', type: 'endTurn' }, state);
+  const rows = box.save(controls);
+  expect(validJointRecords(rows, state, controls)).toBe(true);
+  expect(validJointRecords(rows, state, fourArmyControllers())).toBe(false);
+  expect(validJointRecords([...rows, ...rows], state, controls)).toBe(false);
+  const copy = new AllyRequests();
+  copy.restore(rows);
+  expect(copy.save(controls)).toEqual(rows);
+  expect(rows[0]!.history).toHaveLength(1);
+  const task = rows[0]!.pending[0]!;
+  expect(task.turns).toBe(2);
+  for (const bad of [{ target: { x: -1, y: 0 } }, { turns: 8 }, { deadline: 99 }, { to: 'army2' }, { kind: 'unknown' }])
+    expect(validJointRecords([{ ...rows[0], pending: [{ ...task, ...bad }] }], state, controls)).toBe(false);
+  task.target.x = 0;
+  expect(copy.forCpu('army1', state)[0]?.target.x).toBe(3);
+});
+
+it('checks joint requests on full save import and still loads records without them', () => {
+  const map = valueOf(createExpandedBattleMap({ allianceRules: 1, teams: { army3: 'army1' } }));
+  const box = new AllyRequests();
+  const editor = box.planning(sender, controls, () => true)!.edit();
+  editor.target = { x: 3, y: 4 };
+  editor.choose('send');
+  const base = fourArmySpectatorFixture();
+  const save = {
+    ...base,
+    format: 'ministr-four-army-configurable',
+    schemaVersion: state.engineVersion + 1,
+    cpuVersion: FOUR_ARMY_LATEST_CPU_VERSION,
+    view: 'army3',
+    controllers: controls,
+    controlHistory: { initial: controls, events: [] },
+    experience: fourArmyExperienceManifest(initialFourArmyExperience(state, 0)),
+    archive: {
+      ...base.archive,
+      schemaVersion: state.engineVersion,
+      ruleset: fourArmyArchiveRuleset(state.engineVersion),
+      payload: { state, map, commands: packFourArmyCommands([]) },
+    },
+  };
+  expect(valueOf(parseFourArmySpectatorSave(JSON.stringify(save))).joint).toBeUndefined();
+  const joint = box.save(controls);
+  expect(valueOf(parseFourArmySpectatorSave(JSON.stringify({ ...save, joint }))).joint).toEqual(joint);
+  joint[0]!.pending[0]!.target.y = 100;
+  expect(parseFourArmySpectatorSave(JSON.stringify({ ...save, joint })).ok).toBe(false);
 });

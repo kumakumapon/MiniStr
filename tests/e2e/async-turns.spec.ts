@@ -466,5 +466,10 @@ test('a private three-army slot restores on another device and cannot replace a 
   await to.locator('nav button').nth(1).click();
   await restore();
   await expect(to.getByRole('status')).toContainText('This match is in another slot.');
+  page.once('dialog', (dialog) => dialog.accept());
+  await from.getByText('専用枠を削除').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await from.getByRole('button', { name: /直前の削除/ }).click();
+  await expect(from.locator('input[readonly]')).toHaveValue(id);
   await expect(to.locator('#relay-map')).toBeVisible();
 });

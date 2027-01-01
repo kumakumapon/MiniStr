@@ -135,3 +135,28 @@ it('directs a lone frontier infantry to a reachable neutral factory during the o
   expect(complete).toMatchObject({ type: 'capture', unitId: unit.id });
   expect(valueOf(applyFourArmyCommand(state, complete)).board.terrain[factory.y]![factory.x]?.owner).toBe('army1');
 });
+
+it('keeps a depleted infantry squad beside a friendly depot while the escort operates on the frontier', () => {
+  const map = valueOf(
+    createExpandedBattleMap({ sourceMapId: 'frontier', layoutVersion: latestExpandedBattleLayout('frontier', 4), teams: solo, allianceRules: 1, ending: 'standard', rules }),
+  );
+  let state = valueOf(createFourArmyState(map));
+  while (state.round.round < 3 || active(state) !== 'army1') state = end(state);
+  const soldier = state.units.find((u) => u.owner === 'army1' && u.kind === 'infantry')!;
+  state.board.terrain[5]![4] = { kind: 'supplyDepot', owner: 'army1', capturePoints: 20 };
+  state.board.terrain[5]![5] = { kind: 'plain' };
+  state.units = [
+    ...state.units.filter((u) => u.owner !== 'army1'),
+    { ...soldier, position: { x: 5, y: 5 }, fuel: 2, hasActed: true, hasMoved: true },
+    { id: 'escort', kind: 'apc', owner: 'army1', position: { x: 5, y: 7 }, hp: 100, hasActed: false, hasMoved: false },
+  ];
+  state.players.army1.gold = 0;
+  const view = valueOf(observeFourArmy(state, 'army1'));
+  for (const version of ['four-army-cpu-v28', 'four-army-cpu-v29'] as const) {
+    const order = chooseFourArmyCpuCommand(view, options, version)!;
+    expect(isObservedFourArmyCommand(view, order)).toBe(true);
+    expect(valueOf(applyFourArmyCommand(state, order)).units.find((u) => u.id === soldier.id)?.position).toEqual({ x: 5, y: 5 });
+  }
+  while (state.round.round < 4 || active(state) !== 'army1') state = end(state);
+  expect(state.units.find((u) => u.id === soldier.id)?.fuel).toBe(unitStats.infantry.fuel);
+});

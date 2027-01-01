@@ -20,12 +20,13 @@ function needsSupply(u: FourArmyUnit) {
 const [seedList = '19817,19841,19867,19913', mode = 'all'] = process.argv.slice(2);
 const seeds = seedList.split(',').map(Number);
 if (
-  !['all', 'step', 'control', 'v21', 'v22', 'paired', 'followup', 'support', 'decision', 'decision28'].includes(mode) ||
+  !['all', 'step', 'control', 'v21', 'v22', 'paired', 'followup', 'support', 'decision', 'decision28', 'decision29'].includes(mode) ||
   seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
 )
-  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired|followup|support|decision|decision28]');
+  throw Error('Usage: strait-supply-assessment.ts [seeds] [all|step|control|v21|v22|paired|followup|support|decision|decision28|decision29]');
 
 const comparisons = {
+  decision29: ['v29', 'step29'],
   decision28: ['v27', 'v28', 'step27', 'step28'],
   decision: ['v27', 'step27'],
   paired: ['old', 'standard', 'extra'],
@@ -33,10 +34,12 @@ const comparisons = {
   support: ['revised', 'support', 'step26'],
 } as const;
 const variants =
-  mode === 'decision28' || mode === 'decision' || mode === 'paired' || mode === 'followup' || mode === 'support'
+  mode === 'decision29' || mode === 'decision28' || mode === 'decision' || mode === 'paired' || mode === 'followup' || mode === 'support'
     ? comparisons[mode]
     : (['control', 'v21', 'v22'] as const).filter((v) => mode === 'all' || (mode === 'step' ? v !== 'control' : mode === v));
 const cpu = {
+  v29: 'four-army-cpu-v29',
+  step29: 'four-army-cpu-v29',
   v28: 'four-army-cpu-v28',
   step28: 'four-army-cpu-v28',
   v27: 'four-army-cpu-v27',
@@ -60,7 +63,7 @@ for (const seed of seeds)
   ] as const)
     for (const difficulty of ['normal', 'hard'] as const)
       for (const variant of variants) {
-        const extraStep = ['v21', 'v22', 'extra', 'step25', 'step26', 'step27', 'step28'].includes(variant);
+        const extraStep = ['v21', 'v22', 'extra', 'step25', 'step26', 'step27', 'step28', 'step29'].includes(variant);
         const map = value(
           createExpandedBattleMap({
             sourceMapId: 'strait',

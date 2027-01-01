@@ -76,6 +76,8 @@ it('holds the first landing and supplied cells, then advances safely or escapes 
   expect(decide(state, 'four-army-cpu-v26').type).toBe('endTurn');
   state.round.round = 7;
   expect(decide(state, 'four-army-cpu-v26')).toEqual(advance);
+  expect(decide(state, 'four-army-cpu-v28')).toEqual(advance);
+  expect(decide(state, 'four-army-cpu-v29')).toEqual(advance);
   state.round.round = 6;
   state.board.terrain[5]![4] = { kind: 'supplyDepot', owner: 'army1', capturePoints: 20 };
   expect(decide(state).type).toBe('endTurn');
@@ -84,6 +86,7 @@ it('holds the first landing and supplied cells, then advances safely or escapes 
   troop.hp = 5;
   const escape = decide(state);
   expect(escape).toEqual({ actor: 'army1', type: 'move', unitId: troop.id, destination: { x: 4, y: 5 } });
+  expect(decide(state, 'four-army-cpu-v29')).toEqual(escape);
   expect(value(applyFourArmyCommand(state, escape)).units.find((u) => u.id === troop.id)?.deploymentStep).toBe(false);
 });
 
