@@ -1,4 +1,4 @@
-import { affordableRepair, isServiceTile, repairCost, REPAIR_HP_STEP } from '../game/logistics';
+import { fixedSupplyAvailable, affordableRepair, isServiceTile, repairCost, REPAIR_HP_STEP } from '../game/logistics';
 import { logisticsOrder } from '../game/logisticsOrders';
 import { reachablePositionsForPlayer } from '../game/commands';
 import { deployCargo, embarkCargo, freeCargoSlots, isSeaAirTransport, knownCargoBoard, type CargoDeployment } from '../game/seaAirTransport';
@@ -153,4 +153,11 @@ export function carrierOrder(
     if (needsSupplies(unit) && embarkCargo(state, carrier.id, [...unitIds, unit.id]).ok) unitIds.push(unit.id);
   }
   if (unitIds.length) return { type: 'embarkCargo', transportId: carrier.id, unitIds };
+}
+
+/** Only a free, supplied step on a shorter known route helps the landing. */
+export function hasOnwardSupply(view: GameState, kind: Unit['kind'], beach: Position, distance: number, route: ReadonlyMap<string, number>, occupied?: ReadonlySet<string>) {
+  return neighbors(beach).some(
+    (next) => !occupied?.has(positionKey(next)) && fixedSupplyAvailable(view, next, kind, 'red') && (route.get(positionKey(next)) ?? Infinity) < distance,
+  );
 }

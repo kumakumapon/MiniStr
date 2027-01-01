@@ -37,7 +37,7 @@ import { isDeployedUnit, type Position, type Unit } from '../game/types';
 import { isEmbarkableUnit, unitCategory, unitCost, unitStats } from '../game/units';
 import { fourArmyRuleVersion } from '../game/fourArmyRules';
 import { freeCargoSlots } from '../game/seaAirTransport';
-import { carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
+import { hasOnwardSupply, carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
 import { manhattanDistance, positionKey, terrainAt, unitMovementCost } from '../game/terrain';
 import { crossingDistances } from './crossing';
 import { exactKeys, fourArmyPlanningView, isFourArmyObservation, record } from './fourArmyObservation';
@@ -833,15 +833,7 @@ export function chooseFourArmyCpuCommand(
             { actor, type: 'disembark', transportId: u.id, destination: p },
             (straitCampaign || frontierAssault ? 880 : 400) +
               (transportSupport && u.kind === 'landingShip' && fixedSupplyAvailable(serviceView, p, cargo.kind, 'red') && danger(cargo, p) === 0 ? 14 : 0) +
-              (timelyTransport &&
-              u.kind === 'landingShip' &&
-              d > 0 &&
-              danger(cargo, p) === 0 &&
-              neighbours(p).some(
-                (q) => !occupied?.has(positionKey(q)) && fixedSupplyAvailable(serviceView, q, cargo.kind, 'red') && (footDistance.get(positionKey(q)) ?? Infinity) < d,
-              )
-                ? 8
-                : 0) -
+              (timelyTransport && u.kind === 'landingShip' && d > 0 && danger(cargo, p) === 0 && hasOnwardSupply(serviceView, cargo.kind, p, d, footDistance, occupied) ? 8 : 0) -
               d * 10 -
               danger(cargo, p) * (supportedLanding ? 4 : coastalOrders ? 3 : 1) -
               (alliancePlan?.blocksCapture(p) ? 180 : 0),

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { createBoard, createGameState } from '../game/state';
 import { applyGameCommand } from '../game/session';
 import type { GameState, Unit } from '../game/types';
-import { carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
+import { hasOnwardSupply, carrierOrder, carrierRecoveryOrder, withCargoManifest } from './seaAirOrders';
 import { chooseCpuAction } from './rules';
 import { combinedTactics } from '../game/tactics';
 import { createScenarioInitialState, scenarioById } from '../game/maps';
@@ -280,4 +280,25 @@ it('budgets full repair steps up to 90 HP for new pickups without spending the s
   expect(pick(step)).toMatchObject({ type: 'embarkCargo', unitIds: [first.id] });
   expect(pick(step * 2 + 1)).toBeUndefined();
   expect(carrierRecoveryOrder({ ...game, repairReserve: { red: step * 3, blue: 0 } }, ship)).toMatchObject({ type: 'embarkCargo', unitIds: [first.id, second.id] });
+});
+
+it('prefers an unoccupied supplied step toward the objective, never an unreachable depot or a detour', () => {
+  const beach = { x: 2, y: 4 };
+  const game = state();
+  game.board.terrain[4]![3] = { kind: 'city', owner: 'red' };
+  const route = new Map([['3,4', 1]]);
+  expect(hasOnwardSupply(game, 'infantry', beach, 2, route)).toBe(true);
+  expect(hasOnwardSupply(game, 'infantry', beach, 2, route, new Set(['3,4']))).toBe(false);
+  expect(hasOnwardSupply(game, 'infantry', beach, 2, route, new Set())).toBe(true);
+  expect(hasOnwardSupply(game, 'infantry', beach, 1, route)).toBe(false);
+  expect(hasOnwardSupply(game, 'infantry', beach, 2, new Map())).toBe(false);
+  game.board.terrain[4]![3] = { kind: 'city', owner: 'blue' };
+  expect(hasOnwardSupply(game, 'infantry', beach, 2, route)).toBe(false);
+});
+
+it('does not order a damaged aircraft into a blocked carrier approach', () => {
+  const ship = placed('ship', 'carrier', 4, 4);
+  const jet = placed('jet', 'fighter', 1, 4, { hp: 70 });
+  const game = recoveryTrial(ship, jet, placed('n', 'destroyer', 4, 3), placed('s', 'destroyer', 4, 5), placed('w', 'destroyer', 3, 4), placed('e', 'destroyer', 5, 4));
+  expect(carrierRecoveryOrder(game, ship, undefined, true, 8)).toBeUndefined();
 });
