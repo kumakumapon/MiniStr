@@ -1,6 +1,6 @@
 import { showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
-import { turnFileInput } from './turnFileInput';
+import { turnFileInput, copyTurn, slotBackup } from './turnFileInput';
 import { relayRestoreCache, runRelayJob, type RelayJob } from './relayJob';
 import { parseBoundedJson } from '../game/jsonBoundary';
 import { TurnAssist } from './turnAssist';
@@ -154,6 +154,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     });
   }
   function save(next?: Relay, remove = false, notes = false, incoming = false) {
+    const created = raw === null;
     if (!next && !remove) {
       status.textContent = invalid;
       return;
@@ -168,7 +169,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       if (value && new TextEncoder().encode(value).length > relayBytes - 256) throw Error();
       if (value === null) storage.removeItem(relayKey);
       else storage.setItem(relayKey, value);
-      const created = raw === null;
+
       verified.forget(raw);
       raw = value;
       if (created && next) scroll = undefined;
@@ -177,7 +178,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       return;
     }
     status.textContent = '';
-    if (remove || incoming || (next && (!active(next.state) || next.packet.commands.length === 0))) {
+    if (created || remove || incoming || (next && (!active(next.state) || next.packet.commands.length === 0))) {
       labels.delete(relayKey);
       if (
         !trackTurn(
@@ -358,7 +359,26 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       b.disabled = relayKey === key;
     });
     if (loading) return;
-    if (!m && raw === null) return setup();
+    if (!m && raw === null) {
+      setup();
+      slotBackup(panel, t, {
+        max: relayBytes,
+        restore: (content) => {
+          cancel();
+          processJob({ kind: 'read', content }, (next) => {
+            if (!next) {
+              status.textContent = invalid;
+              return;
+            }
+            if (raw === null && confirm(t('自分用の記録を復元しますか？', 'Restore this private record?') + ' ' + next.packet.id + ' · ' + next.side)) save(next);
+          });
+        },
+        invalid: () => {
+          status.textContent = invalid;
+        },
+      });
+      return;
+    }
     button(panel, t('専用枠を削除', 'Delete slot'), () => {
       if (confirm(t('この複数軍対局を削除しますか？', 'Remove this match?'))) save(undefined, true);
     });
@@ -367,6 +387,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       button(panel, t('原本保存', 'Download original'), () => downloadJson('relay-original.json', raw!));
       return;
     }
+    slotBackup(panel, t, () => raw!);
     const { side, state, packet } = m;
     const next = active(state);
     if (next !== side) scroll = undefined;
@@ -442,14 +463,22 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     };
     showReceipt(panel, storage, relayKey, packet.id, en, refresh);
     const file = relayFile(m);
-    if (file && next !== side)
-      button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () => {
-        downloadJson('MiniStr-' + packet.id + '-' + packet.commands.length + '.json', file);
+    if (file && next !== side) {
+      const sent = () => {
         if (next && [...packet.commands].reverse().find((c) => !machines.includes(c.actor))?.actor === side) {
           if (trackTurn(storage, relayKey, { id: packet.id, seq: packet.commands.length, to: next, status: 'sent' })) refresh();
           else status.textContent = t('受領記録の保存に失敗しました。', 'Receipt storage failed.');
         }
+      };
+      const download = button(panel, next ? t('次の軍へ書き出す', 'Export for next army') : t('全員へ結果を書き出す', 'Export result for all'), () => {
+        downloadJson('MiniStr-' + packet.id + '-' + packet.commands.length + '.json', file);
+        sent();
       });
+      copyTurn(download, t, file, () => {
+        status.textContent = t('手番JSONをコピーしました。', 'Turn JSON copied.');
+        sent();
+      });
+    }
     if (next && next !== side) {
       node(panel, 'p', t('自軍の手番または終局のファイルを受信', 'Import your next turn or final result'));
       const input = node(panel, 'input');

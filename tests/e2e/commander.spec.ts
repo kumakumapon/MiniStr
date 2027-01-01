@@ -107,10 +107,12 @@ test('priority run skips an invalid objective then issues a march without passin
   }
   const dialog = page.locator('#commander');
   await expect(dialog.locator('.commander-missions > div')).toHaveCount(2);
+  await expect(dialog.locator('.commander-missions small')).toHaveText(['未実行', '未実行']);
   await dialog.screenshot({ path: info.outputPath('systems-priority.png') });
   await page.locator('#mission-run').click();
   await expect(dialog.locator('output')).toContainText('2. ', { timeout: 15000 });
   await expect(dialog.locator('output')).toContainText('占領できない地点');
+  await expect(dialog.locator('.commander-missions small').first()).toContainText('前回');
   await dialog.locator('[data-delegate=stop]').click();
   await expect(page.locator('#undo')).toBeEnabled();
   await expect(page.locator('.turn-indicator')).toHaveClass(/red/);

@@ -550,3 +550,13 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
+
+.commander-missions button small {
+  display: block;
+  font-weight: normal;
+  margin-top: 4px;
+}
+#commander progress {
+  width: 100%;
+  accent-color: #91cc89;
+}

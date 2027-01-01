@@ -17,7 +17,10 @@ for (const [width, language] of [
     expect(await page.locator('.title-screen').evaluate((element) => [window.scrollY, element.scrollTop])).toEqual([0, 0]);
     await expect(page.locator('#title-continue')).toBeInViewport();
     await expect(page.locator('#title-new-game')).toBeInViewport();
+    await expect(page.locator('.title-home-menu h3')).toHaveCount(2);
+    await expect(page.locator('.title-home-menu #open-async')).toBeVisible();
     await page.locator('#title-open-settings').click();
+    await expect(page.locator('.title-mode-grid fieldset.title-mode-settings')).toHaveCount(2);
     await expect(page.locator('#title-panel-heading')).toBeFocused();
     await expect(page.locator('#title-cpu-speed')).toBeVisible();
     await page.keyboard.press('Escape');

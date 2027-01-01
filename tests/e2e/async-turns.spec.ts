@@ -445,3 +445,26 @@ test('pending turns sort by handoff date, open the right slot and share a receip
   await expect(page.locator('.turn-receipt')).toHaveValue('MiniStr/TURN ' + entries[1]!.id + ' 1 blue');
   await page.locator('#async-lobby').screenshot({ path: info.outputPath('systems-receipt-qr.png') });
 });
+
+test('a private three-army slot restores on another device and cannot replace a second slot with the same ID', async ({ page, blue }) => {
+  await openMatch(page, blue);
+  await page.locator('#async-multi').click();
+  await blue.locator('#async-multi').click();
+  const from = page.locator('#relay');
+  await from.getByText('作成 / 参加').click();
+  const id = await from.locator('input[readonly]').inputValue();
+  await from.getByText('この枠のバックアップ・復旧').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), from.getByText('自分用バックアップを保存').click()]);
+  const to = blue.locator('#relay');
+  const restore = async () => {
+    await to.getByText('Slot backup & recovery').click();
+    blue.once('dialog', (dialog) => dialog.accept());
+    await to.getByLabel('Restore to empty slot').setInputFiles({ name: 'private.json', mimeType: 'application/json', buffer: await readFile(await file.path()) });
+  };
+  await restore();
+  await expect(to.locator('input[readonly]')).toHaveValue(id);
+  await to.locator('nav button').nth(1).click();
+  await restore();
+  await expect(to.getByRole('status')).toContainText('This match is in another slot.');
+  await expect(to.locator('#relay-map')).toBeVisible();
+});

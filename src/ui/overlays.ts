@@ -244,26 +244,32 @@ export function renderTitleOverlay(options: {
     `<button id="title-open-${id}" class="save-action" type="button">${id === 'settings' ? '<span aria-hidden="true">⚙</span> ' : ''}${label}</button>`;
   const home = `<header class="title-home-header"><h2 id="title-heading" tabindex="-1">${uiText.titleHeading}</h2><div>${other('settings', labels.settings)}${other('records', labels.records)}</div></header>
     <nav class="title-home-menu" aria-label="${uiText.titleMenu}">
+    <h3>${en ? 'Play' : '対局・作戦'}</h3>
     ${options.canResume ? `<button id="title-resume" class="save-action">${uiText.titleResume}</button>` : ''}
     ${options.canResumeMultiplayer ? `<button id="title-resume-multiplayer" class="save-action">${en ? 'Return to multiplayer match' : '複数軍の対局へ戻る'}</button>` : ''}
     <button id="title-continue" class="save-action" ${options.canContinue ? '' : 'disabled'}>${uiText.titleContinue}</button>
     <button id="title-new-game" class="end-turn">${en ? 'New match' : '新しい対局'}</button>
     <button id="daily-start" class="save-action">${labels.daily}</button><button id="title-campaign" class="save-action">${uiText.titleCampaign}</button>
     <button id="open-field-menu" class="save-action" aria-haspopup="dialog">${en ? 'Quick match & missions' : '短時間対局・特別作戦'}</button>
+    <button id="open-async" type="button" class="save-action" aria-haspopup="dialog">${en ? 'Asynchronous match' : '非同期対戦'}</button>
+    <h3>${en ? 'Practice & analysis' : '練習・分析'}</h3>
+    <button id="open-cpu-league" class="save-action" aria-haspopup="dialog">${en ? 'CPU league' : 'CPUリーグ戦'}</button>
     <button id="title-training" class="save-action">${en ? 'Practice the basics' : '基本操作を練習'}</button>
     <button id="title-sea-air-training" class="save-action">${en ? 'Practice sea and air' : '海空の練習'}</button>
     <button id="open-tactical-puzzles" class="save-action" aria-haspopup="dialog">${en ? 'Tactics puzzles' : '詰め戦術'}</button>
     <button id="open-unit-comparison" class="save-action" aria-haspopup="dialog">${en ? 'Unit comparison' : '兵種比較'}</button>
-    <button id="open-cpu-league" class="save-action" aria-haspopup="dialog">${en ? 'CPU league' : 'CPUリーグ戦'}</button></nav>
+    </nav>
     <details id="title-favorites"><summary>${en ? 'Favorite battlefields' : 'お気に入り戦域'}</summary><div id="title-presets"></div></details>
     ${renderTitleCatalog(options.maps, options.catalogFilters)}`;
   const multi = options.multiplayerPreferences;
   const settings =
     panel === 'settings'
-      ? `<div class="title-menu title-settings-controls">${renderLocalePicker()}${renderCpuSpeedControl(options.cpuSpeed ?? 1, 'title-cpu-speed')}${zoomControl}</div>
-    <fieldset class="title-mode-settings"><legend>${en ? 'Standard two-army match' : '通常2軍'}</legend>${renderBattleSceneSetting('twoArmy', options.battleScenesEnabled ?? true, 'title')}${renderActionSceneSetting('twoArmy', options.actionScenesEnabled ?? true, 'title')}
+      ? `<h3>${en ? 'Language & display' : '言語・表示・進行'}</h3><div class="title-menu title-settings-controls">${renderLocalePicker()}${renderCpuSpeedControl(options.cpuSpeed ?? 1, 'title-cpu-speed')}${zoomControl}</div>
+    <h3>${en ? 'Scenes & music' : '演出・音楽'}</h3>
+    <p>${en ? 'Arrangement is shared. Choose tracks, volume and scenes separately for each mode.' : 'BGMアレンジは全モード共通です。曲・音量・演出はモードごとに設定できます。'}</p>
+    <div class="title-mode-grid"><fieldset class="title-mode-settings"><legend>${en ? 'Standard two-army match' : '通常2軍'}</legend>${renderBattleSceneSetting('twoArmy', options.battleScenesEnabled ?? true, 'title')}${renderActionSceneSetting('twoArmy', options.actionScenesEnabled ?? true, 'title')}
     <details id="title-music-settings" class="title-music-settings" ${options.musicOpen ? 'open' : ''}><summary>${en ? 'BGM settings' : 'BGM設定'}</summary>${renderMusicControls(options.musicSettings, 'title-music', true)}</details></fieldset>
-    ${multi ? `<fieldset class="title-mode-settings"><legend>${en ? 'Multiplayer match' : '複数軍'}</legend>${renderBattleSceneSetting('multiArmy', multi.battleScenes, 'title')}${renderActionSceneSetting('multiArmy', multi.actionScenes, 'title')}${renderFourArmyMusic(multi.music, options.multiMusicOpen ?? false, 'title-four-music', options.musicSettings?.arrangement)}<p id="title-multi-scene-status" role="status"></p></fieldset>` : ''}${options.tactics ?? ''}`
+    ${multi ? `<fieldset class="title-mode-settings"><legend>${en ? 'Multiplayer match' : '複数軍'}</legend>${renderBattleSceneSetting('multiArmy', multi.battleScenes, 'title')}${renderActionSceneSetting('multiArmy', multi.actionScenes, 'title')}${renderFourArmyMusic(multi.music, options.multiMusicOpen ?? false, 'title-four-music', options.musicSettings?.arrangement)}<p id="title-multi-scene-status" role="status"></p></fieldset>` : ''}</div>${options.tactics ?? ''}`
       : '';
   const records = `<div class="title-record-actions"><button id="open-async" type="button" class="save-action" aria-haspopup="dialog">${en ? 'Asynchronous match' : '非同期対戦'}</button><button id="title-import-replay" class="save-action">${en ? 'Open record' : '記録を開く'}</button><input id="title-replay-file" class="visually-hidden" type="file" accept=".json,application/json" aria-label="${en ? 'Select a replay or research JSON file' : 'リプレイ・研究JSONファイルを選択'}"><button id="title-editor" class="save-action">${uiText.titleEditor}</button></div>${options.savePicker ?? ''}${options.generator ?? ''}<div id="title-battlefields"></div>${options.operationRecords ?? ''}${options.daily ?? ''}`;
   const panelHeading = panel === 'home' ? 'title-heading' : 'title-panel-heading';

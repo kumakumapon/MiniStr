@@ -334,7 +334,6 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   const batch = document.createElement('button');
   batch.type = 'button';
   batch.id = 'mission-run';
-  batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order');
   const guidance = document.createElement('small');
   guidance.textContent = t('先に動いた部隊と目標の守備隊は、後の任務に回しません。', 'Later missions leave previously used units and guards in place.');
   const same = (a: Task, b: Task) => a.path === b.path && a.group === b.group && a.mission === b.mission;
@@ -373,6 +372,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   }
   function refresh() {
     manager.replaceChildren();
+    batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order') + ' (' + list.length + '/8)';
     batch.hidden = guidance.hidden = !list.length;
     for (const [rank, task] of list.entries()) {
       const n = lines.findIndex((l) => JSON.stringify(l) === task.path);
@@ -397,6 +397,10 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         keep.checked = false;
         refresh();
       };
+      const detail = document.createElement('small');
+      const stale = n < 0 || (task.group !== undefined && !post.groups?.some((g) => g.name === task.group));
+      detail.textContent = stale ? t('要確認：目標またはグループなし', 'Check target or group') : task.report ? t('前回 · ', 'Last · ') + task.report : t('未実行', 'Not run');
+      choose.append(detail);
       row.append(choose);
       for (const delta of [-1, 1]) {
         const move = document.createElement('button');
@@ -489,6 +493,11 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     stop.textContent = t('委任を停止', 'Stop delegation');
     stop.focus();
     const results: string[] = [];
+    const progress = document.createElement('progress');
+    progress.max = list.length;
+    progress.value = 0;
+    progress.setAttribute('aria-label', t('処理済み任務', 'Missions processed'));
+    status.before(progress);
     const queue = [...list];
     await runMissions(
       post,
@@ -496,11 +505,12 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       signal,
       (task, index, count) => {
         activeTask = task;
-        status.textContent = t('任務', 'Mission ') + (index + 1) + '/' + queue.length + ' · ' + count + t('命令', ' orders');
+        status.textContent = t('任務', 'Mission ') + (index + 1) + '/' + queue.length + ' · ' + (task.group ?? t('全軍', 'Entire army')) + ' · ' + count + t('命令', ' orders');
       },
       (task, index, result, count) => {
         task.report = reports[result] + ' · ' + count + t('命令', ' orders');
-        results.push(index + 1 + '. ' + task.report);
+        progress.value = index + 1;
+        results.push(index + 1 + '. ' + (task.group ?? t('全軍', 'Entire army')) + ' · ' + task.report);
         if (result === 'complete') remove(task);
       },
     );
@@ -516,6 +526,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       destination.value = '';
       destination.dispatchEvent(new Event('change'));
     }
+    progress.remove();
     status.textContent = results.join(' / ');
   };
   for (const button of dialog.querySelectorAll<HTMLButtonElement>('.commander-actions button')) {
@@ -585,9 +596,9 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         status.textContent = activeTask.report = message ?? '';
         if (state !== 'active' && state !== 'holding') {
           remove(activeTask);
-          refresh();
           keep.checked = false;
         }
+        refresh();
       }
       if (result === 'single' && !directed) close();
     };

@@ -1,7 +1,7 @@
 import { parseBoundedJson } from '../game/jsonBoundary';
 import { showInbox, showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
-import { turnFileInput } from './turnFileInput';
+import { turnFileInput, copyTurn, slotBackup } from './turnFileInput';
 import {
   ASYNC_KEY,
   ASYNC_KEYS,
@@ -228,6 +228,24 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
         show();
       }
     }
+    if (saved === null)
+      slotBackup(panel, t, {
+        max: ASYNC_MAX_BYTES,
+        restore: (text) => {
+          if (saved !== null || !available()) return;
+          const result = parseAsyncMatch(text);
+          if (!result.ok) return fail(result.error);
+          const m = result.value;
+          if (ASYNC_KEYS.some((k) => asyncSlotLabel(storage.getItem(k))?.matchId === m.matchId))
+            return notice(t('同じ対局IDが別の保存枠にあります。', 'This match ID is in another slot.'), 'duplicate');
+          if (!window.confirm(t('自分用の記録を復元しますか？', 'Restore this private record?') + ' ' + name(m.mapId) + ' · ' + army(m.side) + ' · ' + m.matchId)) return;
+          if (commit(m)) {
+            trackTurn(storage, key);
+            show();
+          }
+        },
+        invalid: () => fail('invalid'),
+      });
     create.onclick = () => begin('red');
     join.onclick = () => begin('blue');
     if (saved !== null) get('return').onclick = show;
@@ -398,17 +416,28 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     showReceipt(panel, storage, key, current.matchId, en, show);
     if (mode === 'play') get('resume').onclick = () => resume(current);
     if (mode === 'wait') bindReceive(current);
-    if (mine)
-      get('export').onclick = () => {
+    slotBackup(panel, t, () => saved!);
+    if (mine) {
+      const result = exportTurn(current);
+      const sent = () => {
         if (current !== match || !available()) return;
-        const result = exportTurn(current);
-        if (!result.ok) return fail(result.error);
-        downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
         if (mode === 'wait') {
           if (trackTurn(storage, key, { id: current.matchId, to: senderFor(n + 1), seq: n, status: 'sent' })) show();
-          else notice(t('受領記録の保存に失敗しました。', 'Receipt storage failed.'));
+          else return notice(t('受領記録の保存に失敗しました。', 'Receipt storage failed.'));
         }
+        return true;
       };
+      get('export').onclick = () => {
+        if (current !== match || !available()) return;
+        if (!result.ok) return fail(result.error);
+        downloadJson(`MiniStr-${current.matchId}-${n}.json`, result.value);
+        sent();
+      };
+      if (result.ok)
+        copyTurn(get('export'), t, result.value, () => {
+          if (sent()) notice(t('手番JSONをコピーしました。', 'Turn JSON copied.'));
+        });
+    }
     invitation(
       get('phase'),
       en,
