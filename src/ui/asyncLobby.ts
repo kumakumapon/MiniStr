@@ -1,3 +1,4 @@
+import { privateSlot, openPrivateSlot, matchesReceipt, restoreReceipt } from '../game/turnReceipts';
 import { parseBoundedJson } from '../game/jsonBoundary';
 import { showInbox, showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
@@ -230,18 +231,38 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     }
     if (saved === null)
       slotBackup(panel, t, {
-        max: ASYNC_MAX_BYTES,
+        max: ASYNC_MAX_BYTES + 4096,
         restore: (text) => {
           if (saved !== null || !available()) return;
-          const result = parseAsyncMatch(text);
+          const backup = openPrivateSlot(text, ASYNC_MAX_BYTES);
+          if (!backup) return fail('invalid');
+          const result = parseAsyncMatch(backup.record);
           if (!result.ok) return fail(result.error);
           const m = result.value;
+          if (!matchesReceipt(backup.row, key, m.matchId, m.turns.length, senderFor(m.turns.length + 1), m.side)) return fail('invalid');
           if (ASYNC_KEYS.some((k) => asyncSlotLabel(storage.getItem(k))?.matchId === m.matchId))
             return notice(t('同じ対局IDが別の保存枠にあります。', 'This match ID is in another slot.'), 'duplicate');
-          if (!window.confirm(t('自分用の記録を復元しますか？', 'Restore this private record?') + ' ' + name(m.mapId) + ' · ' + army(m.side) + ' · ' + m.matchId)) return;
+          if (
+            !window.confirm(
+              t('自分用の記録を復元しますか？', 'Restore this private record?') +
+                ' ' +
+                name(m.mapId) +
+                ' · ' +
+                army(m.side) +
+                ' · ' +
+                m.matchId +
+                t(' · 確定手番 ', ' · Turns ') +
+                m.turns.length +
+                t(' · 下書き ', ' · Draft ') +
+                m.draft.length +
+                (backup.row ? t(' · 受領記録あり', ' · With receipt') : ''),
+            )
+          )
+            return;
           if (commit(m)) {
-            trackTurn(storage, key);
+            const ok = restoreReceipt(storage, key, backup.row);
             show();
+            if (!ok) notice(t('受領記録の保存に失敗しました。', 'Receipt storage failed.'));
           }
         },
         invalid: () => fail('invalid'),
@@ -416,7 +437,7 @@ export function openAsyncLobby({ storage, writable, start, back, en }: LobbyOpti
     showReceipt(panel, storage, key, current.matchId, en, show);
     if (mode === 'play') get('resume').onclick = () => resume(current);
     if (mode === 'wait') bindReceive(current);
-    slotBackup(panel, t, () => saved!);
+    slotBackup(panel, t, () => privateSlot(storage, key, current.matchId, saved!, n, senderFor(n + 1), local));
     if (mine) {
       const result = exportTurn(current);
       const sent = () => {

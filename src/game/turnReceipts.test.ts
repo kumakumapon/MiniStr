@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { trackTurn, turnCode, receipt, receipts } from './turnReceipts';
+import { trackTurn, turnCode, receipt, receipts, privateSlot, openPrivateSlot, restoreReceipt, matchesReceipt } from './turnReceipts';
 it('matches the exact pending handoff, preserves confirmation on resend and clears it on reply', () => {
   let raw: string | null = null;
   const store = {
@@ -23,6 +23,17 @@ it('matches the exact pending handoff, preserves confirmation on resend and clea
     expect(trackTurn(store, slot, undefined, turnCode(r))).toBe(true);
     expect(trackTurn(store, slot, sent)).toBe(true);
     expect(receipt(store, slot, id)?.status).toBe('confirmed');
+    const side = to === 'blue' ? 'red' : 'army2';
+    expect(privateSlot(store, slot, id, '{}', 12, to, side)).toBe('{}');
+    const backup = openPrivateSlot(privateSlot(store, slot, id, '{}', 11, to, side), 100)!;
+    expect(backup.record).toBe('{}');
+    expect(matchesReceipt(backup.row, slot, id, 11, to, side)).toBe(true);
+    expect(matchesReceipt(backup.row, slot, id, 10, to, side)).toBe(false);
+    expect(matchesReceipt(backup.row, slot, id, 11, to, to)).toBe(false);
+    const target = slot.replace(/\.3$/, '') + '.2';
+    expect(restoreReceipt(store, target, backup.row)).toBe(true);
+    expect(receipt(store, target, id)).toEqual({ ...backup.row, slot: target });
+    expect(trackTurn(store, target)).toBe(true);
     expect(trackTurn(store, slot, { ...sent, seq: 12, status: 'received' })).toBe(true);
     expect(receipt(store, slot, id)?.status).toBe('received');
   }

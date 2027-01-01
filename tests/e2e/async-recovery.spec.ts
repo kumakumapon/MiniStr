@@ -132,3 +132,23 @@ test('copy uses only the public turn, with file export still available', async (
   await expect(page.locator('body')).toHaveAttribute('data-copied', valueOf(exportTurn(passed)));
   await expect(page.locator('#async-export')).toBeVisible();
 });
+
+test('restores a confirmed receipt to the selected slot only for the sealed turn', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#open-async').click();
+  await page.getByText('この枠のバックアップ・復旧').click();
+  const picker = page.getByLabel('空き枠に復元');
+  const receipt = { id, slot: ASYNC_KEY + '.2', seq: 1, to: 'blue', status: 'confirmed', time: Date.now() };
+  const file = (seq: number) => ({
+    name: 'private.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'ministr-private-slot-1', record: JSON.parse(serializeAsyncMatch(passed)), receipt: { ...receipt, seq } })),
+  });
+  await picker.setInputFiles(file(2));
+  await expect(page.locator('#async-status')).not.toBeEmpty();
+  expect(await slot(page)).toBeNull();
+  page.once('dialog', (d) => d.accept());
+  await picker.setInputFiles(file(1));
+  await expect(page.locator('#async-export')).toBeVisible();
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('ministr.turnReceipts')))!)).toEqual([{ ...receipt, slot: ASYNC_KEY }]);
+});

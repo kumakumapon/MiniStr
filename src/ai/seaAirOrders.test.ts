@@ -37,6 +37,18 @@ it('sails to a friendly port for aircraft repair and waits there while repairs a
   expect(carrierOrder({ ...trial, units: [ship, { ...fighter, hp: 95 }] }, atPort, [])).toBeUndefined();
 });
 
+it('extends the launch radius only for supplied, repaired aircraft at an owned port', () => {
+  const ship = placed('ship', 'carrier', 0, 4);
+  const jet = placed('jet', 'fighter', 0, 4, { position: undefined, embarkedIn: 'ship', hp: 90 });
+  const game = recoveryTrial(ship, jet);
+  game.board = createBoard(20, 8, { kind: 'sea' });
+  game.board.terrain[4]![0] = { kind: 'port', owner: 'red' };
+  const far = [{ x: 14, y: 4 }];
+  expect(carrierOrder(game, ship, far)).toBeUndefined();
+  expect(carrierOrder(game, ship, far, undefined, true)).toMatchObject({ type: 'deployCargo' });
+  jet.fuel = 2;
+  expect(carrierOrder(game, ship, far, undefined, true)?.type).not.toBe('deployCargo');
+});
 function recoveryTrial(...units: Unit[]) {
   const game = withTransportTrial({ ...state(...units), board: createBoard(8, 8, { kind: 'sea' }) }, 'carrier-repair-v1');
   game.board.terrain[4]![0] = { kind: 'port', owner: 'red' };

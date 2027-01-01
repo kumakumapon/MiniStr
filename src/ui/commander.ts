@@ -294,6 +294,25 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     select.parentElement!.before(field);
   }
   const selectedGroup = () => (scope.value === '' ? undefined : groups[Number(scope.value)]);
+  const preview = document.createElement('div');
+  preview.className = 'mission-preview';
+  function draw() {
+    preview.replaceChildren();
+    const path = destination.value ? lines[Number(destination.value)] : undefined;
+    const goal = path?.at(-1);
+    if (!path || !goal) return;
+    const view = post.observe?.();
+    if (!view) return;
+    const group = selectedGroup();
+    const { width, height } = view.state.board;
+    const units = view.state.units.filter((u) => u.position && view.own.has(u.id) && (!group || group.members.includes(u.id)));
+    const ready = units.filter((u) => !u.hasMoved && !u.hasActed);
+    const dot = (p: Position, color: string, r: number) => `<circle cx="${p.x + 0.5}" cy="${p.y + 0.5}" r="${r}" fill="${color}"/>`;
+    preview.innerHTML = `<svg aria-hidden="true" viewBox="0 0 ${width} ${height}"><polyline points="${path.map((p) => [p.x + 0.5, p.y + 0.5].join(',')).join(' ')}" stroke="#ffdd78" fill="none" stroke-width=".23"/>${units.map((u) => dot(u.position!, ready.includes(u) ? '#82efca' : '#99a4aa', 0.39)).join('')}${dot(goal, '#ffcb48', 0.48)}</svg>`;
+    preview.append(t('黄＝目標 ・ 緑＝未行動', 'Gold target · green ready') + ' ' + ready.length + '/' + units.length);
+  }
+  destination.addEventListener('change', draw);
+  scope.addEventListener('change', draw);
   const hints = [
     t('攻撃と守りの機会を比較します。', 'Balances attacks with protection.'),
     t('被弾の危険があっても前進や攻撃を優先します。', 'Favors advances and attacks even when exposed.'),
@@ -371,6 +390,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     return true;
   }
   function refresh() {
+    draw();
     manager.replaceChildren();
     batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order') + ' (' + list.length + '/8)';
     batch.hidden = guidance.hidden = !list.length;
@@ -416,7 +436,16 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         };
         row.append(move);
       }
-      row.append(del);
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.disabled = stale || (task.group !== undefined && !groups.some((g) => g.name === task.group));
+      run.textContent = t('実行', 'Run');
+      run.onclick = () => {
+        if (running) return;
+        selectTask(task);
+        dialog.querySelector<HTMLButtonElement>('[data-delegate="rest"]')!.click();
+      };
+      row.append(run, del);
       manager.append(row);
     }
   }
@@ -436,7 +465,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         status.textContent = t('任務を登録しました。', 'Mission saved.');
       }
     };
-    mission.parentElement!.after(remember, add, manager, batch, guidance);
+    mission.parentElement!.after(preview, remember, add, manager, batch, guidance);
     if (list[0]) selectTask(list[0]);
     refresh();
   } else if (list.length) {

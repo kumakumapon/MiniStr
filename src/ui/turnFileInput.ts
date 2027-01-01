@@ -65,8 +65,8 @@ export function slotBackup(panel: HTMLElement, t: Translate, action: (() => stri
   summary.textContent = t('この枠のバックアップ・復旧', 'Slot backup & recovery');
   const note = document.createElement('p');
   note.textContent = t(
-    '作戦メモを含む自分用です。相手には渡さず、空き枠で復元してください。受領記録は含みません。',
-    'Private backup including notes. Do not send it to opponents. Restore in an empty slot. Receipts are excluded.',
+    '作戦メモを含む自分用です。相手には渡さず、空き枠で復元してください。受領記録があれば一緒に復元します。',
+    'Private backup including notes. Do not send it to opponents. Restore in an empty slot. Includes any receipt.',
   );
   summary.style.cssText = 'cursor:pointer;padding-block:12px';
   details.append(summary, note);

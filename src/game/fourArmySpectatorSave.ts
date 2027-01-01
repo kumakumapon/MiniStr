@@ -264,7 +264,7 @@ export function parseFourArmySpectatorSave(text: string): GameResult<FourArmySpe
   while (!next.done) next = verifier.next();
   return next.value.ok ? { ok: true, value: next.value.value.save } : next.value;
 }
-/** Check cancellation every 32 commands and give the file Worker or UI fallback time to handle pending events. */
+/** Check cancellation every 32 commands and give the UI fallback time to handle pending events. */
 export async function verifyFourArmySpectatorSaveAsync(
   text: string,
   current: () => boolean = () => true,

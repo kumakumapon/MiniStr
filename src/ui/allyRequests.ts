@@ -171,6 +171,12 @@ export class RequestEditor {
     this.duration = task?.turns ?? 1;
     this.timing = Math.max(0, (task?.start ?? 0) - this.round.round);
   }
+  get objectives() {
+    return this.allies.flatMap((a) => {
+      const target = this.lookup(a)?.target;
+      return target ? [{ target, army: Number(a.slice(-1)) }] : [];
+    });
+  }
   private schedule(to: FourArmyId) {
     const offset = this.timing || Number(this.round.order.indexOf(to) < this.round.index);
     const start = this.round.round + offset;
@@ -216,7 +222,22 @@ export class RequestEditor {
     const assignments = this.allies
       .map((a) => {
         const last = this.report(a);
-        const task = this.lookup(a) ?? last?.signal;
+        const live = this.lookup(a);
+        const task = live ?? last?.signal;
+        const outlook = !live
+          ? ''
+          : ' · ' +
+            t('残り' + live.turns + '手番', live.turns + ' turns left') +
+            ' · ' +
+            (live.start > this.round.round
+              ? t('開始待ち', 'Scheduled')
+              : last?.achieved
+                ? t('確保済み', 'Secured')
+                : last?.arrived
+                  ? t('現地展開', 'On site')
+                  : live.turns === 1
+                    ? t('最終手番・援護を確認', 'Last turn · check support')
+                    : t('到着待ち', 'Awaiting arrival'));
         return task
           ? label(a) +
               ' · ' +
@@ -228,7 +249,8 @@ export class RequestEditor {
               ' · ' +
               (last
                 ? (last.achieved ? t('達成', 'Achieved') : last.finished ? t('達成未確認', 'Unconfirmed') : t('対応中', 'Active')) + ' ' + last.arrived + '/' + last.units.size
-                : t('返答待ち', 'Pending'))
+                : t('返答待ち', 'Pending')) +
+              outlook
           : '';
       })
       .filter(Boolean);
