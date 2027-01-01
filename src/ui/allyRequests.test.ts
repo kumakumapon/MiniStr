@@ -25,8 +25,8 @@ it('isolates allied requests, rejects stale edits and clears eliminated or finis
   draft.choose('army2');
   draft.choose('ask-support');
   draft.choose('send');
-  expect(box.forCpu('army2')).toEqual([]);
-  expect(box.forCpu('army1')).toEqual([{ kind: 'support', from: 'army3', target: draft.target }]);
+  expect(box.forCpu('army2', state)).toEqual([]);
+  expect(box.forCpu('army1', state)).toEqual([{ kind: 'support', from: 'army3', target: draft.target }]);
   expect(draft.render(true, menu.sent())).toContain('Sent · Army 1 Support (4, 5)');
   const edit = menu.edit();
   edit.choose('army1');
@@ -100,10 +100,84 @@ it('distributes objectives independently and can rally both allies', () => {
   editor.choose('army2');
   editor.target = { x: 4, y: 5 };
   editor.choose('send');
-  expect(box.forCpu('army1')[0]?.target).toEqual({ x: 2, y: 3 });
-  expect(box.forCpu('army2')[0]?.target).toEqual({ x: 4, y: 5 });
+  expect(box.forCpu('army1', game)[0]?.target).toEqual({ x: 2, y: 3 });
+  expect(box.forCpu('army2', game)[0]?.target).toEqual({ x: 4, y: 5 });
   editor.choose('joint-all');
   editor.choose('withdraw');
-  expect(box.forCpu('army1')[0]?.target).toEqual({ x: 4, y: 5 });
-  expect(box.forCpu('army2')).toEqual([]);
+  expect(box.forCpu('army1', game)[0]?.target).toEqual({ x: 4, y: 5 });
+  expect(box.forCpu('army2', game)).toEqual([]);
+});
+
+it('holds both allied requests for the selected round, counts actual recipient turns, and logs the pre-boundary round', () => {
+  const game = valueOf(createFourArmyState(valueOf(createExpandedBattleMap({ allianceRules: 1, teams: { army3: 'army1', army2: 'army1' } }))));
+  const at = (round: number) => ({ ...game, round: { ...game.round, round } });
+  const box = new AllyRequests();
+  const menu = box.planning(valueOf(observeFourArmy(game, 'army3')), controls, () => true)!;
+  const draft = menu.edit();
+  draft.choose('ask-joint');
+  draft.target = { x: 2, y: 3 };
+  draft.choose('start-2');
+  draft.choose('duration-2');
+  draft.choose('joint-all');
+  expect(menu.sent()).toMatchObject({ start: 3, deadline: 4, turns: 2 });
+  for (const army of ['army1', 'army2'] as const) {
+    expect(box.forCpu(army, at(2))).toEqual([]);
+    box.advance({ actor: army, type: 'endTurn' }, at(3), 2);
+  }
+  expect(menu.sent()?.turns).toBe(2);
+  expect(menu.edit().render(true)).not.toContain('Operation history');
+  for (const round of [3, 4]) {
+    for (const army of ['army1', 'army2'] as const) {
+      expect(box.forCpu(army, at(round))).toEqual([{ from: 'army3', kind: 'joint', target: draft.target }]);
+      box.advance({ actor: army, type: 'endTurn' }, at(army === 'army2' ? round + 1 : round), round);
+    }
+  }
+  expect(menu.sent()).toBeUndefined();
+  expect(box.forCpu('army1', at(5))).toEqual([]);
+  const log = menu.edit().render(true);
+  expect(log.match(/<li>R[34] · Army [12]/g)).toHaveLength(4);
+  expect(log).toContain('<li>R4 · Army 2 Joint attack (3, 4)');
+  const other = box.planning(valueOf(observeFourArmy(game, 'army2')), fourArmyControllers(['army2', 'army3']), () => true)!;
+  expect(other.edit().render(true)).not.toContain('Operation history');
+});
+
+it('prevents an out-of-time start, clips the deadline, and waits until the next round for an ally who already played', () => {
+  const box = new AllyRequests();
+  const limit = sender.match!.roundLimit!;
+  expect(limit).toBeGreaterThan(2);
+  const round = { ...sender.round, round: limit - 1, index: 2, order: ['army1', 'army2', 'army3', 'army4'] as typeof sender.round.order };
+  const menu = box.planning({ ...sender, round }, controls, () => true)!;
+  const draft = menu.edit();
+  draft.target = { x: 3, y: 4 };
+  draft.choose('start-2');
+  draft.choose('send');
+  expect(menu.sent()).toBeUndefined();
+  expect(draft.render(true)).toContain('Past the match limit.');
+  draft.choose('start-0');
+  draft.choose('duration-5');
+  draft.choose('send');
+  expect(menu.sent()).toMatchObject({ start: limit, deadline: limit, turns: 1 });
+  expect(box.forCpu('army1', { ...state, round })).toEqual([]);
+  draft.choose('withdraw');
+  expect(box.forCpu('army1', { ...state, round: { ...round, round: limit } })).toEqual([]);
+});
+
+it('retains the last twelve objective reports after sending later requests', () => {
+  const box = new AllyRequests();
+  for (let i = 1; i <= 13; i++) {
+    const round = { ...state.round, round: i };
+    const menu = box.planning({ ...sender, round }, controls, () => true)!;
+    const draft = menu.edit();
+    draft.target = { x: 3, y: 4 };
+    draft.choose('ask-support');
+    draft.choose('send');
+    box.forCpu('army1', { ...state, round });
+    box.advance({ actor: 'army1', type: 'endTurn' }, { ...state, round });
+    if (i === 13) {
+      const log = menu.edit().render(true);
+      expect(log.match(/<li>R/g)).toHaveLength(12);
+      expect(log).not.toContain('<li>R1 ·');
+      expect(log).toContain('<li>R13 · Army 1 Support (4, 5) · Achieved 1/1');
+    }
+  }
 });

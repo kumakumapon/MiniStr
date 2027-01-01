@@ -159,6 +159,64 @@ export async function delegate<C extends Order>(
   }
 }
 
+type MissionResult = ReturnType<typeof taskState> | 'reserved' | 'failed' | 'limit';
+/** A batch sees only the current observation. Units committed earlier in this
+ * batch cannot be redirected, including an existing garrison at its post. */
+export async function runMissions<C extends Order>(
+  post: CommandPost<C>,
+  queue: readonly Task[],
+  signal: AbortSignal,
+  progress: (task: Task, index: number, count: number) => void,
+  finish: (task: Task, index: number, result: MissionResult, count: number) => void,
+) {
+  const reserved = new Set<string>();
+  const advance = post.advance;
+  if (!advance) return;
+  for (const [index, task] of queue.entries()) {
+    if (signal.aborted || !post.current()) return;
+    const line = post.targets?.find((l) => JSON.stringify(l) === task.path);
+    const group = post.groups?.find((g) => g.name === task.group);
+    const view = post.observe?.();
+    if (!line?.length || !view || (task.group !== undefined && !group)) {
+      finish(task, index, 'interrupted', 0);
+      continue;
+    }
+    const assigned = group ? new Set(group.members) : view.own;
+    const available = new Set([...assigned].filter((id) => view.own.has(id) && !reserved.has(id)));
+    const assess = () => taskState(post.observe?.(), line, task.mission, assigned);
+    const initial = assess();
+    if (!available.size && initial === 'active') {
+      finish(task, index, 'reserved', 0);
+      continue;
+    }
+    let count = 0;
+    progress(task, index, count);
+    const result = await delegate(
+      { ...post, plan: async () => (assess() === 'active' ? advance(line, available, task.mission) : undefined) },
+      'balanced',
+      false,
+      signal,
+      (n, c) => {
+        if ('unitId' in c && typeof c.unitId === 'string') reserved.add(c.unitId);
+        count = n;
+        progress(task, index, n);
+      },
+      available,
+    );
+    if (signal.aborted || !post.current()) return;
+    if (result === 'failed' || result === 'limit') {
+      finish(task, index, result, count);
+      return;
+    }
+    const goal = line.at(-1)!;
+    const after = post.observe?.();
+    for (const u of after?.state.units ?? []) {
+      if (available.has(u.id) && u.position && Math.abs(u.position.x - goal.x) + Math.abs(u.position.y - goal.y) <= (task.mission === 'guard' ? 1 : 0)) reserved.add(u.id);
+    }
+    finish(task, index, assess(), count);
+  }
+}
+
 /** A native modal blocks board orders during a request. It survives a board repaint,
  * but never a handoff, navigation, or a tab going into the background. */
 export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean, label: string, root: HTMLElement) {
@@ -273,6 +331,12 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   remember.append(keep, t('次の手番もこの任務を選択（実行は手動）', 'Keep mission selected next turn (manual start)'));
   const manager = document.createElement('div');
   manager.className = 'commander-missions';
+  const batch = document.createElement('button');
+  batch.type = 'button';
+  batch.id = 'mission-run';
+  batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order');
+  const guidance = document.createElement('small');
+  guidance.textContent = t('先に動いた部隊と目標の守備隊は、後の任務に回しません。', 'Later missions leave previously used units and guards in place.');
   const same = (a: Task, b: Task) => a.path === b.path && a.group === b.group && a.mission === b.mission;
   const remove = (task: Task) => {
     const i = list.findIndex((x) => same(x, task));
@@ -293,24 +357,32 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     keep.checked = true;
     status.textContent = task.report;
   }
-  function rememberTask(task: Task) {
+  function rememberTask(task: Task, preserve = false) {
     if (list.length >= 8 && !list.some((item) => same(item, task))) {
       status.textContent = t('任務は8件までです。', 'Maximum eight missions.');
       return false;
     }
-    remove(task);
-    list.unshift(task);
+    const old = list.findIndex((item) => same(item, task));
+    if (preserve && old >= 0) list[old] = task;
+    else {
+      remove(task);
+      list.unshift(task);
+    }
     refresh();
     return true;
   }
   function refresh() {
     manager.replaceChildren();
-    for (const task of list) {
+    batch.hidden = guidance.hidden = !list.length;
+    for (const [rank, task] of list.entries()) {
       const n = lines.findIndex((l) => JSON.stringify(l) === task.path);
       const row = document.createElement('div');
       const choose = document.createElement('button');
       choose.type = 'button';
       choose.textContent =
+        rank +
+        1 +
+        '. ' +
         (task.group ?? t('全軍', 'Entire army')) +
         ' · ' +
         Array.from(mission.options).find((o) => o.value === task.mission)?.text +
@@ -325,7 +397,22 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         keep.checked = false;
         refresh();
       };
-      row.append(choose, del);
+      row.append(choose);
+      for (const delta of [-1, 1]) {
+        const move = document.createElement('button');
+        move.type = 'button';
+        move.disabled = !list[rank + delta];
+        move.textContent = delta < 0 ? '↑' : '↓';
+        move.setAttribute('aria-label', (delta < 0 ? t('優先順位を上げる', 'Raise priority') : t('優先順位を下げる', 'Lower priority')) + ' ' + (rank + 1));
+        move.onclick = () => {
+          list.splice(rank, 1);
+          list.splice(rank + delta, 0, task);
+          refresh();
+          manager.children[rank + delta]?.querySelector('button')?.focus();
+        };
+        row.append(move);
+      }
+      row.append(del);
       manager.append(row);
     }
   }
@@ -345,7 +432,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         status.textContent = t('任務を登録しました。', 'Mission saved.');
       }
     };
-    mission.parentElement!.after(remember, add, manager);
+    mission.parentElement!.after(remember, add, manager, batch, guidance);
     if (list[0]) selectTask(list[0]);
     refresh();
   } else if (list.length) {
@@ -381,6 +468,56 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   );
   stop.onclick = close;
   const setup = dialog.querySelector<HTMLElement>('.commander-setup')!;
+  const reports: Record<MissionResult, string> = {
+    reserved: t('上位任務で使用中', 'Reserved by higher priority mission'),
+    failed: t('命令失敗・連続実行を停止', 'Order failed, batch stopped'),
+    limit: t('命令上限で停止', 'Stopped at order limit'),
+    active: t('継続中', 'In progress'),
+    complete: t('任務達成', 'Mission complete'),
+    holding: t('防衛線を確保・警戒継続', 'Holding position'),
+    invalid: t('中断：占領できない地点', 'Interrupted: not a property'),
+    noInfantry: t('中断：占領可能な部隊なし', 'Interrupted: no capturing unit'),
+    missing: t('中断：対象部隊なし', 'Interrupted: no units'),
+    interrupted: t('中断：状況が変化', 'Interrupted: situation changed'),
+  };
+
+  batch.onclick = async () => {
+    if (running || !list.length) return;
+    if (!post.current()) return close();
+    running = setup.hidden = true;
+    dialog.classList.add('delegating');
+    stop.textContent = t('委任を停止', 'Stop delegation');
+    stop.focus();
+    const results: string[] = [];
+    const queue = [...list];
+    await runMissions(
+      post,
+      queue,
+      signal,
+      (task, index, count) => {
+        activeTask = task;
+        status.textContent = t('任務', 'Mission ') + (index + 1) + '/' + queue.length + ' · ' + count + t('命令', ' orders');
+      },
+      (task, index, result, count) => {
+        task.report = reports[result] + ' · ' + count + t('命令', ' orders');
+        results.push(index + 1 + '. ' + task.report);
+        if (result === 'complete') remove(task);
+      },
+    );
+    if (signal.aborted || !post.current()) return close();
+    running = setup.hidden = false;
+    dialog.classList.remove('delegating');
+    stop.textContent = manual;
+    activeTask = undefined;
+    refresh();
+    if (list[0]) selectTask(list[0]);
+    else {
+      keep.checked = false;
+      destination.value = '';
+      destination.dispatchEvent(new Event('change'));
+    }
+    status.textContent = results.join(' / ');
+  };
   for (const button of dialog.querySelectorAll<HTMLButtonElement>('.commander-actions button')) {
     button.onclick = async () => {
       if (running || !isArmyPolicy(select.value)) return;
@@ -401,18 +538,9 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
       const members = group ? new Set(group.members) : undefined;
       const mode = mission.value as Mission;
       const assess = () => taskState(post.observe?.(), line ?? [], mode, members);
-      const reports = {
-        active: t('継続中', 'In progress'),
-        complete: t('任務達成', 'Mission complete'),
-        holding: t('防衛線を確保・警戒継続', 'Holding position'),
-        invalid: t('中断：占領できない地点', 'Interrupted: not a property'),
-        noInfantry: t('中断：占領可能な部隊なし', 'Interrupted: no capturing unit'),
-        missing: t('中断：対象部隊なし', 'Interrupted: no units'),
-        interrupted: t('中断：状況が変化', 'Interrupted: situation changed'),
-      };
       activeTask = directed ? { path: JSON.stringify(line), mission: mode, group: group?.name, report: '' } : undefined;
       if (activeTask) {
-        if (keep.checked && !rememberTask(activeTask)) {
+        if (keep.checked && !rememberTask(activeTask, true)) {
           running = setup.hidden = false;
           dialog.classList.remove('delegating');
           stop.textContent = manual;

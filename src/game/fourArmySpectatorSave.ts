@@ -1,3 +1,4 @@
+import { noteOrder, type OrderEffects } from './battlefieldActivity';
 import { validPlans, type ArmyPlanRecord } from './planRecord';
 import { dailyMultiOrigin, recreateDailyPractice } from './dailyMultiBattle';
 import { waitingFourArmyReservations } from './fourArmyMobilization';
@@ -185,6 +186,7 @@ export function matchesFourArmyMap(save: FourArmySpectatorSave): boolean {
 }
 
 export interface VerifiedFourArmySave {
+  effects?: OrderEffects;
   save: FourArmySpectatorSave;
   checkpoints: FourArmyCheckpoint[];
   experience?: FourArmyExperience;
@@ -227,7 +229,11 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
     save.format === 'ministr-four-army-configurable' && (save.schemaVersion === 6 || save.schemaVersion === 7 || save.schemaVersion === 8)
       ? fourArmyControlVerifier(save.controlHistory, save.controllers)
       : undefined;
+  const effects: OrderEffects = new Map();
+  let previous: import('./fourArmyEngine').FourArmyState | undefined;
   const verifier = verifyFourArmyArchive(save.archive, save.schemaVersion === 1 ? 2048 : 65536, (state, at) => {
+      if (previous) noteOrder(effects, at, previous, save.archive.payload.commands[at - 1]!, state);
+      previous = state;
       experience?.visit(state, at);
       control?.visit(state, at, save.archive.payload.commands[at]);
     }),
@@ -247,6 +253,7 @@ export function* verifyFourArmySpectatorSave(text: string): Generator<FourArmyVe
     value: {
       save: { ...save, archive: step.value.value, ...(history?.ok ? { experience: fourArmyExperienceManifest(history.value) } : {}) } as FourArmySpectatorSave,
       checkpoints,
+      ...(effects.size ? { effects } : {}),
       ...(history?.ok ? { experience: history.value } : {}),
     },
   };

@@ -1,3 +1,4 @@
+import { noteOrder, type OrderEffects } from '../game/battlefieldActivity';
 import { missionOrder } from './commander';
 import { AllyRequests } from './allyRequests';
 import { dailyGoalSummary } from './dailyChallenge';
@@ -252,6 +253,7 @@ export class FourArmyScreen {
   private readonly reports = multiReports();
   private replayReports = multiReports();
   private autoReport = false;
+  private effects: OrderEffects = new Map();
   private checkpoints: FourArmyCheckpoint[] = [];
   private phase: 'menu' | 'watch' = 'menu';
   private setupMode: 'spectator' | 'human' | 'custom' = 'human';
@@ -1169,6 +1171,7 @@ export class FourArmyScreen {
     // CPU upgrade, but never across a change in who controls an army.
     const upgrading = support?.keepReports && this.cpuVersion !== cpuVersion;
     if (!support?.keepUndo && !support?.keepReports) this.comparison.clear();
+    if (!support?.keepUndo && !upgrading) this.effects.clear();
     this.map = support?.keepUndo || upgrading ? map : structuredClone(map);
     if (!support?.keepUndo && !upgrading) this.allyRequests = new AllyRequests();
     this.research = support?.research;
@@ -1214,7 +1217,8 @@ export class FourArmyScreen {
     session.requests = (actor) => this.allyRequests.forCpu(actor, session.state);
     session.onCommit = (before, command, after, combat, decision) => {
       if (this.session !== session) return;
-      this.allyRequests.advance(command, after);
+      noteOrder(this.effects, this.count, before, command, after);
+      this.allyRequests.advance(command, after, before.round.round);
       this.commentary?.observe(before, after, command, command.actor, before.round.round, after.decision?.round ?? after.round.round, decision);
       if (!this.running) this.commentary?.resetPace();
       this.reports.advance(before, after);
@@ -1228,7 +1232,7 @@ export class FourArmyScreen {
             .map((a) => this.settings[a].difficulty),
         );
         this.recordReceipt = recordMultiVictory(this.deps.storage, {
-          play: { ...playClock.finish(this.map), difficulty: levels.size === 1 ? [...levels][0] : 'mixed' },
+          play: { effects: this.effects, ...playClock.finish(this.map), difficulty: levels.size === 1 ? [...levels][0] : 'mixed' },
           map: this.map,
           state: after,
           controllers: this.controllers,
@@ -1925,6 +1929,7 @@ export class FourArmyScreen {
           ? saved.controlHistory
           : undefined,
     });
+    this.effects = new Map(record.effects);
     if (this.map) this.assist.plans.restore(this.map, saved.plans);
     this.view = saved.view;
     this.prepareHandoff();

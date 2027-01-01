@@ -14,7 +14,9 @@ export interface MatchTotals {
   seconds: number;
 }
 export type Level = 'easy' | 'normal' | 'hard' | 'mixed';
-export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number, number?, Level?, number?];
+export type LossesByKind = Partial<Record<UnitKind, number>>;
+export type ResultDetails = [captures: number | null, produced: number, losses: LossesByKind | null];
+export type RecentResult = [string, BattlefieldFormat, 'wins' | 'losses' | 'draws', number, number?, Level?, number?, ResultDetails?];
 export interface PlayerStats {
   recent?: RecentResult[];
   schemaVersion: 1;
@@ -47,18 +49,33 @@ function objectOfSize(value: unknown, size: number) {
 }
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
+function validDetails(value: ResultDetails, total: number) {
+  if (!Array.isArray(value) || value.length !== 3) return false;
+  const [captures, produced, losses] = value;
+  if (!count(produced) || (captures !== null && !count(captures))) return false;
+  if (losses === null) return true;
+  if (typeof losses !== 'object' || Array.isArray(losses)) return false;
+  let sum = 0;
+  for (const [kind, n] of Object.entries(losses)) {
+    if (!unitKindSet.has(kind) || !count(n) || n === 0) return false;
+    sum += n;
+  }
+  return sum === total;
+}
+
 function valid(stats: PlayerStats): boolean {
   if (!objectOfSize(stats, stats?.recent === undefined ? 3 : 4) || stats.schemaVersion !== 1 || !objectOfSize(stats.formats, statFormats.length)) return false;
   if (stats.recent !== undefined) {
     if (!Array.isArray(stats.recent) || stats.recent.length > 2400) return false;
     const counts = new Map<string, number>();
     for (const row of stats.recent) {
-      if (!Array.isArray(row) || (row.length !== 4 && row.length !== 5 && row.length !== 6 && row.length !== 7)) return false;
+      if (!Array.isArray(row) || row.length < 4 || row.length > 8) return false;
       const [id, fmt, result, round] = row;
       if (typeof id !== 'string' || !/^[-a-zA-Z0-9_]{1,100}$/.test(id) || !statFormats.includes(fmt) || !['wins', 'draws', 'losses'].includes(result) || !count(round) || round < 1)
         return false;
       if (row.length >= 5 && !count(row[4]!)) return false;
-      if (row.length === 7 && (!count(row[6]!) || row[6]! > 8640000000000000)) return false;
+      if (row.length === 8 && !validDetails(row[7]!, row[4]!)) return false;
+      if (row.length >= 7 && (!count(row[6]!) || row[6]! > 8640000000000000)) return false;
       if (row.length >= 6 && !['easy', 'normal', 'hard', 'mixed'].includes(row[5]!)) return false;
       const key = fmt + '/' + id;
       const n = (counts.get(key) ?? 0) + 1;
@@ -85,8 +102,9 @@ function valid(stats: PlayerStats): boolean {
 }
 
 const invalid = () => ({ ok: false as const, error: 'プレイヤー統計の内容が不正です。' });
+const maxBytes = 512_000;
 export function parsePlayerStats(raw: string): GameResult<PlayerStats> {
-  const parsed = parseBoundedJson(raw, 512_000, 21000);
+  const parsed = parseBoundedJson(raw, maxBytes, 100_000);
   if (!parsed.ok) return parsed;
   const value = parsed.value as PlayerStats;
   return valid(value) ? { ok: true, value } : invalid();
@@ -110,7 +128,7 @@ export function recordPlayerResult(
   result: 'wins' | 'draws' | 'losses',
   usedKinds: ReadonlySet<UnitKind>,
   seconds?: number,
-  field?: { id: string; round: number; losses?: number; difficulty?: Level },
+  field?: { id: string; round: number; losses?: number; difficulty?: Level; details?: ResultDetails },
 ): GameResult<boolean> {
   const seen = recorded.get(storage) ?? new WeakSet<object>();
   if (seen.has(terminal)) return { ok: true, value: false };
@@ -134,14 +152,26 @@ export function recordPlayerResult(
     const row: RecentResult = [field.id, format, result, field.round];
     if (field.losses !== undefined && count(field.losses)) {
       row.push(field.losses);
-      if (field.difficulty) row.push(field.difficulty, Date.now());
+      if (field.difficulty) {
+        row.push(field.difficulty, Date.now());
+        if (field.details) row.push(field.details);
+      }
     }
     rows.push(row);
     if (rows.length > 2400) rows.shift();
   }
   if (!valid(loaded.value)) return invalid();
   try {
-    storage.setItem(PLAYER_STATS_KEY, JSON.stringify(loaded.value));
+    // All stored strings are validated ASCII. Drop the oldest detailed rows
+    // if an unusually long history would exceed the reader's byte limit.
+    let raw = JSON.stringify(loaded.value);
+    if (raw.length > maxBytes && loaded.value.recent) {
+      const rows = loaded.value.recent;
+      let length = raw.length;
+      while (length > maxBytes && rows.length) length -= JSON.stringify(rows.shift()).length + 1;
+      raw = JSON.stringify(loaded.value);
+    }
+    storage.setItem(PLAYER_STATS_KEY, raw);
     recorded.set(storage, seen.add(terminal));
     return { ok: true, value: true };
   } catch {

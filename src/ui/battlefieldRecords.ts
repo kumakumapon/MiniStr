@@ -61,6 +61,39 @@ function renderMedals(records: Parameters<typeof medalProgress>[0], en: boolean)
 
 import { loadPlayerStats, type RecentResult } from '../game/playerStats';
 
+function mean(values: number[]) {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined;
+}
+
+function breakdown(rows: RecentResult[], en: boolean) {
+  const details = rows.flatMap((r) => (r[7] ? [r[7]] : []));
+  const captures = details.flatMap(([value]) => (value === null ? [] : [value]));
+  const produced = details.map(([, value]) => value);
+  const losses = details.flatMap(([, , byKind]) => (byKind ? [byKind] : []));
+  const names = en ? englishUnitNames : japaneseUnitNames;
+  const measured = (values: number[]) => (values.length ? mean(values)!.toFixed(1) + ' (' + values.length + (en ? ' measured' : '戦計測') + ')' : '—');
+  const kinds = unitKinds.flatMap((kind) => {
+    const lost = losses.reduce((sum, r) => sum + (r[kind] ?? 0), 0);
+    return lost ? [escapeHtml(names[kind]) + ' ' + lost] : [];
+  });
+  return (
+    '<p>' +
+    (en ? 'Average rounds ' : '平均決着ラウンド ') +
+    mean(rows.map((r) => r[3]))!.toFixed(1) +
+    '</p>' +
+    (details.length
+      ? '<p>' +
+        (en ? 'Avg captures ' : '平均占領数 ') +
+        measured(captures) +
+        ' · ' +
+        (en ? 'Avg produced ' : '平均生産数 ') +
+        measured(produced) +
+        '</p>' +
+        (losses.length ? '<p>' + (en ? 'Losses by type' : '兵種別損失') + ' (' + losses.length + (en ? ' measured' : '戦計測') + ') · ' + (kinds.join(' / ') || '0') + '</p>' : '')
+      : '')
+  );
+}
+
 function trend(rows: RecentResult[], en: boolean, scale?: number) {
   const latest = rows.at(-1);
   if (!latest) return '';
@@ -102,7 +135,7 @@ function trend(rows: RecentResult[], en: boolean, scale?: number) {
         `<span style="flex:1;min-width:1.2em;text-align:center"><i style="display:block;margin:auto;width:75%;height:${Math.max(2, Math.round((42 * r[3]) / peak))}px;background:${{ wins: '#45b89b', draws: '#acadb1', losses: '#eb9662' }[r[2]]}"></i>${{ wins: en ? 'W' : '勝', losses: en ? 'L' : '敗', draws: en ? 'D' : '分' }[r[2]]}</span>`,
     )
     .join('');
-  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><p>${summarize(rows)}</p>${compareLevels}<small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end;overflow-x:auto">${bars}</div><small>${rows.map((g) => label(g) + ' · ' + levels[g[5] ?? 'unknown'] + ' · ' + (en ? 'Lost ' : '損失 ') + (g[4] ?? '—')).join(' / ')}</small></details>`;
+  return `<details><summary>${en ? 'Recent' : '直近'} · ${compare}</summary><p>${summarize(rows)}</p>${breakdown(rows, en)}${compareLevels}<small>${en ? 'Rounds, oldest first' : 'ラウンド数・左から古い順'}</small><div aria-hidden="true" style="display:flex;align-items:end;overflow-x:auto">${bars}</div><small>${rows.map((g) => label(g) + ' · ' + levels[g[5] ?? 'unknown'] + ' · ' + (en ? 'Lost ' : '損失 ') + (g[4] ?? '—')).join(' / ')}</small></details>`;
 }
 interface Row {
   recent: RecentResult[];
@@ -236,7 +269,29 @@ export function bindComparison(host: HTMLElement, en: boolean, storage: StorageL
   if (fields[1] && fields[1].length > 1) fields[1].selectedIndex = 1;
   const metric = document.createElement('select');
   metric.setAttribute('aria-label', en ? 'Comparison metric' : '比較指標');
-  for (const title of en ? ['Win rate', 'Average rounds', 'Average losses'] : ['勝率', '平均ラウンド', '平均損失']) metric.add(new Option(title));
+  const labels = en ? ['Win rate', 'Average rounds', 'Average losses', 'Average captures', 'Average produced'] : ['勝率', '平均ラウンド', '平均損失', '平均占領数', '平均生産数'];
+  const reported = unitKinds.filter((kind) => history.some((r) => r[7]?.[2]?.[kind]));
+  for (const kind of reported) labels.push((en ? 'Average losses · ' : '平均損失 · ') + (en ? englishUnitNames : japaneseUnitNames)[kind]);
+  for (const title of labels) metric.add(new Option(title));
+  const measure = (r: RecentResult) => {
+    switch (metric.selectedIndex) {
+      case 0:
+        return r[2] === 'wins' ? 100 : 0;
+      case 1:
+        return r[3];
+      case 2:
+        return r[4];
+      case 3:
+        return r[7]?.[0];
+      case 4:
+        return r[7]?.[1];
+      default: {
+        const kind = reported[metric.selectedIndex - 5];
+        const byKind = r[7]?.[2];
+        return kind && byKind ? (byKind[kind] ?? 0) : undefined;
+      }
+    }
+  };
   const graph = document.createElement('div');
   const csv = document.createElement('button');
   csv.type = 'button';
@@ -273,8 +328,7 @@ export function bindComparison(host: HTMLElement, en: boolean, storage: StorageL
     });
     csv.disabled = !selection.some((s) => s.length);
     const values = selection.map((rows) => {
-      const numbers = rows.flatMap((r) => (metric.selectedIndex === 0 ? [r[2] === 'wins' ? 100 : 0] : metric.selectedIndex === 1 ? [r[3]] : r[4] === undefined ? [] : [r[4]]));
-      return numbers.length ? numbers.reduce((a, b) => a + b, 0) / numbers.length : undefined;
+      return mean(rows.map(measure).filter((v): v is number => v != null));
     });
     const max = metric.selectedIndex === 0 ? 100 : Math.max(1, ...values.map((v) => v ?? 0));
     values.forEach((v, i) => {
@@ -297,9 +351,27 @@ export function bindComparison(host: HTMLElement, en: boolean, storage: StorageL
 
 export function comparisonCsv(selection: RecentResult[][]) {
   const rows = selection.flatMap((list, i) =>
-    list.map(([id, format, result, round, losses, level, stamp]) =>
-      [i ? 'B' : 'A', /^[=+@-]/.test(id) ? "'" + id : id, format, result, round, losses ?? '', level ?? '', stamp === undefined ? '' : new Date(stamp).toISOString()].join(','),
+    list.map(([id, format, result, round, losses, level, stamp, details]) =>
+      [
+        i ? 'B' : 'A',
+        /^[=+@-]/.test(id) ? "'" + id : id,
+        format,
+        result,
+        round,
+        losses ?? '',
+        level ?? '',
+        stamp === undefined ? '' : new Date(stamp).toISOString(),
+        details?.[0] ?? '',
+        details?.[1] ?? '',
+        ...unitKinds.map((kind) => (details?.[2] ? (details[2][kind] ?? 0) : '')),
+      ].join(','),
     ),
   );
-  return '\ufeffside,map,format,result,rounds,losses,difficulty,finished_utc\r\n' + rows.join('\r\n') + '\r\n';
+  return (
+    '\ufeffside,map,format,result,rounds,losses,difficulty,finished_utc,captures,produced,' +
+    unitKinds.map((kind) => 'losses_' + kind).join(',') +
+    '\r\n' +
+    rows.join('\r\n') +
+    '\r\n'
+  );
 }

@@ -1,7 +1,8 @@
 import { armyCountOptions, multiplayerMaps, type ArmyCount } from './battlefieldFormats';
 import type { FourArmyCommand } from './fourArmyEngine';
 import { parseBoundedJson } from './jsonBoundary';
-import { recordPlayerResult } from './playerStats';
+import type { OrderEffects } from './battlefieldActivity';
+import { recordPlayerResult, type LossesByKind, type ResultDetails } from './playerStats';
 import { maps, operationScenarios } from './maps';
 import type { GameCommand, SavedMatchMode, StorageLike } from './session';
 import { otherPlayer, type GameResult, type GameState, type PlayerId, type UnitKind } from './types';
@@ -66,15 +67,34 @@ export function personalRoster(units: readonly { id: string; kind: UnitKind; own
     if (kind) usedKinds.add(kind);
   }
   let expected = opening.size;
+  let captures: number | null = 0;
+  let produced = 0;
+  let known = true;
+  const byKind: LossesByKind = {};
+  for (const kind of opening.values()) byKind[kind] = (byKind[kind] ?? 0) + 1;
   return {
     usedKinds,
     losses: (surviving: number) => expected - surviving,
-    order(command: GameCommand | FourArmyCommand) {
+    details(survivors: readonly { kind: UnitKind }[]): ResultDetails {
+      const losses = { ...byKind };
+      for (const { kind } of survivors) losses[kind] = (losses[kind] ?? 0) - 1;
+      for (const kind of unitKinds) if (losses[kind] === 0) delete losses[kind];
+      return [captures, produced, known ? losses : null];
+    },
+    order(command: GameCommand | FourArmyCommand, effect?: boolean | UnitKind) {
       if (command.type === 'produce') {
+        produced++;
+        byKind[command.kind] = (byKind[command.kind] ?? 0) + 1;
         expected++;
         usedKinds.add(command.kind);
       }
-      if (command.type === 'merge') expected--;
+      if (command.type === 'capture' && captures !== null) captures = typeof effect === 'boolean' ? captures + Number(effect) : null;
+      if (command.type === 'merge') {
+        expected--;
+        const kind = typeof effect === 'string' ? effect : (opening.get(command.unitId) ?? opening.get(command.targetId));
+        if (kind) byKind[kind] = (byKind[kind] ?? 0) - 1;
+        else known = false;
+      }
       if ('unitId' in command) credit(command.unitId);
       if ('transportId' in command) credit(command.transportId);
       if (command.type === 'embarkCargo') command.unitIds.forEach(credit);
@@ -201,7 +221,7 @@ interface ClassicResult {
   replay: boolean;
   research: boolean;
   campaign: boolean;
-  play?: { seconds?: number; difficulty?: import('./playerStats').Level };
+  play?: { effects?: OrderEffects; seconds?: number; difficulty?: import('./playerStats').Level };
 }
 
 export function recordClassicVictory(storage: StorageLike, { initial, final, commands, mode, human, replay, research, campaign, play }: ClassicResult): RecordChange {
@@ -213,9 +233,9 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
   // Account for newly created or merged units without replaying the match.
   const roster = personalRoster(initial.units, human);
   let actor = initial.activePlayer;
-  for (const command of commands) {
+  for (const [i, command] of commands.entries()) {
     if (command.type === 'endTurn') actor = otherPlayer(actor);
-    else if (actor === human) roster.order(command);
+    else if (actor === human) roster.order(command, play?.effects?.get(i + 1));
   }
   const won = final.winner === human;
   const round = Math.max(1, final.turn - Number(commands.at(-1)?.type === 'endTurn' && final.activePlayer === 'red'));
@@ -225,6 +245,7 @@ export function recordClassicVictory(storage: StorageLike, { initial, final, com
       id,
       round,
       losses: roster.losses(survivors.length),
+      details: roster.details(survivors),
       difficulty: play.difficulty,
     });
   if (!won) return withStatsReceipt({ ok: true, value: { changed: false } }, stats);

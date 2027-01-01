@@ -1,3 +1,4 @@
+import { trackTurn } from '../game/turnReceipts';
 import { advanceAsyncMatch, ASYNC_KEY, ASYNC_KEYS, type AsyncKey, createAsyncMatch, phase, saveAsyncPlans, serializeAsyncMatch, type AsyncMatch } from '../game/asyncTurns';
 import type { ArmyPlanRecord } from '../game/planRecord';
 import type { GameResult } from '../game/types';
@@ -82,6 +83,7 @@ export class AsyncBattle {
     } catch {
       return this.en ? 'Save failed. No order applied. Check free space and other tabs.' : '保存できず命令を取り消しました。空き容量と他のタブを確認してください。';
     }
+    if (phase(next.value) === 'finished') trackTurn(this.storage, this.key);
     this.snapshot = raw;
     this.match = next.value;
     return undefined;

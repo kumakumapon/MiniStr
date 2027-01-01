@@ -5,7 +5,25 @@ import { manhattanDistance, samePosition } from './terrain';
 import { isDeployedUnit, isGameOver, SEA_AIR_RULE_VERSION, type GameState, type PlayerId, type Position, type Unit, type UnitKind } from './types';
 
 interface Puzzle {
-  id: 'crossfire' | 'landing' | 'factory' | 'relief' | 'supply' | 'pincer' | 'range' | 'convoy' | 'bridgehead' | 'siege' | 'relay' | 'breach' | 'screen' | 'counter';
+  id:
+    | 'crossfire'
+    | 'landing'
+    | 'factory'
+    | 'relief'
+    | 'supply'
+    | 'pincer'
+    | 'range'
+    | 'convoy'
+    | 'bridgehead'
+    | 'siege'
+    | 'relay'
+    | 'breach'
+    | 'screen'
+    | 'counter'
+    | 'aircover'
+    | 'scramble'
+    | 'airfield'
+    | 'harbor';
   orders: number;
   turns: number;
   target?: Position;
@@ -19,6 +37,10 @@ function unit(id: string, owner: PlayerId, kind: UnitKind, x: number, y: number,
 
 function setup(units: Unit[]): GameState {
   return { ...createGameState(createBoard(6, 4), 471), ruleVersion: SEA_AIR_RULE_VERSION, units };
+}
+
+function cargo(id: string, kind: UnitKind, embarkedIn: string): Unit {
+  return { id, kind, embarkedIn, owner: 'red', hp: 100, hasMoved: false, hasActed: false };
 }
 
 const beach = { x: 5, y: 1 };
@@ -59,7 +81,7 @@ export const tacticalPuzzles: readonly Puzzle[] = [
       const state = setup([
         unit('escort', 'red', 'destroyer', 4, 2),
         unit('ship', 'red', 'landingShip', 0, 1),
-        { id: 'marines', owner: 'red', kind: 'infantry', hp: 100, embarkedIn: 'ship', hasMoved: false, hasActed: false },
+        cargo('marines', 'infantry', 'ship'),
         unit('blockade', 'blue', 'destroyer', 4, 1, 20),
         unit('guard', 'blue', 'infantry', 5, 3),
       ]);
@@ -254,9 +276,86 @@ export const tacticalPuzzles: readonly Puzzle[] = [
     },
     cleared: (s) => !s.units.some((u) => u.owner === 'blue'),
   },
+  {
+    id: 'aircover',
+    orders: 5,
+    turns: 1,
+    target: beach,
+    create() {
+      const s = tacticalPuzzles.find((p) => p.id === 'landing')!.create();
+      s.units.push(unit('wing', 'red', 'bomber', 1, 0), unit('armor', 'blue', 'tank', 5, 1, 75));
+      return s;
+    },
+    cleared: (s) => unitAt(s, beach)?.id === 'marines',
+  },
+  {
+    id: 'scramble',
+    orders: 5,
+    turns: 2,
+    create() {
+      const s = setup([
+        unit('deck', 'red', 'carrier', 0, 1),
+        cargo('jet', 'fighter', 'deck'),
+        unit('guns', 'red', 'battleship', 0, 3),
+        unit('block', 'blue', 'destroyer', 2, 1, 70),
+        unit('raid', 'blue', 'bomber', 5, 1, 90),
+      ]);
+      for (const row of s.board.terrain) for (let x = 0; x < 4; x++) row[x] = { kind: 'sea' };
+      s.board.terrain[0]![4] = { kind: 'mountain' };
+      s.board.terrain[2]![4] = { kind: 'forest' };
+      return s;
+    },
+    cleared: (s) => !s.units.some((u) => u.owner === 'blue'),
+  },
+  {
+    id: 'airfield',
+    orders: 8,
+    turns: 3,
+    target: factory,
+    create() {
+      const s = setup([
+        unit('lift', 'red', 'transportHelicopter', 0, 1),
+        cargo('foot', 'infantry', 'lift'),
+        unit('wing', 'red', 'helicopter', 2, 3),
+        unit('guard', 'blue', 'infantry', 4, 1, 40),
+        unit('reserve', 'blue', 'tank', 5, 3),
+      ]);
+      for (const row of s.board.terrain) {
+        row[1] = { kind: 'mountain' };
+        row[2] = { kind: 'sea' };
+        row[3] = { kind: 'mountain' };
+      }
+      s.board.terrain[1]![4] = { kind: 'airport', owner: 'blue', capturePoints: 20 };
+      return s;
+    },
+    cleared: (s) => s.board.terrain[1]![4]!.owner === 'red',
+  },
+  {
+    id: 'harbor',
+    orders: 10,
+    turns: 3,
+    target: { x: 5, y: 2 },
+    create() {
+      const s = setup([
+        unit('deck', 'red', 'carrier', 0, 3),
+        cargo('wing', 'bomber', 'deck'),
+        unit('ship', 'red', 'landingShip', 0, 1),
+        cargo('foot', 'infantry', 'ship'),
+        unit('guard', 'blue', 'tank', 5, 2, 75),
+        unit('reserve', 'blue', 'infantry', 5, 3),
+      ]);
+      for (const row of s.board.terrain) for (let x = 0; x < 5; x++) row[x] = { kind: 'sea' };
+      s.board.terrain[0]![5] = { kind: 'mountain' };
+      s.board.terrain[1]![5] = { kind: 'beach' };
+      s.board.terrain[2]![5] = { kind: 'port', owner: 'blue', capturePoints: 20 };
+      return s;
+    },
+    cleared: (s) => s.board.terrain[2]![5]!.owner === 'red',
+  },
 ];
 
-type PuzzleCommand = Extract<GameCommand, { type: 'move' | 'attack' | 'deployCargo' | 'capture' }>;
+type PuzzleCommand = Extract<GameCommand, { type: 'move' | 'attack' | 'deployCargo' | 'disembark' | 'capture' }>;
+export const isUnloading = (command: PuzzleCommand) => command.type === 'deployCargo' || command.type === 'disembark';
 interface PuzzleOption {
   position: Position;
   command: PuzzleCommand;
@@ -282,7 +381,8 @@ function options(state: GameState, id: string): PuzzleOption[] {
         row.forEach((_, x) => {
           const destination = { x, y };
           if (manhattanDistance(actor.position, destination) === 1) {
-            offer(destination, { type: 'deployCargo', transportId: id, deployments: [{ unitId: target.id, destination }] });
+            if (actor.kind === 'transportHelicopter') offer(destination, { type: 'disembark', transportId: id, destination });
+            else offer(destination, { type: 'deployCargo', transportId: id, deployments: [{ unitId: target.id, destination }] });
           }
         }),
       );
@@ -335,8 +435,8 @@ export class TacticalPuzzle {
   choices(id: string) {
     return this.outcome === 'playing' ? (this.current.legal.get(id) ?? []) : [];
   }
-  act(id: string, position: Position): boolean {
-    const choice = this.choices(id).find((c) => samePosition(c.position, position));
+  act(id: string, position: Position, unload = false): boolean {
+    const choice = this.choices(id).find((c) => samePosition(c.position, position) && (!unload || isUnloading(c.command)));
     if (!choice) return false;
     const result = applyGameCommand(this.state, choice.command);
     if (!result.ok) return false;

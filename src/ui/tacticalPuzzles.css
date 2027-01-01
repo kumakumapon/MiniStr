@@ -56,6 +56,9 @@
 }
 #tactical-puzzles nav {
   margin: 12px 0 18px;
+  position: relative;
+  max-height: min(176px, 28dvh);
+  overflow-y: auto;
 }
 #tactical-puzzles nav button {
   background: #15221e;

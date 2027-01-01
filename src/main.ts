@@ -960,7 +960,7 @@ function publishCommand(command: GameCommand, next: GameState, decision?: CpuDec
   if (asyncBattle && !asyncBattle.playing) return;
   if (command.type === 'produce') assist?.organizer.produced(initialState, before.activePlayer, before.turn, commandHistory.length, command.factory, command.kind);
   if ((game.winner || game.draw) && !before.winner && !before.draw) {
-    const result = { play: comparable() ? { ...playClock.finish(initialState), difficulty } : undefined, initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
+    const result = { play: comparable() ? { ...playClock.finish(initialState), difficulty, effects: matchMode === 'cpu' ? historyFor(initialState, commandHistory).finishedOrders() : undefined } : undefined, initial: initialState, final: game, commands: commandHistory, mode: matchMode, human: humanPlayer, replay: !!replay, research: !!research, campaign: !!campaignRun };
     if (assist) assist.review.record(localStorage, result);
     else void import('./game/battlefieldRecords').then(m => m.recordClassicVictory(localStorage, result), () => { message = featureLoadError(); });
   }

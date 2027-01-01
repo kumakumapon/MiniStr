@@ -389,9 +389,22 @@
 }
 .commander-missions > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 6px;
   margin-top: 6px;
+}
+#commander #mission-run {
+  margin: 10px 0 6px;
+  width: 100%;
+  background: #365937;
+}
+#commander #mission-run + small:not([hidden]) {
+  display: block;
+  margin-bottom: 12px;
+}
+#commander .commander-missions button {
+  padding: 4px 7px;
+  min-width: 38px;
 }
 .commander-missions button:first-child {
   text-align: left;
