@@ -30,7 +30,8 @@ if (
     cpu !== 'four-army-cpu-v24' &&
     cpu !== 'four-army-cpu-v25' &&
     cpu !== 'four-army-cpu-v26' &&
-    cpu !== 'four-army-cpu-v27') ||
+    cpu !== 'four-army-cpu-v27' &&
+    cpu !== 'four-army-cpu-v28') ||
   !sourceMapId ||
   (layout !== 'study' && layout !== 'latest') ||
   !seeds ||
@@ -38,7 +39,7 @@ if (
   seeds.some((s) => !Number.isSafeInteger(s) || s < 0 || s > 0xffffffff) ||
   !(setup === 'standard' || (setup === 'air' && supportsCoastalAirSetup(sourceMapId)))
 )
-  throw Error('Expected source, seeds, standard|air, study|latest, optional CPU v21/v23/v24/v25/v26/v27');
+  throw Error('Expected source, seeds, standard|air, study|latest, optional CPU v21/v23/v24/v25/v26/v27/v28');
 
 const setupVersion = setup === 'air' ? COASTAL_AIR_SETUP : 2;
 const layoutVersion = layout === 'study' ? layouts[sourceMapId] : latestExpandedBattleLayout(sourceMapId, 4);

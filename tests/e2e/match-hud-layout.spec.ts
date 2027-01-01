@@ -430,6 +430,7 @@ test('previews a combined attack on a phone without committing the move', async 
   const button = assist.locator('[data-assist=salvo-0]');
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(assist.locator('.plan-comparison')).toContainText('反撃軽減優先');
   await expect(assist).toContainText('反撃計 最大');
   await expect(assist).toContainText('撃破後の進軍');
   await expect(assist).toContainText('最大被害');

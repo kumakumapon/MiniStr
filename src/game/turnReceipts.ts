@@ -61,3 +61,32 @@ export function trackTurn(store: StorageLike, slot: string, entry?: Omit<Receipt
     return false;
   }
 }
+
+const privateFormat = 'ministr-private-slot-1';
+export function privateSlot(store: StorageLike, slot: string, id: string, raw: string, seq: number, to: string | undefined, side: string) {
+  const row = receipt(store, slot, id);
+  return row && matchesReceipt(row, slot, id, seq, to, side) ? JSON.stringify({ format: privateFormat, record: JSON.parse(raw), receipt: row }) : raw;
+}
+export function openPrivateSlot(text: string, max: number) {
+  const parsed = parseBoundedJson(text, max + 4096, 200020);
+  if (!parsed.ok) return;
+  const data = parsed.value;
+  if (!data || typeof data !== 'object' || !('format' in data) || data.format !== privateFormat) return { record: text, row: undefined };
+  if (!('receipt' in data) || !('record' in data) || Object.keys(data).length !== 3) return;
+  const row = receipts(JSON.stringify([data.receipt]))?.[0];
+  if (row) return { row, record: JSON.stringify(data.record) };
+}
+export function matchesReceipt(row: Receipt | undefined, slot: string, id: string, seq: number, to: string | undefined, side: string) {
+  return !row || (row.slot.split('.')[1] === slot.split('.')[1] && row.id === id && row.seq === seq && row.to === to && (row.status === 'received') === (side === to));
+}
+export function restoreReceipt(store: StorageLike, slot: string, row?: Receipt) {
+  if (!row) return trackTurn(store, slot);
+  const rows = receipts(store.getItem(RECEIPTS));
+  if (!rows) return false;
+  try {
+    store.setItem(RECEIPTS, JSON.stringify([...rows.filter((r) => r.slot !== slot), { ...row, slot }]));
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -19,6 +19,8 @@ test('a human can request, revise and withdraw allied support without taking an 
   await expect(page.locator('#four-board .plan-source')).toHaveCount(1);
   await action('send').click();
   await expect(assist.locator('.joint-progress')).toContainText('返答待ち 1');
+  await expect(page.locator('#four-board .ally-flag')).toHaveCount(1);
+  await expect(assist.locator('.joint-progress')).toContainText('残り1手番');
   await expect(assist.getByRole('status')).toContainText('支援 (4, 4)');
   await assist.screenshot({ path: info.outputPath('systems-ally-request-mobile.png') });
   expect(await assist.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

@@ -108,6 +108,7 @@ export function carrierOrder(
   carrier: Unit,
   targets: readonly Position[],
   ownIds?: ReadonlySet<string>,
+  relaunch = false,
 ): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
   if (carrier.kind !== 'carrier' || !isDeployedUnit(carrier) || carrier.hasActed) return;
   const own = state.units.filter((unit) => unit.owner === carrier.owner && (!ownIds || ownIds.has(unit.id)));
@@ -130,8 +131,11 @@ export function carrierOrder(
   const preview = knownCargoBoard(state, carrier.owner);
   for (const plane of cargo) {
     if (needsSupplies(plane)) continue;
+    const range = unitStats[plane.kind].movement;
+    const extended = relaunch && state.transportTrial === 'carrier-repair-v1' && plane.hp >= 90 && ownedPorts(state, carrier).some((p) => manhattanDistance(p, position) === 0);
+    const radius = extended ? Math.max(range + 2, Math.min(2 * range + 2, Math.floor((plane.fuel ?? unitStats[plane.kind].fuel) / 2))) : range + 2;
     const destination = neighbors(position)
-      .filter((p) => distance(p, targets) <= unitStats[plane.kind].movement + 2)
+      .filter((p) => distance(p, targets) <= radius)
       .sort((a, b) => distance(a, targets) - distance(b, targets))
       .find((destination) => deployCargo(preview, carrier.id, [...deployments, { unitId: plane.id, destination }]).ok);
     if (destination) deployments.push({ unitId: plane.id, destination });

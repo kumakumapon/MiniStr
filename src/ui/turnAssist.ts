@@ -603,6 +603,42 @@ export class TurnAssist {
     if (!open) return button;
     const plans = simulateAttack(f, index);
     if (!plans?.length) return button + '<small>' + (en ? 'No available shot on this projection.' : 'この配置で攻撃可能な自軍部隊はありません。') + '</small>';
+    const ranked = plans.map((plan, n) => ({ ...plan, n: n + 1 }));
+    const strongest = [...ranked].sort((a, b) => b.chance - a.chance || a.counter - b.counter)[0]!;
+    const safest = [...ranked].sort((a, b) => a.counter - b.counter || b.chance - a.chance)[0]!;
+    const secure = ranked
+      .flatMap((p) =>
+        p.advances.flatMap((a) =>
+          a.outlook?.captureTurns ? [{ n: p.n, from: a.from, turns: a.outlook.captureTurns, hp: a.outlook.turns.at(-1)!.hp, supply: a.outlook.supply }] : [],
+        ),
+      )
+      .sort((a, b) => a.turns - b.turns || b.hp - a.hp)[0];
+    const summary =
+      (en ? 'Highest KO ' : '撃破率優先 ') +
+      '#' +
+      strongest.n +
+      ' ' +
+      chanceText(strongest.chance) +
+      (en ? ' · Lowest counter ' : ' · 反撃軽減優先 ') +
+      '#' +
+      safest.n +
+      ' ≤ ' +
+      safest.counter +
+      ' HP' +
+      (secure
+        ? (en ? ' · Fastest capture after KO ' : ' · 撃破後の最短確保 ') +
+          '#' +
+          secure.n +
+          ' ' +
+          coord(secure.from) +
+          ' · ' +
+          secure.turns +
+          (en ? ' turns' : '手番') +
+          ' · ' +
+          secure.hp +
+          ' HP' +
+          (secure.supply ? (en ? ' · Supply' : ' · 補給可') : '')
+        : '');
     const rows = plans.map((plan, n) => {
       const order = plan.order
         .map((to, i) => {
@@ -669,7 +705,10 @@ export class TurnAssist {
       '<div><b>' +
       (en ? 'Target ' : '目標 ') +
       coord(plans[0]!.enemy) +
-      '</b><small>' +
+      '</b><div class="plan-comparison">' +
+      summary +
+      '</div>' +
+      '<small>' +
       (en
         ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Up to 3 turns with the same visible attacks each turn, until capture or loss. No repairs or reinforcements. Manual orders.'
         : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。視認済みの敵が毎回同じ配置から最大被害を与える想定で、確保・撃破まで最大3手番。修理・増援は除外。操作は手動。') +
@@ -747,16 +786,19 @@ export class TurnAssist {
         : '';
 
     const tabs =
+      `<div class="assist-section" role="group" aria-label="${t('戦況確認', 'Situation')}">` +
       button('report', t('戦況', 'Report') + (report.items.length ? ' ' + report.items.length : '')) +
       (nav ? button('units', (v.readonly ? t('部隊', 'Units') : t('未行動', 'Ready')) + ' ' + nav.units.length, v.locked || !nav.units.length) : '') +
       (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
+      (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
+      `</div><div class="assist-section" role="group" aria-label="${t('作戦・管理', 'Orders and management')}">` +
       (v.planning && !v.readonly && !v.locked ? button('plan', t('作戦計画', 'Plan')) : '') +
       (v.commander && !v.readonly && !v.locked ? button('commander', t('指揮官', 'Commander')) : '') +
-      (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
       (queue ? button('organizer', queue) : '') +
       (v.planning && !v.readonly && !v.locked ? button('compare', t('兵種比較', 'Compare units')) : '') +
       (queue ? button('groups', t('部隊グループ・命名', 'Unit groups & names')) : '') +
-      button('settings', t('表示設定', 'Options'));
+      button('settings', t('表示設定', 'Options')) +
+      '</div>';
     let detail = '',
       controls = '';
     if (this.panel === 'organizer') detail = this.organizer.render(v.selection);

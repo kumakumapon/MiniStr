@@ -1,4 +1,5 @@
 import {
+  FOUR_ARMY_CHECKPOINT_INTERVAL,
   encodeFourArmySpectatorSave,
   verifyFourArmySpectatorSave,
   verifyFourArmySpectatorSaveAsync,
@@ -15,13 +16,19 @@ function requestText(input: unknown): { id: number; text: GameResult<string> } |
   if ('action' in input && input.action === 'encode' && 'value' in input) return { id, text: encodeFourArmySpectatorSave(input.value as FourArmySpectatorSave) };
   return { id, text: { ok: false, error: '4軍ファイルの要求が不正です。' } };
 }
-export function handleFourArmyFileRequest(input: unknown): { id: number; result: GameResult<FourArmyFileResult> } | undefined {
+export function handleFourArmyFileRequest(
+  input: unknown,
+  progress?: (id: number, done: number, total: number) => void,
+): { id: number; result: GameResult<FourArmyFileResult> } | undefined {
   const request = requestText(input);
   if (!request) return;
   if (!request.text.ok) return { id: request.id, result: request.text };
   const verifier = verifyFourArmySpectatorSave(request.text.value);
   let next = verifier.next();
-  while (!next.done) next = verifier.next();
+  while (!next.done) {
+    if (next.value.position % FOUR_ARMY_CHECKPOINT_INTERVAL === 0) progress?.(request.id, next.value.position, next.value.total);
+    next = verifier.next();
+  }
   return { id: request.id, result: next.value.ok ? { ok: true, value: { ...next.value.value, text: request.text.value } } : next.value };
 }
 export async function handleFourArmyFileRequestAsync(

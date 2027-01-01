@@ -305,7 +305,8 @@ export class PlanEditor {
       source = this.source;
     if (!notes || !source) return;
     const marker = this.panel === 'goals' ? notes.goals.target : this.request?.target;
-    if (this.panel !== 'march' && !marker && !this.trial && (!notes.count || notes.hidden || this.panel === 'goals' || this.request)) return;
+    const objectives = this.request?.objectives ?? [];
+    if (!objectives.length && this.panel !== 'march' && !marker && !this.trial && (!notes.count || notes.hidden || this.panel === 'goals' || this.request)) return;
     const { width, height } = source;
     const layer = document.createElement('div');
     layer.className = 'plan-layer presentation-effect';
@@ -324,8 +325,16 @@ export class PlanEditor {
               ...trial.choices.map((p) => rect(p, 'choice')),
               trial.selected ? rect(trial.selected.position, 'source') : '',
             ].join('')
-          : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
-    layer.innerHTML = `<svg viewBox="0 0 ${width * 100} ${height * 100}" preserveAspectRatio="none" class="plan-drawing">${art}</svg>`;
+          : this.request
+            ? ''
+            : notes.ink.routes.map(line).join('') + pins + (this.editing ? rect(this.editing, 'source') : '');
+    const flags = objectives
+      .map(
+        ({ target: p, army }) =>
+          `<g class="ally-flag" transform="translate(${p.x * 100 + 12 + (army - 1) * 25} ${p.y * 100 + 16})"><circle r="14" fill="#153246"/><text fill="#fff" font-size="24" y="8" text-anchor="middle">${army}</text></g>`,
+      )
+      .join('');
+    layer.innerHTML = `<svg viewBox="0 0 ${width * 100} ${height * 100}" preserveAspectRatio="none" class="plan-drawing">${art}${flags}</svg>`;
     trial?.steps.forEach(({ unit, target }, i) => {
       const origin = board.querySelector(`[data-x="${unit.position.x}"][data-y="${unit.position.y}"] .unit`);
       const ghost = document.createElement('span');

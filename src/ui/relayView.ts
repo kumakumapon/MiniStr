@@ -1,3 +1,4 @@
+import { privateSlot, openPrivateSlot, matchesReceipt, restoreReceipt } from '../game/turnReceipts';
 import { showReceipt, trackTurn, turnLabel } from './turnReceipts';
 import { invitation, importSetup } from './invitation';
 import { turnFileInput, copyTurn, slotBackup } from './turnFileInput';
@@ -153,7 +154,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       render(match);
     });
   }
-  function save(next?: Relay, remove = false, notes = false, incoming = false) {
+  function save(next?: Relay, remove = false, notes = false, incoming = false, restored?: Parameters<typeof restoreReceipt>[2]) {
     const created = raw === null;
     if (!next && !remove) {
       status.textContent = invalid;
@@ -181,11 +182,13 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     if (created || remove || incoming || (next && (!active(next.state) || next.packet.commands.length === 0))) {
       labels.delete(relayKey);
       if (
-        !trackTurn(
-          storage,
-          relayKey,
-          incoming && next && active(next.state) === next.side ? { id: next.packet.id, seq: next.packet.commands.length, to: next.side, status: 'received' } : undefined,
-        )
+        restored
+          ? !restoreReceipt(storage, relayKey, restored)
+          : !trackTurn(
+              storage,
+              relayKey,
+              incoming && next && active(next.state) === next.side ? { id: next.packet.id, seq: next.packet.commands.length, to: next.side, status: 'received' } : undefined,
+            )
       )
         status.textContent = t('受領記録の保存に失敗しました。', 'Receipt storage failed.');
     }
@@ -362,15 +365,35 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
     if (!m && raw === null) {
       setup();
       slotBackup(panel, t, {
-        max: relayBytes,
+        max: relayBytes + 4096,
         restore: (content) => {
           cancel();
-          processJob({ kind: 'read', content }, (next) => {
-            if (!next) {
+          const backup = openPrivateSlot(content, relayBytes);
+          if (!backup) {
+            status.textContent = invalid;
+            return;
+          }
+          processJob({ kind: 'read', content: backup.record }, (next) => {
+            if (!next || !matchesReceipt(backup.row, relayKey, next.packet.id, next.sealed, active(next.state), next.side)) {
               status.textContent = invalid;
               return;
             }
-            if (raw === null && confirm(t('自分用の記録を復元しますか？', 'Restore this private record?') + ' ' + next.packet.id + ' · ' + next.side)) save(next);
+            if (
+              raw === null &&
+              confirm(
+                t('自分用の記録を復元しますか？', 'Restore this private record?') +
+                  ' ' +
+                  next.packet.id +
+                  ' · ' +
+                  next.side +
+                  t(' · 確定命令 ', ' · Sealed orders ') +
+                  next.sealed +
+                  t(' · 下書き ', ' · Draft ') +
+                  (next.packet.commands.length - next.sealed) +
+                  (backup.row ? t(' · 受領記録あり', ' · With receipt') : ''),
+              )
+            )
+              save(next, false, false, false, backup.row);
           });
         },
         invalid: () => {
@@ -387,7 +410,7 @@ export function openRelay(storage: ReturnType<typeof createBrowserStorage>, writ
       button(panel, t('原本保存', 'Download original'), () => downloadJson('relay-original.json', raw!));
       return;
     }
-    slotBackup(panel, t, () => raw!);
+    slotBackup(panel, t, () => privateSlot(storage, relayKey, m.packet.id, raw!, m.sealed, active(m.state), m.side));
     const { side, state, packet } = m;
     const next = active(state);
     if (next !== side) scroll = undefined;

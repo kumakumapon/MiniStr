@@ -33,7 +33,31 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.turn-assist .assist-tabs button:last-child {
+.assist-section {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+.assist-section + .assist-section {
+  border-inline-start: 2px solid var(--assist-line);
+  padding-inline-start: 5px;
+}
+@media (max-width: 760px) {
+  .assist-section {
+    width: 100%;
+  }
+  .assist-section + .assist-section {
+    border: 0;
+    padding: 4px 0 0;
+    border-top: 1px solid var(--assist-line);
+  }
+  .assist-section button {
+    flex: auto;
+  }
+}
+.turn-assist .assist-tabs [data-assist='settings'] {
   margin-left: auto;
 }
 .turn-assist button:disabled {
@@ -387,9 +411,20 @@
   padding: 5px 10px;
   cursor: pointer;
 }
+.mission-preview:not(:empty) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 6px 0;
+}
+.mission-preview svg {
+  width: 96px;
+  height: 86px;
+  background: #142823;
+}
 .commander-missions > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
   gap: 6px;
   margin-top: 6px;
 }
