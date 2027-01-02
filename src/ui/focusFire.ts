@@ -113,6 +113,7 @@ export function focusFire(state: GameState, shooters: DeployedUnit[], enemy: Dep
 
 export interface ReinforcementStep {
   approaching: number;
+  shots: number;
   repair: number;
   refilled: boolean;
   loss: number;
@@ -125,6 +126,7 @@ interface FollowUp {
   supply: boolean;
   turns: { hp: number; remaining?: number }[];
   nextTurn?: ReinforcementStep;
+  noReinforcements?: ReinforcementStep;
   captureTurns?: number;
 }
 type Assess = (state: GameState, unit: DeployedUnit, remaining?: number) => FollowUp;
