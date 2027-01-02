@@ -14,7 +14,13 @@ test('a human can request, revise and withdraw allied support without taking an 
   await assist.locator('[data-assist=settings]').click();
   await assist.locator('[data-assist=layout-toggle-compare]').click();
   await assist.locator('[data-assist=layout-up-commander]').click();
-  expect(await page.evaluate(() => localStorage.getItem('ministr.assistLayout'))).toContain('0/commander/plan/organizer/-compare/groups');
+  expect(await page.evaluate(() => localStorage.getItem('ministr.assistLayout.phone'))).toContain('0/commander/plan/organizer/-compare/groups');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(assist.locator('[data-assist=layout-toggle-compare]')).toContainText('表示 ·');
+  await assist.locator('[data-assist=layout-command]').click();
+  expect(await page.evaluate(() => localStorage.getItem('ministr.assistLayout.wide'))).toContain('0/commander/plan/groups');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(assist.locator('[data-assist=layout-toggle-organizer]')).toContainText('表示 ·');
   await assist.locator('[data-assist=close]').click();
   await assist.locator('[data-assist=compact]').click();
   await expect(assist.locator('[data-assist=plan]')).toBeHidden();

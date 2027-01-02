@@ -112,6 +112,13 @@ test('priority run skips an invalid objective then issues a march without passin
   await expect(dialog.locator('.commander-missions').getByRole('button', { name: '実行', exact: true })).toHaveCount(2);
   await expect(dialog.locator('.commander-missions small')).toHaveText(['未実行', '未実行']);
   await dialog.screenshot({ path: info.outputPath('systems-priority.png') });
+  const chain = dialog.getByRole('checkbox', { name: /達成・防衛確保/ });
+  await expect(chain).not.toBeChecked();
+  await chain.check();
+  await page.locator('#mission-run').click();
+  await expect(dialog.locator('output')).toContainText('占領できない地点');
+  await expect(dialog.locator('.commander-missions small').last()).toHaveText('未実行');
+  await chain.uncheck();
   await page.locator('#mission-run').click();
   await expect(dialog.locator('output')).toContainText('2. ', { timeout: 15000 });
   await expect(dialog.locator('output')).toContainText('占領できない地点');

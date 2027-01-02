@@ -69,6 +69,12 @@ class Assignments {
       if (executing && command.type === 'endTurn') {
         log(from, { to, round, kind: request.kind, target: request.target, achieved: report?.achieved ?? false, arrived: report?.arrived ?? 0, assigned: report?.units.size ?? 0 });
         request.turns--;
+        if (request.next && report?.achieved && request.turns > 0 && round < request.deadline) {
+          request.target = request.next;
+          delete request.next;
+          request.start = round + 1;
+          this.reports.delete(from);
+        }
       }
       if (state.outcome.type !== 'ongoing' || !state.alive.includes(from) || !state.alive.includes(to) || request.turns === 0 || state.round.round > request.deadline)
         this.pending.delete(from);
@@ -135,6 +141,7 @@ export class AllyRequests {
             const box = this.box(to);
             if (signal) {
               const { x, y } = signal.target;
+              if (signal.next && !o.board.terrain[signal.next.y]?.[signal.next.x]) return;
               if (!Number.isInteger(x) || !Number.isInteger(y) || !o.board.terrain[y]?.[x]) return;
               box.pending.set(from, structuredClone(signal));
             } else box.pending.delete(from);
@@ -212,7 +219,21 @@ export class RequestEditor {
       { army: b, target: reverse ? first : second },
     ];
   }
+  private sequence() {
+    const first = this.goals[0]?.at;
+    const next = this.goals.find((g) => g.at.x !== first?.x || g.at.y !== first?.y)?.at;
+    if (!first || !next) return;
+    return { target: first, next };
+  }
   choose(action: string) {
+    if (action === 'sequence') {
+      const goals = this.sequence(),
+        schedule = this.schedule(this.to);
+      if (goals && schedule.turns >= 2) {
+        this.update(this.to, { ...goals, ...schedule, kind: this.kind, to: this.to });
+        this.select(this.lookup(this.to));
+      }
+    }
     const ally = this.allies.find((a) => action === a);
     const kind = requestKinds.find((k) => action === 'ask-' + k);
     if (ally) {
@@ -255,6 +276,7 @@ export class RequestEditor {
     sent = this.lookup(this.to);
     const report = this.report(this.to);
     const interval = (s: { start: number; deadline: number }) => (s.start === s.deadline ? `R${s.start}` : `R${s.start}–${s.deadline}`);
+    const sequence = this.sequence();
     const split = this.assignments();
     const eta = (a: FourArmyId, p: Position) => {
       const turns = this.arrival(a, p);
@@ -285,6 +307,7 @@ export class RequestEditor {
               names[task.kind] +
               ' ' +
               coord(task.target) +
+              (task.next ? ' → ' + coord(task.next) : '') +
               ' · ' +
               interval(task) +
               ' · ' +
@@ -338,6 +361,7 @@ export class RequestEditor {
       <div class="plan-tools">${t('期限', 'Duration')}${duration}</div>
       <small>${schedule.turns > 0 ? label(this.to) + ' · ' + interval(schedule) + (schedule.turns < this.duration ? t('（対局期限まで）', ' (match limit)') : '') : t('対局期限を超えています。', 'Past the match limit.')}</small>
       <div class="plan-tools">${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
+      ${sequence ? `<button type="button" data-plan="sequence" ${schedule.turns >= 2 ? '' : 'disabled'}>${t('達成後に次の目標へ（2手番以上・要請更新）', 'Advance after success (2+ turns, replaces request)')} ${coord(sequence.target)} → ${coord(sequence.next)}</button>` : ''}
       ${this.allies.length > 1 ? `<button type="button" data-plan="joint-all" ${this.target && this.allies.every((a) => this.schedule(a).turns > 0) ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
       ${this.allies.length > 1 && this.target && this.round.round < this.limit ? `<button type="button" data-plan="sync-all">${t('全軍の要請を次ラウンド開始に揃える', 'Replace allied orders · start together next round')}</button>` : ''}
       ${split ? `<small>${split.map((s) => label(s.army) + coord(s.target) + eta(s.army, s.target)).join(' / ')}</small><button type="button" data-plan="split-goals" ${split.every((s) => this.schedule(s.army).turns > 0) ? '' : 'disabled'}>${t('先頭2目標を分担（要請を更新）', 'Split first two objectives (replace orders)')}</button>` : ''}

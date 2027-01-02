@@ -1,4 +1,4 @@
-import { layoutKey, readLayout } from './assistLayout';
+import { layoutKey, layoutKeys, readLayout } from './assistLayout';
 import { PUZZLE_PROGRESS_KEY, puzzleProgress } from './tacticalPuzzles';
 import { relayBytes, relayKeys, readBackupRelay, readRelay } from './asyncMulti';
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
@@ -159,7 +159,7 @@ function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<s
         if (!parseBattleSceneSettings(raw)) return { ok: false, error: 'バトルシーン設定が不正です。' };
       } else if (key === ACTION_SCENE_SETTINGS_KEY) {
         if (!parseActionSceneSettings(raw)) return { ok: false, error: '占領・補給演出の設定が不正です。' };
-      } else if (key === layoutKey) {
+      } else if (key === layoutKey || Object.values(layoutKeys).includes(key)) {
         if (!readLayout(raw)) return { ok: false, error: '操作ボタンの配置が不正です。' };
       } else if (key === 'ministr.turnAssist') {
         if (!/^(always|important|manual)\/(yes|no)$/.test(raw)) return { ok: false, error: '手番の表示設定が不正です。' };

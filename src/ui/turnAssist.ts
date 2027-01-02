@@ -1,4 +1,4 @@
-import { tools, layoutKey, readLayout, type Tool } from '../game/assistLayout';
+import { tools, layoutKey, layoutKeys, layouts, readLayout, type Tool } from '../game/assistLayout';
 import { BatchWait, type ReadyUnit } from './batchWait';
 import { featureLoadError } from './locale';
 import { ArmyOrganizer } from './armyOrganizerView';
@@ -79,9 +79,16 @@ export class TurnAssist {
   private compact = false;
   private order: Tool[] = [...tools];
   private hidden = new Set<Tool>();
+  private profile: keyof typeof layoutKeys = 'wide';
+  private applyLayout(raw: string | null) {
+    const layout = readLayout(raw) ?? readLayout(layouts.reset)!;
+    this.compact = layout.compact;
+    this.order = layout.order;
+    this.hidden = layout.hidden;
+  }
   private saveLayout() {
     try {
-      this.view!.storage.setItem(layoutKey, [this.compact ? '1' : '0', ...this.order.map((k) => (this.hidden.has(k) ? '-' : '') + k)].join('/'));
+      this.view!.storage.setItem(layoutKeys[this.profile], [this.compact ? '1' : '0', ...this.order.map((k) => (this.hidden.has(k) ? '-' : '') + k)].join('/'));
     } catch {
       const status = this.host?.querySelector('[role="status"]');
       if (status) status.textContent = this.view?.en ? 'For this match only.' : 'この対局だけに適用します。';
@@ -165,19 +172,19 @@ export class TurnAssist {
       prev.planning?.match !== view.planning?.match ||
       prev.planning?.army !== view.planning?.army;
     if (!view.miniMap || prev?.miniMap?.viewer !== view.miniMap.viewer) this.overview.clear();
-    if (!prev) {
-      this.prefs = preferences(view.storage);
+    if (!prev) this.prefs = preferences(view.storage);
+    const phone = window.matchMedia?.('(max-width: 760px)');
+    const loadLayout = () => {
+      this.profile = phone?.matches ? 'phone' : 'wide';
+      let raw = null;
       try {
-        const layout = readLayout(view.storage.getItem(layoutKey));
-        if (layout) {
-          this.compact = layout.compact;
-          this.order = layout.order;
-          this.hidden = layout.hidden;
-        }
+        raw = view.storage.getItem(layoutKeys[this.profile]) ?? view.storage.getItem(layoutKey);
       } catch {
-        /* Optional preferences. */
+        /* use defaults */
       }
-    }
+      this.applyLayout(raw);
+    };
+    if (!prev || this.profile !== (phone?.matches ? 'phone' : 'wide')) loadLayout();
     if (changed || (this.batch && !view.batchWait)) {
       this.reset();
       if (view.auto && !view.readonly && (this.prefs?.show === 'always' || (this.prefs?.show === 'important' && view.report.items.some((i) => i.important)))) this.panel = 'report';
@@ -201,6 +208,14 @@ export class TurnAssist {
       } else if (anchor.nextElementSibling !== host) anchor.after(host);
     };
     place();
+    phone?.addEventListener?.(
+      'change',
+      () => {
+        loadLayout();
+        this.draw();
+      },
+      { signal },
+    );
     wide?.addEventListener?.('change', place, { signal });
     host.addEventListener('click', this.click, { signal });
     host.addEventListener('change', this.change, { signal });
@@ -502,10 +517,8 @@ export class TurnAssist {
     if (action.startsWith('layout-')) {
       const [, op, id] = action.split('-');
       const k = tools.find((x) => x === id);
-      if (op === 'reset') {
-        this.order = [...tools];
-        this.hidden.clear();
-        this.compact = false;
+      if (op === 'reset' || op === 'command' || op === 'production' || op === 'minimal') {
+        this.applyLayout(layouts[op]);
       } else if (k) {
         if (op === 'toggle') {
           if (!this.hidden.delete(k)) this.hidden.add(k);
@@ -704,6 +717,7 @@ export class TurnAssist {
         .map((option, i) => {
           const reply = option.outlook;
           const future = reply?.nextTurn;
+          const hold = reply?.noReinforcements;
           const outlook = reply
             ? (en ? ' · Threats ' : ' · 脅威') +
               reply.threats +
@@ -738,6 +752,8 @@ export class TurnAssist {
               ? '<div class="reinforced-reply">' +
                 (en ? 'Turn 2 · enemies approaching ' : '第2手番 · 敵接近 ') +
                 future.approaching +
+                (en ? ' · Enemy shots ' : ' · 敵射撃 ') +
+                future.shots +
                 (en ? ' · Repair +' : ' · 修理 +') +
                 future.repair +
                 ' HP' +
@@ -748,8 +764,10 @@ export class TurnAssist {
                 future.hp +
                 ' HP' +
                 (future.third
-                  ? (en ? ' · Turn 3 (same enemy ammo) · Closing ' : ' · 3手番目（敵弾薬一定） · 接近 ') +
+                  ? (en ? ' · Turn 3 · Closing ' : ' · 3手番目 · 接近 ') +
                     future.third.approaching +
+                    (en ? ' · Enemy shots ' : ' · 敵射撃 ') +
+                    future.third.shots +
                     (en ? ' · Repair +' : ' · 修理 +') +
                     future.third.repair +
                     (future.third.refilled ? (en ? ' · Refilled' : ' · 補給あり') : '') +
@@ -758,6 +776,13 @@ export class TurnAssist {
                     (en ? ' · HP left ' : ' · 残り ') +
                     future.third.hp +
                     ' HP'
+                  : '') +
+                (hold
+                  ? '<br>' +
+                    (en ? 'No reinforcements · T2 ' : '増援なし · 第2手番 ') +
+                    hold.hp +
+                    ' HP' +
+                    (hold.third ? ' → ' + (en ? 'T3 ' : '第3手番 ') + hold.third.hp + ' HP' : '')
                   : '') +
                 '</div>'
               : '') +
@@ -792,8 +817,8 @@ export class TurnAssist {
       '</div>' +
       '<small>' +
       (en
-        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Up to 3 turns with the same visible attacks each turn, until capture or loss. Separate turn 2 estimate includes up to three visible approaching enemies and upkeep at current funds, without income. Manual orders.'
-        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。視認済みの敵が毎回同じ配置から最大被害を与える想定で、確保・撃破まで最大3手番。別枠の第2手番は視認済みの敵最大3部隊の接近と現資金での修理・補給も試算。収入は除外。操作は手動。') +
+        ? 'Up to 3 shooters, 3 firing tiles each. Start → shot / next unit. Independent rolls. Enemy starts fully supplied. Each counter spends ammo and may raise rank. Advance assumes play continues. Enemy fire spends ammunition from the selected weapon. Compare original attackers with up to three visible reinforcements approaching per turn. Both use current funds for upkeep, no income. T1–T3 below exclude upkeep. Manual orders.'
+        : '最大3部隊・各3射点まで比較。出発→射点 / 次の部隊。乱数は独立、敵は補給済みと仮定し、反撃による弾薬消費と昇進を反映。進軍は対局継続時の候補。敵の射撃ごとに使用武器の弾薬を消費。視認済みの敵が毎手番最大3部隊接近する場合と増援なしを比較。ともに現資金での修理・補給を含み収入は除外。下段は補給・増援なしで最大3手番。操作は手動。') +
       '</small>' +
       rows.join('') +
       '</div>'
@@ -926,7 +951,9 @@ export class TurnAssist {
         .map(([value, label]) => `<option value="${value}" ${value === this.prefs?.show ? 'selected' : ''}>${label}</option>`)
         .join('')}</select></label>
       <label><input type="checkbox" data-assist="confirm" ${this.prefs?.confirm ? 'checked' : ''}> ${t('移動先の確認を既定にする', 'Preview moves by default')}</label><span role="status"></span>
-      <div>${t('作戦・管理ボタン', 'Tool buttons')}</div>
+      <div>${t('作戦・管理ボタン', 'Tool buttons')} · ${this.profile === 'phone' ? t('スマホ幅', 'Phone width') : t('広い画面', 'Wide screen')}</div>
+<small>${t('画面幅ごとに自動保存。プリセットで現在の並びと表示を置き換えます。', 'Saved separately by width. Presets replace this layout.')}</small>
+<div class="plan-tools">${button('layout-command', t('指揮優先', 'Command'))}${button('layout-production', t('生産優先', 'Production'))}${button('layout-minimal', t('作戦計画のみ', 'Plan only'))}</div>
       ${this.order.map((k, i) => `<div class="layout-row">${button('layout-toggle-' + k, (this.hidden.has(k) ? t('非表示', 'Hidden') : t('表示', 'Shown')) + ' · ' + names[k])}${button('layout-up-' + k, '↑', !i)}${button('layout-down-' + k, '↓', i === tools.length - 1)}</div>`).join('')}
       ${button('layout-reset', t('配置を初期化', 'Reset layout'))}`;
     } else if (this.panel === 'preview' && preview) {

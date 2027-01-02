@@ -1,5 +1,5 @@
 import { focusFire, teamFire } from './focusFire';
-import { simulateAttack } from './moveForecast';
+import { forecastCandidates, simulateAttack } from './moveForecast';
 import { describe, expect, it } from 'vitest';
 import { moveUnit, movementPreview, reachablePositionsForPlayer } from '../game/commands';
 import { createExpandedBattleMap } from '../game/expandedBattleMap';
@@ -550,4 +550,23 @@ it('retains movement ordering and visibility across multiple scoped CPU searches
     moves(u.id).reverse();
     expect(moves(u.id)).toEqual(expected);
   }
+});
+
+it.each([0, 1])('spends the projected volley and compares reinforcements with %i secondary rounds', (secondaryAmmo) => {
+  const state = createGameState(createBoard(11, 5));
+  state.ruleVersion = SEA_AIR_RULE_VERSION;
+  const tank = unit('tank', 1, 2);
+  state.board.terrain[2]![3] = { kind: 'city', owner: 'blue' };
+  const gun = { ...unit('artillery', 3, 0, 'blue'), ammo: 1, secondaryAmmo, hp: 20 };
+  state.units = [tank, { ...unit('infantry', 4, 2), hp: 65 }, { ...unit('infantry', 3, 2, 'blue'), hp: 1 }, gun, unit('infantry', 9, 2, 'blue')];
+  const original = structuredClone(state);
+  const f = forecastCandidates({ state, own: new Set(state.units.slice(0, 2).map((u) => u.id)), opponents: (view) => () => ({ view, army: 'Blue' }) }, tank.id, true)(p(2, 2))!;
+  const plans = f.enemies.flatMap((_, i) => simulateAttack(f, i) ?? []);
+  const outlook = plans.find((plan) => plan.enemy.x === 3 && plan.enemy.y === 2 && plan.origins[0]?.x === 2)?.advances[0]?.outlook;
+  expect(outlook?.loss).toBeGreaterThan(0);
+  expect(outlook?.noReinforcements).toMatchObject({ shots: secondaryAmmo, approaching: 0 });
+  if (!secondaryAmmo) expect(outlook?.noReinforcements?.loss).toBe(0);
+  expect(outlook?.nextTurn).toMatchObject({ approaching: 1, shots: 1 + secondaryAmmo });
+  expect(outlook!.nextTurn!.hp).toBeLessThan(outlook!.noReinforcements!.hp);
+  expect(state).toEqual(original);
 });

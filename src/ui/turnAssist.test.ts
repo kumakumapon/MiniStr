@@ -190,8 +190,10 @@ it('reorders, hides and resets secondary actions without hiding preferences', ()
   action('settings').click();
   action('layout-up-commander').click();
   action('layout-toggle-compare').click();
-  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout', '0/commander/plan/organizer/-compare/groups');
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout.wide', '0/commander/plan/organizer/-compare/groups');
+  action('layout-production').click();
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout.wide', '0/organizer/compare/groups/plan/-commander');
   action('layout-reset').click();
-  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout', '0/plan/commander/organizer/compare/groups');
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout.wide', '0/plan/commander/organizer/compare/groups');
   expect(action('settings')).not.toBeNull();
 });

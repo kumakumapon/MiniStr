@@ -5,6 +5,7 @@ import { FOUR_ARMY_IDS, type FourArmyId } from './fourArmyFoundation';
 import { alliedArmies } from './smallBattle';
 import type { Position } from './types';
 export interface Signal {
+  next?: Position;
   start: number;
   deadline: number;
   turns: number;
@@ -51,7 +52,24 @@ export function validJointRecords(data: unknown, s: FourArmyState, c: FourArmyCo
       Array.isArray(row.pending) &&
       row.pending.length <= 2 &&
       row.pending.every((r) => {
-        if (!valid(r) || Object.keys(r).length !== 6 || recipients.has(r.to) || !s.alive.includes(r.to) || !s.alive.includes(row.from) || s.outcome.type !== 'ongoing')
+        if (
+          r?.next !== undefined &&
+          (!r.next ||
+            Object.keys(r.next).length !== 2 ||
+            !integer(r.next.x, 0, s.board.width - 1) ||
+            !integer(r.next.y, 0, s.board.height - 1) ||
+            !r.target ||
+            (r.next.x === r.target.x && r.next.y === r.target.y))
+        )
+          return false;
+        if (
+          !valid(r) ||
+          Object.keys(r).length !== 6 + Number(r.next !== undefined) ||
+          recipients.has(r.to) ||
+          !s.alive.includes(r.to) ||
+          !s.alive.includes(row.from) ||
+          s.outcome.type !== 'ongoing'
+        )
           return false;
         recipients.add(r.to);
         return (

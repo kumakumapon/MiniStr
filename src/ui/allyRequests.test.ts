@@ -262,3 +262,31 @@ it('splits distinct goals and synchronizes replacement orders on the following r
   editor.choose('sync-all');
   expect(targets()).toEqual([a, a]);
 });
+
+it('validates and resumes a second objective only after the first succeeds', () => {
+  const box = new AllyRequests();
+  const first = { x: 3, y: 4 },
+    second = { x: 6, y: 4 };
+  const menu = box.planning(sender, controls, () => true)!;
+  const editor = menu.edit([
+    { at: first, title: 'A' },
+    { at: second, title: 'B' },
+  ]);
+  editor.choose('ask-support');
+  editor.choose('sequence');
+  expect(menu.sent()).toBeUndefined();
+  editor.choose('duration-2');
+  editor.choose('sequence');
+  const saved = box.save(controls);
+  expect(validJointRecords(saved, state, controls)).toBe(true);
+  const copy = new AllyRequests();
+  copy.restore(saved);
+  saved[0]!.pending[0]!.next = first;
+  expect(validJointRecords(saved, state, controls)).toBe(false);
+  expect(copy.forCpu('army1', state)[0]?.target).toEqual(first);
+  copy.advance({ actor: 'army1', type: 'endTurn' }, state);
+  expect(copy.forCpu('army1', state)).toEqual([]);
+  const next = { ...state, round: { ...state.round, round: 2 } };
+  expect(validJointRecords(copy.save(controls), next, controls)).toBe(true);
+  expect(copy.forCpu('army1', next)[0]?.target).toEqual(second);
+});

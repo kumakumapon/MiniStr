@@ -12,7 +12,7 @@ import { manhattanDistance, unitMovementCost, positionKey, samePosition } from '
 import { potentialThreat } from '../game/threat';
 import { transportLoadingOrders, transportUnloadingOrders } from '../game/transportOrders';
 import { isDeployedUnit, isGameOver, usesFiniteSupplyRules, usesModernRules, type DeployedUnit, type GameState, type Position } from '../game/types';
-import { isSupplyUnit, unitStats } from '../game/units';
+import { isSupplyUnit, unitStats, type WeaponSlot } from '../game/units';
 import { consumeWeaponAmmo, hasUsableWeapon, weaponsForUnit } from '../game/weapons';
 import { englishUnitNames, japaneseUnitNames } from './unitNameText';
 
@@ -123,7 +123,7 @@ function arrivalActions(state: GameState, own: ReadonlySet<string>, unit: Deploy
  */
 function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUnit, origins: Position[], reserved?: Set<string>) {
   const view = target.submerged && state.tactics ? { ...state, tactics: { ...state.tactics, revealed: { ...state.tactics.revealed, [enemy.owner]: [target.id] } } } : state;
-  let best: { damage: DamageRange; moved: boolean; attacker: DeployedUnit; counter: DamageRange } | undefined;
+  let best: { slot: WeaponSlot; damage: DamageRange; moved: boolean; attacker: DeployedUnit; counter: DamageRange } | undefined;
   const distances = new Set<number>();
   const weapons = weaponsForUnit(enemy.kind, state);
   for (const origin of [enemy.position, ...origins]) {
@@ -138,12 +138,15 @@ function strongestShot(state: GameState, enemy: DeployedUnit, target: DeployedUn
     const shot = forecastCombat(view, attacker, target);
     if (!shot.ok) continue;
     const damage = shot.value.outgoing;
-    if (!best || damage.max > best.damage.max) best = { damage, moved, attacker, counter: shot.value.incoming };
+    if (!best || damage.max > best.damage.max) best = { slot: shot.value.attackWeapon, damage, moved, attacker, counter: shot.value.incoming };
   }
   if (!best) return;
   const { min, max } = best.damage;
   const { attacker, counter } = best;
   return {
+    id: enemy.id,
+    slot: best.slot,
+    position: attacker.position,
     origin: positionKey(attacker.position),
     hit: (hp: number, bound: 'min' | 'max') => {
       if (hp <= 0) return 0;
@@ -164,14 +167,14 @@ function strongestLoss(enemies: MoveForecast['enemies']) {
   return worst;
 }
 
-function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean) {
+function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, en: boolean, contacts?: ReadonlySet<string>) {
   const shots: { enemy: DeployedUnit; origins: Position[]; shot: NonNullable<ReturnType<typeof strongestShot>> }[] = [];
   const opponent = board.opponents(state);
   const targets: DeployedUnit[] = [];
   const threats: MoveForecast['enemies'] = [];
   const key = positionKey(target.position);
   for (const enemy of state.units) {
-    if (enemy.owner === target.owner || !isDeployedUnit(enemy)) continue;
+    if ((contacts && !contacts.has(enemy.id)) || enemy.owner === target.owner || !isDeployedUnit(enemy)) continue;
     const distance = manhattanDistance(enemy.position, target.position);
     // Skip distant contacts without pathfinding. This is only an upper bound.
     if (!weaponsForUnit(enemy.kind, state).some((weapon) => distance <= weapon.range[1] + (weapon.indirect ? 0 : unitStats[enemy.kind].movement))) continue;
@@ -216,7 +219,20 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
   const reverse = [...volley].reverse();
   const sequence =
     volley.length > 1 ? { min: Math.min(total(volley, 'min'), total(reverse, 'min')), max: Math.max(total(volley, 'max'), total(reverse, 'max')) } : volley[0]?.damage;
-  return { enemies: threats, targets, sequence, blocked: shots.length - volley.length };
+  return { enemies: threats, targets, sequence, volley, blocked: shots.length - volley.length };
+}
+
+// Only the selected legal shots consume a round. Enemy magazines start
+// from the public projection. Never consult the live, private roster.
+function afterVolley(state: GameState, reply: ReturnType<typeof threats>) {
+  const fired = new Map(reply.volley.map((s) => [s.id, s]));
+  return {
+    ...state,
+    units: state.units.map((u) => {
+      const shot = fired.get(u.id);
+      return shot ? { ...consumeWeaponAmmo(u, shot.slot), position: shot.position } : u;
+    }),
+  };
 }
 
 // Alternate second and third turns. Only contacts already on the projected board may
@@ -229,6 +245,7 @@ function reinforcedReply(
   reply: ReturnType<typeof threats>,
   remaining: number | undefined,
   en: boolean,
+  contacts?: ReadonlySet<string>,
   third = false,
 ): ReinforcementStep | undefined {
   const hp = unit.hp - (reply.sequence?.max ?? 0);
@@ -238,17 +255,21 @@ function reinforcedReply(
   const serviced = updated.units.find((u) => u.id === unit.id);
   if (!serviced || !isDeployedUnit(serviced)) return;
   const dist = (p: Position) => manhattanDistance(p, unit.position);
-  const candidates = projected.units
-    .filter(isDeployedUnit)
-    .filter(
-      (u) =>
-        u.owner !== unit.owner &&
-        !reply.targets.some((t) => t.id === u.id) &&
-        weaponsForUnit(u.kind, projected).some((w) => dist(u.position) <= 2 * unitStats[u.kind].movement + w.range[1]),
-    )
-    .sort((a, b) => dist(a.position) - dist(b.position))
-    .slice(0, 3);
-  let future = { ...projected, units: projected.units.map((u) => (u.id === unit.id ? serviced : u)) };
+  const spent = afterVolley(projected, reply);
+  const candidates = contacts
+    ? []
+    : spent.units
+        .filter(isDeployedUnit)
+        .filter(
+          (u) =>
+            u.owner !== unit.owner &&
+            !reply.targets.some((t) => t.id === u.id) &&
+            hasUsableWeapon(spent, u, false) &&
+            weaponsForUnit(u.kind, projected).some((w) => dist(u.position) <= 2 * unitStats[u.kind].movement + w.range[1]),
+        )
+        .sort((a, b) => dist(a.position) - dist(b.position))
+        .slice(0, 3);
+  let future = { ...spent, units: spent.units.map((u) => (u.id === unit.id ? serviced : u)) };
   let approaching = 0;
   for (const enemy of candidates) {
     const { view } = board.opponents(future)(enemy);
@@ -260,12 +281,13 @@ function reinforcedReply(
     future = { ...future, units: future.units.map((u) => (u.id === enemy.id ? { ...u, position: p } : u)) };
   }
   const secured = remaining !== undefined && remaining <= (unitStats[unit.kind].capturePower * serviced.hp) / 100;
-  const response = secured ? undefined : threats(board, future, serviced, en);
+  const response = secured ? undefined : threats(board, future, serviced, en, contacts);
   const loss = response?.sequence?.max ?? 0;
   const left = remaining === undefined ? undefined : remaining - (unitStats[unit.kind].capturePower * serviced.hp) / 100;
-  const follow = !third && response ? reinforcedReply(board, future, updated, serviced, response, left, en, true) : undefined;
+  const follow = !third && response ? reinforcedReply(board, future, updated, serviced, response, left, en, contacts, true) : undefined;
   return {
     approaching,
+    shots: response?.volley.length ?? 0,
     ...(follow ? { third: follow } : {}),
     repair: serviced.hp - hp,
     refilled: (serviced.fuel ?? 0) > (unit.fuel ?? unitStats[unit.kind].fuel) || (serviced.ammo ?? 0) > (unit.ammo ?? unitStats[unit.kind].ammo),
@@ -393,17 +415,21 @@ export function forecastCandidates(board: ForecastBoard, unitId: string, en: boo
               const loss = reply.sequence?.max ?? 0;
               const turns: { hp: number; remaining?: number }[] = [];
               let hp = unit.hp;
+              let pressure = projected;
+              const contacts = new Set(reply.targets.map((t) => t.id));
               for (let turn = 0; turn < 3; turn++) {
                 if (turn && remaining !== undefined) remaining = Math.max(0, remaining - (unitStats[unit.kind].capturePower * hp) / 100);
                 if (remaining !== 0) {
-                  const damage = turn === 0 || hp === unit.hp ? loss : (threats(board, projected, { ...unit, hp }, en).sequence?.max ?? 0);
-                  hp = Math.max(0, hp - damage);
+                  const wave = turn === 0 ? reply : threats(board, pressure, { ...unit, hp }, en, contacts);
+                  hp = Math.max(0, hp - (wave.sequence?.max ?? 0));
+                  if (hp && turn < 2) pressure = afterVolley(pressure, wave);
                 }
                 turns.push({ hp, remaining });
                 if (!hp || remaining === 0) break;
               }
               const upkeep = board.upkeep ? { ...projected, board: board.upkeep.board, units: projected.units.filter((u) => own.has(u.id)) } : projected;
               return {
+                noReinforcements: reinforcedReply(board, projected, upkeep, unit, reply, turns[0]?.remaining, en, contacts),
                 nextTurn: reinforcedReply(board, projected, upkeep, unit, reply, turns[0]?.remaining, en),
                 threats: reply.enemies.length,
                 loss,

@@ -176,7 +176,8 @@ export async function runMissions<C extends Order>(
   queue: readonly Task[],
   signal: AbortSignal,
   progress: (task: Task, index: number, count: number) => void,
-  finish: (task: Task, index: number, result: MissionResult, count: number) => void,
+  finish: (task: Task, index: number, result: MissionResult, count: number, replacement?: string) => void,
+  options: { replace?: boolean; chain?: boolean } = {},
 ) {
   const reserved = new Set<string>();
   const advance = post.advance;
@@ -186,16 +187,38 @@ export async function runMissions<C extends Order>(
     const line = post.targets?.find((l) => JSON.stringify(l) === task.path);
     const group = post.groups?.find((g) => g.name === task.group);
     const view = post.observe?.();
-    if (!line?.length || !view || (task.group !== undefined && !group)) {
+    if (!line?.length || !view || (task.group !== undefined && !group && !options.replace)) {
       finish(task, index, 'interrupted', 0);
+      if (options.chain) return;
       continue;
     }
-    const assigned = group ? new Set(group.members) : view.own;
+    let assigned = task.group === undefined ? view.own : new Set(group?.members);
+    let replacement: string | undefined;
+    const current = taskState(view, line, task.mission, assigned);
+    if (options.replace && task.group !== undefined && (current === 'missing' || current === 'noInfantry' || current === 'active')) {
+      const ready = view.state.units.filter(
+        (u) => view.own.has(u.id) && u.position && !reserved.has(u.id) && !u.hasActed && !u.hasMoved && (task.mission !== 'capture' || propertyCaptureProgress({}, u).power > 0),
+      );
+      if (!ready.some((u) => assigned.has(u.id))) {
+        const protectedIds = new Set(post.groups?.flatMap((g) => (queue.slice(index + 1).some((next) => next.group === g.name) ? g.members : [])));
+        const goal = line.at(-1)!;
+        const best = ready
+          .filter((u) => !protectedIds.has(u.id))
+          .map((u) => ({ id: u.id, turns: Math.ceil((crossingDistances(view.state, u.kind, [goal]).get(positionKey(u.position!)) ?? Infinity) / unitStats[u.kind].movement) }))
+          .filter((x) => Number.isFinite(x.turns))
+          .sort((a, b) => a.turns - b.turns)[0];
+        if (best) {
+          replacement = best.id;
+          assigned = new Set([best.id]);
+        }
+      }
+    }
     const available = new Set([...assigned].filter((id) => view.own.has(id) && !reserved.has(id)));
     const assess = () => taskState(post.observe?.(), line, task.mission, assigned);
     const initial = assess();
     if (!available.size && initial === 'active') {
       finish(task, index, 'reserved', 0);
+      if (options.chain) return;
       continue;
     }
     let count = 0;
@@ -214,7 +237,7 @@ export async function runMissions<C extends Order>(
     );
     if (signal.aborted || !post.current()) return;
     if (result === 'failed' || result === 'limit') {
-      finish(task, index, result, count);
+      finish(task, index, result, count, replacement);
       return;
     }
     const goal = line.at(-1)!;
@@ -222,7 +245,9 @@ export async function runMissions<C extends Order>(
     for (const u of after?.state.units ?? []) {
       if (available.has(u.id) && u.position && Math.abs(u.position.x - goal.x) + Math.abs(u.position.y - goal.y) <= (task.mission === 'guard' ? 1 : 0)) reserved.add(u.id);
     }
-    finish(task, index, assess(), count);
+    const final = assess();
+    finish(task, index, final, count, replacement);
+    if (options.chain && final !== 'complete' && final !== 'holding') return;
   }
 }
 
@@ -362,6 +387,17 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
   const batch = document.createElement('button');
   batch.type = 'button';
   batch.id = 'mission-run';
+  const batchOptions = document.createElement('div');
+  const toggle = (label: string) => {
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    const row = document.createElement('label');
+    row.append(check, label);
+    batchOptions.append(row);
+    return check;
+  };
+  const replace = toggle(t('担当が動けない場合、未行動の自軍1部隊を今回だけ自動割当', 'Temporarily assign one ready unit if the group is unavailable'));
+  const chain = toggle(t('達成・防衛確保時だけ次の任務へ進む', 'Continue only after completion or securing a defense'));
   const guidance = document.createElement('small');
   guidance.textContent = t('先に動いた部隊と目標の守備隊は、後の任務に回しません。', 'Later missions leave previously used units and guards in place.');
   const same = (a: Task, b: Task) => a.path === b.path && a.group === b.group && a.mission === b.mission;
@@ -402,7 +438,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
     draw();
     manager.replaceChildren();
     batch.textContent = t('登録任務を上から連続実行', 'Run saved missions in order') + ' (' + list.length + '/8)';
-    batch.hidden = guidance.hidden = !list.length;
+    batchOptions.hidden = batch.hidden = guidance.hidden = !list.length;
     const snapshot = post.observe?.();
     const reserved = new Map<string, number>();
     for (const [rank, task] of list.entries()) {
@@ -527,7 +563,7 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         status.textContent = t('任務を登録しました。', 'Mission saved.');
       }
     };
-    mission.parentElement!.after(preview, remember, add, manager, batch, guidance);
+    mission.parentElement!.after(preview, remember, add, manager, batchOptions, batch, guidance);
     if (list[0]) selectTask(list[0]);
     refresh();
   } else if (list.length) {
@@ -598,12 +634,13 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         activeTask = task;
         status.textContent = t('任務', 'Mission ') + (index + 1) + '/' + queue.length + ' · ' + (task.group ?? t('全軍', 'Entire army')) + ' · ' + count + t('命令', ' orders');
       },
-      (task, index, result, count) => {
-        task.report = reports[result] + ' · ' + count + t('命令', ' orders');
+      (task, index, result, count, replacement) => {
+        task.report = (replacement ? t('代行 ', 'Substitute ') + replacement + ' · ' : '') + reports[result] + ' · ' + count + t('命令', ' orders');
         progress.value = index + 1;
         results.push(index + 1 + '. ' + (task.group ?? t('全軍', 'Entire army')) + ' · ' + task.report);
         if (result === 'complete') remove(task);
       },
+      { replace: replace.checked, chain: chain.checked },
     );
     if (signal.aborted || !post.current()) return close();
     running = setup.hidden = false;
