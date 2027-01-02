@@ -241,3 +241,24 @@ it('checks joint requests on full save import and still loads records without th
   joint[0]!.pending[0]!.target.y = 100;
   expect(parseFourArmySpectatorSave(JSON.stringify({ ...save, joint })).ok).toBe(false);
 });
+
+it('splits distinct goals and synchronizes replacement orders on the following round', () => {
+  const game = valueOf(createFourArmyState(valueOf(createExpandedBattleMap({ allianceRules: 1, teams: { army3: 'army1', army2: 'army1' } }))));
+  const box = new AllyRequests();
+  const menu = box.planning(valueOf(observeFourArmy(game, 'army3')), controls, () => true)!;
+  const a = { x: 2, y: 3 },
+    b = { x: 4, y: 5 };
+  const editor = menu.edit([
+    { at: a, title: 'A' },
+    { at: a, title: 'A2' },
+    { at: b, title: 'B' },
+  ]);
+  editor.choose('duration-2');
+  editor.choose('split-goals');
+  const next = { ...game, round: { ...game.round, round: 2 } };
+  const targets = () => [box.forCpu('army1', next)[0]?.target, box.forCpu('army2', next)[0]?.target];
+  expect(targets()).toEqual(expect.arrayContaining([a, b]));
+  editor.target = a;
+  editor.choose('sync-all');
+  expect(targets()).toEqual([a, a]);
+});

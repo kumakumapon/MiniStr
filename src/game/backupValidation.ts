@@ -1,3 +1,4 @@
+import { layoutKey, readLayout } from './assistLayout';
 import { PUZZLE_PROGRESS_KEY, puzzleProgress } from './tacticalPuzzles';
 import { relayBytes, relayKeys, readBackupRelay, readRelay } from './asyncMulti';
 import { LEAGUE_KEY, parseLeagueArchive } from './leagueArchive';
@@ -31,6 +32,8 @@ export interface BackupPreview {
   hasDaily?: boolean;
   removedEntryCount: number;
   replacesAsync?: boolean;
+  asyncChanges?: string[];
+  asyncCount?: number;
 }
 const isMultiplayerRecord = (key: string) => isFourArmySaveKey(key) || key === FOUR_RESEARCH_KEY;
 const validatedBackups = new WeakMap<BackupPreview, Map<string, string>>();
@@ -156,6 +159,8 @@ function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<s
         if (!parseBattleSceneSettings(raw)) return { ok: false, error: 'バトルシーン設定が不正です。' };
       } else if (key === ACTION_SCENE_SETTINGS_KEY) {
         if (!parseActionSceneSettings(raw)) return { ok: false, error: '占領・補給演出の設定が不正です。' };
+      } else if (key === layoutKey) {
+        if (!readLayout(raw)) return { ok: false, error: '操作ボタンの配置が不正です。' };
       } else if (key === 'ministr.turnAssist') {
         if (!/^(always|important|manual)\/(yes|no)$/.test(raw)) return { ok: false, error: '手番の表示設定が不正です。' };
       } else if (key === 'ministr.confirmEndTurnWithUnacted') {
@@ -170,6 +175,18 @@ function validateLegacyEntries(entries: Map<string, string>, asyncMatches: Set<s
   }
   return { ok: true, value: undefined };
 }
+const exchangeKeys = [...ASYNC_KEYS, ...relayKeys];
+function slotInfo(raw: string | null | undefined) {
+  if (raw == null) return '—';
+  try {
+    const r = JSON.parse(raw);
+    const id = String(r.packet?.id ?? r.matchId).slice(0, 8);
+    if (!/^[a-f0-9]{8}$/i.test(id)) return '?';
+    return id + (r.packet ? ' · C' + r.packet.commands.length : ' · T' + r.turns.length + ' +' + r.draft.length);
+  } catch {
+    return '?';
+  }
+}
 function makePreview(storage: StorageLike, candidate: { entries: Map<string, string>; createdAt?: string }): GameResult<BackupPreview> {
   try {
     const { entries, createdAt } = candidate,
@@ -178,7 +195,16 @@ function makePreview(storage: StorageLike, candidate: { entries: Map<string, str
       const previous = storage.getItem(key);
       return previous !== null && previous !== entries.get(key);
     });
+    const asyncChanges = exchangeKeys.flatMap((key) => {
+      const a = storage.getItem(key),
+        b = entries.get(key) ?? null;
+      const name = isAsyncKey(key) ? '2 / #' + (ASYNC_KEYS.indexOf(key) + 1) : '3–4 / #' + (relayKeys.indexOf(key) + 1);
+      return a === b ? [] : [name + '   ' + slotInfo(a) + ' → ' + slotInfo(b)];
+    });
+    const asyncCount = exchangeKeys.filter((k) => keys.has(k)).length;
     const preview: BackupPreview = {
+      ...(asyncCount ? { asyncCount } : {}),
+      ...(asyncChanges.length ? { asyncChanges } : {}),
       ...(replacesAsync ? { replacesAsync: true } : {}),
       ...(createdAt === undefined ? {} : { createdAt }),
       entryCount: keys.size,
@@ -243,11 +269,15 @@ export async function previewBackupAsync(storage: StorageLike, text: string, cur
   return current() ? makePreview(storage, inspected.value) : undefined;
 }
 /** A prepared preview is branded locally and keeps its verified replacement set private. */
-export function restorePreparedBackup(storage: StorageLike, source: BackupPreview): GameResult<void> {
+export function restorePreparedBackup(storage: StorageLike, source: BackupPreview, asyncOnly = false): GameResult<void> {
   const entries = validatedBackups.get(source);
   if (!entries) return { ok: false, error: 'バックアップの事前検証が必要です。' };
 
   try {
+    if (asyncOnly) {
+      if (!exchangeKeys.some((k) => entries.has(k))) return { ok: false, error: '非同期対戦の記録がありません。' };
+      return writeStorageChanges(storage, new Map([...exchangeKeys, RECEIPTS].map((k) => [k, entries.get(k) ?? null])));
+    }
     const changes = new Map<string, string | null>([...appEntries(storage).keys()].map((key) => [key, null]));
     for (const entry of entries) changes.set(...entry);
     return writeStorageChanges(storage, changes);

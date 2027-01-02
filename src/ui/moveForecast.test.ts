@@ -388,6 +388,9 @@ it('compares three legal approaches once per destination and finds a fresh unit 
     expect(plan.advances[0]).toMatchObject({ from: p(4, 2), cost: 1, remaining: 10 });
   }
   expect(state).toEqual(before);
+  state.units[3]!.hp = 55;
+  const slower = simulateAttack(classicForecast(structuredClone(state), 'red', mover.id, p(2, 2), false)!, 0)!;
+  expect(slower[0]!.advances[0]!.outlook?.nextTurn?.third).toMatchObject({ hp: 55, loss: 0 });
 });
 
 it('refuses shared approach tiles, empty magazines and allied shooters in a multi-army forecast', () => {
@@ -528,6 +531,7 @@ it('projects a surviving enemy reply against the follow-up capturer', () => {
   expect(next?.threats).toBe(1);
   expect(next?.loss).toBeGreaterThan(0);
   expect(next?.nextTurn?.hp).toBe(0);
+  expect(next?.nextTurn?.third).toBeUndefined();
   expect(next!.turns[0]!.hp).toBe(100 - next!.loss);
   expect(next!.turns.at(-1)!.hp).toBe(0);
   expect(next!.captureTurns).toBeUndefined();

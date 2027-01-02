@@ -28,7 +28,20 @@ function recoverMatches(storage: StorageLike, text: string, current: () => boole
   );
 }
 
-function confirmRestore(preview: BackupPreview): boolean {
+function confirmRestore(preview: BackupPreview, asyncOnly = false): boolean {
+  const en = getLocale() === 'en';
+  const changes = preview.asyncChanges
+    ? '\n' + (en ? 'T turns + draft, C commands, — empty' : 'T 手番＋下書き命令数、C 命令数、— 空き') + '\n' + preview.asyncChanges.join('\n')
+    : '';
+  if (asyncOnly)
+    return window.confirm(
+      (en
+        ? 'Replace ALL asynchronous slots and receipts? Missing slots and unsent orders may be lost. Check later exchanges first.'
+        : '非同期対戦の全枠と受領記録を入れ替えます。含まれない枠や未送信命令は失われます。以降の送受信を確認しましたか？') +
+        '\n' +
+        (preview.createdAt ?? '').slice(0, 24) +
+        changes,
+    );
   if (
     preview.replacesAsync &&
     !window.confirm(
@@ -42,11 +55,13 @@ function confirmRestore(preview: BackupPreview): boolean {
     `${preview.entryCount}件の項目、${preview.saveCount}件のセーブ` +
     `${preview.hasScenarios ? '、カスタムシナリオあり' : ''}${preview.hasCampaign ? '、キャンペーン記録あり' : ''}${preview.hasDaily ? '、日替わりチャレンジ記録あり（旧版では復元できません）' : ''}` +
     `。復元により現在のアプリ項目${preview.removedEntryCount}件が削除されます。内容を完全検証してから書き込みます。`;
-  return window.confirm(translateText(`バックアップ内容を確認してください。\n\n${translateGameText(details)}\n\n現在のデータを先にバックアップしてください。復元しますか？`));
+  return window.confirm(
+    translateText(`バックアップ内容を確認してください。\n\n${translateGameText(details)}\n\n現在のデータを先にバックアップしてください。復元しますか？`) + changes,
+  );
 }
 
 /** Only a complete backup restore requires the caller to reload the active settings and catalogs. */
-export async function restoreFile(storage: StorageLike, file: File, recoverOnly: boolean, current: () => boolean, notify: (message: string) => void) {
+export async function restoreFile(storage: StorageLike, file: File, recoverOnly: boolean, current: () => boolean, notify: (message: string) => void, asyncOnly = false) {
   if (file.size > MAX_BACKUP_BYTES) {
     notify(translateText('バックアップが大きすぎます。'));
     return;
@@ -83,9 +98,13 @@ export async function restoreFile(storage: StorageLike, file: File, recoverOnly:
     notify(preview.error);
     return;
   }
-  if (!confirmRestore(preview.value)) {
+  if (asyncOnly && !preview.value.asyncCount) {
+    notify(getLocale() === 'en' ? 'No asynchronous matches.' : '非同期対戦の記録がありません。');
+    return;
+  }
+  if (!confirmRestore(preview.value, asyncOnly)) {
     notify(getLocale() === 'en' ? 'Restore cancelled.' : '復元を取り消しました。');
     return;
   }
-  if (current()) return backup.restorePreparedBackup(storage, preview.value);
+  if (current()) return backup.restorePreparedBackup(storage, preview.value, asyncOnly);
 }

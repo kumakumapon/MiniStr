@@ -111,12 +111,20 @@ export function focusFire(state: GameState, shooters: DeployedUnit[], enemy: Dep
   return [evaluate(state, enemy, [a, b]), evaluate(state, enemy, [b, a])].sort(safest);
 }
 
+export interface ReinforcementStep {
+  approaching: number;
+  repair: number;
+  refilled: boolean;
+  loss: number;
+  hp: number;
+  third?: ReinforcementStep;
+}
 interface FollowUp {
   threats: number;
   loss: number;
   supply: boolean;
   turns: { hp: number; remaining?: number }[];
-  nextTurn?: { approaching: number; repair: number; refilled: boolean; loss: number; hp: number };
+  nextTurn?: ReinforcementStep;
   captureTurns?: number;
 }
 type Assess = (state: GameState, unit: DeployedUnit, remaining?: number) => FollowUp;

@@ -1,4 +1,4 @@
-import { focusFire, teamFire, type TeamFirePlan, type FirePlan } from './focusFire';
+import { focusFire, teamFire, type ReinforcementStep, type TeamFirePlan, type FirePlan } from './focusFire';
 import { forecastCombat, selectCombatWeapon, type DamageRange } from '../game/combat';
 import { captureProperty, movementCosts, pathFromMovementCosts, mergeUnits, moveUnit, reachablePositions } from '../game/commands';
 import { experienceAfterCombat } from '../game/experience';
@@ -219,7 +219,7 @@ function threats(board: ForecastBoard, state: GameState, target: DeployedUnit, e
   return { enemies: threats, targets, sequence, blocked: shots.length - volley.length };
 }
 
-// Alternate second turn. Only contacts already on the projected board may
+// Alternate second and third turns. Only contacts already on the projected board may
 // close in. Reserve each destination and bound the extra movement searches.
 function reinforcedReply(
   board: ForecastBoard,
@@ -229,11 +229,13 @@ function reinforcedReply(
   reply: ReturnType<typeof threats>,
   remaining: number | undefined,
   en: boolean,
-) {
+  third = false,
+): ReinforcementStep | undefined {
   const hp = unit.hp - (reply.sequence?.max ?? 0);
   if (hp <= 0 || remaining === 0 || !usesModernRules(upkeep)) return;
   const start = { ...upkeep, units: upkeep.units.map((u) => (u.id === unit.id ? { ...unit, hp } : u)) };
-  const serviced = applyModernUpkeep(start, unit.owner).units.find((u) => u.id === unit.id);
+  const updated = applyModernUpkeep(start, unit.owner);
+  const serviced = updated.units.find((u) => u.id === unit.id);
   if (!serviced || !isDeployedUnit(serviced)) return;
   const dist = (p: Position) => manhattanDistance(p, unit.position);
   const candidates = projected.units
@@ -258,9 +260,13 @@ function reinforcedReply(
     future = { ...future, units: future.units.map((u) => (u.id === enemy.id ? { ...u, position: p } : u)) };
   }
   const secured = remaining !== undefined && remaining <= (unitStats[unit.kind].capturePower * serviced.hp) / 100;
-  const loss = secured ? 0 : (threats(board, future, serviced, en).sequence?.max ?? 0);
+  const response = secured ? undefined : threats(board, future, serviced, en);
+  const loss = response?.sequence?.max ?? 0;
+  const left = remaining === undefined ? undefined : remaining - (unitStats[unit.kind].capturePower * serviced.hp) / 100;
+  const follow = !third && response ? reinforcedReply(board, future, updated, serviced, response, left, en, true) : undefined;
   return {
     approaching,
+    ...(follow ? { third: follow } : {}),
     repair: serviced.hp - hp,
     refilled: (serviced.fuel ?? 0) > (unit.fuel ?? unitStats[unit.kind].fuel) || (serviced.ammo ?? 0) > (unit.ammo ?? unitStats[unit.kind].ammo),
     loss,

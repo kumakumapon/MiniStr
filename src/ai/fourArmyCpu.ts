@@ -88,7 +88,12 @@ export function isObservedFourArmyCommand(o: FourArmyObservation, command: unkno
 
 /** Preselect at most one alternate on the same observation. No access to hidden occupants. */
 export function alternateProduction(o: FourArmyObservation, command: FourArmyCommand, version: FourArmyCpuVersion): FourArmyCommand | undefined {
-  if ((version !== 'four-army-cpu-v27' && version !== 'four-army-cpu-v28' && version !== 'four-army-cpu-v29') || command.type !== 'produce' || command.actor !== o.viewer) return;
+  if (
+    (version !== 'four-army-cpu-v27' && version !== 'four-army-cpu-v28' && version !== 'four-army-cpu-v29' && version !== 'four-army-cpu-v30') ||
+    command.type !== 'produce' ||
+    command.actor !== o.viewer
+  )
+    return;
   const seen = new Set(o.visible.map(positionKey));
   const choices: Position[] = [];
   o.board.terrain.forEach((row, y) =>
@@ -128,7 +133,8 @@ export function fourArmyProductionTarget(rosterLimit: number, count: number, dif
     version === 'four-army-cpu-v26' ||
     version === 'four-army-cpu-v27' ||
     version === 'four-army-cpu-v28' ||
-    version === 'four-army-cpu-v29';
+    version === 'four-army-cpu-v29' ||
+    version === 'four-army-cpu-v30';
   const fullProduction = version === 'four-army-cpu-v15' || reinforcedProduction;
   const compactGoal = FOUR_ARMY_SETUP_LIMITS[2].compact;
   const normalUsesLimit = fullProduction && count >= 3 && (rosterLimit <= compactGoal || minority);
@@ -156,7 +162,8 @@ export function chooseFourArmyCpuCommand(
   if (!isFourArmyObservation(input) || !isFourArmyCpuOptions(options) || !isFourArmyCpuVersion(cpuVersion)) throw Error('Invalid four-army CPU input');
   const o = input;
   if (!isFourArmyCpuCompatible(cpuVersion, o.match?.version)) throw Error('Incompatible match CPU version');
-  const timelyTransport = cpuVersion === 'four-army-cpu-v29';
+  const coordinatedTransport = cpuVersion === 'four-army-cpu-v30';
+  const timelyTransport = coordinatedTransport || cpuVersion === 'four-army-cpu-v29';
   const transportSupport = timelyTransport || cpuVersion === 'four-army-cpu-v28';
   const islandSupport = transportSupport || cpuVersion === 'four-army-cpu-v26' || cpuVersion === 'four-army-cpu-v27';
   const coastalFollowup = islandSupport || cpuVersion === 'four-army-cpu-v25';
@@ -536,7 +543,7 @@ export function chooseFourArmyCpuCommand(
         add({ ...recover, actor }, 9000, 'carrier-recovery');
         continue;
       }
-      const support = carrierOrder(serviceView, u, [...enemies.map((enemy) => enemy.position!), ...hostileHomes], ownIds, transportSupport);
+      const support = carrierOrder(serviceView, u, [...enemies.map((enemy) => enemy.position!), ...hostileHomes], ownIds, transportSupport, coordinatedTransport);
       if (support) add({ ...support, actor }, 645, 'carrier');
     }
     if (u.kind === 'submarine' && !u.submerged && enemies.some((enemy) => unitCategory[enemy.kind] === 'sea' && manhattanDistance(enemy.position!, u.position!) <= 6))
@@ -833,7 +840,13 @@ export function chooseFourArmyCpuCommand(
             { actor, type: 'disembark', transportId: u.id, destination: p },
             (straitCampaign || frontierAssault ? 880 : 400) +
               (transportSupport && u.kind === 'landingShip' && fixedSupplyAvailable(serviceView, p, cargo.kind, 'red') && danger(cargo, p) === 0 ? 14 : 0) +
-              (timelyTransport && u.kind === 'landingShip' && d > 0 && danger(cargo, p) === 0 && hasOnwardSupply(serviceView, cargo.kind, p, d, footDistance, occupied) ? 8 : 0) -
+              (timelyTransport &&
+              u.kind === 'landingShip' &&
+              d > 0 &&
+              danger(cargo, p) === 0 &&
+              hasOnwardSupply(serviceView, cargo.kind, p, d, footDistance, occupied, coordinatedTransport)
+                ? 8
+                : 0) -
               d * 10 -
               danger(cargo, p) * (supportedLanding ? 4 : coastalOrders ? 3 : 1) -
               (alliancePlan?.blocksCapture(p) ? 180 : 0),
