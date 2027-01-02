@@ -57,3 +57,14 @@ it('recovers a normal save into a new slot without replacing the async match', a
   expect(storage.getItem(ASYNC_KEY)).toBe('keep');
   expect(Object.keys(localStorage).some((key) => key.startsWith('ministr.save.slot.recovered-'))).toBe(true);
 });
+
+it('rejects a full backup without any exchange slots in selective restore', async () => {
+  const storage = createBrowserStorage(() => localStorage);
+  storage.setItem(ASYNC_KEY, 'retain');
+  const notify = vi.fn();
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await restoreFile(storage, file(backup), false, () => true, notify, true);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(storage.getItem(ASYNC_KEY)).toBe('retain');
+  expect(storage.getItem('ministr.locale')).toBeNull();
+});

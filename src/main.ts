@@ -2551,7 +2551,7 @@ function render(): void {
     const backup = exportBackup(localStorage);
     if (backup.ok) downloadJson('ministr-backup.json', backup.value); else { message = backup.error; titleState.setNotice(message); render(); }
   });
-  app.querySelectorAll<HTMLInputElement>('#backup-import, #save-recovery-import').forEach(input => input.addEventListener('change', async () => {
+  app.querySelectorAll<HTMLInputElement>('#backup-import, #async-backup-import, #save-recovery-import').forEach(input => input.addEventListener('change', async () => {
     const file = input.files?.[0]; input.value = '';
     if (!file) return;
     const request = fileReadGate.begin();
@@ -2561,7 +2561,7 @@ function render(): void {
     const prompts = await import('./ui/restorePrompts').catch(() => undefined);
     if (!isCurrent()) return;
     if (!prompts) { notify(featureLoadError()); return; }
-    const restored = await prompts.restoreFile(localStorage, file, input.id === 'save-recovery-import', isCurrent, notify);
+    const restored = await prompts.restoreFile(localStorage, file, input.id === 'save-recovery-import', isCurrent, notify, input.id === 'async-backup-import');
     if (!restored || !isCurrent()) return;
     let localeLoaded = true;
     if (restored.ok) {

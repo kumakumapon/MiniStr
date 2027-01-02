@@ -1,4 +1,5 @@
 import { PUZZLE_PROGRESS_KEY } from './tacticalPuzzles';
+import { restorePreparedBackup } from './backupValidation';
 import { createRelay, relaySave, relayKey, relayBytes } from './asyncMulti';
 import { LEAGUE_KEY } from './leagueArchive';
 import { ASYNC_KEY, ASYNC_KEYS, advanceAsyncMatch, createAsyncMatch, exportTurn, serializeAsyncMatch } from './asyncTurns';
@@ -80,6 +81,12 @@ describe('complete local backup', () => {
     const preview = await previewBackupAsync(store, backup);
     if (!preview?.ok) throw Error('valid draft rejected');
     expect(preview.value.replacesAsync).toBe(true);
+    expect(preview.value.asyncChanges?.[0]).toContain('T1 +0 → b862427e · T0 +1');
+    store.setItem('ministr.assistLayout', '0/plan/commander/organizer/compare/groups');
+    expect(restorePreparedBackup(store, preview.value, true).ok).toBe(true);
+    expect(store.getItem(ASYNC_KEY)).toBe(original);
+    expect(store.getItem('ministr.assistLayout')).toBeTruthy();
+    expect(restorePreparedBackup(store, valueOf(previewBackup(store, pack([]))), true).ok).toBe(false);
     expect(restoreBackup(store, preview.value).ok).toBe(true);
     expect(store.getItem(ASYNC_KEY)).toBe(original);
   });

@@ -46,6 +46,10 @@ it('extends the launch radius only for supplied, repaired aircraft at an owned p
   const far = [{ x: 14, y: 4 }];
   expect(carrierOrder(game, ship, far)).toBeUndefined();
   expect(carrierOrder(game, ship, far, undefined, true)).toMatchObject({ type: 'deployCargo' });
+  game.units.push({ ...jet, id: 'damaged', hp: 50 });
+  expect(carrierOrder(game, ship, far, undefined, true)?.type).toBe('wait');
+  expect(carrierOrder(game, ship, far, undefined, true, true)).toMatchObject({ type: 'deployCargo', deployments: [{ unitId: 'jet' }] });
+  expect(carrierOrder(game, ship, [], undefined, true, true)?.type).toBe('wait');
   jet.fuel = 2;
   expect(carrierOrder(game, ship, far, undefined, true)?.type).not.toBe('deployCargo');
 });
@@ -292,6 +296,11 @@ it('prefers an unoccupied supplied step toward the objective, never an unreachab
   expect(hasOnwardSupply(game, 'infantry', beach, 2, route, new Set())).toBe(true);
   expect(hasOnwardSupply(game, 'infantry', beach, 1, route)).toBe(false);
   expect(hasOnwardSupply(game, 'infantry', beach, 2, new Map())).toBe(false);
+  route.set('2,4', 2);
+  const earlier = { x: 1, y: 4 };
+  expect(hasOnwardSupply(game, 'infantry', earlier, 3, route, undefined, true)).toBe(true);
+  expect(hasOnwardSupply(game, 'infantry', earlier, 3, route, new Set(['2,4']), true)).toBe(false);
+  expect(hasOnwardSupply(game, 'infantry', earlier, 3, route)).toBe(false);
   game.board.terrain[4]![3] = { kind: 'city', owner: 'blue' };
   expect(hasOnwardSupply(game, 'infantry', beach, 2, route)).toBe(false);
 });

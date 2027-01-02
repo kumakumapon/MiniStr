@@ -1,3 +1,4 @@
+import { tools, layoutKey, readLayout, type Tool } from '../game/assistLayout';
 import { BatchWait, type ReadyUnit } from './batchWait';
 import { featureLoadError } from './locale';
 import { ArmyOrganizer } from './armyOrganizerView';
@@ -76,6 +77,16 @@ export class TurnAssist {
   private readonly overview = new MiniMapView();
   readonly multiMiniMap = multiMiniMap;
   private compact = false;
+  private order: Tool[] = [...tools];
+  private hidden = new Set<Tool>();
+  private saveLayout() {
+    try {
+      this.view!.storage.setItem(layoutKey, [this.compact ? '1' : '0', ...this.order.map((k) => (this.hidden.has(k) ? '-' : '') + k)].join('/'));
+    } catch {
+      const status = this.host?.querySelector('[role="status"]');
+      if (status) status.textContent = this.view?.en ? 'For this match only.' : 'この対局だけに適用します。';
+    }
+  }
   private expanded = false;
   private candidate?: Position;
   private range?: number;
@@ -154,7 +165,19 @@ export class TurnAssist {
       prev.planning?.match !== view.planning?.match ||
       prev.planning?.army !== view.planning?.army;
     if (!view.miniMap || prev?.miniMap?.viewer !== view.miniMap.viewer) this.overview.clear();
-    if (!prev) this.prefs = preferences(view.storage);
+    if (!prev) {
+      this.prefs = preferences(view.storage);
+      try {
+        const layout = readLayout(view.storage.getItem(layoutKey));
+        if (layout) {
+          this.compact = layout.compact;
+          this.order = layout.order;
+          this.hidden = layout.hidden;
+        }
+      } catch {
+        /* Optional preferences. */
+      }
+    }
     if (changed || (this.batch && !view.batchWait)) {
       this.reset();
       if (view.auto && !view.readonly && (this.prefs?.show === 'always' || (this.prefs?.show === 'important' && view.report.items.some((i) => i.important)))) this.panel = 'report';
@@ -476,9 +499,33 @@ export class TurnAssist {
     const v = this.view;
     if (!v || !action || button?.disabled) return;
     e.stopPropagation();
+    if (action.startsWith('layout-')) {
+      const [, op, id] = action.split('-');
+      const k = tools.find((x) => x === id);
+      if (op === 'reset') {
+        this.order = [...tools];
+        this.hidden.clear();
+        this.compact = false;
+      } else if (k) {
+        if (op === 'toggle') {
+          if (!this.hidden.delete(k)) this.hidden.add(k);
+        } else {
+          const i = this.order.indexOf(k),
+            j = i + (op === 'up' ? -1 : 1);
+          if (!this.order[j]) return;
+          this.order.splice(i, 1);
+          this.order.splice(j, 0, k);
+        }
+      }
+      this.draw();
+      this.saveLayout();
+      this.focus(k ? 'layout-toggle-' + k : action);
+      return;
+    }
     if (action === 'compact') {
       this.compact = !this.compact;
       this.draw();
+      this.saveLayout();
       this.focus(action);
       return;
     }
@@ -699,7 +746,20 @@ export class TurnAssist {
                 future.loss +
                 (en ? ' · HP left ' : ' · 残り ') +
                 future.hp +
-                ' HP</div>'
+                ' HP' +
+                (future.third
+                  ? (en ? ' · Turn 3 (same enemy ammo) · Closing ' : ' · 3手番目（敵弾薬一定） · 接近 ') +
+                    future.third.approaching +
+                    (en ? ' · Repair +' : ' · 修理 +') +
+                    future.third.repair +
+                    (future.third.refilled ? (en ? ' · Refilled' : ' · 補給あり') : '') +
+                    (en ? ' · Max loss ' : ' · 最大被害 ') +
+                    future.third.loss +
+                    (en ? ' · HP left ' : ' · 残り ') +
+                    future.third.hp +
+                    ' HP'
+                  : '') +
+                '</div>'
               : '') +
             (reply
               ? '<div>' +
@@ -807,6 +867,20 @@ export class TurnAssist {
           )
         : '';
 
+    const names = {
+      plan: t('作戦計画', 'Plan'),
+      commander: t('指揮官', 'Commander'),
+      organizer: t('生産管理', 'Production'),
+      compare: t('兵種比較', 'Compare units'),
+      groups: t('部隊グループ・命名', 'Unit groups & names'),
+    };
+    const available = {
+      plan: v.planning && !v.readonly && !v.locked,
+      commander: v.commander && !v.readonly && !v.locked,
+      organizer: queue,
+      compare: v.planning && !v.readonly && !v.locked,
+      groups: queue,
+    };
     const tabs =
       `<div class="assist-section" role="group" aria-label="${t('戦況確認', 'Situation')}">` +
       button('report', t('戦況', 'Report') + (report.items.length ? ' ' + report.items.length : '')) +
@@ -814,11 +888,7 @@ export class TurnAssist {
       (canPreview ? button('preview', t('移動先を確認', 'Preview')) : '') +
       (v.miniMap ? `<button type="button" data-assist="map" aria-expanded="${this.overview.open}">${t('ミニマップ', 'Map')}</button>` : '') +
       `<button type="button" data-assist="compact" aria-expanded="${!this.compact}">${this.compact ? t('作戦・管理を表示', 'Show tools') : t('作戦・管理を隠す', 'Hide tools')}</button></div><div class="assist-section" ${this.compact ? 'hidden' : ''} role="group" aria-label="${t('作戦・管理', 'Orders and management')}">` +
-      (v.planning && !v.readonly && !v.locked ? button('plan', t('作戦計画', 'Plan')) : '') +
-      (v.commander && !v.readonly && !v.locked ? button('commander', t('指揮官', 'Commander')) : '') +
-      (queue ? button('organizer', queue) : '') +
-      (v.planning && !v.readonly && !v.locked ? button('compare', t('兵種比較', 'Compare units')) : '') +
-      (queue ? button('groups', t('部隊グループ・命名', 'Unit groups & names')) : '') +
+      this.order.map((k) => (available[k] && !this.hidden.has(k) ? button(k, k === 'organizer' && queue ? queue : names[k]) : '')).join('') +
       button('settings', t('表示設定', 'Options')) +
       '</div>';
     let detail = '',
@@ -855,7 +925,10 @@ export class TurnAssist {
       ]
         .map(([value, label]) => `<option value="${value}" ${value === this.prefs?.show ? 'selected' : ''}>${label}</option>`)
         .join('')}</select></label>
-      <label><input type="checkbox" data-assist="confirm" ${this.prefs?.confirm ? 'checked' : ''}> ${t('移動先の確認を既定にする', 'Preview moves by default')}</label><span role="status"></span>`;
+      <label><input type="checkbox" data-assist="confirm" ${this.prefs?.confirm ? 'checked' : ''}> ${t('移動先の確認を既定にする', 'Preview moves by default')}</label><span role="status"></span>
+      <div>${t('作戦・管理ボタン', 'Tool buttons')}</div>
+      ${this.order.map((k, i) => `<div class="layout-row">${button('layout-toggle-' + k, (this.hidden.has(k) ? t('非表示', 'Hidden') : t('表示', 'Shown')) + ' · ' + names[k])}${button('layout-up-' + k, '↑', !i)}${button('layout-down-' + k, '↓', i === tools.length - 1)}</div>`).join('')}
+      ${button('layout-reset', t('配置を初期化', 'Reset layout'))}`;
     } else if (this.panel === 'preview' && preview) {
       if (v.readonly) for (const p of preview.moves) this.mark(p, 'assist-choice');
       const p = this.candidate;

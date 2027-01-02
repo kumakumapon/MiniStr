@@ -114,6 +114,7 @@ export function carrierOrder(
   targets: readonly Position[],
   ownIds?: ReadonlySet<string>,
   relaunch = false,
+  partialLaunch = false,
 ): CargoOrder | Extract<GameCommand, { type: 'move' | 'wait' }> | undefined {
   if (carrier.kind !== 'carrier' || !isDeployedUnit(carrier) || carrier.hasActed) return;
   const own = state.units.filter((unit) => unit.owner === carrier.owner && (!ownIds || ownIds.has(unit.id)));
@@ -123,10 +124,12 @@ export function carrierOrder(
   const needsSupplies = (unit: Unit) =>
     (unit.fuel ?? unitStats[unit.kind].fuel) < unitStats[unit.kind].fuel / 2 || (!!weaponsForUnit(unit.kind, state).length && !hasUsableWeapon(state, unit, false));
   const repair = state.transportTrial === 'carrier-repair-v1' && cargo.some((plane) => needsDeckRepair(state, plane));
+  let hold = false;
   if (repair || (cargo.some(needsSupplies) && usesFiniteSupplyRules(state) && supplyStock(carrier) < 20 && !carrier.hasMoved)) {
     const ports = ownedPorts(state, carrier);
     const portDistance = distance(position, ports);
-    if (repair && portDistance === 0) return { type: 'wait', unitId: carrier.id };
+    hold = repair && portDistance === 0;
+    if (hold && !partialLaunch) return { type: 'wait', unitId: carrier.id };
     const destination = (carrier.hasMoved ? [] : reachablePositionsForPlayer(state, carrier.id, carrier.owner))
       .filter((p) => distance(p, ports) < portDistance)
       .sort((a, b) => distance(a, ports) - distance(b, ports))[0];
@@ -135,7 +138,7 @@ export function carrierOrder(
   const deployments: CargoDeployment[] = [];
   const preview = knownCargoBoard(state, carrier.owner);
   for (const plane of cargo) {
-    if (needsSupplies(plane)) continue;
+    if (needsSupplies(plane) || (hold && plane.hp < 90)) continue;
     const range = unitStats[plane.kind].movement;
     const extended = relaunch && state.transportTrial === 'carrier-repair-v1' && plane.hp >= 90 && ownedPorts(state, carrier).some((p) => manhattanDistance(p, position) === 0);
     const radius = extended ? Math.max(range + 2, Math.min(2 * range + 2, Math.floor((plane.fuel ?? unitStats[plane.kind].fuel) / 2))) : range + 2;
@@ -146,6 +149,7 @@ export function carrierOrder(
     if (destination) deployments.push({ unitId: plane.id, destination });
   }
   if (deployments.length) return { type: 'deployCargo', transportId: carrier.id, deployments };
+  if (hold) return { type: 'wait', unitId: carrier.id };
   const port = terrainAt(state.board, position);
   if (!cargo.length && port?.kind !== 'port' && usesFiniteSupplyRules(state) && supplyStock(carrier) < 20) return;
   const unitIds: string[] = [];
@@ -156,8 +160,19 @@ export function carrierOrder(
 }
 
 /** Only a free, supplied step on a shorter known route helps the landing. */
-export function hasOnwardSupply(view: GameState, kind: Unit['kind'], beach: Position, distance: number, route: ReadonlyMap<string, number>, occupied?: ReadonlySet<string>) {
-  return neighbors(beach).some(
-    (next) => !occupied?.has(positionKey(next)) && fixedSupplyAvailable(view, next, kind, 'red') && (route.get(positionKey(next)) ?? Infinity) < distance,
-  );
+export function hasOnwardSupply(
+  view: GameState,
+  kind: Unit['kind'],
+  beach: Position,
+  distance: number,
+  route: ReadonlyMap<string, number>,
+  occupied?: ReadonlySet<string>,
+  secondStep = false,
+): boolean {
+  return neighbors(beach).some((next) => {
+    const key = positionKey(next),
+      left = route.get(key) ?? Infinity;
+    if (occupied?.has(key) || left >= distance) return false;
+    return fixedSupplyAvailable(view, next, kind, 'red') || (secondStep && hasOnwardSupply(view, kind, next, left, route, occupied));
+  });
 }

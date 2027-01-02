@@ -184,3 +184,14 @@ it('simulates a selected threat on demand without committing the selected move',
   expect(view.preview.commit).not.toHaveBeenCalled();
   assist.clear();
 });
+
+it('reorders, hides and resets secondary actions without hiding preferences', () => {
+  const { view, action } = mount();
+  action('settings').click();
+  action('layout-up-commander').click();
+  action('layout-toggle-compare').click();
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout', '0/commander/plan/organizer/-compare/groups');
+  action('layout-reset').click();
+  expect(view.storage.setItem).toHaveBeenLastCalledWith('ministr.assistLayout', '0/plan/commander/organizer/compare/groups');
+  expect(action('settings')).not.toBeNull();
+});

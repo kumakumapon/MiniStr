@@ -222,7 +222,8 @@ export class FourArmyCpuSession {
       let command = planned;
       if (!command || this.stopped || !this.running || revision !== this.revision) return undefined;
       const view =
-        command.type === 'produce' && (this.cpuVersion === 'four-army-cpu-v27' || this.cpuVersion === 'four-army-cpu-v28' || this.cpuVersion === 'four-army-cpu-v29')
+        command.type === 'produce' &&
+        (this.cpuVersion === 'four-army-cpu-v27' || this.cpuVersion === 'four-army-cpu-v28' || this.cpuVersion === 'four-army-cpu-v29' || this.cpuVersion === 'four-army-cpu-v30')
           ? observeFourArmy(this.current, actor)
           : undefined;
       const alternate = view?.ok ? alternateProduction(view.value, command, this.cpuVersion) : undefined;

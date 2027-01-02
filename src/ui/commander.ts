@@ -1,3 +1,6 @@
+import { crossingDistances } from '../ai/crossing';
+import { positionKey } from '../game/terrain';
+import { unitStats } from '../game/units';
 import { isArmyPolicy, type ArmyPolicy } from '../game/armyPolicy';
 
 import { forecastCombat } from '../game/combat';
@@ -22,6 +25,12 @@ export function advanceRoute(view: PlanningSnapshot, line: Position[], members?:
     march.restore([[u.id, target]]);
     const destination = march.suggest(view, u.id).next;
     if (destination) return { type: 'move' as const, unitId: u.id, destination };
+    const end = line.at(-1)!;
+    if (target !== end) {
+      march.restore([[u.id, end]]);
+      const detour = march.suggest(view, u.id).next;
+      if (detour) return { type: 'move' as const, unitId: u.id, destination: detour };
+    }
   }
 }
 
@@ -466,10 +475,37 @@ export function openCommander<C extends Order>(post: CommandPost<C>, en: boolean
         };
         check.textContent = labels[state];
         if (state === 'active') {
+          const goal = lines[n]!.at(-1)!;
+          const eta = Math.min(
+            ...eligible.map((u) => Math.ceil((crossingDistances(snapshot.state, u.kind, [goal]).get(positionKey(u.position!)) ?? Infinity) / unitStats[u.kind].movement)),
+          );
+          if (eligible.length)
+            check.append(Number.isFinite(eta) ? t(' · 最短到着 ' + eta + '手番', ' · Earliest arrival ' + eta + ' turns') : t(' · 陸路等なし', ' · No direct route'));
           if (overlap.size) check.append(t(' · 部隊重複の可能性 #', ' · Possible overlap #') + [...overlap].join(', #'));
           for (const u of eligible) if (!reserved.has(u.id)) reserved.set(u.id, rank + 1);
         }
         row.append(check);
+      }
+      if (groups.length) {
+        const assign = scope.cloneNode(true) as HTMLSelectElement;
+        assign.removeAttribute('id');
+        assign.setAttribute('aria-label', t('担当変更 ', 'Reassign ') + (rank + 1));
+        assign.style.gridColumn = '1/-1';
+        assign.style.gridRow = '3';
+        assign.selectedIndex = task.group === undefined ? 0 : groups.findIndex((g) => g.name === task.group) + 1;
+        if (task.group !== undefined && !assign.selectedIndex) assign.selectedIndex = -1;
+        assign.onchange = () => {
+          const next = { ...task, group: groups[assign.selectedIndex - 1]?.name, report: '' };
+          if (list.some((other, i) => rank !== i && same(other, next))) {
+            status.textContent = t('同じ任務が登録済みです。', 'Duplicate mission.');
+            refresh();
+            return;
+          }
+          list[rank] = next;
+          selectTask(next);
+          refresh();
+        };
+        row.append(assign);
       }
       row.append(run, del);
       manager.append(row);

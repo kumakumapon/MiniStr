@@ -1,7 +1,7 @@
 import type { CombatSummary } from '../game/combatSummary';
 import type { FourArmyId } from '../game/fourArmyFoundation';
 import type { FourArmyCheckpoint } from '../game/fourArmyArchive';
-import { applyFourArmyCommand, applyFourArmyCommandWithCombat, createFourArmyState, type FourArmyState, type FourArmyMap, type FourArmyCommand } from '../game/fourArmyEngine';
+import { replayFourArmyCommands, applyFourArmyCommandWithCombat, createFourArmyState, type FourArmyState, type FourArmyMap, type FourArmyCommand } from '../game/fourArmyEngine';
 import type { multiReports } from './turnReportMulti';
 
 /** Verified command history only. Yielding seeks remain cancellable, with bounded checkpoint memory. */
@@ -53,10 +53,13 @@ export class FourArmyReplay {
     const start = Math.max(base, position - 64);
     if (reports && start === base) reports.reset(state, base !== 0);
     let combat: CombatSummary<FourArmyId> | undefined;
+    const replay = singleStep ? undefined : replayFourArmyCommands(state, this.commands.slice(base, position));
     let sliceStart = performance.now();
     for (let i = base; i < position; i++) {
       if (revision !== this.revision) return;
-      const next = singleStep ? applyFourArmyCommandWithCombat(state, this.commands[i]) : { ...applyFourArmyCommand(state, this.commands[i]), combat: undefined };
+      const step = replay?.next();
+      if (step?.done) throw Error(step.value.ok ? 'Incomplete command history' : step.value.error);
+      const next = step ? { ok: true as const, value: step.value, combat: undefined } : applyFourArmyCommandWithCombat(state, this.commands[i]);
       if (!next.ok) throw Error(next.error);
       if (reports && i + 1 === start) reports.reset(next.value, true);
       if (reports && i >= start) reports.advance(state, next.value);

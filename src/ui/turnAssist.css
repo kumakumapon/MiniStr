@@ -1,3 +1,8 @@
+.turn-assist .layout-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px;
+}
 .turn-assist {
   --assist-line: #567363;
   color: #edf3e8;

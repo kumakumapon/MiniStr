@@ -1,3 +1,5 @@
+import { unitStats } from '../game/units';
+import { manhattanDistance } from '../game/terrain';
 import { fourArmyPlanningView } from '../ai/fourArmyObservation';
 import { observeFourArmy } from '../game/fourArmyEngine';
 import { allyAssignments, requestKinds, type AllyRequest } from '../ai/allyRequest';
@@ -141,6 +143,12 @@ export class AllyRequests {
           (to) => this.box(to).reports.get(from),
           goals,
           sent,
+          (army, target) =>
+            Math.min(
+              ...o.units.flatMap((u) =>
+                u.owner === army && u.position ? [Math.ceil(Math.max(0, manhattanDistance(u.position, target) - 1) / Math.max(1, unitStats[u.kind].movement))] : [],
+              ),
+            ),
         ),
     };
   }
@@ -162,6 +170,7 @@ export class RequestEditor {
     private report: (to: FourArmyId) => Report | undefined = () => undefined,
     private goals: { at: Position; title: string }[] = [],
     private lookup: (to: FourArmyId) => Signal | undefined = () => undefined,
+    private arrival: (army: FourArmyId, target: Position) => number = () => Infinity,
   ) {
     this.to = sent?.to ?? allies[0]!;
     this.select(sent);
@@ -188,12 +197,38 @@ export class RequestEditor {
     if (!this.target || recipients.some((a) => this.schedule(a).turns < 1)) return;
     for (const to of recipients) this.update(to, { to, target: this.target, kind: this.kind, ...this.schedule(to) });
   }
+  private assignments() {
+    const goals = this.goals.filter((g, i, all) => i === all.findIndex((x) => x.at.x === g.at.x && x.at.y === g.at.y));
+    const armies = this.allies;
+    if (armies.length !== 2 || goals.length < 2) return;
+    const a = armies[0]!,
+      b = armies[1]!,
+      first = goals[0]!.at,
+      second = goals[1]!.at;
+    const cost = (x: Position, y: Position) => this.arrival(a, x) + this.arrival(b, y);
+    const reverse = cost(second, first) < cost(first, second);
+    return [
+      { army: a, target: reverse ? second : first },
+      { army: b, target: reverse ? first : second },
+    ];
+  }
   choose(action: string) {
     const ally = this.allies.find((a) => action === a);
     const kind = requestKinds.find((k) => action === 'ask-' + k);
     if (ally) {
       this.to = ally;
       this.select(this.lookup(ally));
+    }
+    if (action === 'split-goals') {
+      const split = this.assignments();
+      if (split?.every((s) => this.schedule(s.army).turns > 0)) {
+        for (const { army, target } of split) this.update(army, { to: army, target, kind: this.kind, ...this.schedule(army) });
+        this.select(this.lookup(this.to));
+      }
+    }
+    if (action === 'sync-all' && this.target && this.round.round + 1 <= this.limit) {
+      this.timing = 1;
+      this.submit(this.allies);
     }
     if (action === 'joint-all') this.submit(this.allies);
     if (kind) this.kind = kind;
@@ -220,6 +255,11 @@ export class RequestEditor {
     sent = this.lookup(this.to);
     const report = this.report(this.to);
     const interval = (s: { start: number; deadline: number }) => (s.start === s.deadline ? `R${s.start}` : `R${s.start}–${s.deadline}`);
+    const split = this.assignments();
+    const eta = (a: FourArmyId, p: Position) => {
+      const turns = this.arrival(a, p);
+      return Number.isFinite(turns) ? t(' · 到着最短' + turns + '手番', ' · Earliest arrival ' + turns + ' turns') : t(' · 到着不明', ' · Arrival unknown');
+    };
     const assignments = this.allies
       .map((a) => {
         const last = this.report(a);
@@ -251,7 +291,8 @@ export class RequestEditor {
               (last
                 ? (last.achieved ? t('達成', 'Achieved') : last.finished ? t('達成未確認', 'Unconfirmed') : t('対応中', 'Active')) + ' ' + last.arrived + '/' + last.units.size
                 : t('返答待ち', 'Pending')) +
-              outlook
+              outlook +
+              (live ? eta(a, live.target) : '')
           : '';
       })
       .filter(Boolean);
@@ -298,6 +339,9 @@ export class RequestEditor {
       <small>${schedule.turns > 0 ? label(this.to) + ' · ' + interval(schedule) + (schedule.turns < this.duration ? t('（対局期限まで）', ' (match limit)') : '') : t('対局期限を超えています。', 'Past the match limit.')}</small>
       <div class="plan-tools">${this.goals.map((g, i) => option('share-' + i, t('目標 ', 'Objective ') + escapeHtml(g.title) + ' ' + coord(g.at), this.target?.x === g.at.x && this.target.y === g.at.y)).join('')}</div>
       ${this.allies.length > 1 ? `<button type="button" data-plan="joint-all" ${this.target && this.allies.every((a) => this.schedule(a).turns > 0) ? '' : 'disabled'}>${t('全同盟CPUに同じ目標を要請（個別要請を更新）', 'Assign this objective to all allies (replace individual orders)')}</button>` : ''}
+      ${this.allies.length > 1 && this.target && this.round.round < this.limit ? `<button type="button" data-plan="sync-all">${t('全軍の要請を次ラウンド開始に揃える', 'Replace allied orders · start together next round')}</button>` : ''}
+      ${split ? `<small>${split.map((s) => label(s.army) + coord(s.target) + eta(s.army, s.target)).join(' / ')}</small><button type="button" data-plan="split-goals" ${split.every((s) => this.schedule(s.army).turns > 0) ? '' : 'disabled'}>${t('先頭2目標を分担（要請を更新）', 'Split first two objectives (replace orders)')}</button>` : ''}
+      <small>${t('到着は視認できる部隊の移動力と直線距離による目安です。', 'Arrival estimates use visible troops and ignore terrain.')}</small>
       <div class="plan-status" role="status">${status}${sent ? ' · ' + interval(sent) + ' · ' + t('残り' + sent.turns + '手番', sent.turns === 1 ? '1 turn left' : sent.turns + ' turns left') : ''}<br>${response ? response + '<br>' : ''}${this.target ? t('指定地点', 'Target') + ' ' + coord(this.target) : t('盤面で地点を選んでください。', 'Choose a tile on the board.')}</div>
       <div class="plan-tools"><button type="button" data-plan="send" ${this.target && schedule.turns > 0 ? '' : 'disabled'}>${sent ? t('要請を変更', 'Update request') : t('要請する', 'Send request')}</button>
       ${sent ? `<button type="button" data-plan="withdraw">${t('取り消す', 'Withdraw')}</button>` : ''}
